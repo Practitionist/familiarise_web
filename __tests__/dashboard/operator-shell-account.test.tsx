@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,7 @@
  * on Home the badges come from the one detail request Home makes.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { existsSync } from "fs";
 import { join } from "path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -27,29 +28,29 @@ import { useSession } from "@/lib/auth-client";
 import { buildFindIndex, filterFind } from "@/lib/dashboard/nav/find-index";
 import { flattenNav } from "@/lib/dashboard/nav/types";
 
-const mockShell = jest.fn();
-const mockCounts = jest.fn();
-const mockPathname = { value: "/dashboard/admin/users" };
+const mockShell = vi.hoisted(() => vi.fn());
+const mockCounts = vi.hoisted(() => vi.fn());
+const mockPathname = vi.hoisted(() => ({ value: "/dashboard/admin/users" }));
 
-jest.mock("@/lib/auth-client", () => ({ useSession: jest.fn() }));
-jest.mock("@/lib/auth/sign-out", () => ({ signOutEverywhere: jest.fn() }));
-jest.mock("next/navigation", () => ({
+vi.mock("@/lib/auth-client", () => ({ useSession: vi.fn() }));
+vi.mock("@/lib/auth/sign-out", () => ({ signOutEverywhere: vi.fn() }));
+vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname.value,
   useParams: () => ({ tree: mockPathname.value.split("/")[2] }),
 }));
-jest.mock("@/hooks/usePrefetchNavPaths", () => ({
-  usePrefetchNavPaths: jest.fn(),
+vi.mock("@/hooks/usePrefetchNavPaths", () => ({
+  usePrefetchNavPaths: vi.fn(),
 }));
-jest.mock("@/components/dashboard/ContextSwitcher", () => ({
+vi.mock("@/components/dashboard/ContextSwitcher", () => ({
   ContextSwitcher: () => null,
 }));
-jest.mock("@/components/dashboard/DashboardShell", () => ({
+vi.mock("@/components/dashboard/DashboardShell", () => ({
   DashboardShell: (props: unknown) => {
     mockShell(props);
     return null;
   },
 }));
-jest.mock("@/components/dashboard/backoffice/useBackofficeNavCounts", () => ({
+vi.mock("@/components/dashboard/backoffice/useBackofficeNavCounts", () => ({
   useBackofficeNavCounts: (options: unknown) => {
     mockCounts(options);
     return { data: { counts: { support: 3 } } };
@@ -74,7 +75,7 @@ function shellProps(tree: BackofficeTree): DashboardShellProps {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPathname.value = "/dashboard/admin/users";
 });
 afterEach(cleanup);
@@ -105,10 +106,10 @@ it.each(["admin", "staff"] as const)(
   "the %s avatar menu renders a Settings link to the operator's page, and Find lists it",
   (tree) => {
     const { account, nav } = shellProps(tree);
-    jest.mocked(useSession).mockReturnValue({
+    vi.mocked(useSession, { deep: true }).mockReturnValue({
       data: null,
     } as ReturnType<typeof useSession>);
-    render(<AccountMenu account={account} onSignOut={jest.fn()} />);
+    render(<AccountMenu account={account} onSignOut={vi.fn()} />);
     // Radix opens its trigger on Enter, the keyboard path the menu must support.
     fireEvent.keyDown(screen.getByRole("button", { name: "Account menu" }), {
       key: "Enter",

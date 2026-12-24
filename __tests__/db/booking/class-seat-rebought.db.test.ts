@@ -3,6 +3,7 @@
  * a session that started before that hold is not the seat's to report on or to be refunded for. A seat held
  * before the start and paid inside its hold after it is the control.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
@@ -10,28 +11,39 @@ import { seedBuyer } from "./harness-host";
 import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
 import { refundOnRowsEachTest } from "./harness-refunds";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
-);
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
 // The sweep reads the order at the gateway before it expires a hold: this one holds no money.
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
-  cancelRazorpayOrder: jest.fn(async () => "no_live_payment"),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
+  cancelRazorpayOrder: vi.fn(async () => "no_live_payment"),
 }));
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -59,8 +71,11 @@ const seedTwoSessionClass = async () =>
 
 type Cls = Awaited<ReturnType<typeof seedTwoSessionClass>>;
 
-const checkout = (cls: Cls, userId: string) =>
-  handleCheckout(classCheckoutInput(cls, `rebought-${randomUUID()}`), userId);
+const checkout = async (cls: Cls, userId: string) =>
+  handleCheckout(
+    await classCheckoutInput(cls, `rebought-${randomUUID()}`),
+    userId,
+  );
 
 const orderOf = (cls: Cls, userId: string) =>
   prisma.payment.findFirstOrThrow({

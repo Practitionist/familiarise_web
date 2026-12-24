@@ -9,7 +9,7 @@ This skill encodes what was measured on this codebase during the 2026-07/08 dash
 
 ## The rule that outranks everything else in this file
 
-Every confident claim made by reasoning about code structure, without measuring, was wrong at least once during this campaign. Every measured claim held. Green CI is not verification: `tsc`, ESLint and the full Jest suite were all green on a build that failed, on a route that returned 500 on every request, and on three separate changes that moved no metric at all.
+Every confident claim made by reasoning about code structure, without measuring, was wrong at least once during this campaign. Every measured claim held. Green CI is not verification: `tsc`, ESLint and the full unit suite were all green on a build that failed, on a route that returned 500 on every request, and on three separate changes that moved no metric at all.
 
 Therefore, never report a rendering or caching change as working until you have observed the specific artefact listed under "How to verify" below. If you cannot observe it, say the change is unverified rather than describing what should happen.
 
@@ -60,7 +60,7 @@ A route that renders `○` in the build route table executes its Server Componen
 
 The build must reach Supabase. CI decodes a real `.env` before building, so it does. Issue #932 records a build that crashed on a cold cross-region pooler connect, so this is a demonstrated failure mode rather than a theoretical one.
 
-Every Netlify context — deploy preview, branch deploy and production — shares one Supabase database. Build-time reads therefore touch production data from preview builds. This is a real consequence of choosing prerendering and belongs in any PR description that introduces it.
+Deploy previews and the branch deploy read `familiarise-dev`; production reads `familiarise-prod`. A prerender therefore bakes in the rows of whichever database its build context names, so a preview's static page shows development data and only the production build shows production's. This is a real consequence of choosing prerendering and belongs in any PR description that introduces it.
 
 Worst of all, a swallowed error at build time gets frozen into the output. This codebase's `fallbackOnTransientDbError` used to return empty on a transient failure, and the empty result was baked into static HTML. The ISR cache turned out to be the same hazard as build output, so since #1123 the helper rethrows unless a call site opts in with `perRequest` — see "Fail-open and a cacheable response" below.
 
@@ -110,7 +110,7 @@ A segment's `loading.tsx` wraps that segment's page and everything below it, but
 
 No ancestor of such a segment may have a `loading.tsx`, and that includes `app/loading.tsx`, because an ancestor's loading file wraps the descendant layouts too. When an ancestor index page needs a skeleton, move its `page.tsx` and `loading.tsx` into a route group such as `app/explore/experts/(index)/`, which leaves the URL unchanged and stops the skeleton from covering the child layouts. `__tests__/explore/not-found-layouts.test.tsx` fails if either rule regresses.
 
-The same rule covers the dashboards. The role roots `consultant/[consultantId]`, `consultee/[consulteeId]`, `organization/[orgId]`, `org-workspace/[orgWorkspaceId]` and `(backoffice)/[tree]` each have a server `layout.tsx` that calls `notFound()` for a missing or not-owned id, with `app/dashboard/not-found.tsx` as the boundary. The index pages of `/dashboard`, `/dashboard/consultant` and `/dashboard/consultee` live in `(index)` groups so their skeletons do not cover those layouts, and `__tests__/dashboard/not-found-layouts.test.tsx` pins both. An unknown child segment such as `/dashboard/consultee/<id>/products` matches `(backoffice)/[tree]/[...legacy]`, whose layout 404s any tree other than the two back-office ones. Deep pages below a `loading.tsx` (appointment, payment and support-case details) still call `notFound()` after the skeleton has streamed, so they remain soft 404s.
+The same rule covers the dashboards. The role roots `expert/[expertId]`, `learner/[learnerId]`, `organization/[orgId]`, `org-workspace/[orgWorkspaceId]` and `(backoffice)/[tree]` each have a server `layout.tsx` that calls `notFound()` for a missing or not-owned id, with `app/dashboard/not-found.tsx` as the boundary. The index pages of `/dashboard`, `/dashboard/expert` and `/dashboard/learner` live in `(index)` groups so their skeletons do not cover those layouts, and `__tests__/dashboard/not-found-layouts.test.tsx` pins both. An unknown child segment such as `/dashboard/learner/<id>/products` matches `(backoffice)/[tree]/[...legacy]`, whose layout 404s any tree other than the two back-office ones. Deep pages below a `loading.tsx` (appointment, payment and support-case details) still call `notFound()` after the skeleton has streamed, so they remain soft 404s.
 
 ## How to verify — the only four techniques that have worked here
 
@@ -128,7 +128,7 @@ The same rule covers the dashboards. The role roots `consultant/[consultantId]`,
 
 A skeleton cannot fire First Contentful Paint. FCP requires text, an image, canvas or SVG, and a component built purely from `Skeleton` boxes has none of those. Measured on #1102: the shell HTML arrived at 458 ms while FCP still waited about 6 s for real text. If a surface needs an early FCP it must render actual text, not a placeholder for it.
 
-`next/dynamic` with `ssr: false` skips server rendering for the component **and all of its children**. Wrapping `{children}` in such a component removes an entire subtree from the HTML. Its options must also be an inline object literal at each call site, because SWC analyses them statically — hoisting them to a `const` passes `tsc`, ESLint and Jest and then fails the build.
+`next/dynamic` with `ssr: false` skips server rendering for the component **and all of its children**. Wrapping `{children}` in such a component removes an entire subtree from the HTML. Its options must also be an inline object literal at each call site, because SWC analyses them statically — hoisting them to a `const` passes `tsc`, ESLint and the unit tests and then fails the build.
 
 A client layout that returns a skeleton while its queries load returns that skeleton during SSR too, because nothing prefetched those queries on the server. The fix is to seed the query from a server component with `prefetchQuery` plus `dehydrate` and a `HydrationBoundary`. Both sides must derive an identical key _value_. That is why seeding failed here: the client keyed on `useSession()`, which is still pending during SSR, so its key was `["user-details", undefined]` while the server seeded the real id. Passing the resolved user id down from the server — the same serialized value on both sides — is what fixes it. The mismatch is invisible to `tsc` and to every test.
 
@@ -148,7 +148,7 @@ This also reframes the wave-depth measurements. The finding that one `appointmen
 
 ## What the 23-second TTFB actually decomposes into
 
-This was measured on 2026-08-09 against deploy preview 1118, anonymously, on `/explore/experts/[consultantId]` — an on-demand ISR route, so every distinct parameter forces one real server render. Forty-two cold renders were taken across four batches. Every number below is client-side `time_starttransfer` from `curl`, correlated against the Netlify function log.
+This was measured on 2026-08-09 against deploy preview 1118, anonymously, on `/explore/experts/[expertId]` — an on-demand ISR route, so every distinct parameter forces one real server render. Forty-two cold renders were taken across four batches. Every number below is client-side `time_starttransfer` from `curl`, correlated against the Netlify function log.
 
 The headline is that the 23-second figure was misattributed. Cold boot and render cost are both ruled out by measurement below.
 
@@ -173,7 +173,7 @@ The slow-count arithmetic supports that reading directly. Batch B ran twelve req
 
 Three further facts are worth carrying forward, because each one costs an afternoon to rediscover.
 
-**On this path, one HTTP request was one function invocation.** Six concurrent uncached `/explore/experts/[consultantId]` document requests produced exactly six `Duration:` lines, and each client timing exceeded its matching invocation duration by a near-constant 0.37 s of CDN and network overhead. The 32.23 s request maps to a single invocation of 30,113.69 ms. So for these requests nothing chained, nothing was retried by the platform, and the document request was not followed by a second billable render.
+**On this path, one HTTP request was one function invocation.** Six concurrent uncached `/explore/experts/[expertId]` document requests produced exactly six `Duration:` lines, and each client timing exceeded its matching invocation duration by a near-constant 0.37 s of CDN and network overhead. The 32.23 s request maps to a single invocation of 30,113.69 ms. So for these requests nothing chained, nothing was retried by the platform, and the document request was not followed by a second billable render.
 
 Do not promote that to a platform rule — it is a statement about anonymous document requests to this route. A logged-in dashboard navigation, a route that redirects, or a client-side RSC fetch can each add invocations. What it does rule out is explaining _this_ measurement by a redirect chain, a middleware hop or an RSC follow-up, because none of those appeared.
 
@@ -228,7 +228,7 @@ The warm-then-burst close-out (2026-08-23, preview-1148): idle→6-burst stalled
 
 ### Fail-open and a cacheable response are safe alone and dangerous together
 
-A fail-open path on an ISR route converts a transient database blip into a cached artefact. `fallbackOnTransientDbError` rethrew during `next build` but degraded at request time, and on `/explore/experts/[consultantId]` that produced HTTP 200 responses carrying the degraded shell at 66 KB against a healthy 104–118 KB. Ten of forty concurrent cold renders came back that way, each with `Cache-Status: "Netlify Durable"; fwd=uri-miss; stored`, and re-fetching them five minutes later returned the same broken page in 0.30–0.64 s with `"Netlify Durable"; hit` and `age: 318–350`. The broken page becomes the _fast_ one, which is why nobody notices.
+A fail-open path on an ISR route converts a transient database blip into a cached artefact. `fallbackOnTransientDbError` rethrew during `next build` but degraded at request time, and on `/explore/experts/[expertId]` that produced HTTP 200 responses carrying the degraded shell at 66 KB against a healthy 104–118 KB. Ten of forty concurrent cold renders came back that way, each with `Cache-Status: "Netlify Durable"; fwd=uri-miss; stored`, and re-fetching them five minutes later returned the same broken page in 0.30–0.64 s with `"Netlify Durable"; hit` and `age: 318–350`. The broken page becomes the _fast_ one, which is why nobody notices.
 
 Worse, the degrade is often cheap: several of those poisoned entries were produced in **0.47 s**, because a pooler that fails fast reaches the fallback fast. Do not assume a degraded render announces itself by being slow.
 
@@ -257,7 +257,7 @@ Renaming a large file makes SonarCloud count every line as new code, which then 
 
 The same trap fires without any rename. Several files on `dev` are already Prettier-dirty, so running `prettier --write` on one while editing it reformats hundreds of untouched lines and hands all of them to Sonar as new code. On #1116 this reformatted roughly 200 lines of `Navbar.tsx` that the change never touched. Revert the formatting churn and re-apply only the semantic edits; Prettier is `continue-on-error` in CI, so an unformatted file is not a failure, whereas a diff full of reformatting is a quality-gate risk.
 
-Never run `prisma db push` as part of a rendering change. There is deferred, unrelated schema drift that a push would apply to a database shared with production.
+Never run `prisma db push` as part of a rendering change, or any change: a schema change is a migration folder (`AGENTS.md` §2.3).
 
 ## Sources
 

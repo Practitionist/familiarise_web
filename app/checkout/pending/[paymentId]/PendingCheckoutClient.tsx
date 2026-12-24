@@ -103,7 +103,7 @@ export function PendingCheckoutClient({
   }, [lapsed, router]);
 
   const detailsHref = pending.learnerProfileId
-    ? `/dashboard/consultee/${pending.learnerProfileId}/payments`
+    ? `/dashboard/learner/${pending.learnerProfileId}/payments`
     : "/dashboard";
 
   async function cancelBooking() {

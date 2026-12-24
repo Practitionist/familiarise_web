@@ -17,6 +17,12 @@ export const BOOKING_TITLE_SELECT = {
   webinar: { select: { webinarPlan: TITLE } },
   class: { select: { classPlan: TITLE } },
   trial: { select: { mentorshipPlan: TITLE } },
+  extraOf: {
+    select: {
+      mentorship: { select: { mentorshipPlan: TITLE } },
+      class: { select: { classPlan: TITLE } },
+    },
+  },
 } satisfies Prisma.AppointmentSelect;
 
 type Titled<K extends string> = { [P in K]: { title: string } } | null;
@@ -29,6 +35,11 @@ export interface BookingTitleInput {
   webinar: Titled<"webinarPlan">;
   class: Titled<"classPlan">;
   trial: Titled<"mentorshipPlan">;
+  /** An extra session's class or mentorship. */
+  extraOf?: {
+    mentorship: Titled<"mentorshipPlan">;
+    class: Titled<"classPlan">;
+  } | null;
 }
 
 /** A booking as a money row names it: its id, its kind and its plan's title. */
@@ -40,10 +51,11 @@ export interface BookingRef {
 
 const REMOVED_TITLE: Record<AppointmentsType, string> = {
   CONSULTATION: "Consultation (record removed)",
-  MENTORSHIP: "Subscription (record removed)",
+  MENTORSHIP: "Mentorship (record removed)",
   WEBINAR: "Webinar (record removed)",
   CLASS: "Class (record removed)",
   TRIAL: "Trial (record removed)",
+  EXTRA_SESSION: "Extra session (record removed)",
 };
 
 /** The plan title behind a booking; says so when its lifecycle row is gone. */
@@ -53,7 +65,9 @@ export function bookingTitleOf(a: BookingTitleInput): string {
     a.mentorship?.mentorshipPlan.title ??
     a.webinar?.webinarPlan.title ??
     a.class?.classPlan.title ??
-    a.trial?.mentorshipPlan.title;
+    a.trial?.mentorshipPlan.title ??
+    a.extraOf?.class?.classPlan.title ??
+    a.extraOf?.mentorship?.mentorshipPlan.title;
   return title?.trim() || REMOVED_TITLE[a.appointmentType];
 }
 

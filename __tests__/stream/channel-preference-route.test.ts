@@ -1,32 +1,40 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Pin, unpin and hide change only the caller's own list, and only for a
  * conversation the caller is a member of. Hiding keeps the history.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-let mockAuthError: Response | null = null;
-const mockQueryChannels = jest.fn();
-const mockPin = jest.fn(async (_opts: { user_id: string }) => ({}));
-const mockUnpin = jest.fn(async (_opts: { user_id: string }) => ({}));
-const mockHide = jest.fn(
-  async (_userId: string, _clearHistory: boolean) => ({}),
-);
+let mockAuthError: Response | null = vi.hoisted(() => null);
+const mockQueryChannels = vi.hoisted(() => vi.fn());
+const mockPin = vi.fn(async function (_opts: { user_id: string }) {
+  return {};
+});
+const mockUnpin = vi.fn(async function (_opts: { user_id: string }) {
+  return {};
+});
+const mockHide = vi.fn(async function (
+  _userId: string,
+  _clearHistory: boolean,
+) {
+  return {};
+});
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () =>
     mockAuthError
       ? { error: mockAuthError }
       : { session: { user: { id: "me", role: "LEARNER" } } },
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     queryChannels: (...a: unknown[]) => mockQueryChannels(...a),
   }),
   withStreamCircuitBreaker: <T>(fn: () => Promise<T>) => fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { POST } from "../../app/api/stream/channels/preference/route";
 

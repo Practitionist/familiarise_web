@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * misses reach max(3, ceil(15 % of N)).
  */
 
+import { describe, expect, it } from "vitest";
 import {
   exitRightFor,
   exitThresholdFor,

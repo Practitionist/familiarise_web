@@ -9,7 +9,7 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 **Seat-leave rule (code):** a webinar seat leaves with a **full** refund outside the host's free-cancellation window (default 24 h, a plan may set 24–168 h), and **cannot leave** inside it (409 `REFUND_WINDOW_CLOSED`, "Free cancellation ended <N> h before the start — this seat can no longer be refunded."), unless the webinar was re-timed after the seat was bought and `retimeBy` hasn't passed (05-c). An organiser removal always refunds in full. A host cancel refunds every seat in full.
 
 > [!NOTE]
-> `docs/booking/08-cancellation-flow.md` says a consultee self-leave "uses the attendee notice tiers". The code is binary (full outside the window, refused inside). Report **DOC-DRIFT** once.
+> `docs/booking/08-cancellation-flow.md` says a learner self-leave "uses the attendee notice tiers". The code is binary (full outside the window, refused inside). Report **DOC-DRIFT** once.
 
 ## WE-42 — The host cancels a paid webinar: everyone is refunded in full [local]
 
@@ -123,7 +123,7 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 **Steps:**
 
 1. As H2, open `qa-WE-05`'s editor → **Collaborators** ("Other experts delivering alongside you."). Invite H3 as **Co-Host** with a revenue share of 20%.
-2. As H3, open `/dashboard/consultant/[H3 cid]/collaborations`, accept.
+2. As H3, open `/dashboard/expert/[H3 cid]/collaborations`, accept.
 3. As H3, open Appointments.
 
 **Expect:**
@@ -155,13 +155,21 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 - Step 2's copy says "your calendar"; the clash is H3's. **FALSE-INFO** (P2): H2 will look at their own calendar and find nothing.
 - If the picker names the cause as H2's own calendar rather than a co-host's, record it as **COPY** (P3); an unlabelled co-host clash is a **MISSED-OPPORTUNITY**.
 
+## WE-51b — A co-host's published hours block a move
+
+**Setup:** H3 accepted (WE-50), free at time X, which H3 does not publish.
+
+**Steps:** as H2, open Move to a new date for `qa-WE-05` and look at X. Send the re-time to X by hand. Then move to a time that ends exactly when H3's window ends.
+
+**Expect:** X is tagged "Outside a co-host's hours" and cannot be picked; if X is outside H2's hours as well it appears only with **Show times outside my hours** on. By hand: 409 `COHOST_OUTSIDE_HOURS` naming H3 and X; the date is unchanged and nobody is told. The last move succeeds.
+
 ## WE-52 — A pending co-host doesn't constrain the calendar
 
 **Steps:** invite H4 as Co-Host on `qa-WE-06` but don't accept. Give H4 a booking at time Z (H4 publishes a free webinar at Z). As H2, move `qa-WE-06` to Z.
 
 **Expect:** 200; only ACCEPTED co-hosts count. Then accept as H4 and try to move another webinar of H2 (with H4 accepted) onto H4's Z: refused as WE-51.
 
-**Probe further:** when H4 accepts **after** H2 already scheduled over H4's booking, nothing stops the double booking. Run R-05 for H4 (co-host sessions don't carry H4's `consultantProfileId`, so R-05 won't catch it). Report what H4's calendar shows.
+**Probe further:** when H4 accepts **after** H2 already scheduled over H4's booking, nothing stops the double booking. Run R-05 for H4 (co-host sessions don't carry H4's `expertProfileId`, so R-05 won't catch it). Report what H4's calendar shows.
 
 ## WE-53 — The webinar happens and completes [sweep]
 

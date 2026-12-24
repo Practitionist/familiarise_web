@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import "../../fixtures/erasure-side-legs-free";
-jest.mock("../../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -13,21 +14,21 @@ import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 
 // The scrub's purge needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
 // Digital product erasure has its own suite; these scrubs own no products.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
   logger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -36,9 +37,11 @@ type PinnedLookup = (
   opts: { all?: boolean },
   cb: (err: Error | null, address: unknown, family?: number) => void,
 ) => void;
-const undiciAgents: Array<{ connect: { lookup: PinnedLookup } }> = [];
-const undiciFetch = jest.fn();
-jest.mock("undici", () => ({
+const undiciAgents: Array<{ connect: { lookup: PinnedLookup } }> = vi.hoisted(
+  () => [],
+);
+const undiciFetch = vi.hoisted(() => vi.fn());
+vi.mock("undici", () => ({
   Agent: class {
     constructor(opts: { connect: { lookup: PinnedLookup } }) {
       undiciAgents.push(opts);
@@ -102,30 +105,30 @@ function makeWorkerPrisma(rows: Array<ReturnType<typeof makeDeliveryRow>>) {
   return {
     prisma: {
       webhookOutbox: {
-        findMany: jest.fn().mockResolvedValue(rows),
-        updateMany: jest.fn().mockImplementation((args) => {
+        findMany: vi.fn().mockResolvedValue(rows),
+        updateMany: vi.fn().mockImplementation((args) => {
           if (args.data?.status !== "IN_FLIGHT") {
             deliveryUpdates.push(args);
           }
           return Promise.resolve({ count: 1 });
         }),
-        update: jest.fn().mockImplementation((args) => {
+        update: vi.fn().mockImplementation((args) => {
           deliveryUpdates.push(args);
           return Promise.resolve({ id: args.where.id });
         }),
       },
       webhookEndpoint: {
-        update: jest.fn().mockImplementation((args) => {
+        update: vi.fn().mockImplementation((args) => {
           endpointUpdates.push(args);
           return Promise.resolve({ id: args.where.id });
         }),
-        updateMany: jest.fn().mockImplementation((args) => {
+        updateMany: vi.fn().mockImplementation((args) => {
           endpointUpdateManys.push(args);
           return Promise.resolve({ count: 0 });
         }),
       },
       orgAuditLog: {
-        create: jest.fn().mockImplementation((args) => {
+        create: vi.fn().mockImplementation((args) => {
           auditLogs.push(args);
           return Promise.resolve({ id: `audit-${auditLogs.length}` });
         }),
@@ -196,7 +199,7 @@ describe("SSRF guard IPv6 CIDR closures & resolvePublicUrl", () => {
 
 describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () => {
   it("pins production fetch via undici dispatcher, cancels response stream, and sends idempotency headers", async () => {
-    const cancelMock = jest.fn().mockResolvedValue(undefined);
+    const cancelMock = vi.fn().mockResolvedValue(undefined);
     let capturedInit: RequestInit & { dispatcher?: unknown } = {};
     undiciAgents.length = 0;
     undiciFetch.mockImplementation(async (_input, init) => {
@@ -225,10 +228,10 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     // The agent dials only the validated address, in both lookup shapes.
     expect(undiciAgents).toHaveLength(1);
     const lookup = undiciAgents[0].connect.lookup;
-    const single = jest.fn();
+    const single = vi.fn();
     lookup("evil.example", {}, single);
     expect(single).toHaveBeenCalledWith(null, "93.184.216.34", 4);
-    const all = jest.fn();
+    const all = vi.fn();
     lookup("evil.example", { all: true }, all);
     expect(all).toHaveBeenCalledWith(null, [
       { address: "93.184.216.34", family: 4 },
@@ -255,7 +258,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       },
     );
 
-    const fetchFn = jest.fn(
+    const fetchFn = vi.fn(
       async () => new Response("", { status: 200 }),
     ) as unknown as typeof fetch;
 
@@ -288,7 +291,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
   it("records lastFailureAt without incrementing failureCount on transient 5xx, applies bounded jitter when clock is live, and does not write OrgAuditLog on RETRY", async () => {
     const row = makeDeliveryRow({ attempts: 0 });
     const stub = makeWorkerPrisma([row]);
-    const fetchFn = jest.fn(
+    const fetchFn = vi.fn(
       async () => new Response("", { status: 502 }),
     ) as unknown as typeof fetch;
 
@@ -318,7 +321,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
   });
 
   it("aggregates multiple dead-lettered rows into a single Sentry event and logs OrgAuditLog for terminal failures & auto-disable", async () => {
-    (Sentry.captureException as jest.Mock).mockClear();
+    (Sentry.captureException as Mock).mockClear();
 
     const rows = [
       makeDeliveryRow({ id: "dl-1", attempts: 4 }),
@@ -331,7 +334,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValue({ count: 0 });
 
-    const fetchFn = jest.fn(async (url: string, init?: RequestInit) => {
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
       const headers = (init?.headers ?? {}) as Record<string, string>;
       if (headers[DELIVERY_ID_HEADER] === "perm-400") {
         return new Response("bad", { status: 400 });
@@ -370,47 +373,59 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
   it("includes role and previousStatus on DPDP scrubUser member.removed webhook payload", async () => {
     const dispatched: Array<Record<string, unknown>> = [];
     const zeroCount = () => ({
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     });
-    const emptyFind = () => ({ findMany: jest.fn().mockResolvedValue([]) });
+    const emptyFind = () => ({ findMany: vi.fn().mockResolvedValue([]) });
 
     const txStub = {
       ...supportScrubModels(),
       user: {
-        findUnique: jest.fn().mockResolvedValue({ expertProfileId: null }),
-        update: jest.fn().mockResolvedValue({}),
+        findUnique: vi.fn().mockResolvedValue({ expertProfileId: null }),
+        update: vi.fn().mockResolvedValue({}),
       },
-      orgMembership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      // The scrub's locked read: the membership as its write finds it.
+      $queryRaw: vi.fn().mockResolvedValue([
+        {
+          id: "mem-erase-1",
+          organizationId: "org-1",
+          role: "EXPERT",
+          status: "ACTIVE",
+        },
+      ]),
+      orgMembership: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
       // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
       expertProfile: {
         ...zeroCount(),
-        findFirst: jest.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
       learnerProfile: zeroCount(),
-      trial: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
-      consultation: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
-      mentorship: { count: jest.fn().mockResolvedValue(0) },
-      appointment: { count: jest.fn().mockResolvedValue(0) },
+      trial: { ...zeroCount(), count: vi.fn().mockResolvedValue(0) },
+      consultation: { ...zeroCount(), count: vi.fn().mockResolvedValue(0) },
+      mentorship: { count: vi.fn().mockResolvedValue(0) },
+      appointment: { count: vi.fn().mockResolvedValue(0) },
       collaborator: emptyFind(),
-      erasureRequest: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },
-      session: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      account: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      passkey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      erasureRequest: { updateManyAndReturn: vi.fn().mockResolvedValue([]) },
+      session: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      account: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      passkey: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       appointmentWaitlist: {
-        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       windowBackupInterest: {
-        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       consentArtifact: zeroCount(),
-      orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
+      chatChannelDirtyMark: {
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
       webhookEndpoint: {
-        findMany: jest.fn().mockResolvedValue([{ id: "ep-1" }]),
+        findMany: vi.fn().mockResolvedValue([{ id: "ep-1" }]),
       },
       webhookOutbox: {
-        createMany: jest.fn().mockImplementation((args) => {
+        createMany: vi.fn().mockImplementation((args) => {
           dispatched.push(...args.data);
           return Promise.resolve({ count: args.data.length });
         }),
@@ -418,7 +433,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     };
     const dbStub = {
       user: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: "u-erase",
           erasedAt: null,
           pseudonymousId: null,
@@ -426,7 +441,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
         }),
       },
       orgMembership: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: "mem-erase-1",
             organizationId: "org-1",
@@ -439,7 +454,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       payoutAccount: emptyFind(),
       recording: emptyFind(),
       recordingConsent: zeroCount(),
-      $transaction: jest.fn((fn: (tx: unknown) => Promise<unknown>) =>
+      $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
         fn(txStub),
       ),
     };

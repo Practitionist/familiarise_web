@@ -4,31 +4,34 @@
  * default. A barrier in the stamp read holds the first switch until the second
  * has started, or for a second when the expert-row lock keeps it out.
  */
+import { expect, it, vi } from "vitest";
 import prisma from "../../lib/prisma";
 import { seedHost } from "./booking/harness";
 
-const mockSession = { user: { id: "" } };
-jest.mock("../../lib/auth-server", () => ({
+const mockSession = vi.hoisted(() => ({ user: { id: "" } }));
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => mockSession,
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
 
-let arrived = 0;
-let releaseBoth: () => void = () => undefined;
-const bothArrived = new Promise<void>((resolve) => {
-  releaseBoth = resolve;
-});
-jest.mock("../../lib/payments/payouts/payout-account-change", () => {
-  const actual = jest.requireActual<
+let arrived = vi.hoisted(() => 0);
+let releaseBoth: () => void = vi.hoisted(() => () => undefined);
+const bothArrived = vi.hoisted(
+  () =>
+    new Promise<void>((resolve) => {
+      releaseBoth = resolve;
+    }),
+);
+vi.mock("../../lib/payments/payouts/payout-account-change", async () => {
+  const actual = await vi.importActual<
     typeof import("../../lib/payments/payouts/payout-account-change")
   >("../../lib/payments/payouts/payout-account-change");
   return {
     ...actual,
-    emailPayoutAccountChanged: jest.fn(async () => undefined),
-    consultantDefaultSwitchStamp: async (
-      ...args: Parameters<typeof actual.consultantDefaultSwitchStamp>
+    expertDefaultSwitchStamp: async (
+      ...args: Parameters<typeof actual.expertDefaultSwitchStamp>
     ) => {
       arrived += 1;
       if (arrived === 2) releaseBoth();
@@ -36,17 +39,17 @@ jest.mock("../../lib/payments/payouts/payout-account-change", () => {
         bothArrived,
         new Promise((resolve) => setTimeout(resolve, 1_000)),
       ]);
-      return actual.consultantDefaultSwitchStamp(...args);
+      return actual.expertDefaultSwitchStamp(...args);
     },
   };
 });
 
 import { NextRequest } from "next/server";
-import { PATCH } from "../../app/api/consultant/payout-accounts/[id]/route";
+import { PATCH } from "../../app/api/expert/payout-accounts/[id]/route";
 
 const makeDefault = (id: string) =>
   PATCH(
-    new NextRequest(`http://localhost/api/consultant/payout-accounts/${id}`, {
+    new NextRequest(`http://localhost/api/expert/payout-accounts/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ isDefault: true }),
     }),

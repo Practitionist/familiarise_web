@@ -74,7 +74,7 @@ async function postAgainstDebt(
   },
 ): Promise<ExpertDebtPosting> {
   const payee = {
-    rail: "CONSULTANT" as const,
+    rail: "EXPERT" as const,
     expertProfileId: input.expertProfileId,
   };
   const owedBeforePaise = await outstandingClawbackPaise(tx, payee);
@@ -215,14 +215,6 @@ export function parseExpertDebtParams(params: unknown): string {
     );
   }
   return parsed.data.expertProfileId;
-}
-
-/** The ops log target of a debt door: the expert the route names. */
-export function opsExpertDebtTarget(params: Record<string, string>): {
-  kind: string;
-  id: string;
-} {
-  return { kind: "ExpertProfile", id: params.expertProfileId };
 }
 
 /**

@@ -32,16 +32,23 @@ import {
   type MembersListQuery,
   type MembersListResult,
 } from "@/schemas/organizations";
+import { formatDateLabel } from "@/lib/time/display";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import {
+  ApiResponseError,
   parseJsonResponse,
   validateOutboundPayload,
   errorMessageFromBody,
 } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
+import {
+  refusedSessions,
+  type HostedSession,
+} from "@/lib/enterprise/removal-obligations";
 import { isBlockedPersonaTransition } from "@/lib/enterprise/role-transitions";
 import { useSession } from "@/lib/auth-client";
 import { useListParams } from "@/hooks/useListParams";
-import { displayedScore } from "@/lib/reviews-display";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 import { PanelHeader } from "@/components/dashboard/PageScaffold";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
@@ -69,6 +76,7 @@ import {
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
 import { AddPeopleDialog } from "./AddPeopleDialog";
+import { HostedSessionsList } from "./HostedSessionsList";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 
@@ -121,13 +129,13 @@ const PAYOUT_LABEL = { SELF: "Paid to self", ORGANIZATION: "Paid to org" };
 /** What the retired Experts tab showed, under an expert member's name. */
 function ExpertLine({ member }: Readonly<{ member: MemberRow }>) {
   const profile = member.expertProfile;
-  // The published 1:1 score or nothing; null means not enough rated sessions.
-  const score = profile ? displayedScore(profile).score : null;
+  // The published score or nothing; null means too few distinct reviewers.
+  const score = profile?.publishedRating ?? null;
   const parts = [
     profile?.headline,
     score === null
       ? null
-      : `★ ${score.toFixed(1)} (${profile?.ratedClientsOneToOne ?? 0})`,
+      : `★ ${score.toFixed(1)} (${reviewerCountLabel(profile?.ratedReviewerCount ?? 0)})`,
     member.payoutRecipient && PAYOUT_LABEL[member.payoutRecipient],
   ].filter(Boolean);
   return (
@@ -218,7 +226,11 @@ async function updateMember(
       }
     }
     const raw = errorMessageFromBody(body, "Failed to update member");
-    throw new Error(humanizeOrgError(raw));
+    throw new ApiResponseError(humanizeOrgError(raw), {
+      status: res.status,
+      fromServerBody: true,
+      body,
+    });
   }
   return body;
 }
@@ -250,6 +262,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     permission: "members.read",
   });
   const queryClient = useQueryClient();
+  const { zone } = useViewerZone();
   const roleOptions = selectableRoles({
     role: viewerRole,
     persona: viewerPersona,
@@ -322,6 +335,8 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     "SELF" | "ORGANIZATION"
   >("SELF");
   const [editError, setEditError] = useState<string | null>(null);
+  // The bookings a refused suspension still names.
+  const [editSessions, setEditSessions] = useState<HostedSession[]>([]);
 
   const openEdit = (m: MemberRow) => {
     setEditMember(m);
@@ -330,6 +345,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     setEditStatus(m.status as MemberStatus);
     setEditPayoutRecipient(m.payoutRecipient ?? "SELF");
     setEditError(null);
+    setEditSessions([]);
   };
 
   const editMutation = useMutation({
@@ -350,7 +366,12 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
       setEditMember(null);
       setEditError(null);
     },
-    onError: (err: Error) => setEditError(err.message),
+    onError: (err: Error) => {
+      setEditError(err.message);
+      setEditSessions(
+        err instanceof ApiResponseError ? refusedSessions(err.body) : [],
+      );
+    },
   });
 
   const canManage = can("members.manage");
@@ -408,7 +429,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
       sortable: true,
       cell: (m) => (
         <span className="text-xs text-muted-foreground">
-          {new Date(m.createdAt).toLocaleDateString()}
+          {formatDateLabel(new Date(m.createdAt), { zone })}
         </span>
       ),
     },
@@ -569,7 +590,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
                   superior review path. UI mirrors so the dropdown isn't
                   a footgun: a MAINTAINER could otherwise self-demote to
                   LEARNER (lose admin) or to EXPERT (lazy-creates a
-                  ConsultantProfile, bypassing #729's strict identity
+                  ExpertProfile, bypassing #729's strict identity
                   gate that POST enforces). Status-only self-edits stay
                   allowed; only role changes are blocked. */}
               <Select
@@ -634,6 +655,15 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
                   <SelectItem value="SUSPENDED">Suspended</SelectItem>
                 </SelectContent>
               </Select>
+              {editMember?.persona === "EXPERT" &&
+                editMember.status === "ACTIVE" &&
+                editStatus === "SUSPENDED" && (
+                  <p className="text-xs text-muted-foreground">
+                    A suspended expert can&apos;t host sessions here, and their
+                    offerings come off sale until you make them active again.
+                    Cancel or finish their upcoming sessions first.
+                  </p>
+                )}
             </div>
             {/* Payout routing, only meaningful for an expert member. */}
             {editPersona === "EXPERT" && canSetPayout && (
@@ -683,6 +713,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
                 </p>
               )}
             {editError && <p className="text-sm text-red-600">{editError}</p>}
+            <HostedSessionsList orgId={orgId} sessions={editSessions} />
           </div>
           <ResponsiveModalFooter>
             <Button variant="outline" onClick={() => setEditMember(null)}>

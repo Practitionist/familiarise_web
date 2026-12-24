@@ -13,7 +13,7 @@ import type { FieldValues } from "react-hook-form";
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
-  SubscriptionPlanSchema,
+  MentorshipPlanSchema,
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import { DigitalProductCategory, PlanLevel } from "@prisma/client";
@@ -24,7 +24,7 @@ import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
 import { defaultPriceForSession } from "@/lib/payments/pricing/price-bounds";
 import type { PlanImageType } from "@/lib/storage/image-upload-policy";
 import { ConsultationService } from "@/components/planner/services/plans/consultation-service";
-import { SubscriptionService } from "@/components/planner/services/plans/subscription-service";
+import { MentorshipService } from "@/components/planner/services/plans/mentorship-service";
 import { WebinarService } from "@/components/planner/services/events/webinar-service";
 import { ClassService } from "@/components/planner/services/events/class-service";
 import type { OfferingType } from "./manifest";
@@ -47,49 +47,16 @@ const sharedDefaults = {
   faqs: [] as { question: string; answer: string; order?: number }[],
 };
 
-/**
- * The date control writes a Date; the class endpoint takes an ISO string.
- * Three outcomes matter for PATCH:
- *   - ISO string → set the date
- *   - null → clear an existing date (JSON keeps the key)
- *   - undefined → omit the field so the route leaves the column alone
- * Returning undefined for a cleared field used to drop the key from
- * JSON.stringify, so clearing the editor never reached the API.
- */
-const toIsoDate = (value: unknown): string | null | undefined => {
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  }
-  if (typeof value === "string" && value) return value;
-  if (value === null || value === "") return null;
-  return undefined;
+/** A class start as an ISO string, rounded up to the half-hour grid every session is stored on. */
+const toGridIsoDate = (value: unknown): string | undefined => {
+  const ms =
+    value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isNaN(ms)
+    ? undefined
+    : new Date(
+        Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
+      ).toISOString();
 };
-
-/** A class start rounded up to the half-hour grid every session is stored on. */
-const toGridIsoDate = (value: unknown): string | null | undefined => {
-  const iso = toIsoDate(value);
-  const ms = iso ? Date.parse(iso) : Number.NaN;
-  if (!iso || Number.isNaN(ms)) return iso;
-  return new Date(
-    Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
-  ).toISOString();
-};
-
-/** Whether a class start differs from the loaded one; a new offering counts as edited. */
-export const classStartEdited = (
-  values: Record<string, unknown>,
-  loaded: Record<string, unknown> | undefined,
-): boolean =>
-  loaded === undefined ||
-  toIsoDate(values.schedulingStartDate) !==
-    toIsoDate(loaded.schedulingStartDate);
-
-/** An untouched class start keeps its stored instant; only an edited one is rounded to the grid. */
-export const classStartForSave = (
-  value: unknown,
-  ctx: OfferingSaveContext | undefined,
-): string | null | undefined =>
-  ctx?.startEdited === false ? toIsoDate(value) : toGridIsoDate(value);
 
 /** Which group-event instance a save addresses, and its current status. */
 export interface OfferingSaveContext {
@@ -97,8 +64,8 @@ export interface OfferingSaveContext {
   instanceStatus?: string | null;
   /** False when the capacity equals what the editor loaded; the update then omits it. */
   capacityEdited?: boolean;
-  /** False when the class start equals what the editor loaded. */
-  startEdited?: boolean;
+  /** Set when an organisation, not the expert, will own the new offering. */
+  organizationId?: string;
 }
 
 export interface OfferingAdapter {
@@ -111,7 +78,7 @@ export interface OfferingAdapter {
   /** Save, returning the planner event. Handles create and update alike. */
   save: (
     values: Record<string, unknown>,
-    consultantId: string,
+    expertId: string,
     ctx?: OfferingSaveContext,
   ) => Promise<unknown>;
 }
@@ -174,7 +141,7 @@ const toFormValues = (
 
 /**
  * #1527 Q4 — the container speaks the webinar/class vocabulary (SCHEDULED or
- * DRAFT); 1:1 and subscription plans store PUBLISHED or DRAFT.
+ * DRAFT); 1:1 and mentorship plans store PUBLISHED or DRAFT.
  */
 /**
  * #1527 — webinar/class drafts live on the instance. A create takes the
@@ -218,13 +185,7 @@ const withoutIds = (value: unknown): unknown =>
 export function duplicateFormValues(
   plan: Record<string, unknown>,
 ): Record<string, unknown> {
-  const {
-    id: _id,
-    status: _status,
-    scheduledAt: _scheduledAt,
-    schedulingStartDate: _start,
-    ...rest
-  } = plan;
+  const { id: _id, status: _status, scheduledAt: _scheduledAt, ...rest } = plan;
   return {
     ...rest,
     title: `Copy of ${String(plan.title ?? "")}`.trim(),
@@ -257,16 +218,16 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ?.consultationPlan;
       return plan ? toFormValues(plan) : undefined;
     },
-    save: (values, consultantId) =>
+    save: (values, expertId) =>
       ConsultationService.saveConsultationPlan(
         { consultationPlan: withPlanStatus(values) } as never,
-        consultantId,
+        expertId,
       ),
   },
 
-  subscription: {
-    schema: SubscriptionPlanSchema,
-    imageType: "subscription-plans",
+  mentorship: {
+    schema: MentorshipPlanSchema,
+    imageType: "mentorship-plans",
     defaults: {
       ...sharedDefaults,
       // New plans are sold in weeks; months follow from them.
@@ -282,8 +243,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       trialPrice: 0,
     },
     planOf: (event) => {
-      const plan = (event as { subscriptionPlan?: Record<string, unknown> })
-        ?.subscriptionPlan;
+      const plan = (event as { mentorshipPlan?: Record<string, unknown> })
+        ?.mentorshipPlan;
       if (!plan) return undefined;
       // The trial price is edited in rupees like `price`; the service converts back.
       const trialPaise = plan.trialPricePaise;
@@ -306,10 +267,10 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           typeof trialPaise === "number" ? trialPaise / 100 : trialPaise,
       };
     },
-    save: (values, consultantId) =>
-      SubscriptionService.saveSubscriptionPlan(
-        { subscriptionPlan: withPlanStatus(values) } as never,
-        consultantId,
+    save: (values, expertId) =>
+      MentorshipService.saveMentorshipPlan(
+        { mentorshipPlan: withPlanStatus(values) } as never,
+        expertId,
       ),
   },
 
@@ -323,7 +284,6 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       ...sharedDefaults,
       durationInHours: 1,
       maxParticipants: 100,
-      certificateProvided: false,
       waitlistEnabled: true,
       waitlistMax: null,
       recordingEnabled: false,
@@ -334,7 +294,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ?.webinarPlan;
       return plan ? toFormValues(plan) : undefined;
     },
-    save: (values, consultantId, ctx) =>
+    save: (values, expertId, ctx) =>
       WebinarService.saveWebinar(
         {
           id: ctx?.instanceId,
@@ -342,7 +302,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           webinarPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         (values.scheduledAt as string | Date | null) ?? null,
-        consultantId,
+        expertId,
+        ctx?.organizationId,
       ),
   },
 
@@ -360,40 +321,30 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       sessionDurationInHours: 1,
       maxParticipants: 30,
       emailSupport: "GENERAL",
-      certificateProvided: false,
       waitlistEnabled: true,
       waitlistMax: null,
       recordingEnabled: false,
       classContents: [],
-      schedulingStartDate: null,
       lateJoinUntilSession: null,
       lateJoinersGetPastRecordings: false,
     },
-    // A class's start date is authored on the plan form but persisted on the
-    // Class row as `schedulingPeriodStartsAt`, so it is lifted into the form
-    // values here and mapped back to the API's `startDate` on save.
     planOf: (event) => {
-      const wrapper = event as {
-        classPlan?: Record<string, unknown>;
-        schedulingPeriodStartsAt?: string | Date | null;
-      };
+      const wrapper = event as { classPlan?: Record<string, unknown> };
       if (!wrapper?.classPlan) return undefined;
-      return {
-        ...toFormValues(wrapper.classPlan),
-        schedulingStartDate: wrapper.schedulingPeriodStartsAt
-          ? new Date(wrapper.schedulingPeriodStartsAt)
-          : null,
-      };
+      return toFormValues(wrapper.classPlan);
     },
-    save: (values, consultantId, ctx) =>
+    save: ({ schedulingStartDate, ...values }, expertId, ctx) =>
       ClassService.saveClass(
         {
           id: ctx?.instanceId,
           ...eventStatus(values, ctx),
           classPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
-        consultantId,
-        classStartForSave(values.schedulingStartDate, ctx),
+        expertId,
+        // The expert sets the times on Manage timings; an organisation has no
+        // such page, so its form names the first session.
+        ctx?.organizationId ? toGridIsoDate(schedulingStartDate) : undefined,
+        ctx?.organizationId,
       ),
   },
 };

@@ -1,11 +1,17 @@
 /**
- * Reads behind the TDS tab: one quarter's deductees and the closed quarters
- * with no filing recorded. Every figure comes from the stored TDS records;
- * nothing here writes.
+ * Reads behind the TDS tab: one quarter's deductees, the closed quarters with
+ * no filing recorded, and the records a quarter's return export holds. Every
+ * figure comes from the stored TDS records; nothing here writes.
  */
 
 import prisma from "@/lib/prisma";
-import { indianFyQuarterOf } from "@/lib/compliance/tds-return";
+import {
+  indianFyQuarterOf,
+  tdsReturnCoverageSchema,
+  tdsReturnCoverageStoragePath,
+  type TdsReturnCoverage,
+} from "@/lib/compliance/tds-return";
+import { readPrivateFinanceObject } from "@/lib/storage/private-finance-object";
 
 import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import type {
@@ -434,4 +440,17 @@ export async function readDueQuarters(
     })),
     now,
   );
+}
+
+/** The quarter's current return export: its CSV and the records in it; null when none was made. */
+export async function readTdsReturnCoverage(
+  financialYear: string,
+  quarter: number,
+): Promise<TdsReturnCoverage | null> {
+  const stored = await readPrivateFinanceObject(
+    tdsReturnCoverageStoragePath(financialYear, quarter),
+  );
+  return stored
+    ? tdsReturnCoverageSchema.parse(JSON.parse(stored.toString("utf8")))
+    : null;
 }

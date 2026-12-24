@@ -17,14 +17,14 @@ When a customer complains about a session, staff usually need the other side's a
 
 `evidenceRecipientsByAppointment()` in `lib/support/case-actions.ts` lists the eligible recipients for the case's booking:
 
-- consultant participants with status CONFIRMED or ATTENDED;
-- the plan's consultant (consultation, subscription, webinar or class plan);
+- expert participants with status CONFIRMED or ATTENDED;
+- the plan's expert (consultation, mentorship, webinar or class plan);
 - ACCEPTED collaborators with tier PRESENTER on webinar and class plans (crew never answers for a session);
 - ACTIVE OWNER, MAINTAINER, MANAGER and SUPPORT members of the host organization of a captured payment on the booking (`CAPTURED_PAYMENT_WHERE` in `lib/support/evidence-parties.ts`: SUCCEEDED and not deleted). A failed or abandoned payment makes no organization a party.
 
 Banned users are excluded. A case with no booking has no eligible recipients. The delivering-party part is `deliveringPartiesByAppointment()` in `lib/support/evidence-parties.ts`, which chat access also uses.
 
-Thread access is separate from evidence access. An ACCEPTED PRESENTER collaborator on the linked booking may read and reply to an ordinary case thread ([organization scopes and visibility](09-org-scopes-and-visibility.md)), but being an evidence recipient never grants the thread. Anonymous grievances and sensitive delivery or safety complaints never open to a presenter. A host-organization operator who is only asked for evidence still sees only their own prompt and answer, and the evidence page never returns the case messages.
+Thread access is separate from evidence access. A presenter collaborator answers only the evidence request addressed to them; no collaborator can read or reply to a case another person opened, or gets a case notice about it ([organization scopes and visibility](09-org-scopes-and-visibility.md)). The request does tell its recipient that a case exists: they get a bell when asked and when a decision is ready, and their evidence page shows the booking, whether the case is closed and its decisions, never the messages. Being an evidence recipient never grants the thread. A host-organization operator who is only asked for evidence still sees only their own prompt and answer, and the evidence page never returns the case messages.
 
 ### Lifecycle
 
@@ -116,7 +116,7 @@ sequenceDiagram
 - **Confirm.** `PUT` is idempotent for completed live evidence, including after case/request closure. Pending evidence still fails on closure. An unreadable head returns 503 and can be retried; a mismatch claims the pending row before removing bytes. A finaliser that loses ownership to cleanup returns 409.
 - **Listing.** Only completed, non-deleted files are listed; customers never see files on internal notes.
 - **Delete.** An uploader may withdraw only a pending upload. Submitted evidence stays with the case (409 once the file is completed, the case is decided or closed).
-- **Retention.** Confirmed files are deleted only by the [180-day purge](08-privacy-and-retention.md#the-180-day-evidence-purge), never on erasure; [erasure](08-privacy-and-retention.md#erasure) tombstones only the person's unconfirmed uploads. The daily storage reconciliation (`scripts/cleanup/reconcile-document-storage.ts`) protects only objects whose row is live (not tombstoned, and completed or pending for under 24 hours) and removes other objects older than 7 days.
+- **Retention.** Confirmed files are deleted only by the [evidence purge](08-privacy-and-retention.md#the-evidence-purge), 1 year after the case closes, never on erasure; [erasure](08-privacy-and-retention.md#erasure) tombstones only the person's unconfirmed uploads. The daily storage reconciliation (`scripts/cleanup/reconcile-document-storage.ts`) protects only objects whose row is live (not tombstoned, and completed or pending for under 24 hours) and removes other objects older than 7 days.
 
 ### Finalisation and cleanup ownership
 
@@ -142,16 +142,16 @@ already removed by storage.
 
 ## Invariants
 
-| Rule                                                                                 | Enforcer                                                                                        | Test                                                                                                                 |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Only eligible parties are asked, and they lose access when they stop being eligible. | App: `requestEvidenceTx()`, the evidence routes, `attachmentCaseAccess()`.                      | `__tests__/support/evidence-route-authz.test.ts`, `__tests__/support/org-filed-subject-and-evidence-parties.test.ts` |
-| Recipients never see the case transcript through the evidence page.                  | App: the evidence GET projection; thread access comes only from correspondence or presentation. | `__tests__/support/evidence-route-authz.test.ts`                                                                     |
-| An evidence request is answered once.                                                | App: compare-and-set on `respondedAt IS NULL AND cancelledAt IS NULL`.                          | `__tests__/support/evidence-route-authz.test.ts`                                                                     |
-| One request per `(caseId, clientActionId)`.                                          | The database: `@@unique([caseId, clientActionId])`.                                             | `__tests__/support/lifecycle-decisions.test.ts`                                                                      |
-| An attachment hangs off at most one message or request; size is not negative.        | The database: `support_case_attachment_shape`.                                                  | No dedicated test.                                                                                                   |
-| A file's first bytes match its type.                                                 | App: `headMatchesMimeType()` at confirm.                                                        | `__tests__/support/attachment-verification.test.ts`                                                                  |
-| Finalisation and cleanup cannot both own the same pending row.                       | App: conditional completion/tombstone and live-reference readback.                              | `__tests__/support/attachment-ownership.test.ts`                                                                     |
-| Files are served only through access-checked, 60-second signed links.                | App: `attachmentDownload()`.                                                                    | `__tests__/support/route-authz-matrix.test.ts`                                                                       |
+| Rule                                                                                 | Enforcer                                                                        | Test                                                                                                                 |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Only eligible parties are asked, and they lose access when they stop being eligible. | App: `requestEvidenceTx()`, the evidence routes, `attachmentCaseAccess()`.      | `__tests__/support/evidence-route-authz.test.ts`, `__tests__/support/org-filed-subject-and-evidence-parties.test.ts` |
+| Recipients never see the case transcript through the evidence page.                  | App: the evidence GET projection; thread access comes only from correspondence. | `__tests__/support/evidence-route-authz.test.ts`                                                                     |
+| An evidence request is answered once.                                                | App: compare-and-set on `respondedAt IS NULL AND cancelledAt IS NULL`.          | `__tests__/support/evidence-route-authz.test.ts`                                                                     |
+| One request per `(caseId, clientActionId)`.                                          | The database: `@@unique([caseId, clientActionId])`.                             | `__tests__/support/lifecycle-decisions.test.ts`                                                                      |
+| An attachment hangs off at most one message or request; size is not negative.        | The database: `support_case_attachment_shape`.                                  | No dedicated test.                                                                                                   |
+| A file's first bytes match its type.                                                 | App: `headMatchesMimeType()` at confirm.                                        | `__tests__/support/attachment-verification.test.ts`                                                                  |
+| Finalisation and cleanup cannot both own the same pending row.                       | App: conditional completion/tombstone and live-reference readback.              | `__tests__/support/attachment-ownership.test.ts`                                                                     |
+| Files are served only through access-checked, 60-second signed links.                | App: `attachmentDownload()`.                                                    | `__tests__/support/route-authz-matrix.test.ts`                                                                       |
 
 The 20-file cap has no dedicated test.
 

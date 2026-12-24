@@ -1,11 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * B2B gap 8 — a payer admin can see what their org paid for and nobody booked.
  *
- * The org Requests page gates on holding a consultant profile, because
+ * The org Requests page gates on holding an expert profile, because
  * allocation is a delivery act. That was right about the CONTROLS and wrong
  * about the page: an OWNER who does not deliver was redirected away, so an
  * org-funded booking with no times against it appeared on exactly one surface
@@ -18,16 +18,19 @@
  * than shown a page with nothing on it for them.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { canActForOrg } from "../../lib/booking/org-actor";
 
-const mockRequireOrgAccess = jest.fn();
-const mockRedirect = jest.fn((path: string) => {
-  // Next's redirect() throws; a mock that returns would let the caller keep
-  // running past a gate it was supposed to be stopped by.
-  throw new Error(`NEXT_REDIRECT:${path}`);
-});
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockRedirect = vi.hoisted(() =>
+  vi.fn((path: string) => {
+    // Next's redirect() throws; a mock that returns would let the caller keep
+    // running past a gate it was supposed to be stopped by.
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+);
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   __esModule: true,
   redirect: (path: string) => mockRedirect(path),
   notFound: () => {
@@ -37,17 +40,17 @@ jest.mock("next/navigation", () => ({
 
 // org-actor pulls in the Prisma client for its sibling lookup; this test only
 // needs the pure role predicate beside it.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { orgMembership: { findUnique: jest.fn() } },
+  default: { orgMembership: { findUnique: vi.fn() } },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
 
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/requests/RequestsClient",
   () => ({
     __esModule: true,
@@ -88,7 +91,7 @@ async function renderPage() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 const UNSCHEDULED = `/dashboard/organization/${ORG}/appointments?tab=unscheduled`;
@@ -96,7 +99,7 @@ const UNSCHEDULED = `/dashboard/organization/${ORG}/appointments?tab=unscheduled
 describe("who may open the org Requests page", () => {
   it("an EXPERT member still gets the allocation surface", async () => {
     mockRequireOrgAccess.mockResolvedValue(
-      grant({ role: "EXPERT", expertProfileId: "consultant-1" }),
+      grant({ role: "EXPERT", expertProfileId: "expert-1" }),
     );
 
     const mounted = mountedComponents(await renderPage());
@@ -121,7 +124,7 @@ describe("who may open the org Requests page", () => {
     },
   );
 
-  it("a LEARNER with no consultant profile is still sent home", async () => {
+  it("a LEARNER with no expert profile is still sent home", async () => {
     mockRequireOrgAccess.mockResolvedValue(
       grant({ role: "LEARNER", expertProfileId: null }),
     );

@@ -24,7 +24,7 @@ import { endCollaborationsForUser } from "@/lib/collaborators/ending";
 import { sendOwedCohostEmails } from "@/lib/collaborators/notifications";
 import type { PlanRef } from "@/lib/collaborators/team";
 import type { OwedCohostEmails } from "@/lib/email/senders/collaborators";
-import { recomputeConsultantRating } from "@/lib/reviews";
+import { recomputeExpertRating } from "@/lib/reviews";
 import {
   getStreamChatClient,
   isExpectedStreamError,
@@ -65,6 +65,7 @@ import {
   type BulkCancelSummary,
 } from "./cancel-user-engagements";
 import { formatReportReference } from "./report-reference";
+import { reviewSubject } from "./review-subject";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
 import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";
@@ -79,6 +80,8 @@ export interface ModerationReportRef {
   reportedById?: string;
   targetUserId: string;
   reviewId: string | null;
+  /** The reviewed expert's name on a REVIEW report, so the author's notice can say which review. */
+  reviewOf?: string | null;
   feedbackId?: string | null;
   streamMessageId?: string | null;
   streamChannelCid?: string | null;
@@ -103,9 +106,9 @@ export interface TransactionalEffectResult {
   /** The reviewed expert, notified in-transaction when their review is excluded. */
   expertUserId?: string;
   /** Whose public surfaces need purging once the transaction commits. */
-  reviewRemovedConsultantProfileId?: string;
+  reviewRemovedExpertProfileId?: string;
   /** The rejected expert's profile, purged from the public surfaces after commit. */
-  unverifiedConsultantProfileId?: string;
+  unverifiedExpertProfileId?: string;
   /** "failed" queues the ending for the enforcement retry sweep; set in the reject's own transaction. */
   unpaidSales?: StepStatus;
   unpaidSalesAttempts?: number;
@@ -238,6 +241,9 @@ function targetNoticeArgs(
   return {
     userId: input.report.targetUserId,
     kind: removed ? "CONTENT_REMOVED" : "MODERATION_WARNING",
+    ...(removed && input.report.type === "REVIEW"
+      ? { contentLabel: reviewSubject(input.report.reviewOf) }
+      : {}),
     reason: statementReasonFor(input),
     supportUrl: "/support",
   };
@@ -327,6 +333,7 @@ export async function applyTransactionalEffects(
       workflowId: NOVU_WORKFLOWS.CONTENT_REMOVED_NOTICE,
       recipients: [input.report.targetUserId],
       payload: {
+        ...(targetArgs?.contentLabel ? { what: targetArgs.contentLabel } : {}),
         reason: statementReason,
         supportUrl: "/support",
       },
@@ -448,7 +455,7 @@ async function banOrSuspendUser(
   result.stagedSessionEnds = revoked.ended;
 
   if (actionType === "USER_BANNED") {
-    const earningsHeld = await holdBannedConsultantEarnings(
+    const earningsHeld = await holdBannedExpertEarnings(
       tx,
       report.targetUserId,
     );
@@ -466,10 +473,10 @@ async function banOrSuspendUser(
   return result;
 }
 
-// Freezes the banned consultant's unpaid earnings under a MODERATION hold for
+// Freezes the banned expert's unpaid earnings under a MODERATION hold for
 // admin disposition; rows another owner already holds gain this hold too.
-// Undefined when the target has no consultant profile.
-async function holdBannedConsultantEarnings(
+// Undefined when the target has no expert profile.
+async function holdBannedExpertEarnings(
   tx: Tx,
   targetUserId: string,
 ): Promise<number | undefined> {
@@ -491,7 +498,7 @@ async function holdBannedConsultantEarnings(
   });
   const placed = await placeEarningsHolds(
     tx,
-    "consultant",
+    "expert",
     holdable.map((r) => r.id),
     { reason: EarningsHoldReason.MODERATION, sourceRef: targetUserId },
   );
@@ -539,7 +546,7 @@ async function unverifyProfiles(
   // the action row owes that ending from this commit on, so the sweep finds it.
   const owed = profileId
     ? {
-        unverifiedConsultantProfileId: profileId,
+        unverifiedExpertProfileId: profileId,
         unpaidSales: "failed" as const,
         unpaidSalesAttempts: 0,
       }
@@ -579,10 +586,10 @@ async function softDeleteReview(
   });
   if (removed.count === 0) return {};
   // #705 — one implementation of the rating rule, never an inlined `_avg`.
-  await recomputeConsultantRating(tx, review.expertProfileId);
+  await recomputeExpertRating(tx, review.expertProfileId);
   return {
     reviewRemoved: true,
-    reviewRemovedConsultantProfileId: review.expertProfileId,
+    reviewRemovedExpertProfileId: review.expertProfileId,
   };
 }
 
@@ -619,7 +626,7 @@ async function excludeReviewFromAggregate(
       { httpStatus: 409 },
     );
   }
-  await recomputeConsultantRating(tx, review.expertProfileId);
+  await recomputeExpertRating(tx, review.expertProfileId);
   const expertUserId = review.expertProfile.userId;
   const statementReason = moderationStatementOfReasons({
     actionType: "REVIEW_EXCLUDED_FROM_AGGREGATE",
@@ -646,7 +653,7 @@ async function excludeReviewFromAggregate(
   });
   return {
     reviewExcludedFromAggregate: true,
-    reviewRemovedConsultantProfileId: review.expertProfileId,
+    reviewRemovedExpertProfileId: review.expertProfileId,
     expertUserId,
     stagedBells: excludedBell ? [excludedBell] : [],
     stagedEmails: [
@@ -715,9 +722,9 @@ export async function applyBestEffortEffects(
     );
   }
 
-  if (transactional.unverifiedConsultantProfileId) {
+  if (transactional.unverifiedExpertProfileId) {
     await runUnpaidSalesEnding(
-      transactional.unverifiedConsultantProfileId,
+      transactional.unverifiedExpertProfileId,
       input.staffUserId,
       summary,
       errors,
@@ -732,7 +739,7 @@ export async function applyBestEffortEffects(
 
 // Stop new, honour booked: the rejected expert's unpaid sales end; paid ones stay.
 async function runUnpaidSalesEnding(
-  consultantProfileId: string,
+  expertProfileId: string,
   staffUserId: string,
   summary: SideEffectSummary,
   errors: string[],
@@ -742,7 +749,7 @@ async function runUnpaidSalesEnding(
     const { endUnverifiedExpertSales } =
       await import("@/lib/booking/unverified-expert-notices");
     const outcome = await endUnverifiedExpertSales({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       actorUserId: staffUserId,
     });
     summary.payLinksClosed = outcome.payLinksClosed;

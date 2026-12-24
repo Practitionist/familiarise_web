@@ -19,7 +19,7 @@
  * because an administrator who can lower the bar after seeing the shape of the
  * responses can lower it until the aggregate identifies somebody. A constant
  * cannot be tuned by the party it protects — the same argument
- * `MIN_RATED_CLIENTS_ONE_TO_ONE` makes for the public score.
+ * `MIN_DISTINCT_REVIEWERS` makes for the public score.
  */
 
 /** Respondents needed before any average is reported to an organisation. */
@@ -34,7 +34,7 @@ export type OrgQualityLevel = "occurrence" | "appointment";
 
 /**
  * The attendee-rating rows one organisation's quality signal may see, at one
- * level. #705 — LEARNER only, so a consultant's rating of their own session
+ * level. #705 — LEARNER only, so an expert's rating of their own session
  * never lands in the average and an unattributed row fails closed. #1300 — and
  * only rows that still count: a moderated-away comment's rating goes with it.
  */
@@ -55,7 +55,7 @@ export function orgQualitySignalWhere(
  * Whether a narrower TIME WINDOW may be published beside the wider one it sits
  * inside.
  *
- * `applyCohortSuppression` protects the per-consultant breakdown, and nothing
+ * `applyCohortSuppression` protects the per-expert breakdown, and nothing
  * protected the two windows — but they are the same attack. `last30` is a subset
  * of `overall`, so publishing both counts and both averages publishes the
  * complement: the respondents who answered EARLIER than 30 days ago, and their

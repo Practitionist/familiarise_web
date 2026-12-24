@@ -1,14 +1,15 @@
 /**
  * Whether every refund on a payment says what it paid for: its key names the
- * obligation, or its record (`settledOwed` and `paysTopUps`) accounts for all of it.
+ * obligation, or its record (`settledOwed`, `paysTopUps`, `paysSession`) accounts for all of it.
  */
 import {
   ADMIN_EVENT_REFUND_KEY_PREFIX,
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
-import { handRefundPaidSchema } from "./top-up-record";
+import { handRecordedPaise } from "./top-up-record";
 import { owedKeyBase, restoredOwedKeyOwner } from "./owed-refund-failure";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
@@ -17,11 +18,23 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
+/** Ops items for one session of a cancelled class the expert missed, whose share a person decides, keyed `<prefix><occurrence>:pay:<payment>`. */
+export const MISSED_SESSION_UNDECIDED_PREFIX = "missed-session-undecided:";
+
+/** Ops items for a credit payment whose undelivered share a person returns in part, keyed `<prefix><payment>`. */
+export const PARTIAL_CREDIT_PREFIX = "partial-credit:";
+
+/** The ops answer that a queued partial credit return owes nothing, keyed `<prefix><payment>`. */
+export const PARTIAL_CREDIT_CLOSED_PREFIX = "partial-credit-closed:";
+
+/** A person's "nothing owed" on a seat's or a class end's row, keyed `<prefix><row event id>`: a later park writes a new row, which is open again. */
+export const UNRECORDED_SHARE_CLOSED_PREFIX = "unrecorded-share-closed:";
+
 /**
  * Keys of every door that stamps or sends a released class or webinar seat's
  * refund: the learner's leave and the organiser's removal, the class exit, a
  * ban, a lapsed conduct removal, a whole-event cancel, the admin event refund,
- * class end and a lost dispute.
+ * class end, a lost dispute, and a person's refund from the row that parked it.
  */
 export const SEAT_RELEASE_KEY_PREFIXES = [
   "seat-leave:",
@@ -32,6 +45,7 @@ export const SEAT_RELEASE_KEY_PREFIXES = [
   ADMIN_EVENT_REFUND_KEY_PREFIX,
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
 ] as const;
 
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
@@ -42,6 +56,10 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   // A door that released the seat or cancelled the booking.
   ...SEAT_RELEASE_KEY_PREFIXES,
   "cancel:",
+  // The plan's end, and a request declined after it was paid.
+  "plan-end:",
+  "rejection:",
+  "goodwill-owed:",
   // A support remedy: separate money by rule.
   "case-recommendation:",
   // The capture, expiry and no-show doors, each priced by its own rule.
@@ -49,12 +67,12 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "late-capture:",
   "orphan-auto:",
   "pending-consultation:",
-  "pending-subscription:",
+  "pending-mentorship:",
   "approved-unallocated:",
   "parked-consultation:",
   "trial-cancel:",
   "expert-absent:",
-  "consultant-no-show:",
+  "expert-no-show:",
   // An operator's return of session credits.
   "ops:credits:",
 ] as const;
@@ -96,10 +114,5 @@ export type PaymentRefund = {
 /** Whether a refund's whole amount is accounted for: by its key, or by what its record says it settled and paid. */
 export function purposeRecorded(refund: PaymentRefund): boolean {
   if (namesKnownObligation(refund.dedupeKey)) return true;
-  const meta = handRefundPaidSchema.safeParse(refund.metadata);
-  const recorded = meta.success
-    ? (meta.data.settledOwed?.settledPaise ?? 0) +
-      (meta.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
-    : 0;
-  return recorded >= Number(refund.amountPaise);
+  return handRecordedPaise(refund.metadata) >= Number(refund.amountPaise);
 }

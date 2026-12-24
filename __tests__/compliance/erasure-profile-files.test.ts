@@ -1,26 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Erasure deletes every file a user's profile names: the columns and rows go
 // on the scrub transaction, the objects after commit through removeObjects,
 // and a retry deletes by the owner's folders once the columns are gone.
+import { beforeEach, describe, expect, it, vi } from "vitest";
 const SUPABASE_URL = "https://test.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE_URL;
 
-const events: string[] = [];
+const events: string[] = vi.hoisted(() => []);
 let inTx = false;
 
 // The in-memory store standing in for Supabase Storage: bucket → object paths.
-const store = new Map<string, Set<string>>();
+const store = vi.hoisted(() => new Map<string, Set<string>>());
 /** A bucket's listing error, as Supabase answers it. */
-const listErrors = new Map<string, string>();
-const storage = {
+const listErrors = vi.hoisted(() => new Map<string, string>());
+const storage = vi.hoisted(() => ({
   failRemove: false,
   /** Runs before each page is read, as another writer could between two requests. */
   beforePage: null as
     null | ((bucket: string, folder: string, offset: number) => void),
-  list: jest.fn(
+  list: vi.fn(
     async (
       bucket: string,
       folder: string,
@@ -47,23 +48,25 @@ const storage = {
       };
     },
   ),
-  remove: jest.fn(async (bucket: string, paths: string[]) => {
+  remove: vi.fn(async (bucket: string, paths: string[]) => {
     events.push(`storage:remove:${bucket}`);
     if (storage.failRemove) return false;
     for (const p of paths) store.get(bucket)?.delete(p);
     return true;
   }),
-};
-jest.mock("@supabase/supabase-js", () => ({
-  createClient: jest.fn(() => ({
-    storage: {
-      from: () => {
-        throw new Error("Supabase reached in a test");
-      },
-    },
-  })),
 }));
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: vi.fn(function () {
+    return {
+      storage: {
+        from: () => {
+          throw new Error("Supabase reached in a test");
+        },
+      },
+    };
+  }),
+}));
+vi.mock("../../lib/supabase-storage-core", () => ({
   __esModule: true,
   supabaseAdmin: null,
   adminStorage: () => ({
@@ -74,67 +77,71 @@ jest.mock("../../lib/supabase-storage-core", () => ({
   }),
   removeObjects: (bucket: string, paths: string[]) =>
     storage.remove(bucket, paths),
-  deleteAsset: jest.fn(async () => {
+  deleteAsset: vi.fn(async () => {
     throw new Error("deleteAsset reached in a test");
   }),
-  ensureBucketExists: jest.fn(async () => true),
+  ensureBucketExists: vi.fn(async () => true),
 }));
 // Every R2 call rejects: nothing in these scenarios may reach R2.
-jest.mock("../../lib/storage/r2-client", () => {
-  const actual = jest.requireActual("../../lib/storage/r2-client");
+vi.mock("../../lib/storage/r2-client", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/storage/r2-client")
+  >("../../lib/storage/r2-client");
   return Object.fromEntries(
     Object.entries(actual).map(([name, value]) => [
       name,
       typeof value === "function" && !name.endsWith("Error")
-        ? jest.fn(async () => {
+        ? vi.fn(async () => {
             throw new Error(`R2 ${name} reached in a test`);
           })
         : value,
     ]),
   );
 });
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 // These legs have their own suite, on Postgres.
-jest.mock("../../lib/compliance/erasure/own-words", () => ({
-  clearBookingWords: jest.fn(async () => []),
-  scrubUnbookedWordsTx: jest.fn(),
-  scrubUnbookedPlansTx: jest.fn(),
+vi.mock("../../lib/compliance/erasure/own-words", () => ({
+  clearBookingWords: vi.fn(async () => []),
+  scrubUnbookedWordsTx: vi.fn(),
+  scrubUnbookedPlansTx: vi.fn(),
 }));
-jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
-  scrubTaxIdentityTx: jest.fn(),
-  retireReferralCodeTx: jest.fn(),
+vi.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
+  scrubTaxIdentityTx: vi.fn(),
+  retireReferralCodeTx: vi.fn(),
 }));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
+vi.mock("../../lib/compliance/erasure/mail-footprint", () => ({
+  scrubMailFootprintTx: vi.fn(),
 }));
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
-jest.mock("../../lib/documents/document-erasure", () => ({
-  eraseUserSessionDocuments: jest.fn(async () => []),
+vi.mock("../../lib/documents/document-erasure", () => ({
+  eraseUserSessionDocuments: vi.fn(async () => []),
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  deleteRazorpayCustomerTokens: jest.fn(async () => 0),
-  eraseRazorpayCustomerPii: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  deleteRazorpayCustomerTokens: vi.fn(async () => 0),
+  eraseRazorpayCustomerPii: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: () => ({}),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
-  deleteSubscriber: jest.fn(async () => true),
+vi.mock("../../lib/novu/subscriber", () => ({
+  deleteSubscriber: vi.fn(async () => true),
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({}),
   validateNovuConfig: () => {},
@@ -268,7 +275,7 @@ const fileModels: Impl = {
   },
 };
 
-const tx = client("tx", fileModels);
+const tx = client("tx", fileModels, { $queryRaw: async () => [] });
 const db = client(
   "db",
   {
@@ -286,7 +293,7 @@ const db = client(
     },
   },
   {
-    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => {
+    $transaction: vi.fn(async (fn: (t: unknown) => unknown) => {
       events.push("tx:begin");
       inTx = true;
       try {
@@ -305,7 +312,7 @@ const removed = (bucket: string) =>
     .flatMap(([, paths]) => paths);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   events.length = 0;
   calls.length = 0;
   reset();
@@ -575,10 +582,10 @@ describe("the erasure retry", () => {
 
   it("empties a booking's staged folder that a shift in the bucket listing would hide", async () => {
     const root = "documents/appointments";
-    const staged = `${root}/zz-own/consultee-x/s1.pdf`;
+    const staged = `${root}/zz-own/learner-x/s1.pdf`;
     const others = Array.from(
       { length: 1000 },
-      (_, i) => `${root}/b${String(i).padStart(4, "0")}/consultee-y/s.pdf`,
+      (_, i) => `${root}/b${String(i).padStart(4, "0")}/learner-y/s.pdf`,
     );
     store.set("upload-staging", new Set([...others, staged]));
     rows.erasedAt = new Date();

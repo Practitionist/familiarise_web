@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -25,15 +25,18 @@
  *    the real `postLedgerTxn` THROWS on (each posting must be positive paise)
  */
 
-const mockRefundPayment = jest.fn();
-const mockApplyReversal = jest.fn();
-const mockReverseCredits = jest.fn();
-const mockReverseUtilization = jest.fn();
-const mockPostLedgerTxn = jest.fn();
-const mockAssertEarningTransition = jest.fn();
-const mockRecordTdsReversal = jest.fn();
-const mockPaymentFindUnique = jest.fn();
-const mockFindDeduped = jest.fn(async (..._a: unknown[]) => null as unknown);
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockRefundPayment = vi.hoisted(() => vi.fn());
+const mockApplyReversal = vi.hoisted(() => vi.fn());
+const mockReverseCredits = vi.hoisted(() => vi.fn());
+const mockReverseUtilization = vi.hoisted(() => vi.fn());
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
+const mockAssertEarningTransition = vi.hoisted(() => vi.fn());
+const mockRecordTdsReversal = vi.hoisted(() => vi.fn());
+const mockPaymentFindUnique = vi.hoisted(() => vi.fn());
+const mockFindDeduped = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null as unknown),
+);
 
 type Earn = {
   id: string;
@@ -44,26 +47,35 @@ type Earn = {
   payoutId: string | null;
 };
 
-const tx: Record<string, Record<string, jest.Mock>> = {
-  ...creditRailTxBase(),
-  payment: { findUniqueOrThrow: jest.fn() },
-  expertEarnings: {
-    update: jest.fn(),
-    updateMany: jest.fn(),
-    findUnique: jest.fn(),
-  },
-  organizationEarnings: {
-    update: jest.fn(),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-  },
-  organizationPayout: { update: jest.fn() },
-  orgAuditLog: { create: jest.fn() },
-};
+const tx: Record<string, Record<string, Mock>> = await vi.hoisted(async () => {
+  const { creditRailTxBase } = await import("../fixtures/credit-rail-tx");
+  return {
+    ...creditRailTxBase(),
+    payment: { findUniqueOrThrow: vi.fn() },
+    expertEarnings: {
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      findUnique: vi.fn(),
+    },
+    organizationEarnings: {
+      update: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    organizationPayout: { update: vi.fn() },
+    orgAuditLog: { create: vi.fn() },
+  };
+});
 
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
+vi.mock(
+  "../../lib/payments/ledger/refund-reversal-basis",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/no-refund-reversal-basis")
+    >("../fixtures/no-refund-reversal-basis"),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -76,11 +88,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   refundPayment: (...a: unknown[]) => mockRefundPayment(...a),
   findDedupedRefund: (...a: unknown[]) => mockFindDeduped(...a),
   isDedupeKeyConflict: () => false,
@@ -95,64 +107,60 @@ jest.mock("../../lib/payments/operations/refund", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
+vi.mock("../../lib/payments/operations/reversal-engine", () => ({
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
   // No org earnings in these fixtures, so the clawback never runs — stubbed
   // rather than requireActual'd to keep the module graph out of the suite.
-  postPayoutClawback: jest.fn(),
+  postPayoutClawback: vi.fn(),
 }));
 
-jest.mock("../../lib/referrals/service", () => ({
+vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: (...a: unknown[]) => mockReverseCredits(...a),
-  restoreCreditsForPaymentUpTo: jest.fn(
+  restoreCreditsForPaymentUpTo: vi.fn(
     async (_p: string, _t: unknown, n: number) => n,
   ),
 }));
 
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn().mockResolvedValue(null),
-  attemptTrigger: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn().mockResolvedValue(null),
+  attemptTrigger: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 1 },
   MONEY_EMAIL_TYPES: { REFUND_PROCESSED: "REFUND_PROCESSED" },
-  stageRefundProcessedEmail: jest.fn().mockResolvedValue([]),
+  stageRefundProcessedEmail: vi.fn().mockResolvedValue([]),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
 }));
 
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   reverseBookingUtilization: (...a: unknown[]) => mockReverseUtilization(...a),
 }));
 
-jest.mock("../../lib/payments/payouts/earning-status", () => ({
+vi.mock("../../lib/payments/payouts/earning-status", () => ({
   assertEarningStatusTransitionLegal: (...a: unknown[]) =>
     mockAssertEarningTransition(...a),
 }));
 
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+vi.mock("../../lib/payments/tax/tds-service", () => ({
   recordTdsReversal: (...a: unknown[]) => mockRecordTdsReversal(...a),
 }));
 
 // Captured, not executed: the balance assertion re-derives what the real
 // poster would enforce, so a drift ships as a red test rather than a red
 // production reconcile report.
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerCreditNote: jest.fn().mockResolvedValue({
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerCreditNote: vi.fn().mockResolvedValue({
     consumerCreditNoteId: null,
   }),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
 
 import { refundBookingPayment } from "../../lib/payments/operations/booking-refund";
-import {
-  CREDIT_FUNDED,
-  creditRailTxBase,
-  creditStillConsumed,
-} from "../fixtures/credit-rail-tx";
+import { CREDIT_FUNDED, creditStillConsumed } from "../fixtures/credit-rail-tx";
 
 const PAYMENT_ID = "pay-free-1";
 
@@ -168,7 +176,7 @@ function settlement(earnings: Earn[]) {
   };
 }
 
-/** ₹800 consultant share, ₹300 already clawed back by an earlier reversal. */
+/** ₹800 expert share, ₹300 already clawed back by an earlier reversal. */
 function partlyReversedEarning(): Earn {
   return {
     id: "ce-1",
@@ -181,12 +189,12 @@ function partlyReversedEarning(): Earn {
 }
 
 /**
- * A `consultantEarnings` delegate whose `updateMany` really evaluates the
+ * An `expertEarnings` delegate whose `updateMany` really evaluates the
  * WHERE — a mock that ignored the predicates would pass regardless of the code
  * under test. `refuseAlways` models a row a concurrent writer keeps outrunning.
  */
 function earningsDelegate(rows: Earn[], refuseAlways = false) {
-  const updateMany = jest.fn(
+  const updateMany = vi.fn(
     async ({
       where,
       data,
@@ -213,7 +221,7 @@ function earningsDelegate(rows: Earn[], refuseAlways = false) {
       return { count: 1 };
     },
   );
-  const findUnique = jest.fn(async ({ where }: { where: { id: string } }) => {
+  const findUnique = vi.fn(async ({ where }: { where: { id: string } }) => {
     const r = rows.find((e) => e.id === where.id);
     return r
       ? { status: r.status, refundedSharePaise: r.refundedSharePaise }
@@ -259,7 +267,7 @@ function expectNoZeroAmountPosting() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.refund.findFirst.mockResolvedValue(null);
   tx.refund.create.mockResolvedValue({ id: "refund-row-1" });
   mockReverseCredits.mockResolvedValue(118_000);
@@ -307,7 +315,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     );
 
     // The payable is debited by the applied figure too — this is the posting
-    // reconcile-ledgers reads against ConsultantEarnings.
+    // reconcile-ledgers reads against ExpertEarnings.
     expect(postingFor("EXPERT_PAYABLE")).toMatchObject({
       direction: "DEBIT",
       amountPaise: 50_000,
@@ -326,7 +334,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     tx.expertEarnings.updateMany = delegate.updateMany;
     tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await refundBookingPayment({
       paymentId: PAYMENT_ID,

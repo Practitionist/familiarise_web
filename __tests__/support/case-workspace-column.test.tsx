@@ -3,10 +3,11 @@
  * Context. Application errors and the engineering escalation are for admins
  * only, on screen and in what the server reads.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const mockCan = jest.fn();
-jest.mock(
+const mockCan = vi.hoisted(() => vi.fn());
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -16,30 +17,27 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../components/support/resolution/StaffCaseResolution", () => ({
+vi.mock("../../components/support/resolution/StaffCaseResolution", () => ({
   StaffCaseResolution: ({ refundHref }: { refundHref?: string }) => (
     <div data-testid="resolution" data-refund-href={refundHref ?? ""} />
   ),
 }));
-jest.mock(
-  "../../components/dashboard/backoffice/support/CaseChatPanel",
-  () => ({
-    CaseChatPanel: () => null,
-  }),
-);
+vi.mock("../../components/dashboard/backoffice/support/CaseChatPanel", () => ({
+  CaseChatPanel: () => null,
+}));
 
-const mockCase: Record<string, unknown> = {};
-const mockFindUserIssues = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockCase: Record<string, unknown> = vi.hoisted(() => ({}));
+const mockFindUserIssues = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findFirst: jest.fn(async () => mockCase),
-      findMany: jest.fn(async () => []),
+      findFirst: vi.fn(async () => mockCase),
+      findMany: vi.fn(async () => []),
     },
   },
 }));
-jest.mock("../../lib/observability/sentry-issues", () => ({
+vi.mock("../../lib/observability/sentry-issues", () => ({
   findUserIssues: (...args: unknown[]) => mockFindUserIssues(...args),
 }));
 
@@ -109,14 +107,14 @@ function renderColumn(
   patch?: Partial<CaseWorkspace>,
 ) {
   mockCan.mockImplementation((surface: string) => role.has(surface));
-  const onResolve = jest.fn();
+  const onResolve = vi.fn();
   render(
     <CaseDetails data={data(patch)} resolving={false} onResolve={onResolve} />,
   );
   return onResolve;
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("for staff", () => {
   it("renders no application errors and no engineering escalation", () => {

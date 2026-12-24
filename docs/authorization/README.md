@@ -35,7 +35,7 @@ error as is.
 | `requireBackofficeSurface(surface)` | Roles granted `surface` in `BACKOFFICE_PERMISSIONS`        | 403 `FORBIDDEN`                  |
 | `isPrivileged(role)`                | Boolean: `ADMIN` or `STAFF`, for a branch inside a handler | caller decides                   |
 | `requireOrgAccess(orgId, opts)`     | Active member holding `opts.permission`                    | 403, 404, 409 (see §3)           |
-| `authorizeEventAccess(...)`         | Event consultant, consultee, collaborator, operator        | returns a 403 response or `null` |
+| `authorizeEventAccess(...)`         | Event expert, learner, collaborator, operator              | returns a 403 response or `null` |
 | `checkOwnership(...)`               | Boolean profile-id match                                   | caller decides                   |
 
 `requireBackofficeSurface` and `requireOrgAccess` call `requireApiAuth()` first,
@@ -94,7 +94,7 @@ fails a `readOnly` gate outside a GET handler. Every org-route
 `consentArtifact` read names a `dataFiduciary` (this org's `org:<id>` or the
 platform's); another org's fiduciary rows would reveal a member's other
 memberships (`__tests__/enterprise/consent-fiduciary-scope.test.ts`). There is no rank comparator and no owner-only wrapper; an
-owner-only route names an OWNER-only key. A jest pin
+owner-only route names an OWNER-only key. A unit pin
 (`__tests__/enterprise/org-route-matrix-pin.test.ts`) fails any org route with
 no matrix key or a rank check.
 
@@ -108,7 +108,8 @@ Two guards sit on top of the role checks for money and IAM writes.
   retries. It guards the payout, payout-account, refund and self-delete
   routes. Back-office doors opt in with `withOpsAction(..., { stepUp: true })`:
   team IAM (add staff, setup link, 2FA reset, member changes), refunds and
-  credits, payout override, and SSO approval and enforcement. BetterAuth's own
+  credits, payout override, SSO approval and enforcement, and a ban or
+  suspension from a report or User 360. BetterAuth's own
   credential and factor endpoints (`/change-password`, `/two-factor/disable`,
   passkey registration and others) are gated by `assertSensitiveAuthAction`.
 - **Identity.** `requireApiAuth({ expectUser: true })` and

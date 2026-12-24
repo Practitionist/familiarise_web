@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * function, read from the member's own audit rows of the last 24 hours.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 interface MockOpsRow {
   actorUserId: string | null;
   action: string;
@@ -15,20 +16,20 @@ interface MockOpsRow {
   createdAt: Date;
 }
 
-const mockUsers = [
+const mockUsers = vi.hoisted(() => [
   { id: "staff-1", name: "Asha", role: "STAFF" },
   { id: "staff-2", name: "Bela", role: "STAFF" },
   { id: "admin-1", name: "Chitra", role: "ADMIN" },
-];
-const mockOpsRows: MockOpsRow[] = [];
+]);
+const mockOpsRows: MockOpsRow[] = vi.hoisted(() => []);
 const mockRecommendations: {
   id?: string;
   paymentId: string;
   amountPaise: number;
   isApproved: boolean | null;
-}[] = [];
-const mockUserFindMany = jest.fn();
-const mockRecFindMany = jest.fn();
+}[] = vi.hoisted(() => []);
+const mockUserFindMany = vi.hoisted(() => vi.fn());
+const mockRecFindMany = vi.hoisted(() => vi.fn());
 
 type OpsWhere = {
   actorUserId?: string | { in: string[] };
@@ -50,11 +51,11 @@ function matchesOps(row: MockOpsRow, where: OpsWhere) {
   return true;
 }
 
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(),
-  releaseLock: jest.fn(),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(),
+  releaseLock: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -114,7 +115,6 @@ import {
   rollingRefundPaise,
   staffRefundRoomPaise,
 } from "../../lib/support/money-policy";
-import { STAFF_REFUND_ROLLING_PAISE } from "../../lib/support/staff-refund-limits";
 
 // 07:30 IST on 22 Oct; the IST day began at 2026-10-21T18:30Z.
 const NOW = new Date("2026-10-22T02:00:00.000Z");
@@ -253,7 +253,7 @@ describe("staffRefundRoomPaise", () => {
   const room = () => staffRefundRoomPaise(prisma, "staff-1", NOW);
 
   it("is the whole limit for a member who has refunded nothing", async () => {
-    expect(await room()).toBe(STAFF_REFUND_ROLLING_PAISE);
+    expect(await room()).toBe(3_000_000);
   });
 
   it("is the limit less what the member's own rows moved in the last 24 hours", async () => {
@@ -267,7 +267,7 @@ describe("staffRefundRoomPaise", () => {
       refund("staff-2", "pay-4", 200_000, ago(1)),
     );
     expect(await rollingRefundPaise(prisma, "staff-1", NOW)).toBe(150_000);
-    expect(await room()).toBe(STAFF_REFUND_ROLLING_PAISE - 150_000);
+    expect(await room()).toBe(2_850_000);
   });
 
   it("counts platform cancels toward the limit, like a case refund", async () => {
@@ -279,7 +279,7 @@ describe("staffRefundRoomPaise", () => {
         charges: [{ paymentId: "pay-9", newPaise: 300_000 }],
       }),
     );
-    expect(await room()).toBe(STAFF_REFUND_ROLLING_PAISE - 700_000);
+    expect(await room()).toBe(2_300_000);
   });
 
   it("reads a failed attempt and a negative movedPaise as zero", async () => {
@@ -294,13 +294,11 @@ describe("staffRefundRoomPaise", () => {
       ),
     );
     expect(await rollingRefundPaise(prisma, "staff-1", NOW)).toBe(0);
-    expect(await room()).toBe(STAFF_REFUND_ROLLING_PAISE);
+    expect(await room()).toBe(3_000_000);
   });
 
   it("never goes below zero", async () => {
-    mockOpsRows.push(
-      refund("staff-1", "pay-1", STAFF_REFUND_ROLLING_PAISE + 10_000, ago(1)),
-    );
+    mockOpsRows.push(refund("staff-1", "pay-1", 3_010_000, ago(1)));
     expect(await room()).toBe(0);
   });
 });
@@ -323,20 +321,28 @@ describe("assertBoundedRefund refuses exactly above the room", () => {
   const attempt = (totalPaise: number) =>
     assertBoundedRefund(prisma, staff, chargesOf(totalPaise), NOW);
 
-  it("passes a refund equal to the room and refuses one paisa more", async () => {
-    mockOpsRows.push(refund("staff-1", "pay-a", 4_680_000, ago(2)));
-    const room = await staffRefundRoomPaise(prisma, "staff-1", NOW);
-    expect(room).toBe(320_000);
-    await expect(attempt(room)).resolves.toBeUndefined();
-    await expect(attempt(room + 1)).rejects.toMatchObject({
+  it.each([
+    ["below", 2_999_999],
+    ["at", 3_000_000],
+  ])(
+    "passes a refund that brings 24 hours %s ₹30,000",
+    async (_label, totalPaise) => {
+      mockOpsRows.push(refund("staff-1", "pay-a", 2_000_000, ago(2)));
+      await expect(attempt(totalPaise - 2_000_000)).resolves.toBeUndefined();
+    },
+  );
+
+  it("refuses a refund that brings 24 hours one paisa above ₹30,000, and names the limit", async () => {
+    mockOpsRows.push(refund("staff-1", "pay-a", 2_000_000, ago(2)));
+    expect(await staffRefundRoomPaise(prisma, "staff-1", NOW)).toBe(1_000_000);
+    await expect(attempt(1_000_001)).rejects.toMatchObject({
       code: "STAFF_DAILY_LIMIT",
+      message: expect.stringContaining("₹30,000"),
     });
   });
 
   it("refuses any refund once the room is zero", async () => {
-    mockOpsRows.push(
-      refund("staff-1", "pay-a", STAFF_REFUND_ROLLING_PAISE + 10_000, ago(1)),
-    );
+    mockOpsRows.push(refund("staff-1", "pay-a", 3_010_000, ago(1)));
     expect(await staffRefundRoomPaise(prisma, "staff-1", NOW)).toBe(0);
     await expect(attempt(1)).rejects.toMatchObject({
       code: "STAFF_DAILY_LIMIT",
@@ -344,9 +350,7 @@ describe("assertBoundedRefund refuses exactly above the room", () => {
   });
 
   it("does not bound an admin", async () => {
-    mockOpsRows.push(
-      refund("admin-1", "pay-a", STAFF_REFUND_ROLLING_PAISE, ago(1)),
-    );
+    mockOpsRows.push(refund("admin-1", "pay-a", 3_000_000, ago(1)));
     await expect(
       assertBoundedRefund(
         prisma,

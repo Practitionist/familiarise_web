@@ -3,22 +3,23 @@
  * false) the plan checkout opens Razorpay with the EMI block hidden.
  */
 
+import { expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../app/checkout/plans/utils", () => ({
-  loadScript: jest.fn(async () => true),
-  busyRetryToast: jest.fn(),
+vi.mock("../../app/checkout/plans/utils", () => ({
+  loadScript: vi.fn(async () => true),
+  busyRetryToast: vi.fn(),
   checkoutNeedsGateway: () => true,
   fetchCheckoutWithBusyRetry: (call: () => Promise<unknown>) => call(),
   useCheckoutAttemptKey: () => () => "idem_1",
-  reportPaymentsError: jest.fn(),
+  reportPaymentsError: vi.fn(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -29,28 +30,32 @@ import { CheckoutFlagsProvider } from "../../app/checkout/components/CheckoutFla
 import type { CheckoutInput } from "../../schemas/checkout";
 
 async function openedOptions(emiEnabled?: boolean) {
-  const Razorpay = jest.fn(() => ({ on: jest.fn(), open: jest.fn() }));
+  const Razorpay = vi.fn(function () {
+    return { on: vi.fn(), open: vi.fn() };
+  });
   Object.assign(window, { Razorpay });
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
-  global.fetch = jest.fn(async () => ({
-    ok: true,
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
 
-    status: 200,
+      status: 200,
 
-    headers: new Headers({ "content-type": "application/json" }),
-    json: async () => ({
-      success: true,
-      paymentIntent: { id: "order_1", amount: 500000, currency: "INR" },
-    }),
-  })) as unknown as typeof fetch;
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({
+        success: true,
+        paymentIntent: { id: "order_1", amount: 500000, currency: "INR" },
+      }),
+    };
+  }) as unknown as typeof fetch;
 
   const container = document.createElement("div");
   const root = createRoot(container);
   const button = (
     <RazorpayCheckout
       checkoutData={{} as CheckoutInput}
-      onPaymentSuccess={jest.fn()}
-      onPaymentError={jest.fn()}
+      onPaymentSuccess={vi.fn()}
+      onPaymentError={vi.fn()}
     />
   );
   await act(async () =>

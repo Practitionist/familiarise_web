@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Every app/api write whose path names money, or that imports a money or
 // booking writer module directly, must be refused in DEGRADED (and so when the
 // phase is unreadable), or be listed below with a reviewed reason.
 
+import { expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -61,7 +62,7 @@ const EXEMPT: Record<string, string> = {
   "POST /api/meetings/[meetingId]/remove": REMOVAL,
   "POST /api/participants/class/[classId]/remove": REMOVAL,
   "POST /api/participants/webinar/[webinarId]/remove": REMOVAL,
-  "PUT /api/consultant/tax-info":
+  "PUT /api/expert/tax-info":
     "Saves the expert's PAN and the name on it, which returns their payout accounts to waiting; moves no money, and the payout jobs DEGRADED holds read the result later.",
   "POST /api/admin/users/[userId]/tax-info/verify-pan":
     "Verifies or rejects a PAN and re-checks the payout accounts' names against it; moves no money, and the payout jobs DEGRADED holds read the result later.",

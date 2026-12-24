@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * are gone from `lib/auth-helpers.ts`, and so are the dead routes they served.
  */
 
+import { expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 

@@ -29,7 +29,7 @@ import {
 import { releaseParticipant } from "@/lib/booking/participants";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
 } from "@/lib/booking/transitions";
 import type { StagedBackupInterestNotices } from "@/lib/booking/backup-interest";
@@ -39,13 +39,14 @@ import {
   PRE_MINT_INTENT_PREFIX,
   isPreMintIntent,
 } from "@/lib/payments/pre-mint-intent";
+import { GATEWAY_ORDER_WHERE } from "@/lib/payments/operations/mock";
 
 /** The history reason every ending below records; neutral, since learners read their history. */
 export const EXPERT_UNAVAILABLE_REASON = "EXPERT_UNAVAILABLE";
 
 /** One booking the reject ended: who to tell, and about what. */
 export interface EndedSale {
-  kind: "consultation" | "subscription" | "trial" | "seat";
+  kind: "consultation" | "mentorship" | "trial" | "seat";
   /** The booking's type, as the learner's notice names it. */
   appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   id: string;
@@ -87,7 +88,7 @@ export interface OpenOrder {
 
 /** The PENDING orders on every sale of the expert's that the ending could close. */
 export function openSaleOrdersWhere(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Prisma.PaymentWhereInput {
   return {
     paymentStatus: PaymentStatus.PENDING,
@@ -95,17 +96,17 @@ export function openSaleOrdersWhere(
       OR: [
         {
           consultation: {
-            consultationPlan: { expertProfileId: consultantProfileId },
+            consultationPlan: { expertProfileId },
           },
         },
         {
           mentorship: {
-            mentorshipPlan: { expertProfileId: consultantProfileId },
+            mentorshipPlan: { expertProfileId },
           },
         },
-        { trial: { expertProfileId: consultantProfileId } },
-        { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
-        { class: { classPlan: { expertProfileId: consultantProfileId } } },
+        { trial: { expertProfileId } },
+        { webinar: { webinarPlan: { expertProfileId } } },
+        { class: { classPlan: { expertProfileId } } },
       ],
     },
   };
@@ -167,7 +168,7 @@ interface EndingContext {
 
 const NOTICE_TYPE = {
   consultation: "CONSULTATION",
-  subscription: "MENTORSHIP",
+  mentorship: "MENTORSHIP",
   trial: "MENTORSHIP",
 } as const;
 
@@ -188,7 +189,7 @@ function saleOf(
     organizationId: booking?.organizationId ?? null,
     learnerUserId: party.user.id,
     learnerName: party.user.name || "User",
-    expertName: plan.expertProfile?.user.name || "Consultant",
+    expertName: plan.expertProfile?.user.name || "Expert",
     planTitle: plan.title,
     startsAt: booking?.occurrences[0]?.startsAt ?? null,
     orderExisted,
@@ -229,7 +230,7 @@ async function clearedOrders(
     where: {
       appointmentId,
       ...(userId ? { userId } : {}),
-      isMockPayment: false,
+      ...GATEWAY_ORDER_WHERE,
       NOT: { paymentIntent: { startsWith: PRE_MINT_INTENT_PREFIX } },
     },
   });
@@ -251,23 +252,23 @@ async function expireOrders(
   ctx.out.closedOrders.push(...gatewayCancels);
 }
 
-/** The expert's 1:1 and subscription bookings matching `where`, each with its kind and plan. */
+/** The expert's 1:1 and mentorship bookings matching `where`, each with its kind and plan. */
 async function oneOnOneSales(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
   where: Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput,
 ) {
   const consultations = await ctx.tx.consultation.findMany({
     where: {
       ...where,
-      consultationPlan: { expertProfileId: consultantProfileId },
+      consultationPlan: { expertProfileId },
     },
     select: { ...PARTIES, consultationPlan: PLAN },
   });
-  const subscriptions = await ctx.tx.mentorship.findMany({
+  const mentorships = await ctx.tx.mentorship.findMany({
     where: {
       ...where,
-      mentorshipPlan: { expertProfileId: consultantProfileId },
+      mentorshipPlan: { expertProfileId },
     },
     select: { ...PARTIES, mentorshipPlan: PLAN },
   });
@@ -277,8 +278,8 @@ async function oneOnOneSales(
       row: r,
       plan: r.consultationPlan,
     })),
-    ...subscriptions.map((r) => ({
-      kind: "subscription" as const,
+    ...mentorships.map((r) => ({
+      kind: "mentorship" as const,
       row: r,
       plan: r.mentorshipPlan,
     })),
@@ -287,10 +288,10 @@ async function oneOnOneSales(
 
 async function closeApprovedLinks(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const linked = { status: AppointmentStatus.APPROVED_PENDING_PAYMENT };
-  const rows = await oneOnOneSales(ctx, consultantProfileId, linked);
+  const rows = await oneOnOneSales(ctx, expertProfileId, linked);
   for (const { kind, row, plan } of rows) {
     const orders = await clearedOrders(ctx, row.appointment?.id ?? null);
     if (!orders.closable) {
@@ -323,10 +324,10 @@ async function closeApprovedLinks(
 
 async function declineOpenRequests(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const open = { status: AppointmentStatus.PENDING, ...UNPAID_REQUEST };
-  const rows = await oneOnOneSales(ctx, consultantProfileId, open);
+  const rows = await oneOnOneSales(ctx, expertProfileId, open);
   for (const { kind, row, plan } of rows) {
     const orders = await clearedOrders(ctx, row.appointment?.id ?? null);
     if (!orders.closable) {
@@ -345,7 +346,7 @@ async function declineOpenRequests(
       if (kind === "consultation") {
         await transitionConsultationRequest(ctx.tx, { ...cas, where });
       } else {
-        await transitionSubscriptionRequest(ctx.tx, { ...cas, where });
+        await transitionMentorshipRequest(ctx.tx, { ...cas, where });
       }
     } catch (error) {
       if (error instanceof IllegalTransitionError) continue;
@@ -384,11 +385,11 @@ async function declineOpenRequests(
 
 async function releaseTrialHolds(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const trials = await ctx.tx.trial.findMany({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: TrialStatus.AWAITING_PAYMENT,
       paymentId: null,
     },
@@ -458,7 +459,7 @@ async function releaseTrialHolds(
 /** A buyer's unpaid seat on the expert's own webinar or class; the event and its paid seats stay. */
 async function releaseUnpaidSeats(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const seats = await ctx.tx.appointmentParticipant.findMany({
     where: {
@@ -469,19 +470,19 @@ async function releaseUnpaidSeats(
         deletedAt: null,
         OR: [
           {
-            webinar: { webinarPlan: { expertProfileId: consultantProfileId } },
+            webinar: { webinarPlan: { expertProfileId } },
           },
-          { class: { classPlan: { expertProfileId: consultantProfileId } } },
+          { class: { classPlan: { expertProfileId } } },
         ],
       },
     },
     select: {
       id: true,
+      organizationId: true,
       user: { select: { id: true, name: true } },
       appointment: {
         select: {
           id: true,
-          organizationId: true,
           occurrences: FIRST_SESSION,
           webinar: { select: { webinarPlan: PLAN } },
           class: { select: { classPlan: PLAN } },
@@ -518,7 +519,8 @@ async function releaseUnpaidSeats(
         seat.appointment.webinar ? "WEBINAR" : "CLASS",
         seat.id,
         { user: seat.user },
-        seat.appointment,
+        // The seat's own organisation, never the event's, says where its holder's bookings are.
+        { ...seat.appointment, organizationId: seat.organizationId },
         plan,
         orders.orderExisted,
       ),

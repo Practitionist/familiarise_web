@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useMorePages } from "@/hooks/use-more-pages";
 import { reviewsPageUrl } from "@/lib/digital-products/review-requests";
 import { productReviewsPageResponseSchema } from "@/schemas/digital-product-reviews";
 import { ReviewItem, type ReviewItemData } from "./ReviewItem";
@@ -37,35 +37,18 @@ export function MoreProductReviews({
   firstIds: string[];
   firstCursor: string;
 }>) {
-  const [more, setMore] = useState<ReviewItemData[]>([]);
-  const [cursor, setCursor] = useState<string | null>(firstCursor);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  const load = async (from: string) => {
-    setBusy(true);
-    setFailed(false);
-    try {
+  const { more, setMore, cursor, busy, failed, load } =
+    useMorePages<ReviewItemData>(firstIds, firstCursor, async (from) => {
       const res = await fetch(reviewsPageUrl(productId, from));
       const parsed = res.ok
         ? productReviewsPageResponseSchema.safeParse(await res.json())
         : null;
-      if (!parsed?.success) {
-        setFailed(true);
-        return;
-      }
-      const { reviews, nextCursor } = parsed.data.data;
-      setMore((shown) => {
-        const seen = new Set([...firstIds, ...shown.map((r) => r.id)]);
-        return [...shown, ...reviews.filter((r) => !seen.has(r.id))];
-      });
-      setCursor(nextCursor);
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  };
+      if (!parsed?.success) return null;
+      return {
+        items: parsed.data.data.reviews,
+        nextCursor: parsed.data.data.nextCursor,
+      };
+    });
 
   return (
     <>

@@ -4,6 +4,7 @@
  * arms of the material CHECK, the plan-keyed batch foreign keys, the 2 GiB
  * product-file cap and the not-self CHECKs.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";

@@ -3,6 +3,15 @@
  * it billed exactly once, a draft is issued only while it equals its bookings,
  * and each credit note takes off the invoice what the books took off.
  */
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -18,25 +27,34 @@ import {
   remainingOrgInvoiceCreditPaise,
 } from "../../../lib/payments/operations/refund";
 import { handleOverageMemberSuccess } from "../../../lib/payments/webhooks/overage-handlers";
+import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
-import { seedConsultee } from "../booking/harness";
+import { seedLearner } from "../booking/harness";
 import {
   seedLicensedMember,
   seedUnpaidMemberOverage,
 } from "../booking/harness-overage";
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    session: { user: { id: "u-1" } },
-    member: { id: null, role: "BILLING_ADMIN" },
-    org: { id: "org" },
-  })),
+vi.mock("../../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      session: { user: { id: "u-1" } },
+      member: { id: null, role: "BILLING_ADMIN" },
+      org: { id: "org" },
+    };
+  }),
 }));
 
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 runAsRegisteredPlatform();
@@ -121,7 +139,7 @@ const cancelDraft = (orgId: string, invoiceId: string) =>
   );
 
 it("a cancelled draft's bookings, overage and purchase-order budget go to the next invoice exactly once", async () => {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   const orgId = await seedOrg("IN", { gstStateCode: "29" });
   const first = await seedBooking(orgId, userId, 1_800, [
     { source: "INVOICE_ACCRUAL", amountPaise: 10_000 },
@@ -295,7 +313,7 @@ describe("a draft whose booking changed after it was drafted", () => {
   ])(
     "is not issued after %s; its cancel returns the whole draw and the next rollup bills what is left",
     async (_label, owedPaise, change) => {
-      const { userId } = await seedConsultee();
+      const { userId } = await seedLearner();
       const orgId = await seedOrg("IN", { gstStateCode: "29" });
       const booking = await seedBooking(orgId, userId, 1_800, [
         { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -332,7 +350,7 @@ describe("a draft whose booking changed after it was drafted", () => {
   );
 
   it("is issued while its bookings still equal it", async () => {
-    const { userId } = await seedConsultee();
+    const { userId } = await seedLearner();
     const orgId = await seedOrg("IN", { gstStateCode: "29" });
     await seedBooking(orgId, userId, 1_800, [
       { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -346,7 +364,7 @@ describe("a draft whose booking changed after it was drafted", () => {
 });
 
 it("a late member overage on an issued invoice moves the note, the receivable and no tax by the same base", async () => {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   const orgId = await seedOrg("IN", { gstStateCode: "29", ...BENGALURU });
   const booking = await seedBooking(orgId, userId, 1_800, [
     { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -400,7 +418,7 @@ it("a late member overage on an issued invoice moves the note, the receivable an
 
 describe("an issued invoice voided to bill again after a member paid an overage base late", () => {
   async function seedLatePaid() {
-    const { userId } = await seedConsultee();
+    const { userId } = await seedLearner();
     const orgId = await seedOrg("IN", { gstStateCode: "29", ...BENGALURU });
     const booking = await seedBooking(orgId, userId, 1_800, [
       { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -581,6 +599,180 @@ describe("a licence renewal held as a draft", () => {
       expect.objectContaining({ id: draft.id, status: "DRAFT" }),
     ]);
   });
+
+  it.each([
+    ["terminated", { status: "TERMINATED" as const }],
+    ["past its term", { effectiveTo: new Date(Date.now() - 60_000) }],
+  ])(
+    "is not cancelled once its contract is %s, and the period stays billed",
+    async (_label, ended) => {
+      const { orgId, contract, subscriptionId, invoices } = await seedRenewal();
+      await runGenerateSubscriptionInvoices({});
+      const [draft] = await invoices();
+      const advanced = await prisma.billingSubscription.findUniqueOrThrow({
+        where: { id: subscriptionId },
+      });
+      await prisma.contract.update({ where: { id: contract.id }, data: ended });
+
+      const refused = await cancelDraft(orgId, draft.id);
+
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toMatch(/has ended/);
+      expect(
+        await prisma.billingSubscription.findUniqueOrThrow({
+          where: { id: subscriptionId },
+        }),
+      ).toMatchObject({
+        currentCycleStart: advanced.currentCycleStart,
+        nextInvoiceAt: advanced.nextInvoiceAt,
+      });
+      expect(await invoices()).toEqual([
+        expect.objectContaining({ id: draft.id, status: "DRAFT" }),
+      ]);
+    },
+  );
+});
+
+describe("a licence renewal whose terms change after the job reads them", () => {
+  const DAY_MS = 86_400_000;
+
+  async function seedDue(nextInvoiceAt: Date, status: "ACTIVE" | "TERMINATED") {
+    const orgId = await seedOrg("IN", { gstStateCode: "29" });
+    const { billingAccountId } = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+      select: { billingAccountId: true },
+    });
+    const contract = await prisma.contract.create({
+      data: {
+        organizationId: orgId,
+        billingAccountId: billingAccountId!,
+        status,
+        effectiveFrom: new Date(Date.now() - 90 * DAY_MS),
+      },
+    });
+    const subscription = await prisma.billingSubscription.create({
+      data: {
+        contractId: contract.id,
+        billingAccountId: billingAccountId!,
+        model: "FLAT_FEE",
+        cycle: "MONTHLY",
+        flatFeePaise: 100_000,
+        currentCycleStart: new Date(nextInvoiceAt.getTime() - 30 * DAY_MS),
+        currentCycleEnd: nextInvoiceAt,
+        nextInvoiceAt,
+        startsAt: new Date(Date.now() - 90 * DAY_MS),
+      },
+    });
+    return { orgId, subscriptionId: subscription.id };
+  }
+
+  /** Runs `between` after the job's read of what is due (or of who to remind), before its claim. */
+  function afterRead(
+    reads: "due" | "reminders",
+    between: () => Promise<unknown>,
+  ) {
+    const read = prisma.billingSubscription.findMany.bind(
+      prisma.billingSubscription,
+    );
+    return vi
+      .spyOn(prisma.billingSubscription, "findMany")
+      .mockImplementation((async (args: Parameters<typeof read>[0]) => {
+        const rows = await read(args);
+        const remindersRead = args?.where?.renewalReminderSentAt !== undefined;
+        if (remindersRead === (reads === "reminders")) await between();
+        return rows;
+      }) as unknown as typeof read);
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("bills the new fee on the next run, not the fee it read", async () => {
+    const { orgId, subscriptionId } = await seedDue(
+      new Date(Date.now() - DAY_MS),
+      "ACTIVE",
+    );
+    const spy = afterRead("due", () =>
+      prisma.billingSubscription.update({
+        where: { id: subscriptionId },
+        data: { flatFeePaise: 250_000 },
+      }),
+    );
+    // A money row is a result-extension proxy carrying an inspect symbol; compare its plain fields.
+    const billed = async () =>
+      toPlain(
+        await prisma.organizationInvoice.findMany({
+          where: { organizationId: orgId },
+          select: { subtotalPaise: true },
+        }),
+      );
+
+    await runGenerateSubscriptionInvoices({});
+    expect(await billed()).toEqual([]);
+
+    spy.mockRestore();
+    await runGenerateSubscriptionInvoices({});
+    expect(await billed()).toEqual([{ subtotalPaise: 250_000 }]);
+  });
+
+  it("bills nothing on an organisation suspended since the read", async () => {
+    const { orgId } = await seedDue(new Date(Date.now() - DAY_MS), "ACTIVE");
+    afterRead("due", () =>
+      prisma.organization.update({
+        where: { id: orgId },
+        data: { status: "SUSPENDED" },
+      }),
+    );
+
+    await runGenerateSubscriptionInvoices({});
+
+    expect(
+      await prisma.organizationInvoice.count({
+        where: { organizationId: orgId },
+      }),
+    ).toBe(0);
+  });
+
+  it("leaves a reminder unsent when the fee it would state was changed since the read, and sends it on the next run", async () => {
+    const { subscriptionId } = await seedDue(
+      new Date(Date.now() + 3 * DAY_MS),
+      "ACTIVE",
+    );
+    const spy = afterRead("reminders", () =>
+      prisma.billingSubscription.update({
+        where: { id: subscriptionId },
+        data: { flatFeePaise: 250_000 },
+      }),
+    );
+    const remindedAt = async () =>
+      (
+        await prisma.billingSubscription.findUniqueOrThrow({
+          where: { id: subscriptionId },
+          select: { renewalReminderSentAt: true },
+        })
+      ).renewalReminderSentAt;
+
+    await runGenerateSubscriptionInvoices({});
+    expect(await remindedAt()).toBeNull();
+
+    spy.mockRestore();
+    await runGenerateSubscriptionInvoices({});
+    expect(await remindedAt()).not.toBeNull();
+  });
+
+  it("sends no renewal reminder for a terminated contract", async () => {
+    const { subscriptionId } = await seedDue(
+      new Date(Date.now() + 3 * DAY_MS),
+      "TERMINATED",
+    );
+
+    await runGenerateSubscriptionInvoices({});
+    expect(
+      await prisma.billingSubscription.findUniqueOrThrow({
+        where: { id: subscriptionId },
+        select: { renewalReminderSentAt: true },
+      }),
+    ).toEqual({ renewalReminderSentAt: null });
+  });
 });
 
 describe("credit notes on an export rollup of one zero-rated and one taxed booking", () => {
@@ -597,7 +789,7 @@ describe("credit notes on an export rollup of one zero-rated and one taxed booki
   });
 
   async function seedMixedInvoice(zeroRatedCount = 1) {
-    const { userId } = await seedConsultee();
+    const { userId } = await seedLearner();
     const orgId = await seedOrg("US", SAN_FRANCISCO);
     const zeroRated: { id: string }[] = [];
     for (let i = 0; i < zeroRatedCount; i++) {

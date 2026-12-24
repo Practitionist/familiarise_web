@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * never the raw `MAINTENANCE_BYPASS_SECRET`.
  */
 
+import { afterEach, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import {
   signMaintenanceBypassCookie,

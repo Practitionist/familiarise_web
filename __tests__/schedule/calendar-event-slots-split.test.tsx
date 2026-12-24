@@ -4,22 +4,31 @@
 // fresh REQUEST_SUBMITTED hold (tentative + SCHEDULED — those times ARE the
 // request) rendered amber "Being moved" exactly like a genuine reschedule
 // release (tentative + RESCHEDULED). The list and dialog already gate on the
-// release predicate; the grid did not, sending consultants hunting for a
+// release predicate; the grid did not, sending experts hunting for a
 // reschedule that never happened (preview E2E on #1682).
 //
 // Assertions are on the hook's slot buckets, deliberately: the bug was in
 // classification, not in cell paint.
 
-jest.mock("../../lib/scheduling/allocationService", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
-    fetchAvailabilitySlots: jest.fn(),
-    fetchConsultantData: jest.fn(),
-    fetchEventSlots: jest.fn(),
+    fetchAvailabilitySlots: vi.fn(),
+    fetchExpertData: vi.fn(),
+    fetchEventSlots: vi.fn(),
   },
 }));
 
-jest.mock("../../hooks/use-toast", () => {
-  const toast = jest.fn();
+vi.mock("../../hooks/use-toast", () => {
+  const toast = vi.fn();
   return { useToast: () => ({ toast }) };
 });
 
@@ -32,10 +41,9 @@ import {
 } from "../../hooks/scheduling/useCalendarData";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as jest.Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as jest.Mock;
-const fetchEventSlots = AllocationService.fetchEventSlots as jest.Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
+const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 let latest: ReturnType<typeof useCalendarData> | null = null;
 
@@ -48,7 +56,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
+  expertId: "expert-1",
   eventType: "consultation",
   eventId: "consult-1",
   view: "week",
@@ -71,10 +79,13 @@ function occurrence(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
-  fetchEventSlots.mockResolvedValue({ data: [], weeklyConfirmedCallCounts: {} });
-  jest.useFakeTimers({
-    doNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
+  fetchEventSlots.mockResolvedValue({
+    data: [],
+    weeklyConfirmedCallCounts: {},
+  });
+  vi.useFakeTimers({
+    toNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
   });
 
   latest = null;
@@ -86,8 +97,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  jest.useRealTimers();
-  jest.clearAllMocks();
+  vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
 describe("event slot buckets distinguish fresh holds from releases", () => {
@@ -191,5 +202,54 @@ describe("event slot buckets distinguish fresh holds from releases", () => {
 
     expect(latest?.eventSlots).toHaveLength(1);
     expect(latest?.eventTentativeSlots).toHaveLength(0);
+  });
+});
+
+describe("host-only cell flags", () => {
+  const T = Date.UTC(2026, 2, 17, 10, 0);
+  const ATOM = 30 * 60 * 1000;
+  const slot = (startMs: number, extra: Record<string, unknown> = {}) => ({
+    slotId: `slot-${startMs}`,
+    startsAt: new Date(startMs).toISOString(),
+    endsAt: new Date(startMs + ATOM).toISOString(),
+    bookingStatus: "fully-booked",
+    type: "CUSTOM",
+    ...extra,
+  });
+
+  it("carries outsidePublishedHours and onHold onto the cell, and only where the route set them", async () => {
+    fetchAvailabilitySlots.mockResolvedValue({
+      weekly: [],
+      custom: [
+        slot(T, { outsidePublishedHours: true }),
+        slot(T + ATOM),
+        slot(T + 2 * ATOM, { onHold: true }),
+      ],
+    });
+    await act(async () => {
+      root.render(
+        <Probe
+          options={{
+            ...OPTIONS,
+            mode: "allocate",
+            includeAppointmentDetails: true,
+          }}
+        />,
+      );
+    });
+
+    const cells = latest?.serverCells;
+    expect(cells?.get(T)).toMatchObject({
+      outsidePublishedHours: true,
+      onHold: false,
+    });
+    expect(cells?.get(T + ATOM)).toMatchObject({
+      outsidePublishedHours: false,
+      onHold: false,
+    });
+    expect(cells?.get(T + 2 * ATOM)).toMatchObject({
+      outsidePublishedHours: false,
+      onHold: true,
+    });
   });
 });

@@ -3,32 +3,41 @@
  * Tests user upsert and search functionality for v9 SDK compatibility
  */
 
-import {
-  createMockPrisma,
-  createMockUserClient,
-  createMockLogger,
-  createMockUserCache,
-  createMockRoleMapper,
-} from "../fixtures/stream-mocks";
-
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { StreamChat } from "stream-chat";
 // Create mock instances
-const mockPrisma = createMockPrisma();
-const mockStreamClient = createMockUserClient();
-const mockLogger = createMockLogger();
-const mockUserCache = createMockUserCache();
-const mockRoleMapper = createMockRoleMapper();
+const mockPrisma = await vi.hoisted(async () => {
+  const { createMockPrisma } = await import("../fixtures/stream-mocks");
+  return createMockPrisma();
+});
+const mockStreamClient = await vi.hoisted(async () => {
+  const { createMockUserClient } = await import("../fixtures/stream-mocks");
+  return createMockUserClient();
+});
+const mockLogger = await vi.hoisted(async () => {
+  const { createMockLogger } = await import("../fixtures/stream-mocks");
+  return createMockLogger();
+});
+const mockUserCache = await vi.hoisted(async () => {
+  const { createMockUserCache } = await import("../fixtures/stream-mocks");
+  return createMockUserCache();
+});
+const mockRoleMapper = await vi.hoisted(async () => {
+  const { createMockRoleMapper } = await import("../fixtures/stream-mocks");
+  return createMockRoleMapper();
+});
 
 // Mock dependencies using relative paths
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockPrisma,
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  getStreamChatClient: jest.fn(() => mockStreamClient),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: vi.fn(() => mockStreamClient),
   // #473 — pass-through breaker (closed-state behaviour) so the upsert
   // assertions exercise the real Stream client mock unchanged.
-  withStreamCircuitBreaker: jest.fn((op: () => unknown) => op()),
+  withStreamCircuitBreaker: vi.fn((op: () => unknown) => op()),
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   // Mirrors the real predicate: Stream's "no such user" shape (code 16 / 404).
   isExpectedStreamError: (error: unknown) =>
@@ -37,27 +46,27 @@ jest.mock("../../lib/stream-client", () => ({
       (error as { status?: number }).status === 404),
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: mockLogger,
 }));
 
-jest.mock("../../lib/stream-cache", () => mockUserCache);
+vi.mock("../../lib/stream-cache", () => mockUserCache);
 
 // searchUsersWithRelationships is session-scoped; identity comes from the
 // mocked session ("current-user"), not from a client-supplied parameter.
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
 
-jest.mock("../../lib/user", () => mockRoleMapper);
+vi.mock("../../lib/user", () => mockRoleMapper);
 
 describe("User Actions", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockStreamClient.upsertUser.mockReset();
     mockStreamClient.upsertUsers.mockReset();
     mockUserCache.isUserSynced.mockReturnValue(false);
@@ -73,7 +82,7 @@ describe("User Actions", () => {
         name: "Test User",
         email: "test@example.com",
         image: "https://example.com/avatar.jpg",
-        role: "CONSULTANT",
+        role: "EXPERT",
       };
 
       mockUserCache.isUserSynced.mockReturnValue(false);
@@ -139,7 +148,7 @@ describe("User Actions", () => {
         name: "Deactivated",
         email: "d@example.com",
         image: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       });
       const deactivated = Object.assign(
         new Error(
@@ -207,7 +216,7 @@ describe("User Actions", () => {
           name: "User 1",
           email: "u1@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
         },
         {
           id: "user-2",
@@ -300,7 +309,7 @@ describe("User Actions", () => {
           name: "User 1",
           email: "u1@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
         },
       ]);
       mockStreamClient.upsertUsers.mockRejectedValue(
@@ -321,6 +330,98 @@ describe("User Actions", () => {
     });
   });
 
+  describe("a batch holding an account Stream has deleted or deactivated", () => {
+    /** Built by the SDK itself from Stream's error body. */
+    const refusal = (id: string, state: "deleted" | "deactivated") => {
+      const sdk = new StreamChat("key");
+      return sdk.errorFromResponse({
+        status: 404,
+        data: {
+          code: 16,
+          message: `UpdateUsers failed with error: "user ${id} was ${state}"`,
+        },
+      } as Parameters<typeof sdk.errorFromResponse>[0]);
+    };
+    const upsert = async (failures: { add: Mock; flush: Mock }) => {
+      mockPrisma.user.findMany.mockResolvedValue(
+        ["user-1", "user-gone", "user-banned"].map((id) => ({
+          id,
+          name: id,
+          image: null,
+          role: "LEARNER",
+        })),
+      );
+      const { upsertUsersToStream } =
+        await import("../../actions/stream/chat/user.action");
+      return upsertUsersToStream(["user-1", "user-gone", "user-banned"], {
+        serverTrusted: Symbol.for("familiarise.stream.serverTrusted"),
+        failures,
+      });
+    };
+    const sentIds = () =>
+      mockStreamClient.upsertUsers.mock.calls.map(([users]) =>
+        (users as Array<{ id: string }>).map((u) => u.id),
+      );
+
+    it("syncs everyone else, names the refused in droppedIds and reports them under one op", async () => {
+      mockStreamClient.upsertUsers
+        .mockRejectedValueOnce(refusal("user-gone", "deleted"))
+        .mockRejectedValueOnce(refusal("user-banned", "deactivated"))
+        .mockResolvedValue({ users: {} });
+      const failures = { add: vi.fn(), flush: vi.fn() };
+
+      const result = await upsert(failures);
+
+      expect(result.droppedIds).toEqual(["user-gone", "user-banned"]);
+      expect(sentIds().at(-1)).toEqual(["user-1"]);
+      expect(mockUserCache.markUserSynced.mock.calls).toEqual([["user-1"]]);
+      expect(new Set(failures.add.mock.calls.map(([op]) => op))).toEqual(
+        new Set(["stream-upsert-account-refused"]),
+      );
+    });
+
+    it.each([
+      ["another Stream failure", new Error("Stream 500")],
+      ["a refusal naming nobody in the batch", refusal("stranger", "deleted")],
+    ])("still throws on %s", async (_case, failure) => {
+      mockStreamClient.upsertUsers
+        .mockRejectedValueOnce(refusal("user-gone", "deleted"))
+        .mockRejectedValue(failure);
+
+      await expect(upsert({ add: vi.fn(), flush: vi.fn() })).rejects.toBe(
+        failure,
+      );
+      expect(mockUserCache.markUserSynced).not.toHaveBeenCalled();
+    });
+  });
+
+  it("leaves a server sweep's failure to its run reporter, not a Sentry event per call", async () => {
+    mockPrisma.user.findMany.mockResolvedValue([
+      { id: "user-1", name: "User 1", image: null, role: "EXPERT" },
+    ]);
+    mockStreamClient.upsertUsers.mockRejectedValue(new Error("Stream 500"));
+    const failures = { add: vi.fn(), flush: vi.fn() };
+    const { upsertUsersToStream } =
+      await import("../../actions/stream/chat/user.action");
+    const { withStreamCircuitBreaker } =
+      await import("../../lib/stream-client");
+    const Sentry = await import("@sentry/nextjs");
+
+    await expect(
+      upsertUsersToStream(["user-1"], {
+        serverTrusted: Symbol.for("familiarise.stream.serverTrusted"),
+        failures,
+      }),
+    ).rejects.toThrow("Stream 500");
+
+    expect(withStreamCircuitBreaker).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      failures,
+    );
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   describe("searchUsersWithRelationships", () => {
     it("should search users and include relationship status", async () => {
       const mockUsers = [
@@ -329,7 +430,7 @@ describe("User Actions", () => {
           name: "Alice",
           email: "alice@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-1",
           learnerProfileId: null,
           expertProfile: { id: "cp-1" },
@@ -407,7 +508,7 @@ describe("User Actions", () => {
           name: "Adam",
           email: "adam@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-1",
           learnerProfileId: null,
           expertProfile: { id: "cp-1" },
@@ -422,7 +523,7 @@ describe("User Actions", () => {
         learnerProfile: { id: "ce-current" },
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
-      // Batched consultation query returns a match for user-with-rel (consultant cp-1)
+      // Batched consultation query returns a match for user-with-rel (expert cp-1)
       mockPrisma.consultation.findMany.mockResolvedValue([
         {
           consultationPlan: {

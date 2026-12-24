@@ -6,40 +6,51 @@
  * only read incidents is shown that tab alone, and nothing about jobs is read
  * for them.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockSearch = "";
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   usePathname: () => "/dashboard/admin/system-jobs",
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/lib/navigation/history", () => ({ replaceUrl: vi.fn() }));
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: jest.fn() }));
+vi.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: vi.fn() }));
 
-const mockGuard = jest.fn();
-jest.mock("@/lib/auth-guard", () => ({
+const mockGuard = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-guard", () => ({
   requireBackofficePage: (...a: unknown[]) => mockGuard(...a),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-const mockReadMetrics = jest.fn();
-jest.mock("@/lib/backoffice/job-run-metrics", () => ({
-  ...jest.requireActual("@/lib/backoffice/job-run-metrics"),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const mockReadMetrics = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/backoffice/job-run-metrics", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/backoffice/job-run-metrics")>(
+    "@/lib/backoffice/job-run-metrics",
+  )),
   readJobRunMetrics: (...a: unknown[]) => mockReadMetrics(...a),
 }));
-const mockJobRows = jest.fn();
-jest.mock("@/lib/cron/job-catalog", () => ({
+const mockJobRows = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/cron/job-catalog", () => ({
   systemJobRows: () => mockJobRows(),
 }));
 // The switch is read through the real reader; only Redis is stubbed.
-const mockRedisGet = jest.fn();
-jest.mock("@/lib/redis", () => ({
+const mockRedisGet = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/redis", () => ({
   __esModule: true,
   default: { get: (...a: unknown[]) => mockRedisGet(...a) },
 }));
@@ -204,24 +215,26 @@ const problemRows = () =>
     .map((row) => row.querySelector("td")?.textContent);
 
 const fetched = () =>
-  (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+  (global.fetch as Mock).mock.calls.map(([url]) => String(url));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSearch = "";
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   mockGuard.mockResolvedValue({ cap: CAP });
   mockJobRows.mockReturnValue(JOBS);
   mockReadMetrics.mockResolvedValue(ALL_OVERDUE);
   mockRedisGet.mockResolvedValue("paused-prelaunch");
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => ({
-    ok: true,
-    json: async () => bodyFor(String(input)),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (input: RequestInfo | URL) {
+    return {
+      ok: true,
+      json: async () => bodyFor(String(input)),
+    };
+  }) as unknown as typeof fetch;
 });
 afterEach(() => {
   cleanup();
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("is admin's page, titled System health, with the four tabs in order", async () => {
@@ -292,15 +305,15 @@ it("claims no pause when the switch cannot be read: overdue jobs stay problems",
 });
 
 it("does not wait on a switch that never answers", async () => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   try {
     mockRedisGet.mockReturnValue(new Promise(() => {}));
     const page = loadPage();
-    await jest.advanceTimersByTimeAsync(1_500);
-    jest.useRealTimers();
+    await vi.advanceTimersByTimeAsync(1_500);
+    vi.useRealTimers();
     await renderPage(page);
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
   expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
   expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * returns a strike or reliability figure at any depth, and says whether a
  * certification has a document on file without ever reading its path.
  */
+import { describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
 type Select = Record<string, unknown>;
@@ -94,13 +95,15 @@ function project(
   return row;
 }
 
-const findUnique = jest.fn(async (args: { select: Select }) =>
-  project("ExpertProfile", args.select, false),
+const findUnique = vi.hoisted(() =>
+  vi.fn(async (args: { select: Select }) =>
+    project("ExpertProfile", args.select, false),
+  ),
 );
-const certificationFindMany = jest.fn(async (_args: unknown) => [
-  { id: "id-value" },
-]);
-jest.mock("@/lib/prisma", () => ({
+const certificationFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: unknown) => [{ id: "id-value" }]),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
@@ -112,15 +115,15 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 // Next's server React provides `cache`; the test's React 18 build does not.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("@/lib/booking/plan-demand", () => ({
-  planClientsFull: jest.fn(async () => false),
+vi.mock("@/lib/booking/plan-demand", () => ({
+  planClientsFull: vi.fn(async () => false),
 }));
 
-import { getConsultantDetail } from "@/lib/data/consultant-detail";
+import { getExpertDetail } from "@/lib/data/expert-detail";
 
 /** Every key in a value, at any depth. */
 function keysOf(value: unknown): string[] {
@@ -142,9 +145,7 @@ it("the fixture would expose a relation read whole", () => {
 });
 
 it("returns no strike or reliability key at any depth", async () => {
-  const detail = await getConsultantDetail(
-    "0190a000-0000-7000-8000-000000000001",
-  );
+  const detail = await getExpertDetail("0190a000-0000-7000-8000-000000000001");
   expect(detail).not.toBeNull();
   const keys = keysOf(detail);
   expect(keys).toContain("webinarPlans");
@@ -152,7 +153,7 @@ it("returns no strike or reliability key at any depth", async () => {
 });
 
 it("lists only plans a buyer can purchase", async () => {
-  await getConsultantDetail("0190a000-0000-7000-8000-000000000002");
+  await getExpertDetail("0190a000-0000-7000-8000-000000000002");
   const select = findUnique.mock.calls.at(-1)![0].select as Record<
     string,
     { where: unknown; include?: { classes?: { where: unknown } } }
@@ -188,7 +189,7 @@ describe("certificate files on the public profile", () => {
 
   it("carries a documentOnFile boolean and no file column, and reads filed ids only", async () => {
     certificationFindMany.mockClear();
-    const detail = await getConsultantDetail(
+    const detail = await getExpertDetail(
       "0190a000-0000-7000-8000-000000000003",
     );
     const certifications = detail!.user.certifications;
@@ -201,14 +202,14 @@ describe("certificate files on the public profile", () => {
       select: { id: true },
     });
     certificationFindMany.mockResolvedValueOnce([]);
-    const unfiled = await getConsultantDetail(
+    const unfiled = await getExpertDetail(
       "0190a000-0000-7000-8000-000000000004",
     );
     expect(unfiled!.user.certifications[0].documentOnFile).toBe(false);
   });
 
   it("selects the cover image and intro video columns", async () => {
-    await getConsultantDetail("0190a000-0000-7000-8000-000000000005");
+    await getExpertDetail("0190a000-0000-7000-8000-000000000005");
     const select = findUnique.mock.calls.at(-1)![0].select;
     expect(select).toMatchObject({
       coverImagePath: true,
@@ -217,4 +218,24 @@ describe("certificate files on the public profile", () => {
       videoIntroUrl: true,
     });
   });
+});
+
+it("loads only the custom dates that have not ended, on the read's one clock", async () => {
+  await getExpertDetail("0190a000-0000-7000-8000-000000000004");
+  const select = findUnique.mock.calls.at(-1)![0].select as {
+    availabilityWindowsWeekly: unknown;
+    availabilityWindowsCustom: { where: { endsAt: { gt: Date } } };
+    classPlans: {
+      include: {
+        classes: { where: { schedulingPeriodStartsAt: { gt: Date } } };
+      };
+    };
+  };
+  expect(select.availabilityWindowsWeekly).toBe(true);
+  expect(select.availabilityWindowsCustom).toEqual({
+    where: { endsAt: { gt: expect.any(Date) } },
+  });
+  expect(select.availabilityWindowsCustom.where.endsAt.gt).toBe(
+    select.classPlans.include.classes.where.schedulingPeriodStartsAt.gt,
+  );
 });

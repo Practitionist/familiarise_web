@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,24 +9,32 @@
  * notification preference skips.
  */
 
-const mockStage = jest.fn();
-const mockClaims: string[] = [];
-const mockPreferences: { row: object | null } = { row: null };
-
-jest.mock("../../lib/email/deliver", () => ({
-  deliver: jest.fn(),
-  stage: (...args: unknown[]) => mockStage(...args),
-  attempt: jest.fn(),
+import { expect, it, vi } from "vitest";
+const mockStage = vi.hoisted(() => vi.fn());
+const mockClaims: string[] = vi.hoisted(() => []);
+const mockPreferences: { row: object | null } = vi.hoisted(() => ({
+  row: null,
 }));
-// react-email's node render needs a dynamic import jest cannot service.
-jest.mock("../../lib/email/render", () => ({
+
+vi.mock("../../lib/email/deliver", async () => ({
+  deliver: vi.fn(),
+  stage: (...args: unknown[]) => mockStage(...args),
+  ...(
+    await vi.importActual<typeof import("../fixtures/bulk-staging")>(
+      "../fixtures/bulk-staging",
+    )
+  ).bulkStagingVia((...args: unknown[]) => mockStage(...args)),
+  attempt: vi.fn(),
+}));
+// The rendered email is not this suite's subject.
+vi.mock("../../lib/email/render", () => ({
   renderEmail: async (element: import("react").ReactElement) => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const html = renderToStaticMarkup(element);
     return { html, text: html };
   },
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     user: {
       findMany: async () => [
@@ -55,7 +63,7 @@ jest.mock("../../lib/prisma", () => {
   };
   return { __esModule: true, default: db };
 });
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import prisma from "@/lib/prisma";
 import {

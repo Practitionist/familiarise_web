@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,29 +9,33 @@
  * `allowed: false` recipient never reaches `deliver`.
  */
 
-const mockDeliver = jest.fn();
-const mockFindMany = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockDeliver = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
   },
 }));
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: jest.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: vi.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 // The real gate runs against the mocked user read; the wrapper only records
 // the category it was called with.
-jest.mock("../../lib/email/preferences", () => {
-  const actual = jest.requireActual("../../lib/email/preferences");
+vi.mock("../../lib/email/preferences", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/email/preferences")
+  >("../../lib/email/preferences");
   return {
     ...actual,
-    loadEmailRecipients: jest.fn(actual.loadEmailRecipients),
+    loadEmailRecipients: vi.fn(actual.loadEmailRecipients),
   };
 });
 
@@ -66,7 +70,7 @@ const user = {
 };
 
 beforeEach(() => {
-  jest.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
   mockFindMany.mockResolvedValue([user]);
   mockDeliver.mockResolvedValue({ success: true, data: {} });
 });
@@ -97,7 +101,7 @@ it("suspended: null category, delivered although email is switched off", async (
       headers: undefined,
     }),
     "ACCOUNT_SUSPENDED",
-    { entityRef: "user:user_1", budgetMs: 5_000 },
+    expect.objectContaining({ entityRef: "user:user_1", budgetMs: 5_000 }),
   );
 });
 

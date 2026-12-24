@@ -14,6 +14,7 @@ import {
 } from "@/utils/scheduling-engine/errors";
 import { ProgramAssignmentLimitError } from "@/lib/api/organizations/program-helpers";
 import { CollaboratorUnavailableError } from "@/lib/collaborators/availability";
+import { ranOutOfTime } from "@/lib/api/request-budget";
 
 /**
  * Whether `error` is one of the modelled business outcomes this engine
@@ -65,14 +66,14 @@ export function classifyError(error: unknown): {
   // #1775 C-1 — an unpaid plan; the allocation rolled back.
   if (
     error instanceof BookingRuleError &&
-    (error.code === "SUBSCRIPTION_UNPAID" ||
+    (error.code === "MENTORSHIP_UNPAID" ||
       error.code === "CHECKOUT_IN_PROGRESS" ||
       error.code === "TOO_CLOSE_TO_START" ||
       error.code === "EXPERT_NOT_VERIFIED")
   ) {
     return { errorCode: error.code, httpStatus: error.httpStatus };
   }
-  // #836 — consultee cancelled (or request expired) while the consultant
+  // #836 — learner cancelled (or request expired) while the expert
   // was allocating; the whole allocation tx rolled back.
   if (error instanceof IllegalTransitionError) {
     return { errorCode: "ILLEGAL_TRANSITION", httpStatus: error.httpStatus };
@@ -107,6 +108,11 @@ export function classifyError(error: unknown): {
   if (isLockBusy(error)) {
     return { errorCode: "LOCK_CONTENTION", httpStatus: 409 };
   }
+  // Out of the request budget before the write committed: nothing was placed
+  // and a retry is safe, the same answer as a held lock.
+  if (ranOutOfTime(error)) {
+    return { errorCode: "LOCK_CONTENTION", httpStatus: 409 };
+  }
   if (error instanceof SearchTimeoutError) {
     return { errorCode: "SEARCH_TIMEOUT", httpStatus: 503 };
   }
@@ -126,7 +132,7 @@ export function classifyError(error: unknown): {
 const LOCK_BUSY_CODES: ReadonlySet<string> = new Set([
   "APPOINTMENT_BUSY",
   "AUTO_ALLOCATE_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   "EVENT_CHECKOUT_BUSY",
   "LOCK_CONTENTION",
   "LOCK_LOST",
@@ -135,6 +141,11 @@ const LOCK_BUSY_CODES: ReadonlySet<string> = new Set([
 function lockErrorCode(error: unknown): string | null {
   if (!(error instanceof Error) || !("code" in error)) return null;
   return typeof error.code === "string" ? error.code : null;
+}
+
+/** The busy lock is the learner's calendar, shared with their other bookings. */
+export function isLearnerCalendarBusy(error: unknown): boolean {
+  return lockErrorCode(error) === "LEARNER_BOOKING_BUSY";
 }
 
 function isLockBusy(error: unknown): boolean {

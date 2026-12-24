@@ -1,7 +1,8 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -15,24 +16,24 @@ let downloads: { href: string; name: string }[];
 beforeEach(() => {
   mockToast.mockReset();
   downloads = [];
-  URL.createObjectURL = jest.fn(() => "blob:export");
-  URL.revokeObjectURL = jest.fn();
-  jest
-    .spyOn(HTMLAnchorElement.prototype, "click")
-    .mockImplementation(function click(this: HTMLAnchorElement) {
+  URL.createObjectURL = vi.fn(() => "blob:export");
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function click(this: HTMLAnchorElement) {
       downloads.push({ href: this.href, name: this.download });
-    });
+    },
+  );
 });
 
 afterEach(() => {
   global.fetch = originalFetch;
   URL.createObjectURL = originalCreate;
   URL.revokeObjectURL = originalRevoke;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 function answer(headers: Record<string, string>, ok = true) {
-  const fetchMock = jest.fn().mockResolvedValue({
+  const fetchMock = vi.fn().mockResolvedValue({
     ok,
     status: ok ? 200 : 500,
     headers: new Headers(headers),

@@ -9,10 +9,14 @@ import type { ClassSeriesView } from "@/lib/backoffice/class-series-types";
 import { enumLabel, fundingRailLabel } from "@/lib/labels/money-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { DoorDialog, type Door } from "./DoorDialog";
 import { RefundDoorDialog, type RefundDoor } from "./RefundDoorDialog";
+import { SeriesCancelDoor } from "./PlatformCancelDoor";
 import { refundMissedSessionDoor } from "./settlement-doors";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
+
+const INVALIDATE = [["class-series"], ["booking-ops"]] as const;
 
 function seatLabel(s: ClassSeriesView["seats"][number]): string {
   const rail = s.rail ? fundingRailLabel(s.rail) : "Unpaid";
@@ -51,6 +55,7 @@ export function ClassSeriesDoors({
   // Every door that moves money is `classSeries.money` (admin tree only).
   const canMoveMoney = useBackofficeCapability().can("classSeries.money");
   const [door, setDoor] = useState<Door | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [refund, setRefund] = useState<{
     door: RefundDoor;
     paymentId: string;
@@ -122,20 +127,11 @@ export function ClassSeriesDoors({
                 >
                   Add note
                 </Button>
-                {canMoveMoney && (
+                {canMoveMoney && v.cancellable && (
                   <Button
                     size="sm"
                     variant="destructive"
-                    onClick={() =>
-                      setDoor({
-                        url: `${base}/cancel-series`,
-                        title: "Cancel the whole series",
-                        description:
-                          "Every seat is refunded for the sessions not delivered.",
-                        confirm: "Cancel series",
-                        success: () => "Series cancelled",
-                      })
-                    }
+                    onClick={() => setCancelOpen(true)}
                   >
                     Cancel whole series
                   </Button>
@@ -162,6 +158,9 @@ export function ClassSeriesDoors({
                       confirm: "Cancel session",
                       body: { occurrenceId: o.id },
                       success: () => "Session cancelled for the host",
+                      typed: TYPED_CONFIRM_WORDS.cancel,
+                      warning:
+                        "The session is cancelled for every attendee and they are told. A cancel cannot be undone.",
                     })
                   }
                 >
@@ -259,13 +258,22 @@ export function ClassSeriesDoors({
         </>
       )}
 
+      {v && (
+        <SeriesCancelDoor
+          classId={classId}
+          appointmentId={v.appointmentId}
+          open={cancelOpen}
+          invalidate={INVALIDATE}
+          onClose={() => setCancelOpen(false)}
+        />
+      )}
       {/* The two dialogs are siblings, so their closed keys differ. */}
       <DoorDialog
         key={
           door ? `${door.url}:${JSON.stringify(door.body ?? {})}` : "no-door"
         }
         door={door}
-        invalidate={[["class-series"], ["booking-ops"]]}
+        invalidate={INVALIDATE}
         onClose={() => setDoor(null)}
       />
       <RefundDoorDialog

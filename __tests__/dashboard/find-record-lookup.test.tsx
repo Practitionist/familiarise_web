@@ -3,12 +3,13 @@
  * pages, and Enter opens only what the text now in the box found. Outside the
  * back office Find stays a page jump and never calls the lookup.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 
@@ -32,7 +33,7 @@ const RECORD = {
   href: "/dashboard/admin/payments/p-1",
 };
 
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 
 function open(lookupTree?: "admin" | "staff") {
   const client = new QueryClient({
@@ -66,7 +67,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFetch.mockResolvedValue({
     ok: true,
     json: async () => ({ results: [RECORD] }),

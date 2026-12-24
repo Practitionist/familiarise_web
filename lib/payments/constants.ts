@@ -32,6 +32,16 @@ export function seatGatewayDeadline(holdExpiresAt: Date): Date {
   return new Date(holdExpiresAt.getTime() - SEAT_CAPTURE_GRACE_MS);
 }
 
+/** The gateway deadline every checkout answer hands the client: a seat's ends a grace before its hold. */
+export function checkoutGatewayDeadline(
+  expiresAt: Date,
+  appointmentType: string | null | undefined,
+): Date {
+  return appointmentType === "WEBINAR" || appointmentType === "CLASS"
+    ? seatGatewayDeadline(expiresAt)
+    : expiresAt;
+}
+
 /** Minimum booking lead time in milliseconds (15 minutes) */
 export const MINIMUM_BOOKING_LEAD_TIME_MS = 15 * 60 * 1000;
 

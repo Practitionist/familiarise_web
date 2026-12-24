@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,16 +9,17 @@
  * that a recipient without a saved zone renders in the platform's zone.
  */
 
-const mockFindMany = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
   },
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { loadEmailRecipients } from "@/lib/email/preferences";
 
@@ -55,7 +56,7 @@ function user(pref: Pref | null, timezone: string | null = "Europe/Berlin") {
   };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("loadEmailRecipients", () => {
   it("allows a user with no preference row and signs an unsubscribe link", async () => {
@@ -63,7 +64,7 @@ describe("loadEmailRecipients", () => {
     const [r] = await loadEmailRecipients(["user_1"], "APPOINTMENTS");
     expect(r.allowed).toBe(true);
     expect(r.unsubscribeUrl).toMatch(
-      /\/api\/notifications\/unsubscribe\?u=user_1&t=[0-9a-f]{64}$/,
+      /\/api\/notifications\/unsubscribe\?u=user_1&c=APPOINTMENTS&t=[0-9a-f]{64}$/,
     );
     expect(r.zone).toBe("Europe/Berlin");
   });

@@ -1,32 +1,33 @@
-/** @jest-environment node */
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
 }));
-jest.mock("../../lib/supabase-storage-core", () => ({
-  adminStorage: jest.fn(),
+vi.mock("../../lib/supabase-storage-core", () => ({
+  adminStorage: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  canCorrespondOnCase: jest.fn(async () => false),
+vi.mock("../../lib/support/case-access", () => ({
+  canCorrespondOnCase: vi.fn(async () => false),
 }));
-jest.mock("../../lib/support/case-actions", () => ({
+vi.mock("../../lib/support/case-actions", () => ({
   CaseActionError: class extends Error {},
-  evidenceRecipients: jest.fn(async () => [{ id: "expert", name: "Expert" }]),
+  evidenceRecipients: vi.fn(async () => [{ id: "expert", name: "Expert" }]),
 }));
-jest.mock("../../lib/support/case-notice", () => ({
-  stageCaseNotice: jest.fn(),
+vi.mock("../../lib/support/case-notice", () => ({
+  stageCaseNotice: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
-    supportCase: { findFirst: jest.fn() },
-    supportCaseEvidenceRequest: { findFirst: jest.fn() },
-    supportCaseDecision: { findMany: jest.fn(async () => []) },
-    appointment: { findUnique: jest.fn(async () => null) },
-    $transaction: jest.fn(),
+    supportCase: { findFirst: vi.fn() },
+    supportCaseEvidenceRequest: { findFirst: vi.fn() },
+    supportCaseDecision: { findMany: vi.fn(async () => []) },
+    appointment: { findUnique: vi.fn(async () => null) },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -35,11 +36,13 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import { NextRequest } from "next/server";
-import prisma from "../../lib/prisma";
 import { evidenceRecipients } from "../../lib/support/case-actions";
 import { GET } from "../../app/api/support/evidence/[requestId]/route";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const supportCase = {
   id: "case-1",
   appointmentId: "appt-1",
@@ -68,7 +71,7 @@ const call = () =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.findFirst.mockResolvedValue(supportCase as never);
   db.supportCaseEvidenceRequest.findFirst.mockImplementation((async (args: {
     where: { recipientUserId?: string };
@@ -90,14 +93,14 @@ it("returns 404 to a signed-in user who is not the evidence recipient", async ()
 });
 
 it("returns 404 to a named recipient who is no longer an eligible party", async () => {
-  mockRequireApiAuth.mockResolvedValue(session("expert", "CONSULTANT"));
-  jest.mocked(evidenceRecipients).mockResolvedValueOnce([]);
+  mockRequireApiAuth.mockResolvedValue(session("expert", "EXPERT"));
+  vi.mocked(evidenceRecipients, { deep: true }).mockResolvedValueOnce([]);
   const res = await call();
   expect(res.status).toBe(404);
 });
 
 it("gives the recipient the prompt and outcome without the complainant's correspondence", async () => {
-  mockRequireApiAuth.mockResolvedValue(session("expert", "CONSULTANT"));
+  mockRequireApiAuth.mockResolvedValue(session("expert", "EXPERT"));
   const res = await call();
   expect(res.status).toBe(200);
   const { data } = await res.json();

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,36 +8,42 @@
  * and only an org member or invitee may complete onboarding this way.
  */
 
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   onboardingSubmitLimiter: {},
 }));
-jest.mock("../../lib/compliance/dpdp", () => ({
-  ensureConsentPurposes: jest.fn(),
+vi.mock("../../lib/compliance/dpdp", () => ({
+  ensureConsentPurposes: vi.fn(),
 }));
 
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({
       "x-familiarise-client-ip": "203.0.113.9",
-      "user-agent": "Jest browser",
+      "user-agent": "Test browser",
     }),
 }));
 
 const tx = {
   user: {
-    updateMany: jest.fn(),
-    findUniqueOrThrow: jest.fn(async () => ({ email: "Invitee@Example.com" })),
+    updateMany: vi.fn(),
+    findUnique: vi.fn(async function () {
+      return { erasedAt: null };
+    }),
+    findUniqueOrThrow: vi.fn(async function () {
+      return { email: "Invitee@Example.com" };
+    }),
   },
-  newsletterMailingListMember: { upsert: jest.fn() },
+  newsletterMailingListMember: { upsert: vi.fn() },
 };
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(),
-    orgMembership: { findFirst: jest.fn() },
-    invitation: { findFirst: jest.fn() },
+    $transaction: vi.fn(),
+    orgMembership: { findFirst: vi.fn() },
+    invitation: { findFirst: vi.fn() },
   },
 }));
 
@@ -46,11 +52,11 @@ import { getSession } from "../../lib/auth-server";
 import { ensureConsentPurposes } from "../../lib/compliance/dpdp";
 import { completeOnboardingGateAction } from "../../actions/onboarding-gate.action";
 
-const mockGetSession = getSession as unknown as jest.Mock;
-const mockTransaction = prisma.$transaction as unknown as jest.Mock;
-const mockMembership = prisma.orgMembership.findFirst as unknown as jest.Mock;
-const mockInvitation = prisma.invitation.findFirst as unknown as jest.Mock;
-const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
+const mockGetSession = getSession as unknown as Mock;
+const mockTransaction = prisma.$transaction as unknown as Mock;
+const mockMembership = prisma.orgMembership.findFirst as unknown as Mock;
+const mockInvitation = prisma.invitation.findFirst as unknown as Mock;
+const mockEnsureConsent = ensureConsentPurposes as unknown as Mock;
 
 const USER = {
   id: "user-1",
@@ -68,7 +74,7 @@ const validGate = (overrides: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: USER });
   mockTransaction.mockImplementation(async (fn: (t: typeof tx) => unknown) =>
     fn(tx),
@@ -140,6 +146,7 @@ describe("completeOnboardingGateAction", () => {
     expect(claim.where).toEqual({
       id: USER.id,
       onboardingCompleted: { not: true },
+      erasedAt: null,
     });
     expect(claim.data.onboardingCompleted).toBe(true);
     expect(claim.data.dateOfBirth).toBeInstanceOf(Date);
@@ -164,7 +171,7 @@ describe("completeOnboardingGateAction", () => {
           userId: USER.id,
           status: "SUBSCRIBED",
           consentIpHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-          consentUserAgent: "Jest browser",
+          consentUserAgent: "Test browser",
         }),
       }),
     );

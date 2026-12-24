@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,12 +11,13 @@
  * when it wins its session's claim, so an upload cancelled, aborted or deleted
  * after the probe rolls the whole promotion back.
  */
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u_1", expertProfileId: "cp_1" } },
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductUploadLimiter: {},
 }));
@@ -31,12 +32,12 @@ import {
   video,
 } from "../fixtures/mp4";
 
-const objects = new Map<string, Uint8Array>();
+const objects = vi.hoisted(() => new Map<string, Uint8Array>());
 /** Objects R2 holds at a declared length beyond their stored bytes. */
-const mockLengths = new Map<string, number>();
+const mockLengths = vi.hoisted(() => new Map<string, number>());
 // Every r2-client call verification can make, so no run reaches R2.
-const mockR2 = {
-  headR2Object: jest.fn(async ({ key }: { key: string }) => {
+const mockR2 = vi.hoisted(() => ({
+  headR2Object: vi.fn(async ({ key }: { key: string }) => {
     const bytes = objects.get(key);
     return bytes
       ? {
@@ -45,7 +46,7 @@ const mockR2 = {
         }
       : null;
   }),
-  getR2ObjectRange: jest.fn(
+  getR2ObjectRange: vi.fn(
     async (o: {
       key: string;
       start: number;
@@ -64,9 +65,11 @@ const mockR2 = {
       return out;
     },
   ),
-  deleteR2Object: jest.fn(async () => ({ success: true })),
-};
-jest.mock("../../lib/storage/r2-client", () => {
+  deleteR2Object: vi.fn(async function () {
+    return { success: true };
+  }),
+}));
+vi.mock("../../lib/storage/r2-client", () => {
   class R2PreconditionFailedError extends Error {}
   return {
     R2PreconditionFailedError,
@@ -74,12 +77,16 @@ jest.mock("../../lib/storage/r2-client", () => {
     getR2ObjectRange: (o: Parameters<typeof mockR2.getR2ObjectRange>[0]) =>
       mockR2.getR2ObjectRange(o),
     deleteR2Object: () => mockR2.deleteR2Object(),
-    listR2Keys: jest.fn(async () => ({
-      keys: [],
-      truncated: false,
-      objects: [],
-    })),
-    abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
+    listR2Keys: vi.fn(async function () {
+      return {
+        keys: [],
+        truncated: false,
+        objects: [],
+      };
+    }),
+    abortR2MultipartUpload: vi.fn(async function () {
+      return { success: true };
+    }),
   };
 });
 
@@ -101,24 +108,26 @@ interface Session {
   productAssetId: string;
   status: string;
 }
-const mockAssets: Asset[] = [];
-const mockSessions: Session[] = [];
-const mockSessionUpdates: unknown[] = [];
+const mockAssets: Asset[] = vi.hoisted(() => []);
+const mockSessions: Session[] = vi.hoisted(() => []);
+const mockSessionUpdates: unknown[] = vi.hoisted(() => []);
 type Where = Record<string, unknown>;
-const mockMatch = (row: object, where: Where) =>
-  Object.entries(where).every(([key, cond]) => {
-    const value = (row as unknown as Record<string, unknown>)[key];
-    if (cond === null) return value === null || value === undefined;
-    if (cond && typeof cond === "object") {
-      const c = cond as { in?: unknown[]; gt?: number; lt?: number };
-      if (c.in) return c.in.includes(value);
-      if (c.gt !== undefined) return Number(value) > c.gt;
-      if (c.lt !== undefined) return Number(value) < c.lt;
-    }
-    return value === cond;
-  });
+const mockMatch = vi.hoisted(
+  () => (row: object, where: Where) =>
+    Object.entries(where).every(([key, cond]) => {
+      const value = (row as unknown as Record<string, unknown>)[key];
+      if (cond === null) return value === null || value === undefined;
+      if (cond && typeof cond === "object") {
+        const c = cond as { in?: unknown[]; gt?: number; lt?: number };
+        if (c.in) return c.in.includes(value);
+        if (c.gt !== undefined) return Number(value) > c.gt;
+        if (c.lt !== undefined) return Number(value) < c.lt;
+      }
+      return value === cond;
+    }),
+);
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const digitalProductAsset = {
     findFirst: async ({ where }: { where: Where }) =>
       mockAssets.find((a) => mockMatch(a, where)) ?? null,
@@ -234,7 +243,7 @@ function putSized(
 const MULTIPART_BYTES = DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES + 1;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   objects.clear();
   mockLengths.clear();
   mockAssets.length = 0;

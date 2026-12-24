@@ -10,7 +10,7 @@ last-reviewed: 2026-06-05
 
 This document covers the atomic patterns that keep enterprise mutations correct under concurrency, and the idempotency keys that let every side-effect survive a duplicate call. It merges the former concurrency-and-locking and idempotency-keys documents into one reference.
 
-The layer leans on Prisma transactions plus a few conditional `updateMany` compare-and-set writes for its hottest mutations. These are point mutations on rows whose identity is already known, so a Redis lock would add latency for no safety gain, and the enterprise write paths therefore take none. Two clarifications, because an earlier revision of this page overstated both (corrected in #1132): the CAS writes go through the Prisma ORM rather than `$executeRaw`, and Redis locks _are_ used elsewhere in the codebase — every cron wraps in `withCronLock`, and the booking checkout takes slot, consultee and event locks. ADR 13 describes those as its Layer 4. Money idempotency is anchored by `LedgerTransaction.idempotencyKey @unique` together with a handful of other unique constraints.
+The layer leans on Prisma transactions plus a few conditional `updateMany` compare-and-set writes for its hottest mutations. These are point mutations on rows whose identity is already known, so a Redis lock would add latency for no safety gain, and the enterprise write paths therefore take none. Two clarifications, because an earlier revision of this page overstated both (corrected in #1132): the CAS writes go through the Prisma ORM rather than `$executeRaw`, and Redis locks _are_ used elsewhere in the codebase — every cron wraps in `withCronLock`, and the booking checkout takes slot, learner and event locks. ADR 13 describes those as its Layer 4. Money idempotency is anchored by `LedgerTransaction.idempotencyKey @unique` together with a handful of other unique constraints.
 
 ## How this band fits together
 
@@ -111,15 +111,15 @@ The governing rule is that every side-effect entry point derives its idempotency
 
 Every cash event posts through `postLedgerTxn`, which is idempotent on a structured, unique key. A repeat call is a no-op that returns `{ created: false }`; a racing duplicate hits the `@unique` `P2002`, aborts its transaction, and the retry lands on the fast path (see [ledger & postings §2](../../finance/20-ledger/04-postings.md)). The keys each money flow derives are listed below.
 
-| Flow              | Key                              |
-| ----------------- | -------------------------------- |
-| top-up            | `topup:<providerOrderId>`        |
-| booking           | `booking:<paymentId>`            |
-| invoice paid      | `invoicepaid:<invoiceId>`        |
-| top-up refund     | `topup-refund:<gatewayRefundId>` |
-| booking refund    | `refund:<refundId>`              |
-| consultant payout | `payout:<payoutId>`              |
-| host-org payout   | `orgpayout:<payoutId>`           |
+| Flow            | Key                              |
+| --------------- | -------------------------------- |
+| top-up          | `topup:<providerOrderId>`        |
+| booking         | `booking:<paymentId>`            |
+| invoice paid    | `invoicepaid:<invoiceId>`        |
+| top-up refund   | `topup-refund:<gatewayRefundId>` |
+| booking refund  | `refund:<refundId>`              |
+| expert payout   | `payout:<payoutId>`              |
+| host-org payout | `orgpayout:<payoutId>`           |
 
 ## Webhooks
 

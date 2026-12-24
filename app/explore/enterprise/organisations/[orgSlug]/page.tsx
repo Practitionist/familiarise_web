@@ -6,15 +6,12 @@ import {
   Building2,
   Globe,
   Users,
-  BadgeCheck,
   ArrowLeft,
   ArrowRight,
   ExternalLink,
-  Star,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { displayedScore } from "@/lib/reviews-display";
 import {
   ORG_DIRECTORY_TYPE_LABEL,
   ORG_SIZE_BUCKET_LABEL,
@@ -27,8 +24,9 @@ import {
   buyerPriceNote,
 } from "@/lib/payments/pricing/display-price";
 import { getOrganizationDigitalProducts } from "@/lib/data/digital-products-public";
-import { DigitalProductsSection } from "@/app/explore/experts/[consultantId]/components/DigitalProductsSection";
+import { DigitalProductsSection } from "@/app/explore/experts/[expertId]/components/DigitalProductsSection";
 import { fetchOrgBySlug } from "./org-reader";
+import { ExpertMiniCard } from "./ExpertMiniCard";
 
 // ISR per orgSlug, not force-dynamic. The cache key is the org being viewed,
 // never the viewer: no session is read here or in any layout above, and the
@@ -64,7 +62,7 @@ const PLAN_DETAIL_PATH: Record<
   string
 > = {
   CONSULTATION: "consultations",
-  MENTORSHIP: "subscriptions",
+  MENTORSHIP: "mentorships",
   WEBINAR: "webinars",
   CLASS: "classes",
 };
@@ -86,66 +84,6 @@ export async function generateMetadata({
     title: `${org.name} — Familiarise`,
     description: org.description ?? `Expert network on Familiarise`,
   };
-}
-
-function ExpertMiniCard({
-  expert,
-}: {
-  expert: NonNullable<OrgData["orgMemberships"][number]["expertProfile"]>;
-}) {
-  // A person card: the 1:1 score or nothing (#1566).
-  const expertScore = displayedScore(expert);
-  return (
-    <Link
-      href={`/explore/experts/${expert.id}`}
-      className="flex items-center gap-3 p-4 bg-card rounded-xl border border-border hover:border-border hover:shadow-md transition-all group"
-    >
-      <div className="relative w-12 h-12 flex-shrink-0">
-        <Image
-          src={
-            expert.user.profileDisplayImage ??
-            expert.user.image ??
-            "/placeholder-user.jpg"
-          }
-          alt={expert.user.name}
-          fill
-          className="rounded-xl object-cover"
-        />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1">
-          <p className="font-semibold text-sm text-foreground group-hover:text-muted-foreground truncate">
-            {expert.user.name}
-          </p>
-          {expert.isVerified && (
-            <BadgeCheck className="w-4 h-4 text-foreground flex-shrink-0" />
-          )}
-        </div>
-        {expert.headline && (
-          <p className="text-xs text-muted-foreground truncate">
-            {expert.headline}
-          </p>
-        )}
-        <div className="flex items-center gap-2 mt-0.5">
-          {/* Suppressed below the publication threshold — say nothing rather than
-              print a number one review could define. */}
-          {expertScore.score !== null && (
-            <div className="flex items-center gap-0.5">
-              <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-              <span className="text-xs font-medium text-muted-foreground">
-                {expertScore.score.toFixed(1)}
-              </span>
-            </div>
-          )}
-          {expert.domain && (
-            <span className="text-xs text-muted-foreground/70">
-              {expert.domain.name}
-            </span>
-          )}
-        </div>
-      </div>
-    </Link>
-  );
 }
 
 export default async function OrgProfilePage({

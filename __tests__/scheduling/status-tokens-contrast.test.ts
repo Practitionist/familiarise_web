@@ -1,92 +1,164 @@
 /**
- * WCAG 1.4.11 (non-text contrast) and 1.4.1 (use of colour) for the grid
- * status tokens, computed from Tailwind's own palette rather than eyeballed.
+ * WCAG 1.4.11 and 1.4.1 for the grid's states, computed from the token table and its
+ * palette in both themes, plus the vocabulary itself: labels, families, cues.
  */
-import colors from "tailwindcss/colors";
-
+import { describe, expect, it } from "vitest";
 import {
+  NOT_AVAILABLE_REASON_KEYS,
   SLOT_STATUS_KEYS,
   SLOT_STATUS_TOKENS,
+  type SlotStatusIconName,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
+import {
+  SLOT_PALETTE,
+  SLOT_THEMES,
+  type SlotFamily,
+  type SlotTheme,
+} from "@/lib/scheduling/slot-palette";
+import { CARD, contrast } from "../fixtures/slot-contrast";
 
-const palette = new Map<string, Record<string, string>>();
-for (const [name, value] of Object.entries(colors)) {
-  if (typeof value === "object") palette.set(name, value);
-}
-
-/** `bg-emerald-600` / `border-slate-500` / `text-white` → hex. */
-function hexOf(utility: string): string | null {
-  const name = utility.replace(/^(bg|border|text)-/, "");
-  if (name === "white") return "#ffffff";
-  if (name === "black") return "#000000";
-  if (name === "transparent") return null;
-  const match = /^([a-z]+)-(\d{2,3})$/.exec(name);
-  if (!match) throw new Error(`Not a palette utility: ${utility}`);
-  const family = palette.get(match[1]);
-  if (!family) throw new Error(`Unknown family ${utility}`);
-  const hex = family[match[2]];
-  if (!hex) throw new Error(`Unknown shade ${utility}`);
-  return hex;
-}
-
-function luminance(hex: string): number {
-  const channels = [1, 3, 5].map(
-    (i) => parseInt(hex.slice(i, i + 2), 16) / 255,
-  );
-  const [r, g, b] = channels.map((c) =>
-    c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4,
-  );
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-const CARD = "#ffffff";
 const ACTIVE = SLOT_STATUS_KEYS.filter(
   (key) => !SLOT_STATUS_TOKENS[key].contrastExempt,
 );
+const PAINTED = SLOT_STATUS_KEYS.filter(
+  (key) => SLOT_STATUS_TOKENS[key].family !== null,
+);
 
-describe("status tokens — non-text contrast (WCAG 1.4.11)", () => {
+const perTheme = (keys: SlotStatusKey[]) =>
+  SLOT_THEMES.flatMap((theme) =>
+    keys.map((key) => [theme, key] as [SlotTheme, SlotStatusKey]),
+  );
+
+const coloursOf = (theme: SlotTheme, key: SlotStatusKey) => {
+  const family = SLOT_STATUS_TOKENS[key].family;
+  if (!family) throw new Error(`${key} paints nothing`);
+  return SLOT_PALETTE[family][theme];
+};
+
+describe("the vocabulary", () => {
+  const EXPECTED: Record<
+    SlotStatusKey,
+    [
+      label: string,
+      family: SlotFamily | null,
+      icon: SlotStatusIconName | null,
+      selectable: boolean,
+    ]
+  > = {
+    available: ["Open", "open", null, true],
+    selected: ["Picked", "picked", "check", true],
+    thisEvent: ["This booking", "thisBooking", "person", true],
+    fullyBooked: ["Booked", "booked", "lock", false],
+    partiallyBooked: ["Partly taken", "flux", null, false],
+    rescheduling: ["Being moved", "flux", "move", false],
+    justTaken: ["Just taken", "alert", null, false],
+    onHold: ["On hold", "flux", "hourglass", false],
+    needsAttention: ["Needs attention", "alert", "warning", false],
+    tooSoon: ["Too soon", "notAvailable", "clock", false],
+    beyondHorizon: ["Too far ahead", "notAvailable", "chevrons", false],
+    limitReached: ["Limit reached", "notAvailable", "ban", false],
+    outsidePeriod: [
+      "Outside this booking's dates",
+      "notAvailable",
+      "calendar",
+      false,
+    ],
+    outsideCoHostHours: [
+      "Outside a co-host's hours",
+      "notAvailable",
+      "people",
+      false,
+    ],
+    past: ["Past", "past", null, false],
+    unavailable: ["Closed", null, null, false],
+    // The learner's one look for every reason above; painted, never resolved.
+    notAvailable: ["Not available", "notAvailable", "minus", false],
+  };
+
+  it("has exactly these states", () => {
+    expect([...SLOT_STATUS_KEYS].sort()).toEqual(Object.keys(EXPECTED).sort());
+  });
+
+  it.each(Object.keys(EXPECTED) as SlotStatusKey[])(
+    "%s: label, family, icon and whether a click can pick it",
+    (key) => {
+      const token = SLOT_STATUS_TOKENS[key];
+      expect([
+        token.label,
+        token.family,
+        token.icon ?? null,
+        token.interactive,
+      ]).toEqual(EXPECTED[key]);
+    },
+  );
+
+  it("paints each family from the palette's own utilities", () => {
+    const kebab = (name: string) =>
+      name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    for (const key of PAINTED) {
+      const token = SLOT_STATUS_TOKENS[key];
+      const name = kebab(token.family as SlotFamily);
+      expect(token.fill).toBe(`bg-slot-${name}-fill`);
+      expect(token.text).toBe(`text-slot-${name}-text`);
+      expect(token.border).toBe(
+        token.family === "past"
+          ? "border-transparent"
+          : `border-slot-${name}-border`,
+      );
+    }
+  });
+
+  it("closed time paints nothing of its own", () => {
+    expect(SLOT_STATUS_TOKENS.unavailable).toMatchObject({
+      family: null,
+      fill: "bg-transparent",
+      border: "border-transparent",
+    });
+  });
+});
+
+describe("status tokens — non-text contrast (WCAG 1.4.11), both themes", () => {
   it("exempts only the inactive, decorative states", () => {
     expect(
       SLOT_STATUS_KEYS.filter((key) => SLOT_STATUS_TOKENS[key].contrastExempt),
     ).toEqual(["past", "unavailable"]);
   });
 
-  it.each(ACTIVE)("%s: its border clears 3:1 against the card", (key) => {
-    const border = hexOf(SLOT_STATUS_TOKENS[key].border);
-    expect(border).not.toBeNull();
-    expect(contrast(border as string, CARD)).toBeGreaterThanOrEqual(3);
-  });
+  it.each(perTheme(ACTIVE))(
+    "%s %s: its border clears 3:1 against the card",
+    (theme, key) => {
+      const { border } = coloursOf(theme, key);
+      expect(border).not.toBeNull();
+      expect(contrast(border as string, CARD[theme])).toBeGreaterThanOrEqual(3);
+    },
+  );
 
-  it.each(SLOT_STATUS_KEYS)(
-    "%s: its label clears 4.5:1 against its own fill",
-    (key) => {
-      const token = SLOT_STATUS_TOKENS[key];
-      const fill = hexOf(token.fill) ?? CARD;
-      const text = hexOf(token.text) as string;
+  it.each(perTheme(PAINTED))(
+    "%s %s: its text clears 4.5:1 against its own fill",
+    (theme, key) => {
+      const { fill, text } = coloursOf(theme, key);
       expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
     },
   );
 
-  it("the selected fill itself stands out from the card", () => {
-    const fill = hexOf(SLOT_STATUS_TOKENS.selected.fill) as string;
-    expect(contrast(fill, CARD)).toBeGreaterThanOrEqual(3);
+  it("fades no state with opacity, which would undo the measured contrast", () => {
+    for (const key of SLOT_STATUS_KEYS) {
+      expect(SLOT_STATUS_TOKENS[key].className).not.toMatch(/\bopacity-/);
+    }
   });
 });
 
 describe("status tokens — never colour alone (WCAG 1.4.1)", () => {
   const cueOf = (key: SlotStatusKey) => {
     const token = SLOT_STATUS_TOKENS[key];
-    return token.pattern ?? token.icon ?? null;
+    return token.pattern || token.icon
+      ? `${token.pattern ?? ""}|${token.icon ?? ""}`
+      : null;
   };
 
   it.each(ACTIVE.filter((key) => key !== "available"))(
-    "%s carries a pattern or a glyph",
+    "%s carries a pattern, a border style or a glyph",
     (key) => {
       expect(cueOf(key)).not.toBeNull();
     },
@@ -97,8 +169,48 @@ describe("status tokens — never colour alone (WCAG 1.4.1)", () => {
     expect(new Set(cues).size).toBe(cues.length);
   });
 
-  it("free is the only plain state, so plain itself is its cue", () => {
+  it("no two states share a glyph", () => {
+    const icons = SLOT_STATUS_KEYS.map(
+      (key) => SLOT_STATUS_TOKENS[key].icon,
+    ).filter(Boolean);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  it("open is the only plain state, so plain itself is its cue", () => {
     expect(cueOf("available")).toBeNull();
-    expect(SLOT_STATUS_TOKENS.available.label).toBe("Free");
+  });
+});
+
+describe("the not-available reasons", () => {
+  it("are too soon, too far ahead, limit reached, outside the dates and outside a co-host's hours", () => {
+    expect(NOT_AVAILABLE_REASON_KEYS).toEqual([
+      "tooSoon",
+      "beyondHorizon",
+      "limitReached",
+      "outsidePeriod",
+      "outsideCoHostHours",
+    ]);
+  });
+
+  it("share one look and differ only by glyph and words", () => {
+    const looks = NOT_AVAILABLE_REASON_KEYS.map((key) => {
+      const token = SLOT_STATUS_TOKENS[key];
+      return [token.fill, token.border, token.text, token.pattern ?? ""].join(
+        " ",
+      );
+    });
+    expect(new Set(looks)).toEqual(
+      new Set([
+        "bg-slot-not-available-fill border-slot-not-available-border text-slot-not-available-text ",
+      ]),
+    );
+    const icons = NOT_AVAILABLE_REASON_KEYS.map(
+      (key) => SLOT_STATUS_TOKENS[key].icon,
+    );
+    expect(new Set(icons).size).toBe(NOT_AVAILABLE_REASON_KEYS.length);
+    const labels = NOT_AVAILABLE_REASON_KEYS.map(
+      (key) => SLOT_STATUS_TOKENS[key].label,
+    );
+    expect(new Set(labels).size).toBe(NOT_AVAILABLE_REASON_KEYS.length);
   });
 });

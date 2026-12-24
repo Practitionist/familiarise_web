@@ -4,6 +4,7 @@
  * public sees instead of their name.
  */
 
+import { expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";

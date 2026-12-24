@@ -5,13 +5,14 @@
  * answers locally; no request leaves the process.
  */
 
-const mockPut = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("@/lib/documents/direct-upload", () => ({
-  ...jest.requireActual<object>("@/lib/documents/direct-upload"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockPut = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
+vi.mock("@/lib/documents/direct-upload", async () => ({
+  ...(await vi.importActual<object>("@/lib/documents/direct-upload")),
   putFileWithProgress: (...a: unknown[]) => mockPut(...a),
 }));
-const mockProbe = jest.fn();
-jest.mock("@/lib/storage/multipart-client", () => ({
+const mockProbe = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/storage/multipart-client", () => ({
   probeLocalFile: (...a: unknown[]) => mockProbe(...a),
 }));
 
@@ -49,7 +50,7 @@ const reply = (status: number, body: unknown) => ({
   json: async () => body,
 });
 
-const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
+const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
   const body: unknown = init?.body ? JSON.parse(String(init.body)) : null;
   seen.push({ url, body });
   const route = routes[url];
@@ -62,7 +63,7 @@ const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   seen.length = 0;
   routes = {};
   global.fetch = mockFetch as unknown as typeof fetch;
@@ -75,7 +76,7 @@ describe("image uploaders (display image, cover image)", () => {
   it.each([
     [{ target: "DISPLAY_IMAGE" } as const, "display/u1/k.png"],
     [
-      { target: "CONSULTANT_COVER", expertProfileId: "cp1" } as const,
+      { target: "EXPERT_COVER", expertProfileId: "cp1" } as const,
       "covers/cp1/k.png",
     ],
   ])("%j sends bodies both image routes accept", async (subject, path) => {
@@ -114,11 +115,11 @@ describe("intro video uploader", () => {
   it("sends bodies the intro video routes accept and reads the commit", async () => {
     mockProbe.mockResolvedValue(okProbe);
     routes = {
-      "/api/consultant/intro-video/upload-url": {
+      "/api/expert/intro-video/upload-url": {
         schema: IntroVideoUploadUrlRequestSchema,
         respond: { path: "intro/cp1/k.mp4", signedUrl: SIGNED, token: "t" },
       },
-      "/api/consultant/intro-video/commit": {
+      "/api/expert/intro-video/commit": {
         schema: IntroVideoCommitRequestSchema,
         respond: {
           url: "https://cdn.test/intro/cp1/k.mp4",
@@ -179,11 +180,11 @@ describe("intro video uploader", () => {
   it("shows the server's refusal and says whether retrying can help", async () => {
     mockProbe.mockResolvedValue(okProbe);
     routes = {
-      "/api/consultant/intro-video/upload-url": {
+      "/api/expert/intro-video/upload-url": {
         schema: IntroVideoUploadUrlRequestSchema,
         respond: { path: "intro/cp1/k.mp4", signedUrl: SIGNED, token: "t" },
       },
-      "/api/consultant/intro-video/commit": {
+      "/api/expert/intro-video/commit": {
         schema: IntroVideoCommitRequestSchema,
         status: 422,
         respond: {

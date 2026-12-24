@@ -3,6 +3,7 @@
  * same for a plain timestamp and a timestamptz expression, whatever the
  * session's time zone.
  */
+import { describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
 
 import prisma from "../../../lib/prisma";

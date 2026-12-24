@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,33 +8,41 @@
  * consultation keyed by its payment. The notice commits or rolls back with the booking.
  */
 
-const mockBooked = jest.fn(async (..._args: unknown[]) => [
-  { success: true, staged: { id: "bell-1" } },
-]);
-const mockPaymentSuccess = jest.fn();
-jest.mock("../../lib/novu", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockBooked = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [
+    { success: true, staged: { id: "bell-1" } },
+  ]),
+);
+const mockPaymentSuccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu", () => ({
   notifyAppointmentBooked: (...args: unknown[]) => mockBooked(...args),
   notifyPaymentSuccess: (...args: unknown[]) => mockPaymentSuccess(...args),
 }));
-const mockStageEmails = jest.fn(async (..._args: unknown[]) => [
-  { id: "mail-1" },
-]);
-const mockEvents: string[] = [];
-const PREPARED = { key: "booked-args", prepared: { rows: [] } };
-const mockPrepareEmails = jest.fn(async (..._args: unknown[]) => {
-  mockEvents.push("render");
-  return PREPARED;
-});
-jest.mock("../../lib/email/senders/booking", () => ({
+const mockStageEmails = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [{ id: "mail-1" }]),
+);
+const mockEvents: string[] = vi.hoisted(() => []);
+const PREPARED = vi.hoisted(() => ({
+  key: "booked-args",
+  prepared: { rows: [] },
+}));
+const mockPrepareEmails = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => {
+    mockEvents.push("render");
+    return PREPARED;
+  }),
+);
+vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentBookedEmail: (...args: unknown[]) => mockStageEmails(...args),
   prepareAppointmentBookedEmail: (...args: unknown[]) =>
     mockPrepareEmails(...args),
 }));
-const mockGlobalAppointmentRead = jest.fn(
-  async (_args: unknown): Promise<unknown> => mockAppointment,
+const mockGlobalAppointmentRead = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown> => mockAppointment),
 );
 // Reads before the commit go through the global client; nothing opens a transaction of its own.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: () => {
@@ -54,11 +62,11 @@ import type { Tx } from "@/lib/prisma";
 import {
   prepareSeatNotice,
   seatRegisteredKey,
-  stageConsultationNoticeTx,
+  stageOneToOneNoticeTx,
   stageSeatNoticeTx,
 } from "@/lib/payments/checkout/booked-notice";
 
-const mockAppointment = {
+const mockAppointment = vi.hoisted(() => ({
   id: "appt-1",
   organizationId: null,
   organization: null,
@@ -79,7 +87,7 @@ const mockAppointment = {
       expertProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
-};
+}));
 const mockConsultation = {
   ...mockAppointment,
   id: "appt-c",
@@ -103,10 +111,11 @@ const stage = (joinId = "hist-join-1") =>
     appointmentType: "WEBINAR",
     join: { participantId: "part-1", joinId },
     prepared: null,
+    paidBy: null,
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockEvents.length = 0;
 });
 
@@ -117,7 +126,7 @@ it("with no preparation, stages the booked bell and emails on the commit's trans
   });
   expect(mockBooked).toHaveBeenCalledWith(
     ["u-1", "host-1"],
-    expect.objectContaining({ appointmentId: "appt-1", consulteeName: "Riya" }),
+    expect.objectContaining({ appointmentId: "appt-1", learnerName: "Riya" }),
     "seat-registered:part-1:hist-join-1",
     expect.objectContaining({ tx: commitTx }),
   );
@@ -140,6 +149,7 @@ it("renders the email before the commit opens, from one joined read, so the comm
     appointmentType: "WEBINAR",
     eventId: "web-1",
     userId: "u-1",
+    paidBy: null,
   });
   expect(mockEvents).toEqual(["render"]);
   expect(mockGlobalAppointmentRead).toHaveBeenCalledWith(
@@ -153,6 +163,7 @@ it("renders the email before the commit opens, from one joined read, so the comm
     appointmentType: "WEBINAR",
     join: { participantId: "part-1", joinId: "hist-join-1" },
     prepared,
+    paidBy: null,
   });
   expect(mockEvents).toEqual(["render"]);
   expect(mockStageEmails).toHaveBeenCalledWith(
@@ -169,19 +180,21 @@ it("renders the email before the commit opens, from one joined read, so the comm
 });
 
 describe("a consultation confirmed at checkout", () => {
-  const consultationRead = jest.fn(
+  const consultationRead = vi.fn(
     async (_args: unknown): Promise<unknown> => mockConsultation,
   );
   // Only the booking is read in the commit: the buyer's name came from before it.
   const consultationTx = {
     appointment: { findUnique: (args: unknown) => consultationRead(args) },
   } as unknown as Tx;
-  const stageConsultation = () =>
-    stageConsultationNoticeTx(consultationTx, {
+  const stageConsultation = (paidBy: string | null = null) =>
+    stageOneToOneNoticeTx(consultationTx, {
       appointmentId: "appt-c",
+      appointmentType: "CONSULTATION",
       userId: "u-1",
       buyerName: "Riya",
       paymentId: "pay-1",
+      paidBy,
     });
 
   it("stages the booked bell and emails, keyed on its payment, from one joined read and no receipt", async () => {
@@ -199,8 +212,8 @@ describe("a consultation confirmed at checkout", () => {
       consultationTx,
       expect.objectContaining({
         appointmentId: "appt-c",
-        consulteeName: "Riya",
-        consultantUserId: "host-1",
+        learnerName: "Riya",
+        expertUserId: "host-1",
       }),
       undefined,
     );
@@ -209,7 +222,7 @@ describe("a consultation confirmed at checkout", () => {
       expect.objectContaining({
         appointmentId: "appt-c",
         appointmentType: "CONSULTATION",
-        consulteeName: "Riya",
+        learnerName: "Riya",
       }),
       "checkout-booked:pay-1",
       expect.objectContaining({ tx: consultationTx }),
@@ -222,5 +235,90 @@ describe("a consultation confirmed at checkout", () => {
     await expect(stageConsultation()).resolves.toEqual({});
     expect(mockStageEmails).not.toHaveBeenCalled();
     expect(mockBooked).not.toHaveBeenCalled();
+  });
+
+  it("names the paying organisation to the learner alone, and links every party to the booking", async () => {
+    consultationRead.mockResolvedValueOnce({
+      ...mockConsultation,
+      organizationId: "org-1",
+      organization: { name: "Acme Corp" },
+    });
+    await stageConsultation("Acme Corp");
+    expect(mockBooked).toHaveBeenCalledTimes(2);
+    expect(mockBooked).toHaveBeenCalledWith(
+      ["u-1"],
+      expect.objectContaining({ paidBy: "Acme Corp" }),
+      "checkout-booked:pay-1",
+      expect.anything(),
+    );
+    expect(mockBooked).toHaveBeenCalledWith(
+      ["host-1"],
+      expect.not.objectContaining({ paidBy: expect.anything() }),
+      "checkout-booked:pay-1",
+      expect.anything(),
+    );
+    expect(mockStageEmails).toHaveBeenCalledWith(
+      consultationTx,
+      expect.objectContaining({
+        paidBy: "Acme Corp",
+        dashboardUrl: expect.stringMatching(
+          /\/dashboard\/go\/auto\/appointments\/appt-c$/,
+        ),
+      }),
+      undefined,
+    );
+  });
+});
+
+describe("a mentorship confirmed at checkout", () => {
+  // The placeholder booking a mentorship is bought on has no session yet.
+  const mentorshipTx = {
+    appointment: {
+      findUnique: async () => ({
+        ...mockAppointment,
+        id: "appt-s",
+        occurrences: [],
+        webinar: null,
+        mentorship: {
+          mentorshipPlan: {
+            title: "Weekly coaching",
+            expertProfile: { user: { id: "host-1", name: "Arjun" } },
+          },
+        },
+      }),
+    },
+  } as unknown as Tx;
+
+  it("tells only the expert, keyed on the payment", async () => {
+    await expect(
+      stageOneToOneNoticeTx(mentorshipTx, {
+        appointmentId: "appt-s",
+        appointmentType: "MENTORSHIP",
+        userId: "u-1",
+        buyerName: "Riya",
+        paymentId: "pay-1",
+        paidBy: "Acme Corp",
+      }),
+    ).resolves.toEqual({
+      bells: [{ id: "bell-1" }],
+      emails: [{ rows: [{ id: "mail-1" }], emailType: "APPOINTMENT_BOOKED" }],
+    });
+    expect(mockBooked).toHaveBeenCalledTimes(1);
+    expect(mockBooked).toHaveBeenCalledWith(
+      ["host-1"],
+      expect.objectContaining({
+        appointmentId: "appt-s",
+        subscribed: true,
+        learnerName: "Riya",
+        planTitle: "Weekly coaching",
+      }),
+      "mentorship-bought:pay-1",
+      expect.objectContaining({ tx: mentorshipTx }),
+    );
+    expect(mockStageEmails).toHaveBeenCalledWith(
+      mentorshipTx,
+      expect.objectContaining({ subscribed: true, startsAt: null }),
+      undefined,
+    );
   });
 });

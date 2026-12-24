@@ -1,14 +1,19 @@
 /** Seeds and steps for the seat-release suites on the database tier: a paid class seat, the operator's refund doors, the admin whole-event door, class end, a platform incident and a conduct removal that lapses. */
+import { expect, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import * as bookingRefund from "../../../lib/payments/operations/booking-refund";
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
 import { trackIncident } from "./harness-incident";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
-import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
+import {
+  occurrenceRefundKey,
+  readHostedClass,
+} from "../../../lib/booking/class-sessions";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -21,7 +26,7 @@ import {
   refundableBalancePaise,
 } from "../../../lib/payments/refundable-balance";
 import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
-import { HOUR_MS, seedHost, type SeededHost } from "./harness";
+import { futureAt, HOUR_MS, seedHost, type SeededHost } from "./harness";
 import {
   hostCancels,
   seatClassBuyer,
@@ -47,6 +52,28 @@ export async function paidClassSeat(shape: ClassShape) {
   const cls = await seedClassUnderWay(host, shape);
   const seat = await seatClassBuyer(cls, shape);
   return { host, cls, seat };
+}
+
+/** The host publishes 09:00 to 12:00 UTC twenty days ahead, and nothing else; with the class as its host doors take it. */
+export async function openTwentyDaysAhead(
+  host: SeededHost,
+  cls: { appointmentId: string },
+) {
+  const startsAt = futureAt(20, 9);
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
+    data: { scheduleType: "CUSTOM" },
+  });
+  await prisma.availabilityWindowCustom.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      startsAt,
+      endsAt: futureAt(20, 12),
+    },
+  });
+  const hosted = await readHostedClass(cls.appointmentId);
+  if (!hosted.found) throw new Error("class not seeded");
+  return { hosted, startsAt };
 }
 
 /** The plain refund door: money out with no record of what it paid for. */
@@ -158,7 +185,11 @@ export async function adminRefundsEvent(
     new NextRequest("https://x.test/api/admin/refunds", {
       method: "POST",
       headers: { "Idempotency-Key": `event-${randomUUID()}` },
-      body: JSON.stringify({ ...body, reason: "the class was a poor fit" }),
+      body: JSON.stringify({
+        ...body,
+        reason: "the class was a poor fit",
+        confirm: "REFUND",
+      }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -167,9 +198,7 @@ export async function adminRefundsEvent(
 
 /** The gateway refuses the next refund drive once, so its owed marker stays on the payment. */
 export function nextRefundDriveFails() {
-  const door = jest.requireMock(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: jest.Mock };
+  const door = bookingRefund as unknown as { refundBookingPayment: Mock };
   door.refundBookingPayment.mockImplementationOnce(async () => {
     throw new Error("gateway unavailable");
   });

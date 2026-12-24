@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,20 +8,27 @@
  * with a reason and one OpsActionLog row; refusals are states, not faults.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
-const resolveParked = jest.fn(async (..._a: unknown[]) => ({
-  status: "PROCESSING",
-  amountPaise: 4_000_000,
-}));
-jest.mock("../../lib/payments/payouts", () => {
+const resolveParked = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      status: "PROCESSING",
+      amountPaise: 4_000_000,
+    };
+  }),
+);
+vi.mock("../../lib/payments/payouts", () => {
   class Coded extends Error {
     constructor(
       readonly code: string,
@@ -40,22 +47,20 @@ jest.mock("../../lib/payments/payouts", () => {
       super("GATEWAY_PAYOUT_ALREADY_BOUND");
     }
   }
-  class PayoutMakerCheckerError extends Coded {
-    constructor() {
-      super("PAYOUT_MAKER_CHECKER_VIOLATION");
-    }
-  }
   class ParkedPayoutGatewayCheckError extends Coded {}
   return {
     resolveParkedOrgPayout: (...a: unknown[]) => resolveParked(...a),
     PayoutNotParkedError,
     GatewayPayoutAlreadyBoundError,
-    PayoutMakerCheckerError,
     ParkedPayoutGatewayCheckError,
   };
 });
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { opsActionLog: { create: (a: unknown) => create(a) } },
 }));
@@ -65,7 +70,6 @@ import { POST } from "../../app/api/admin/org-payouts/[id]/resolve/route";
 import {
   GatewayPayoutAlreadyBoundError,
   ParkedPayoutGatewayCheckError,
-  PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "../../lib/payments/payouts";
 
@@ -78,7 +82,7 @@ const post = (body: unknown) =>
     { params: Promise.resolve({ id: "op_1" } as never) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("paid: binds the gateway payout id the operator gives and logs orgPayout.resolve-paid once", async () => {
   const res = await post({
@@ -88,7 +92,7 @@ it("paid: binds the gateway payout id the operator gives and logs orgPayout.reso
   });
 
   expect(res.status).toBe(200);
-  expect(resolveParked).toHaveBeenCalledWith("op_1", "admin_1", {
+  expect(resolveParked).toHaveBeenCalledWith("op_1", {
     outcome: "PAID",
     gatewayPayoutId: "pout_Nabc123XYZ",
     reason: "RazorpayX statement shows this transfer",
@@ -115,7 +119,7 @@ it("not paid: fails and releases through the service and logs orgPayout.resolve-
   });
 
   expect(res.status).toBe(200);
-  expect(resolveParked).toHaveBeenCalledWith("op_1", "admin_1", {
+  expect(resolveParked).toHaveBeenCalledWith("op_1", {
     outcome: "NOT_PAID",
     reason: "no debit under this reference",
   });
@@ -161,12 +165,6 @@ it.each<[string, () => Error, number, string]>([
       ),
     409,
     "GATEWAY_PAYOUT_UNKNOWN",
-  ],
-  [
-    "the admin who created the payout",
-    () => new PayoutMakerCheckerError(),
-    403,
-    "PAYOUT_MAKER_CHECKER_VIOLATION",
   ],
 ])(
   "answers %s as a refusal, and logs it",

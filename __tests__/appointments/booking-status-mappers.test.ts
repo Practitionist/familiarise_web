@@ -4,13 +4,14 @@
  * left says so instead of blaming the host.
  */
 
+import { describe, expect, it } from "vitest";
 import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import { bookingStatus } from "@/lib/appointments/booking-status";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { StaffAppointment } from "@/lib/data/staff-appointments-schema";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date();
 const inFifteen = new Date(NOW.getTime() + 15 * 60_000);
@@ -66,7 +67,7 @@ describe("a pay-first hold reads the same word on every surface", () => {
     [
       "the learner's list",
       () => {
-        const [vm] = mapConsulteeEvents(
+        const [vm] = mapLearnerEvents(
           {
             consultations: [
               {
@@ -79,18 +80,18 @@ describe("a pay-first hold reads the same word on every surface", () => {
                 },
               },
             ],
-          } as unknown as TConsulteeEventsResponse,
+          } as unknown as TLearnerEventsResponse,
           NOW,
         );
-        return appointmentStatusChip(vm, "consultee").label;
+        return appointmentStatusChip(vm, "learner").label;
       },
     ],
     [
       "the expert's list",
       () => {
-        const [vm] = mapConsultantAppointments(
+        const [vm] = mapExpertAppointments(
           {
-            consultantId: "cp-1",
+            expertId: "cp-1",
             appointments: [
               {
                 id: "appt-1",
@@ -101,10 +102,10 @@ describe("a pay-first hold reads the same word on every surface", () => {
                 consultation,
               },
             ],
-          } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+          } as unknown as Parameters<typeof mapExpertAppointments>[0],
           NOW,
         );
-        return appointmentStatusChip(vm, "consultant").label;
+        return appointmentStatusChip(vm, "expert").label;
       },
     ],
     [
@@ -124,13 +125,14 @@ describe("a pay-first hold reads the same word on every surface", () => {
 });
 
 describe("a released seat names what happened", () => {
-  const seat = (eventStatus: string) =>
+  const seat = (eventStatus: string, by?: "EXPERT" | "OTHER") =>
     bookingStatus(
       {
         kind: "WEBINAR",
         status: eventStatus,
         seatStatus: "CANCELLED",
         seatReleasedAt: new Date("2026-11-13T10:00:00Z"),
+        history: by && [{ fromStatus: "SCHEDULED", toStatus: "CANCELLED", by }],
       },
       "LEARNER",
       { zone: "UTC" },
@@ -140,6 +142,15 @@ describe("a released seat names what happened", () => {
     expect(seat("SCHEDULED")).toBe(
       "Your place on this event was released on 13 Nov.",
     );
-    expect(seat("CANCELLED")).toBe("This event was cancelled by the host.");
+  });
+
+  it("a cancelled event names who the notice named, and nobody when that is unknown", () => {
+    expect(seat("CANCELLED", "EXPERT")).toBe(
+      "This event was cancelled by the host.",
+    );
+    expect(seat("CANCELLED", "OTHER")).toBe(
+      "This event was cancelled by the platform.",
+    );
+    expect(seat("CANCELLED")).toBe("This event was cancelled.");
   });
 });

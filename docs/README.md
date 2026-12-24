@@ -42,6 +42,7 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 - [02-money-system-hld.md](./start-here/02-money-system-hld.md) - Money system high-level design: pricing, capture, legs, ledger, earnings, payouts, refunds and policy decisions
 - [03-booking-and-money-machinery.md](./start-here/03-booking-and-money-machinery.md) - Canonical worked guide: the seeded cast, the entity model, numeric permutation walk-throughs and end-to-end examples, with pointers to the scoping matrices and the 20 ledger permutations
 - [11-files-and-media-hld.md](./start-here/11-files-and-media-hld.md) - Files and media high-level design: the storage rule and map, four files followed end to end, the shared upload blocks, the erasure fan-out and the steps only the owner can do
+- [13-from-a-push-to-production.md](./start-here/13-from-a-push-to-production.md) - The first-day page: what runs from a push to the release, what blocks a merge, the two approval workflows, the scheduled checks and the hidden steps
 
 ---
 
@@ -84,8 +85,14 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-11-07-event-seat-waitlist.md](./decisions/2026-11-07-event-seat-waitlist.md) - A notify-only list for sold-out webinars and classes: no reservation, a 12-hour re-notice cooldown, quiet hours not applied, the notice linking straight to checkout, the release paths that stage it, a best-effort email after commit, and erasure plus a 30-day purge
 - [2026-11-12-bug-hunt-booking.md](./decisions/2026-11-12-bug-hunt-booking.md) - The agreed price kept at request for 1:1s and trials, the booked session's length, published hours checked only at the request door, and a 1:1 that may cross midnight, with the options not chosen
 - [2026-11-13-access-rules-after-the-bug-hunt.md](./decisions/2026-11-13-access-rules-after-the-bug-hunt.md) - The ordinary booking routes refuse operators who are not a party (a paid request ends through the staff cancel door; no staff route ends a paid trial yet), organisation plans are edited only by an active expert member, staff read a learner's profile in the public shape and admin profile edits are step-up and audited, plus three plain fixes and two findings not built
+- [2026-12-22-a-host-can-move-one-session-of-a-sold-class.md](./decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md) - One session of a sold class moves in place with 24 hours' notice, once, and a learner may take that session's share back
+- [2026-12-23-how-often-a-host-may-move-an-event.md](./decisions/2026-12-23-how-often-a-host-may-move-an-event.md) - A sold webinar or class series moves at most twice, then its host cancels. The host's own published hours warn and never block a move; a co-host's still do.
+- [2026-12-23-a-class-is-created-without-a-calendar.md](./decisions/2026-12-23-a-class-is-created-without-a-calendar.md) - The class editor has no calendar; a class can be published with dates to be announced, waited on, and bought once every session has a time
+- [2026-12-23-free-extra-sessions.md](./decisions/2026-12-23-free-extra-sessions.md) - A host may add free extra sessions to a sold class or mentorship: a booking kind of their own linked to the sold one, one per four sold sessions, with no money, strike or make-up
+- [2026-12-22-a-session-taken-back-is-not-charged-again.md](./decisions/2026-12-22-a-session-taken-back-is-not-charged-again.md) - A class session whose share a learner already got back is never charged to them again when the seat ends, on every door
 - [2026-11-13-product-lifecycles.md](./decisions/2026-11-13-product-lifecycles.md) - One target lifecycle per booking product: the four state machines kept, dead stored values removed, "Requests reviewed first" enforced at checkout for 1:1s only, with the as-is product comparison, a ₹1,000 worked example and what Trains 1 and 2 still build
 - [2026-11-19-booking-audit-decisions.md](./decisions/2026-11-19-booking-audit-decisions.md) - The booking audit decisions: nothing is placed on a calendar unless a person clicks (the job's top-up pass is removed), Regular time deferred, long classes scheduled in batches, a plan cancel that prices a released session at its original start, request holds that end by the clock, the 90-day horizon for 1:1s, and what is built, planned or not built
+- [2026-12-23-a-missed-webinar-or-trial-counts-once.md](./decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md) - An expert's confirmed absence from a webinar or trial is one strike, and a free trial they missed ends cancelled so the learner can book again.
 - [2026-11-21-refund-idempotency-key-binding.md](./decisions/2026-11-21-refund-idempotency-key-binding.md) - A refund dedupe key replays a refund only for the same payment and amount; any other reuse is a 422 `IDEMPOTENCY_KEY_REUSED`, and seat effects follow the persisted refund
 - [2026-12-12-hand-refunded-capture-ends-refunded.md](./decisions/2026-12-12-hand-refunded-capture-ends-refunded.md) - A capture refunded by hand in the Razorpay dashboard before any door confirmed it ends refunded, never confirmed: one shared function expires the order, records the capture and the hand refund and refunds the rest, the reconciler and a late capture webhook both reach it, and operations are alerted once
 - [2026-12-12-held-event-refund-pays-at-most-approved.md](./decisions/2026-12-12-held-event-refund-pays-at-most-approved.md) - A whole class or webinar refund is priced by the run's own seat plan and never pays more than was approved: a larger plan at run time is refused before any seat is stamped, and a smaller one is paid with one alert per run
@@ -93,7 +100,7 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-12-12-refunded-mismatched-topup-closes.md](./decisions/2026-12-12-refunded-mismatched-topup-closes.md) - Once Razorpay reports a mismatched top-up capture refunded in full, the orphaned-captures sweep sets `captureRefundedAt` by compare-and-set and names it in that run's alert; the row leaves the Backlog tab of System health, is never credited and is not read again
 - [2026-11-21-unverified-experts-cannot-be-booked.md](./decisions/2026-11-21-unverified-experts-cannot-be-booked.md) - An expert who is not verified cannot be booked: every booking door and pay-link refuses them, their plans are shown to them only, a moderation reject stops new sales and honours paid bookings, and an organisation's invited experts are verified first
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
-- [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the consultant no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
+- [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the expert no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
 - [2026-11-24-session-outcome-notices.md](./decisions/2026-11-24-session-outcome-notices.md) - Accepted (built): both sides of a proposed host-absent, cut-short or learner-absent verdict get one bell and email naming what was recorded, the 48-hour window close in their zone, what silence does and a link to report; no reminder; refund copy gives the exact date or says "after a 48-hour window from our record, or sooner if you confirm"; one short notice when ops change the verdict
 - [2026-11-25-plans-and-classes-when-life-changes.md](./decisions/2026-11-25-plans-and-classes-when-life-changes.md) - Accepted, rule 11 (the operator rulings on session outcomes) built and the rest planned: what happens to a plan or a class when life changes part-way through. A chargeback freezes the booking, a ban or a lapsed removal case refunds only what was not delivered, one seat's dispute does not block cancelling a class, an expert's no-show or dropped session on a plan, the per-session reschedule cap, one leave ladder for a class, and when a class pays, each with a worked example, the abuse it resists and the peer practice found
 - [01-booking-system-hld.md](./start-here/01-booking-system-hld.md) - Booking system high-level design: pipeline, allocation, concurrency layers, state machines, cron architecture
@@ -151,7 +158,12 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [2026-12-11-payout-bank-details-wait-48-hours.md](./decisions/2026-12-11-payout-bank-details-wait-48-hours.md) - Every submission of payout bank details waits 48 hours except a first account with no money owed (issue #3366), with the worked timeline
 - [2026-12-12-payout-approval-gates-and-controls.md](./decisions/2026-12-12-payout-approval-gates-and-controls.md) - Expert payouts are approved automatically only past five risk gates, under a stored limit, a cap per payout, platform and per-expert daily caps, one stop switch for minting and sending on both rails, and a per-expert pause; the options not chosen
 - [2026-12-15-payout-failures-and-expert-debts.md](./decisions/2026-12-15-payout-failures-and-expert-debts.md) - A failed payout is classified by RazorpayX's reason before anything retries it: a bad account is made unverified, a transient fault is retried at one hour and six hours, anything else waits for the weekly batch; an expert's debt comes out of every later payout, keeping ₹250 and the payout's most TDS, and an administrator records a repayment by UTR or writes a debt off
+- [2026-12-22-sending-an-invitation-again.md](./decisions/2026-12-22-sending-an-invitation-again.md) - "Send again" keeps the link of an open invitation and gives an expired one a new link
+- [2026-12-22-organisation-expert-leaves-after-their-sessions.md](./decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md) - An organisation cancels or finishes an expert's sessions on its plans before it removes or suspends them; from then on the expert hosts none of them and the plans are off sale
+- [2026-12-18-single-review-score.md](./decisions/2026-12-18-single-review-score.md) - One published score per expert and per webinar or class plan, from distinct paying reviewers with one equal vote each, shown from five reviewers; a plan below five shows the instructor's score labelled; two-track scoring retired
+- [2026-12-15-one-admin-decides.md](./decisions/2026-12-15-one-admin-decides.md) - One admin decides every money door's action, with step-up, the typed confirm and the ops log: no second-admin proposals, an admin may execute their own recommendation, and an appeal of an operator's own decision is decided by logged self-review; the multi-admin model is deferred; the payout maker-checker and the fee-schedule self-approval wait still count active admins
 - [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
+- [2026-12-22-recording-consent-opt-in.md](./decisions/2026-12-22-recording-consent-opt-in.md) - Nobody is recorded without their own yes to the current notice: a 1:1 waits for every learner, and any session for everyone in the room who can be heard, never for a silent viewer or an absent co-host; a withdrawal discards a 1:1 recording and takes one person out of a group one.
 - [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
 
 ---
@@ -206,7 +218,7 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
 - [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
-- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds: the dormant-chat sweep never reopens one, and `stream-sync` leaves an erased person's Stream user to their open erasure
+- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds, and `stream-sync` leaves an erased person's Stream user to their open erasure; the chat reconciler now keeps the freeze ([lifecycle](./stream/17-channel-lifecycle.md))
 
 ---
 
@@ -242,7 +254,7 @@ Notification system: Resend (transactional email) + Novu (multi-channel orchestr
 
 - [README.md](./notifications/README.md) - System overview, source code map, navigation hub
 - [01-architecture.md](./notifications/01-architecture.md) - Dual-layer architecture, subscriber management, preferences, fire-and-forget pattern
-- [02-workflows-and-api.md](./notifications/02-workflows-and-api.md) - 27 Novu workflows, 10 Resend email functions, API endpoints
+- [02-workflows-and-api.md](./notifications/02-workflows-and-api.md) - 16 Novu workflow families carrying 110 events, payloads, API endpoints
 
 ---
 
@@ -256,12 +268,12 @@ privacy and retention.
 - [README.md](./support/README.md) - Index, module map, status vocabulary and reading order
 - [01-intake-and-flows.md](./support/01-intake-and-flows.md) - Intake doors, guided flows, deflection, dedupe and references
 - [02-case-lifecycle.md](./support/02-case-lifecycle.md) - The case service, the status transition table, messages, clocks and CSAT
-- [03-decisions-appeals-and-supersede.md](./support/03-decisions-appeals-and-supersede.md) - Immutable decisions, the appeal window, independent appeals and supersede
+- [03-decisions-appeals-and-supersede.md](./support/03-decisions-appeals-and-supersede.md) - Immutable decisions, the appeal window, appeals (with logged self-review) and supersede
 - [04-evidence-and-attachments.md](./support/04-evidence-and-attachments.md) - Evidence requests to the other party, private attachments and their limits
-- [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps, second-admin approval and payout holds
+- [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps and payout holds
 - [06-chat-access-and-intervention.md](./support/06-chat-access-and-intervention.md) - Case-linked chat read grants, transcripts and visible Familiarise Support intervention
 - [07-sla-sweep.md](./support/07-sla-sweep.md) - The leased sweep and its arms: notices, auto-close, cascade, purge and the chat backstop
-- [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the 180-day evidence purge and legal hold
+- [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the evidence purge (files 1 year, text 3 years) and legal hold
 - [09-org-scopes-and-visibility.md](./support/09-org-scopes-and-visibility.md) - Ownership scopes, who can see which record, and support beside feedback and reviews
 - [10-notifications.md](./support/10-notifications.md) - The durable outbox, recipients and guarded delivery
 - [11-schema-and-invariants.md](./support/11-schema-and-invariants.md) - Every support table, each invariant and the enforcer behind it
@@ -276,23 +288,23 @@ The private per-call CSAT rail (`AppointmentFeedback`): one rating per person pe
 
 - [README.md](./feedback/README.md) - System overview, source code map, recommended reading order
 - [01-architecture.md](./feedback/01-architecture.md) - One rating per call, `raterRole` and fail-closed provenance, the API, edit semantics, soft-delete
-- [02-org-quality-signal.md](./feedback/02-org-quality-signal.md) - The per-consultant rollup, `quality.read`, the k-anonymity floors and three suppression rules
+- [02-org-quality-signal.md](./feedback/02-org-quality-signal.md) - The per-expert rollup, `quality.read`, the k-anonymity floors and three suppression rules
 - [03-schema-reference.md](./feedback/03-schema-reference.md) - Every column and index of `AppointmentFeedback`
 
 ---
 
 ### Reviews
 
-The public reputation rail (`ConsultantReview`, `ConsultantReviewRevision`, the score columns on `ConsultantProfile`, and the `ModerationAction` audit row).
+The public reputation rail (`ExpertReview`, `ExpertReviewRevision`, the score columns on `ExpertProfile`, and the `ModerationAction` audit row).
 
 - [README.md](./reviews/README.md) - System overview, source code map, recommended reading order
 - [01-architecture.md](./reviews/01-architecture.md) - One review per relationship, anonymity, the right of reply, attributed removal, the public read allowlist
-- [02-two-track-scoring.md](./reviews/02-two-track-scoring.md) - The 1:1 and group tracks, the plain-mean formula and its gates, the constants, the recompute
+- [02-single-review-score.md](./reviews/02-single-review-score.md) - One score per expert and per webinar or class plan: one vote per distinct paying reviewer, the gate of five, the recompute and where each score is shown
 - [03-edit-trail-and-disclosure.md](./reviews/03-edit-trail-and-disclosure.md) - The revision trail, `editedAt` versus `updatedAt`, and why every edit is marked
 - [04-rating-cause-and-aggregate-exclusion.md](./reviews/04-rating-cause-and-aggregate-exclusion.md) - Ratings protection: the shared cause taxonomy, claim versus adjudication, excluded versus deleted
 - [05-moderation-and-reports.md](./reviews/05-moderation-and-reports.md) - Reporting a review, soft-delete on `CONTENT_REMOVED`, the staff queue
 - [06-schema-reference.md](./reviews/06-schema-reference.md) - Every column and index of the four models, with the index rationale
-- [07-deployment-and-deferred-work.md](./reviews/07-deployment-and-deferred-work.md) - Why the schema is additive-only, `db:preflight`, the push-then-recompute order, and the deferred issues
+- [07-deployment-and-deferred-work.md](./reviews/07-deployment-and-deferred-work.md) - How a review schema change reaches each database through `db-migrate.yml`, how the scores fill, and the deferred issues
 
 ---
 
@@ -373,7 +385,7 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
 - [2026-10-26-launch-sweep-observability-and-money-holds.md](./decisions/2026-10-26-launch-sweep-observability-and-money-holds.md) - ADR-01 to ADR-12: money holds, invoice healing, tax identity, auth abuse controls, the three observability layers, ticker escalation and the Sentry quota posture
 - [2026-12-07-readiness-redis-fallback-fleet-switch.md](./decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md) - `/api/health/live` for liveness, `/api/health` answers 503 when Postgres is down, jobs read the Postgres window when Redis is down, the edge closes only money and booking writes, and the audited fleet-switch control
-- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - CI stays on GitHub-hosted runners: the cuts applied, the roughly $15 a month hard-stop budget, the launch-pace target and the runner fallback
+- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - Superseded by [CI in parallel jobs](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md): the earlier cuts to one CI job and the spend cap, from the time the repository was private
 
 ---
 
@@ -485,6 +497,9 @@ Generic software architecture patterns and learning material (not Familiarise-sp
 
 Internal team documentation — onboarding, testing guides, and contributor resources.
 
+- [02-how-we-ship.md](./team/02-how-we-ship.md) - The principle behind reviews, merges, releases and agent roles, the merge rule, what each check has caught, and how to take it to another team
+- [2026-12-22-release-and-review-rules.md](./decisions/2026-12-22-release-and-review-rules.md) - A release is a small job on the owner's go-ahead, and outside reviews get one pass on risky new work
+- [2026-12-22-ci-parallel-on-free-public-runners.md](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md) - CI in parallel jobs on free public runners, with the whole unit suite on every pull request
 - [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and the queues on Home, the weekly payout approval and the review of System health's Backlog tab, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
 - [platform-testing-playbook.md](./team/platform-testing-playbook.md) - Comprehensive platform feature walkthrough and testing checklists
 

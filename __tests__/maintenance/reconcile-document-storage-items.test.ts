@@ -1,12 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The `reconcile-document-storage` run row counts every object the run handled, in every arm. */
 
-const mockCleanupRoute = jest.fn();
-jest.mock("@/lib/cron/cleanup-route", () => ({
-  ...jest.requireActual("@/lib/cron/cleanup-route"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockCleanupRoute = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/cron/cleanup-route", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/cron/cleanup-route")>(
+    "@/lib/cron/cleanup-route",
+  )),
   cleanupRoute: (opts: unknown) => mockCleanupRoute(opts),
 }));
 
@@ -45,6 +48,7 @@ const run = (
   orphanedFilesDeleted: 0,
   missingFilesFound: 0,
   missingFilesMarked: 0,
+  privateBucketsRefused: [],
   imageBuckets: [],
   uploadStaging: { listed: 0, deleted: 0, refused: null },
   errors: [],

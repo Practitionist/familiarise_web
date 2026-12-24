@@ -4,12 +4,10 @@
  * writer is the retry sweep, the scrub's own Stream call, or a second scrub
  * staging the request's vendor steps.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
-import {
-  principalStreamPlanId,
-  scrubUser,
-} from "../../lib/compliance/erasure/scrub-user";
+import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
 import { seedUser } from "./seed";
 
@@ -17,9 +15,11 @@ import { seedUser } from "./seed";
 const mockOvertake: {
   redrive: null | { rowId: string; run: () => Promise<void> };
   deleteUsers: null | (() => Promise<void>);
-} = { redrive: null, deleteUsers: null };
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
+} = vi.hoisted(() => ({ redrive: null, deleteUsers: null }));
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<
+    typeof import("../fixtures/erasure-stream-client-stub")
+  >("../fixtures/erasure-stream-client-stub")),
   getStreamChatClient: () => ({
     revokeUserToken: async () => ({}),
     queryChannels: async () => [],
@@ -31,17 +31,20 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
 }));
-jest.mock("../../lib/stream/access-revocation", () => {
-  const actual = jest.requireActual("../../lib/stream/access-revocation");
+vi.mock("../../lib/stream/access-revocation", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/stream/access-revocation")
+  >("../../lib/stream/access-revocation");
   return {
     ...actual,
     redriveAccessRevocation: async (
-      row: { id: string },
-      ...rest: unknown[]
+      ...args: Parameters<typeof actual.redriveAccessRevocation>
     ) => {
       const overtake = mockOvertake.redrive;
+      // The sweep hands over the whole outbox row, id included.
+      const row = args[0] as (typeof args)[0] & { id: string };
       if (overtake?.rowId !== row.id) {
-        return actual.redriveAccessRevocation(row, ...rest);
+        return actual.redriveAccessRevocation(...args);
       }
       mockOvertake.redrive = null;
       await overtake.run();
@@ -49,15 +52,19 @@ jest.mock("../../lib/stream/access-revocation", () => {
     },
   };
 });
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+vi.mock(
+  "../../lib/compliance/erasure/profile-files",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/profile-files-erasure-stub")
+    >("../fixtures/profile-files-erasure-stub"),
 );
-const mockNovu = {
+const mockNovu = vi.hoisted(() => ({
   deleted: true,
   /** Runs once inside the next delete, as another writer moving the step meanwhile. */
   during: null as null | (() => Promise<void>),
-};
-jest.mock("../../lib/novu/subscriber", () => ({
+}));
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => {
     const during = mockNovu.during;
     mockNovu.during = null;
@@ -65,13 +72,17 @@ jest.mock("../../lib/novu/subscriber", () => ({
     return mockNovu.deleted;
   },
 }));
-jest.mock("../../lib/novu/client", () => ({
-  ...jest.requireActual("../../lib/novu/client"),
+vi.mock("../../lib/novu/client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/client")>(
+    "../../lib/novu/client",
+  )),
   isNovuConfigured: () => true,
 }));
 // The sweep's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
@@ -111,14 +122,14 @@ it("leaves an access revocation SENT when the sweep's own attempt fails after th
   expect(await statusOf(row.id)).toBe("SENT");
 });
 
-it("leaves the scrub's principal revocation SENT when its own Stream call fails after the sweep settled it", async () => {
+it("leaves the STREAM step SENT when the scrub's own Stream call fails after the sweep settled it", async () => {
   const { userId } = await seedUser();
   const request = await prisma.erasureRequest.create({
     data: { userId, status: "IN_PROGRESS" },
   });
   mockOvertake.deleteUsers = async () => {
-    await prisma.streamRevocationOutbox.updateMany({
-      where: { erasureRequestId: request.id },
+    await prisma.vendorErasureOutbox.updateMany({
+      where: { erasureRequestId: request.id, vendor: "STREAM" },
       data: { status: "SENT", attempts: 1, completedAt: new Date() },
     });
     throw new Error("stream 503");
@@ -126,17 +137,12 @@ it("leaves the scrub's principal revocation SENT when its own Stream call fails 
 
   await scrubUser(prisma, userId);
 
-  const principal = await prisma.streamRevocationOutbox.findUniqueOrThrow({
-    where: {
-      erasureRequestId_planType_planId: {
-        erasureRequestId: request.id,
-        planType: "WEBINAR",
-        planId: principalStreamPlanId(userId),
-      },
-    },
-    select: { status: true },
-  });
-  expect(principal).toEqual({ status: "SENT" });
+  expect(
+    await prisma.vendorErasureOutbox.findFirstOrThrow({
+      where: { erasureRequestId: request.id, vendor: "STREAM" },
+      select: { status: true },
+    }),
+  ).toEqual({ status: "SENT" });
 });
 
 it("keeps a vendor step another scrub settled SENT when a second scrub stages the request again", async () => {

@@ -4,6 +4,7 @@
  * role; unknown filter values drop instead of failing.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   flattenLibrary,
   libraryScopeFor,

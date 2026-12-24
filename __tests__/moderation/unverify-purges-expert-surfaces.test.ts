@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,42 +7,57 @@
  * commits, so a cached page stops offering trials and requests at once.
  */
 
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => true,
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
 
-const mockDb = {
-  opsActionLog: { create: jest.fn(async () => ({ id: "ops-row" })) },
-  moderationReport: {
-    findUnique: jest.fn(async () => ({
-      id: "report-1",
-      type: "PROFILE",
-      reason: "OTHER",
-      status: "PENDING",
-      reportedById: "u-2",
-      targetUserId: "u-expert",
-      reviewId: null,
-      streamMessageId: null,
-      review: null,
-    })),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUniqueOrThrow: jest.fn(async () => ({
-      id: "report-1",
-      status: "ACTION_TAKEN",
-    })),
+const mockDb = vi.hoisted(() => ({
+  opsActionLog: {
+    create: vi.fn(async function () {
+      return { id: "ops-row" };
+    }),
   },
-  moderationAction: { create: jest.fn(async () => ({ id: "act-1" })) },
-};
-jest.mock("../../lib/prisma", () => ({
+  moderationReport: {
+    findUnique: vi.fn(async function () {
+      return {
+        id: "report-1",
+        type: "PROFILE",
+        reason: "OTHER",
+        status: "PENDING",
+        reportedById: "u-2",
+        targetUserId: "u-expert",
+        reviewId: null,
+        streamMessageId: null,
+        review: null,
+      };
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        id: "report-1",
+        status: "ACTION_TAKEN",
+      };
+    }),
+  },
+  moderationAction: {
+    create: vi.fn(async function () {
+      return { id: "act-1" };
+    }),
+  },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return {
@@ -55,25 +70,27 @@ jest.mock("../../lib/prisma", () => ({
     };
   },
 }));
-const mockCommitted: string[] = [];
-const mockPurgeExpert = jest.fn((id: string) => {
-  mockCommitted.push(`purge:${id}`);
-});
-jest.mock("../../lib/data/public-cache", () => ({
+const mockCommitted: string[] = vi.hoisted(() => []);
+const mockPurgeExpert = vi.hoisted(() =>
+  vi.fn((id: string) => {
+    mockCommitted.push(`purge:${id}`);
+  }),
+);
+vi.mock("../../lib/data/public-cache", () => ({
   purgeExpertSurfaces: (id: string) => mockPurgeExpert(id),
-  purgeReviewSurfaces: jest.fn(),
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("../../lib/moderation/side-effects", () => ({
+vi.mock("../../lib/moderation/side-effects", () => ({
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({
     profilesUnverified: 1,
-    unverifiedConsultantProfileId: "cp-9",
+    unverifiedExpertProfileId: "cp-9",
   }),
   applyBestEffortEffects: async (_input: unknown, t: unknown) => t,
-  persistActionSideEffects: jest.fn(),
+  persistActionSideEffects: vi.fn(),
 }));
 
 import { POST as reportAction } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
@@ -85,6 +102,7 @@ it("purges the rejected expert's public profile once the action has committed", 
       body: JSON.stringify({
         actionType: "PROFILE_UNVERIFIED",
         reason: "Credentials could not be confirmed",
+        confirm: "CANCEL",
       }),
     }),
     { params: Promise.resolve({ reportId: "report-1" }) },

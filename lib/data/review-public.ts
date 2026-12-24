@@ -7,20 +7,29 @@
  * `aboutMe`, `goals`, `careerStage`, `skillsToDevelop`, `budgetPreference`,
  * `billingStateCode` — into the landing page's RSC payload for every named
  * reviewer, because the nested `learnerProfile` include had the same shape.
- * 124 of 142 consultee profiles have `goals` filled in.
+ * 124 of 142 learner profiles have `goals` filled in.
  *
  * It also made every future column public by default, which is how a
  * staff-internal column such as `removedBy` would ship to anonymous callers the
  * moment it was added. An allowlist inverts that: a new column is private until
  * somebody names it here, in a diff a reviewer reads.
  *
- * Same pattern and the same reasoning as `consultantPublicScalars` (#946).
+ * Same pattern and the same reasoning as `expertPublicScalars` (#946).
  */
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import {
+  ERASED_REVIEWER_NAME,
+  publicReviewerName,
   stripAnonymousReviewer,
   type SanitisedReview,
 } from "@/lib/data/review-privacy";
+import {
+  bookingPaymentsArgs,
+  reviewEngagementTag,
+  seatPaymentsArgs,
+  type ReviewEngagementFacts,
+  type ReviewEngagementTag,
+} from "@/lib/reviews-engagement";
 
 /**
  * Everything a public review surface is allowed to see.
@@ -28,7 +37,7 @@ import {
  * Deliberately absent: `learnerProfileId` (an enumerable id nothing renders),
  * `revisionNo`, `ratedOccurrenceAt`, `ratingCause`,
  * `removedBy`, `replyRemovedBy` (staff moderation material), and
- * `updatedAt` (which moves when the consultant replies, so it cannot be read as
+ * `updatedAt` (which moves when the expert replies, so it cannot be read as
  * "the review changed" — that is what `editedAt` is for).
  */
 export const publicReviewSelect = {
@@ -43,59 +52,108 @@ export const publicReviewSelect = {
   isAnonymous: true,
   expertProfileId: true,
   /** Provenance for a "verified booking" badge. Stripped for anonymous rows,
-   *  where it names the reviewer to the consultant who knows their own ids. */
+   *  where it names the reviewer to the expert who knows their own ids. */
   appointmentId: true,
   /** Which reputation this belongs to, so a card can say "group session". */
   track: true,
   /** The event key. Stripped for anonymous rows — `class:<id>` narrows the
    *  author to one run's roster. */
   ratingUnitId: true,
-  /** The consultant's right of reply. `replyDeletedAt` is selected only so the
+  /** The expert's right of reply. `replyDeletedAt` is selected only so the
    *  sanitiser can act on it; it never reaches a component. */
   replyBody: true,
   repliedAt: true,
   replyDeletedAt: true,
   expertProfile: {
     select: {
-      ...consultantPublicScalars,
+      ...expertPublicScalars,
       user: { select: { name: true } },
     },
   },
   learnerProfile: {
     // Only what a review card renders. NOT the profile row: that is where the
-    // reviewer's career goals live.
-    select: { user: { select: { name: true, image: true } } },
+    // reviewer's career goals live. `payments` feeds the engagement tag and is
+    // dropped by the sanitiser.
+    // No photo: a public card shows the reviewer's initials.
+    select: {
+      user: {
+        select: { name: true, erasedAt: true, payments: seatPaymentsArgs },
+      },
+    },
   },
+  /** Feeds the engagement tag with `learnerProfile.user.payments`; dropped by the sanitiser. */
+  appointment: { select: { payments: bookingPaymentsArgs } },
 } as const;
+
+/** The reviewer as a public surface receives them: first name and last initial, no photo. */
+export type PublicReviewer = { user: { name: string } };
 
 /** A review as a public surface receives it. */
 export type PublicReview<T extends PublicReviewShape> = Omit<
   SanitisedReview<T>,
-  "replyDeletedAt" | "excludedFromAggregateAt"
+  | "replyDeletedAt"
+  | "excludedFromAggregateAt"
+  | "appointment"
+  | "learnerProfile"
 > & {
+  learnerProfile: PublicReviewer | null;
   notCounted?: boolean;
+  /** "FREE" or "REFUNDED" when the engagement does not count toward the score; null on an anonymous row; never payment data. */
+  engagement: ReviewEngagementTag | null;
 };
 
-interface PublicReviewShape {
+type EngagementPayments = NonNullable<
+  ReviewEngagementFacts["learnerProfile"]
+>["user"]["payments"];
+
+interface PublicReviewShape extends Omit<
+  ReviewEngagementFacts,
+  "learnerProfile"
+> {
   isAnonymous: boolean;
   excludedFromAggregateAt?: Date | null;
   replyBody?: string | null;
   repliedAt?: Date | null;
   replyDeletedAt?: Date | null;
+  learnerProfile: {
+    user: {
+      name: string;
+      erasedAt?: Date | null;
+      payments: EngagementPayments;
+    };
+  } | null;
+}
+
+function publicName(user: { name: string; erasedAt?: Date | null }): string {
+  return user.erasedAt ? ERASED_REVIEWER_NAME : publicReviewerName(user.name);
 }
 
 /**
- * Strip the reviewer where they asked to be anonymous, drop a reply staff
- * have removed, and replace `excludedFromAggregateAt` with boolean `notCounted`.
+ * Strip the reviewer where they asked to be anonymous, shorten a named one to
+ * first name and last initial, drop a reply staff have removed, replace
+ * `excludedFromAggregateAt` with boolean `notCounted`, and replace the
+ * engagement's payments with its tag.
  */
 export function sanitisePublicReview<T extends PublicReviewShape>(
   review: T,
 ): PublicReview<T> {
+  // The expert knows which of their bookings were free or refunded, so an anonymous row carries no tag.
+  const engagement = review.isAnonymous ? null : reviewEngagementTag(review);
   const stripped = stripAnonymousReviewer(review);
-  const { replyDeletedAt, excludedFromAggregateAt, ...rest } = stripped;
+  const {
+    replyDeletedAt,
+    excludedFromAggregateAt,
+    appointment: _appointment,
+    learnerProfile,
+    ...rest
+  } = stripped;
+  const reviewer: PublicReviewer | null = learnerProfile
+    ? { user: { name: publicName(learnerProfile.user) } }
+    : null;
   const notCounted = Boolean(excludedFromAggregateAt);
-  if (!replyDeletedAt) return { ...rest, notCounted };
-  return { ...rest, replyBody: null, repliedAt: null, notCounted };
+  const out = { ...rest, learnerProfile: reviewer, notCounted, engagement };
+  if (!replyDeletedAt) return out;
+  return { ...out, replyBody: null, repliedAt: null };
 }
 
 export function sanitisePublicReviews<T extends PublicReviewShape>(

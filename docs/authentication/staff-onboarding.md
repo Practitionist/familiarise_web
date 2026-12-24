@@ -163,20 +163,21 @@ original call once.
 `POST /api/user/reauthenticate` stamps `reauthenticatedAt` on the current
 session. An operator gives the password **and** a TOTP code. An operator with
 a passkey may instead sign in again with it: the new session is fresh by
-creation. Consumers and consultants give their password; accounts with no
+creation. Consumers and experts give their password; accounts with no
 password (`NO_PASSWORD`, 409) are told to sign in again. The route is rate
 limited per user (5 per 15 minutes).
 
 Gated for operators:
 
-| Surface                           | Actions                                                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| BetterAuth (`hooks.before`)       | `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`, `/passkey/generate-register-options` |
-| `withOpsAction({ stepUp: true })` | Team: add, suspend, reactivate, resend setup link, reset 2FA                                                   |
-| `withOpsAction({ stepUp: true })` | Refunds and credits, payout override, SSO provider approval and enforcement                                    |
-| `requireFreshSession`             | Back-office payout processing and refund routes                                                                |
+| Surface                                 | Actions                                                                                                        |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| BetterAuth (`hooks.before`)             | `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`, `/passkey/generate-register-options` |
+| `withOpsAction({ stepUp: true })`       | Team: add, suspend, reactivate, resend setup link, reset 2FA                                                   |
+| `withOpsAction({ stepUp: true })`       | Refunds and credits, payout override, SSO provider approval and enforcement                                    |
+| `withOpsAction({ stepUp: (ctx) => … })` | A ban or suspension from a report or User 360; no other report decision                                        |
+| `requireFreshSession`                   | Back-office payout processing and refund routes                                                                |
 
-The same window guards consumer and consultant account deletion and payout
+The same window guards consumer and expert account deletion and payout
 writes; see [architecture.md §5.5](./architecture.md#55-step-up-re-authentication).
 
 ## 5. Team page actions
@@ -185,33 +186,96 @@ All are ADMIN-only (`users.moderate`), take a reason, need a fresh session,
 and write an `OpsActionLog` row. Any operator can view the roster
 (`team.read`).
 
-| Action            | Shown when                  | Route                                             | Effect                                                                                                                                                                                             |
-| ----------------- | --------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add staff         | Always                      | `POST /api/admin/team/members`                    | §1                                                                                                                                                                                                 |
-| Resend setup link | Not enrolled, not suspended | `POST /api/admin/team/members/{id}/setup-link`    | New 30-minute set-password link                                                                                                                                                                    |
-| Suspend           | Not yourself, not suspended | `PATCH /api/admin/team/members/{id}` `suspend`    | `banned` + `banExpires` (1 to 365 days, required) and **every session deleted**, in one transaction. Refuses the last active ADMIN                                                                 |
-| Reactivate        | Suspended                   | `PATCH /api/admin/team/members/{id}` `reactivate` | Clears the ban                                                                                                                                                                                     |
-| Reset 2FA         | Enrolled, not yourself      | `DELETE /api/admin/team/members/{id}/two-factor`  | In one transaction: deletes the TwoFactor row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes, deletes every session. Then emails a setup link and a reset notice |
+| Action            | Shown when                  | Route                                             | Effect                                                                                                                                                                                                                                                                 |
+| ----------------- | --------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add staff         | Always                      | `POST /api/admin/team/members`                    | §1                                                                                                                                                                                                                                                                     |
+| Resend setup link | Not enrolled, not suspended | `POST /api/admin/team/members/{id}/setup-link`    | New 30-minute set-password link                                                                                                                                                                                                                                        |
+| Suspend           | Not yourself, not suspended | `PATCH /api/admin/team/members/{id}` `suspend`    | `banned` + `banExpires` (1 to 365 days, required) and **every session deleted**, in one transaction. Needs CANCEL typed and a fresh sign-in, as a ban from a report or User 360 does: their own bookings are cancelled after it commits. Refuses the last active ADMIN |
+| Reactivate        | Suspended                   | `PATCH /api/admin/team/members/{id}` `reactivate` | Clears the ban                                                                                                                                                                                                                                                         |
+| Reset 2FA         | Enrolled, not yourself      | `DELETE /api/admin/team/members/{id}/two-factor`  | In one transaction: deletes the TwoFactor row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes, deletes every session. Then emails a setup link and a reset notice                                                                     |
 
 Reset refuses the caller's own account (403 `SELF_RESET_FORBIDDEN`), so an
-ADMIN cannot use it to drop their own second factor.
+ADMIN cannot use it to drop their own second factor; the refusal points them to
+email-link recovery at the sign-in prompt (§6).
 
 Runbooks: [staff off-boarding](../enterprise/50-operations/02-runbooks.md#staff-off-boarding)
 and [lost authenticator](../enterprise/50-operations/02-runbooks.md#lost-authenticator-admin-2fa-reset).
 
 ## 6. Recovery
 
-| Situation                             | What happens                                                                                                                             |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Forgot password                       | **Forgot password** on the sign-in page. The reset deletes every session; the authenticator and passkeys are unchanged                   |
-| Lost authenticator, has a passkey     | Sign in with the passkey, then use a backup code or ask an ADMIN to reset; the TOTP secret cannot be re-shown                            |
-| Lost authenticator, has a backup code | "Use a backup code" on `/auth/two-factor`. Each code works once; back-office **Settings** generates a fresh set                          |
-| Lost authenticator and backup codes   | Another ADMIN confirms identity out of band, then **Reset 2FA**. The operator sets a new password from the emailed link and enrols again |
-| The only ADMIN is locked out          | No in-app path. An engineer with database access clears the `TwoFactor` row, passkeys and `twoFactorEnabled` for that user               |
+| Situation                                  | What happens                                                                                                                                                                                                                                                         |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forgot password                            | **Forgot password** on the sign-in page. The reset deletes every session; the authenticator and passkeys are unchanged                                                                                                                                               |
+| Lost authenticator, has a passkey          | Sign in with the passkey, then use a backup code or ask an ADMIN to reset; the TOTP secret cannot be re-shown                                                                                                                                                        |
+| Lost authenticator, has a backup code      | "Use a backup code" on `/auth/two-factor`. Each code works once; back-office **Settings** generates a fresh set                                                                                                                                                      |
+| STAFF, lost authenticator and backup codes | Another ADMIN confirms identity out of band, then **Reset 2FA**. The operator sets a new password from the emailed link and enrols again                                                                                                                             |
+| ADMIN, lost authenticator and backup codes | "Can't use your authenticator or backup codes?" at the sign-in prompt: a one-time emailed link (below)                                                                                                                                                               |
+| ADMIN, the email link is not possible      | Another ADMIN's **Reset 2FA**; with no other ADMIN, the owner's [break-glass SQL](../enterprise/50-operations/02-runbooks.md#break-glass-the-owner-clears-their-own-second-factor), rehearsed as written by `__tests__/db/break-glass-two-factor-runbook.db.test.ts` |
 
 Because a reset rotates the password and sends the setup link to the
 operator's mailbox, re-enrolment needs the mailbox, not the old password, which
 may be what was compromised.
+
+### Email-link recovery for an ADMIN
+
+`lib/auth/two-factor-recovery.ts` is a Better Auth plugin with two endpoints;
+the request and answer shapes are in `lib/auth/two-factor-recovery-contract.ts`.
+
+- **`POST /api/auth/two-factor-recovery/request`** (no body). It reads the
+  signed `two_factor` cookie of a live sign-in challenge, so the password was
+  proven at most 10 minutes earlier; without one it answers 401
+  `INVALID_TWO_FACTOR_COOKIE`. While email sending is stopped it answers the
+  credential-mail refusal (503 `EMAIL_SENDING_STOPPED`, `sendingStopPolicy`)
+  before anything else. Otherwise every account gets the same 200 answer, and
+  the work runs after the response (`scheduleAfter`), so neither the body nor
+  the timing tells an ADMIN from a STAFF account. Only an enrolled ADMIN gets a
+  link: a 32-byte random token stored as a hashed `Verification` row (value =
+  the user id, 15 minutes), sent as the credential email `TWO_FACTOR_RECOVERY`.
+- **Refused for 48 hours after a password change.** The credential
+  `Account.updatedAt` moves only when the password changes (a password sign-in
+  leaves it alone), so the mailbox alone cannot reset the password and then
+  recover. A refused request sends no link; it mails the account a "not
+  available until" notice, posts to ops chat and writes
+  `team.member.recover-2fa.refused`.
+- **Throttles.** Per IP 3 requests an hour and 10 confirms per 15 minutes
+  (`AUTH_RATE_LIMIT_RULES`); per account 3 requests per 24 hours
+  (`twoFactorRecoveryLimiter`); per address the credential cap of 5 a day.
+- **`POST /api/auth/two-factor-recovery/confirm`** `{ token }`. The page the
+  link opens (`/auth/two-factor/recover`, no referrer) changes nothing until
+  its button posts the token. One transaction does the rest
+  (`resetSecondFactor`): it takes the link; checks by compare-and-set that the
+  account is a non-banned ADMIN with a second factor; locks the credential
+  `Account` row and checks that the password is the very one the link was made
+  under (its version, `Account.updatedAt`, is part of the token, so it was
+  already 48 hours old then); deletes the `TwoFactor` row, passkeys, every
+  other `Verification` row of the user, the emailed codes stored under the
+  address and every session; clears `twoFactorEnabled`; and saves the notices
+  and the `team.member.recover-2fa.completed` row. The password is kept,
+  because enrolling again needs it. Any refusal or failure rolls all of it
+  back: a passing error does not use up the link, and of two links only one can
+  complete, ending the other. A spent, expired or refused link answers 400
+  `RECOVERY_LINK_INVALID`.
+- **Work under way when the account is reset.** This reset, the admin's **Reset
+  2FA** and the break-glass SQL all lock the `User` row before anything else.
+  Issuing a link (`issueLink`) takes the same lock and then checks, in the
+  transaction that saves the link, that the account still qualifies and that the
+  sign-in challenge it was asked from still exists; the mail goes after the
+  commit. A passkey registration checks its session again once the passkey is
+  saved (`refusePasskeyOfEndedSession`, `lib/auth/passkey-policy.ts`), behind the
+  same lock: if the session has ended, the passkey is removed and the answer is
+  401 `SESSION_EXPIRED`. A passkey sign-in needs a passkey the reset deleted.
+- **Who hears of it.** A request posts to ops chat and writes
+  `team.member.recover-2fa.requested`. A use posts to ops chat; its notices, a
+  "two-factor was reset" one to the account (bell `TWO_FACTOR_DISABLED`) and one
+  email to every other active ADMIN, are staged with the reset itself.
+- **What kills a link.** A password reset or change and the admin **Reset
+  2FA** both delete the user's `Verification` rows, the link's included, and any
+  password change also makes the version in the token stale.
+
+STAFF keep the admin's **Reset 2FA**, which checks the person out of band and
+rotates the password. Organisation operators, organisation SSO users and
+collaborators never meet the second-factor prompt, so they never reach these
+endpoints.
 
 ## 7. What is switched off
 
@@ -226,15 +290,14 @@ may be what was compromised.
   `user: list, get`; no `session` or `set-role` permissions.
 - **Self-service 2FA removal** for operators (`/two-factor/disable` answers 403).
 - **2FA for everyone else.** `/two-factor/enable` answers 403
-  `TWO_FACTOR_OPERATORS_ONLY` for consumers and consultants.
+  `TWO_FACTOR_OPERATORS_ONLY` for consumers and experts.
 
 ## 8. Open items
 
 | #   | Item                                                                                                                                             |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1   | Suspension is time-boxed (365 days at most) and lifts itself at the next sign-in after `banExpires`. There is no permanent off-boarding action.  |
-| 2   | Recovering the last ADMIN needs database access.                                                                                                 |
-| 3   | TOTP codes can be replayed within their ~90 s window; accepted, see [rate-limiting-and-abuse.md](./rate-limiting-and-abuse.md#7-accepted-risks). |
+| 2   | TOTP codes can be replayed within their ~90 s window; accepted, see [rate-limiting-and-abuse.md](./rate-limiting-and-abuse.md#7-accepted-risks). |
 
 ## 9. Two-factor policy, seeds and QA operators
 
@@ -243,7 +306,7 @@ Two-factor authentication is a deliberate, standing requirement for every `STAFF
 The rules the code enforces:
 
 - The `/two-factor/disable` endpoint answers 403 `TWO_FACTOR_REQUIRED` for an operator (`hooks.before` in `lib/auth.ts`). An operator cannot turn their own second factor off, so a stuck active session cannot "disable 2FA" and that is correct behaviour, not a defect.
-- Recovery is a backup code, or another ADMIN's **Reset 2FA** from the Team page, which deletes the `TwoFactor` row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes and ends every session in one transaction, then emails a set-password link.
+- Recovery is a backup code; an emailed one-time link for an ADMIN (§6), which removes the second factor and keeps the password; or another ADMIN's **Reset 2FA** from the Team page, which deletes the `TwoFactor` row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes and ends every session in one transaction, then emails a set-password link.
 - An un-enrolled operator is sent to `/auth/two-factor/setup` by `requireOperator`, and every back-office API behind the operator precondition answers 428 `TWO_FACTOR_REQUIRED` with `X-Auth-Action: enroll-2fa`; routes that read `getSession()` directly answer 401.
 
 ### QA operators skip 2FA off production
@@ -273,7 +336,7 @@ The other three, `qa-admin-1`, `qa-admin-3` and `qa-staff-2`, keep TOTP and are 
 The seed never stores a published or constant secret. `deriveSeedOperatorTotpSecret()` in `prisma/seedFiles/seed-two-factor.ts` computes an HMAC-SHA256 of `seed-operator-2fa:totp:<lower-cased email>` keyed with `BETTER_AUTH_SECRET`, and `buildSeedOperatorTwoFactorRow()` encrypts it, with ten derived backup codes, the way Better Auth does. `seedOperatorEnrolmentUpdate()` builds the update that upserts the `TwoFactor` row by user, sets `twoFactorEnabled`, and clears `failedVerificationCount` and `lockedUntil`. The seed applies it to every TOTP operator, whether the user was created in this run or already existed, so a secret minted by a hand enrolment is replaced on the next seed.
 
 - **Reading a code.** `npm run qa:totp -- <email>` (`scripts/auth/qa-totp.ts`) prints the current code and the seconds left. It refuses any address that is not one of these TOTP operators, and it needs the deployment's `BETTER_AUTH_SECRET`.
-- **Repairing the live rows.** `scripts/auth/repair-qa-operator-2fa.ts` rewrites the rows of exactly these operators on the shared database and resets their counters. It is a dry run unless `--apply` is passed, it refuses every other address, and only the owner runs it with `--apply`.
+- **Repairing the live rows.** `scripts/auth/repair-qa-operator-2fa.ts` rewrites the rows of exactly these operators on the database `.env` names (`familiarise-dev`) and resets their counters. It is a dry run unless `--apply` is passed, it refuses every other address, and only the owner runs it with `--apply`.
 
 The environment-by-environment picture, including why real operators keep 2FA on previews, is in [the environment split](../start-here/10-environment-split.md). To add or retire a QA account, edit `QA_OPERATOR_EMAILS` and this table in the same change, and check the live operator list (read-only) first.
 
@@ -288,8 +351,9 @@ The environment-by-environment picture, including why real operators keep 2FA on
 - **STAFF/ADMIN branches of the onboarding wizard.** Operators never onboard
   through `/form/onboarding`; `createBackofficeUser()` marks them onboarded.
 - **Dropped from the original 2FA plan:** trusted devices, email or SMS OTP,
-  hashed backup codes, and mandatory 2FA for org owners or payout consultants.
-- **Self-service 2FA removal for operators**: refused by design; the only removals are the ADMIN reset and a database-level recovery of the last admin.
+  hashed backup codes, and mandatory 2FA for org owners or payout experts.
+- **Self-service 2FA removal for operators**: refused by design; the removals are the ADMIN reset, an ADMIN's emailed recovery link and the owner's break-glass SQL.
+- **"The only ADMIN is locked out: no in-app path"**: replaced by email-link recovery and the break-glass runbook.
 - **Trusted devices for operators**: refused (`TRUST_DEVICE_DISABLED`), because a stolen password would otherwise skip the authenticator for 30 days.
 - **A published constant TOTP secret for seed operators**: rejected, since a known password on a shared database plus a known secret would cancel the second factor.
 - **Enrolling QA operators by hand and reverting by SQL**: replaced by the QA operator exemption off production.

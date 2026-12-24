@@ -1,11 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * One facts row for a 1:1 plan, shared by the expert profile and the plan
  * pages, and the booking panel's one line of key facts.
  */
+
+import { describe, expect, it } from "vitest";
 
 import {
   consultationFacts,

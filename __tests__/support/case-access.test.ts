@@ -1,31 +1,30 @@
-/** @jest-environment node */
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findUnique: jest.fn(), findMany: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    expertProfile: { findMany: jest.fn() },
+    orgMembership: { findUnique: vi.fn(), findMany: vi.fn() },
+    appointment: { findMany: vi.fn() },
+    expertProfile: { findMany: vi.fn() },
   },
 }));
 import {
   ORG_FILED_CASE_TITLE,
-  ORG_SENSITIVE_PERSONAL_CATEGORIES,
-  ORG_SENSITIVE_PERSONAL_ISSUE_TYPES,
   canCorrespondOnCase,
   projectCaseForViewer,
   caseCorrespondentIds,
-  casePresenterIds,
   visibleCaseAccess,
   visibleCaseWhere,
 } from "../../lib/support/case-access";
-import { presenterAppointmentWhere } from "../../lib/support/evidence-parties";
-const prismaMock = jest.requireMock<{
-  default: {
-    orgMembership: { findUnique: jest.Mock; findMany: jest.Mock };
-    appointment: { findMany: jest.Mock };
-    expertProfile: { findMany: jest.Mock };
-  };
-}>("../../lib/prisma").default;
+const prismaMock = (
+  (await import("../../lib/prisma")) as unknown as {
+    default: {
+      orgMembership: { findUnique: Mock; findMany: Mock };
+      appointment: { findMany: Mock };
+      expertProfile: { findMany: Mock };
+    };
+  }
+).default;
 const membership = prismaMock.orgMembership;
 const appointment = prismaMock.appointment;
 const expertProfile = prismaMock.expertProfile;
@@ -37,7 +36,7 @@ const personal = {
   externalRequesterEmail: null,
 };
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   membership.findMany.mockResolvedValue([]);
   membership.findUnique.mockResolvedValue(null);
   appointment.findMany.mockResolvedValue([]);
@@ -115,41 +114,14 @@ it("external complainants cannot be mistaken for the queue custodian's personal 
     await visibleCaseWhere({ userId: "filer", role: "USER" }),
   ).toMatchObject({ externalRequesterEmail: null });
 });
-it("lists a presenter's ordinary cases through a relational predicate, not an ID list", async () => {
+it("gives a co-presenter no arm into a case another person opened about the plan", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
     role: "USER",
   });
-  expect(access.where.OR).toContainEqual({
-    externalRequesterEmail: null,
-    AND: [
-      { appointment: { is: presenterAppointmentWhere("presenter") } },
-      {
-        OR: [
-          { category: null },
-          { category: { notIn: [...ORG_SENSITIVE_PERSONAL_CATEGORIES] } },
-        ],
-      },
-      {
-        OR: [
-          { issueType: null },
-          {
-            issueType: { notIn: [...ORG_SENSITIVE_PERSONAL_ISSUE_TYPES] },
-          },
-        ],
-      },
-    ],
-  });
-  expect(JSON.stringify(access.where)).not.toContain("appointmentId");
-  expect(appointment.findMany).not.toHaveBeenCalled();
-});
-
-it("marks a row presenter only when the page lookup proves it and the case is safe", async () => {
-  const access = await visibleCaseAccess({
-    userId: "presenter",
-    role: "USER",
-  });
-  const row = {
+  // Lists match the viewer's own and organisation cases only; nothing reaches through a booking.
+  expect(JSON.stringify(access.where)).not.toContain("appointment");
+  const learnersCase = {
     ownershipScope: "PERSONAL" as const,
     organizationId: null,
     submitterUserId: "learner",
@@ -158,107 +130,10 @@ it("marks a row presenter only when the page lookup proves it and the case is sa
     category: null,
     issueType: null,
   };
-  const page = new Set(["appt-presenter"]);
-  expect(access.canCorrespond(row, page)).toBe(true);
-  expect(access.isPresenter(row, page)).toBe(true);
+  expect(access.canCorrespond(learnersCase)).toBe(false);
   expect(
-    access.isPresenter({ ...row, appointmentId: "appt-other" }, page),
-  ).toBe(false);
-  expect(access.isPresenter(row, new Set())).toBe(false);
-});
-
-it.each(ORG_SENSITIVE_PERSONAL_CATEGORIES)(
-  "hides a %s complaint from the presenter it is about",
-  async (category) => {
-    const access = await visibleCaseAccess({
-      userId: "presenter",
-      role: "USER",
-    });
-    const row = {
-      ownershipScope: "PERSONAL" as const,
-      organizationId: null,
-      submitterUserId: "learner",
-      appointmentId: "appt-presenter",
-      externalRequesterEmail: null,
-      category,
-      issueType: null,
-    };
-    const page = new Set(["appt-presenter"]);
-    expect(access.canCorrespond(row, page)).toBe(false);
-    expect(access.isPresenter(row, page)).toBe(false);
-  },
-);
-
-it("hides a sensitive issue type even when the category is null", async () => {
-  const access = await visibleCaseAccess({
-    userId: "presenter",
-    role: "USER",
-  });
-  const row = {
-    ownershipScope: "PERSONAL" as const,
-    organizationId: null,
-    submitterUserId: "learner",
-    appointmentId: "appt-presenter",
-    externalRequesterEmail: null,
-    category: null,
-    issueType: "WRONG_EXPERT" as const,
-  };
-  const page = new Set(["appt-presenter"]);
-  expect(access.canCorrespond(row, page)).toBe(false);
-  expect(access.isPresenter(row, page)).toBe(false);
-});
-
-it("never grants presenter access to an anonymous external requester's case", async () => {
-  const access = await visibleCaseAccess({
-    userId: "presenter",
-    role: "USER",
-  });
-  const row = {
-    ownershipScope: "PERSONAL" as const,
-    organizationId: null,
-    submitterUserId: "learner",
-    appointmentId: "appt-presenter",
-    externalRequesterEmail: "outside@example.invalid",
-    category: null,
-    issueType: null,
-  };
-  const page = new Set(["appt-presenter"]);
-  expect(access.canCorrespond(row, page)).toBe(false);
-  expect(access.isPresenter(row, page)).toBe(false);
-});
-
-it("resolves presenters from the booking's accepted collaborators only", async () => {
-  appointment.findMany.mockResolvedValue([
-    {
-      id: "appt-presenter",
-      participants: [],
-      consultation: null,
-      mentorship: null,
-      webinar: {
-        webinarPlan: {
-          expertProfileId: "host-profile",
-          collaborators: [{ expertProfileId: "presenter-profile" }],
-        },
-      },
-      class: null,
-      payments: [],
-    },
-  ]);
-  expertProfile.findMany.mockResolvedValue([
-    { id: "host-profile", user: { id: "host" } },
-    { id: "presenter-profile", user: { id: "presenter" } },
-  ]);
-  const supportCase = {
-    appointmentId: "appt-presenter",
-    externalRequesterEmail: null,
-    category: null,
-    issueType: null,
-  };
-  expect(await casePresenterIds(supportCase)).toEqual(["presenter"]);
-  appointment.findMany.mockClear();
-  expect(
-    await casePresenterIds({ ...supportCase, category: "SAFETY_CONCERN" }),
-  ).toEqual([]);
+    access.canCorrespond({ ...learnersCase, submitterUserId: "presenter" }),
+  ).toBe(true);
   expect(appointment.findMany).not.toHaveBeenCalled();
 });
 
@@ -273,12 +148,9 @@ it("redacts a self-filed case for a viewer without a current thread grant", () =
     createdAt: new Date("2026-10-19T10:00:00Z"),
     title: "Private payment details",
   };
-  expect(projectCaseForViewer(row, "revoked-presenter", false)).toMatchObject({
+  expect(projectCaseForViewer(row, "subject", false)).toMatchObject({
     summaryOnly: true,
     summary: { title: ORG_FILED_CASE_TITLE },
   });
   expect(projectCaseForViewer(row, "filer", true).summaryOnly).toBe(false);
-  expect(
-    projectCaseForViewer(row, "accepted-presenter", true).summaryOnly,
-  ).toBe(false);
 });

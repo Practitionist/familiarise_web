@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * its own notice tier out of one per-seat unit; each seat has its own ledger.
  */
 
+import { expect, it } from "vitest";
 import { seatLedgerFrom } from "@/lib/booking/class-series";
 import { quoteClassSeatRefund } from "@/lib/payments/operations/cancellation-policy";
 
@@ -25,8 +26,7 @@ const series = (delivered: number, firstAheadHours: number) =>
       startsAt,
       endsAt: new Date(startsAt.getTime() + H),
       completionStatus: (i < delivered ? "COMPLETED" : "SCHEDULED") as
-        | "COMPLETED"
-        | "SCHEDULED",
+        "COMPLETED" | "SCHEDULED",
       movedAt: null,
     };
   });
@@ -47,15 +47,20 @@ const policy = {
     { hoursBefore: 24, refundPct: 100 },
     { hoursBefore: 0, refundPct: 50 },
   ],
-  consultantInitiatedPct: 100,
+  expertInitiatedPct: 100,
 };
+const sessionsAhead = (ledger: ReturnType<typeof ledgerFor>) => ({
+  remaining: ledger.remaining.map((r) => ({
+    startsAtMs: r.startsAt.getTime(),
+    pricePaise: ledger.prices.get(r.ordinal) ?? 0,
+  })),
+  neverScheduledPaise: ledger.neverScheduledPaise,
+});
 const quote = (ledger: ReturnType<typeof ledgerFor>) =>
   quoteClassSeatRefund({
     policy,
-    isConsultantInitiated: false,
-    unitPaise: ledger.unitPaise,
-    remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-    neverScheduled: ledger.neverScheduled,
+    isExpertInitiated: false,
+    ...sessionsAhead(ledger),
     refundablePaise: 80_000,
     nowMs: NOW.getTime(),
   }).refundPaise;
@@ -107,7 +112,7 @@ it("three seats leaving at different times each get their own quote", () => {
     }),
   );
   expect(seats.map((s) => s.heldCount)).toEqual([8, 7, 5]);
-  expect(seats.map(quote)).toEqual([50_000, 57_140, 80_000]);
+  expect(seats.map(quote)).toEqual([50_000, 57_144, 80_000]);
 });
 
 it("a session the seat already took back (skip, occ:*) leaves the exit quote (#1780 E-3b)", () => {
@@ -115,10 +120,8 @@ it("a session the seat already took back (skip, occ:*) leaves the exit quote (#1
   const exit = (alreadyRefundedPaise: number) =>
     quoteClassSeatRefund({
       policy,
-      isConsultantInitiated: true,
-      unitPaise: ledger.unitPaise,
-      remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-      neverScheduled: ledger.neverScheduled,
+      isExpertInitiated: true,
+      ...sessionsAhead(ledger),
       alreadyRefundedPaise,
       refundablePaise: 80_000,
       nowMs: NOW.getTime(),

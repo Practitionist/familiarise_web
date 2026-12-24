@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,7 @@
  * filter is a picker for an admin only, and one click lists refunds by staff.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   act,
@@ -20,15 +21,15 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const PAGE = "/dashboard/admin/money/audit";
-let mockRole: "ADMIN" | "STAFF" = "ADMIN";
+let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/money/audit",
   // The page reads the address the test set, as the App Router would hand it over.
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -39,11 +40,15 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../components/ui/select", () =>
-  jest.requireActual("../fixtures/native-select"),
+vi.mock(
+  "../../components/ui/select",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/native-select")>(
+      "../fixtures/native-select",
+    ),
 );
 
 import { AuditTab } from "../../components/dashboard/backoffice/money/AuditTab";
@@ -51,7 +56,7 @@ import type { OpsLogFilters } from "../../schemas/ops-log";
 
 const OPTIONS = {
   actions: ["payout.approve", "refund.issue", "support.refund.review"],
-  targetKinds: ["ConsultantPayout", "Payment"],
+  targetKinds: ["ExpertPayout", "Payment"],
 };
 const OPERATORS = [
   { id: "admin-1", name: "Chitra" },
@@ -85,7 +90,7 @@ const pageOf = (rows: unknown[], total = rows.length) => ({
 let requests: string[] = [];
 function serve(body: unknown = pageOf([])) {
   requests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     requests.push(String(input));
     return {
       ok: true,

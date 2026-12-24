@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,6 +13,7 @@
  * and flip to zero-rated together, from the same env signal.
  */
 
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readPlatformLut, hasValidPlatformLut } from "@/lib/compliance/lut";
 import { deriveGstBreakdown } from "@/lib/compliance/gst";
 import { determineTax } from "@/lib/payments/tax/tax-engine";
@@ -29,13 +30,13 @@ afterEach(() => {
   // CR #1234 — the valid-LUT fixtures hard-code a FY2026-27 LUT; without a
   // frozen clock they start failing on 2027-04-01 when production's
   // new Date() outlives the fixture.
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 /** Pin "now" inside the fixture LUT's validity window for time-sensitive tests. */
 function freezeInsideLutWindow() {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2027-03-31T12:00:00Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2027-03-31T12:00:00Z"));
 }
 
 describe("readPlatformLut / hasValidPlatformLut", () => {

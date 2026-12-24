@@ -1,11 +1,12 @@
 import { getAppUrl } from "@/lib/url";
+import { goHref } from "@/lib/dashboard/go";
 
 /**
  * Where a notification should land.
  *
  * ADR 19 puts org-hosted work in the organization dashboard and B2C work in the
  * personal ones. Notification deep-links did not follow: booking requests
- * hardcoded `/dashboard/consultant/<id>/requests` even for org-hosted plans, and
+ * hardcoded `/dashboard/expert/<id>/requests` even for org-hosted plans, and
  * everything else sent a bare `/dashboard`, which the router bounces to the
  * recipient's personal tree regardless of who owns the session. A member
  * clicking an org-session notification was dropped into their personal
@@ -19,7 +20,7 @@ import { getAppUrl } from "@/lib/url";
  *     the LEARNER who attended and the EXPERT who delivered both reach the same
  *     `/dashboard/organization/<id>/…` page.
  *   - B2C work → `/dashboard/go/auto/<surface>` (#1527). Deliberately NOT a
- *     guessed personal route: the consultant and the consultee have different
+ *     guessed personal route: the expert and the learner have different
  *     dashboards, and the go resolver picks each viewer's own side of the
  *     surface. A bare `/dashboard` only reached the viewer's role home, so a
  *     dual-role user landed on the wrong side.
@@ -38,6 +39,13 @@ function libraryAwarePath(surface: Surface): string {
     : surface;
 }
 
+/** The buyer's own bookings: `auto` would open a buyer who is also an expert on their hosted side. */
+export function buyerBookingsHref(organizationId: string | null): string {
+  return organizationId
+    ? notificationHref(organizationId, "appointments")
+    : `${getAppUrl()}${goHref("client", "appointments")}`;
+}
+
 /**
  * Multi-recipient safe. `organizationId` null means B2C.
  */
@@ -54,17 +62,50 @@ export function notificationHref(
   return `${base}/dashboard/organization/${organizationId}/${libraryAwarePath(surface)}`;
 }
 
+/** One booking's recordings, multi-recipient safe: each viewer opens them on their own side, an organisation member in its tree. */
+export function appointmentRecordingsHref(appointmentId: string): string {
+  return appointmentItemHref(appointmentId, "/recordings");
+}
+
 /**
- * One booking's recordings, multi-recipient safe. B2C goes through the go
- * resolver's participation read, so a host lands on their hosted side and an
- * attendee on theirs; org-hosted stays on the org Library.
+ * One booking, multi-recipient safe, org-funded included: the go resolver
+ * sends a member of the booking's organisation to its organisation view and
+ * everyone else to their own side, so one payload is right for all of them.
  */
-export function appointmentRecordingsHref(
-  organizationId: string | null | undefined,
+export function appointmentItemHref(
   appointmentId: string,
+  page: "" | "/recordings" = "",
 ): string {
-  if (organizationId) return notificationHref(organizationId, "recordings");
-  return `${getAppUrl()}/dashboard/go/auto/appointments/${appointmentId}/recordings`;
+  return `${getAppUrl()}/dashboard/go/auto/appointments/${encodeURIComponent(appointmentId)}${page}`;
+}
+
+/**
+ * The link fields of a booking notice, for its bell and its email alike. `openable` is the
+ * booking when every recipient can still open it, and null when one cannot: a request with
+ * no booking, or a seat that has ended or is being refunded. `list` is then the link.
+ */
+export function bookingNoticeLink(
+  openable: string | null,
+  list: string,
+): { appointmentId?: string; dashboardUrl: string } {
+  return openable
+    ? { appointmentId: openable, dashboardUrl: appointmentItemHref(openable) }
+    : { dashboardUrl: list };
+}
+
+/** One booking request in the expert's inbox; the expert side only. */
+export function requestItemHref(requestId: string): string {
+  return `${getAppUrl()}/dashboard/go/auto/requests/${encodeURIComponent(requestId)}`;
+}
+
+/** One request in an organisation's inbox, which has no item page: the list opens on the row. */
+export function orgRequestHref(
+  organizationId: string,
+  requestId: string,
+  type: "consultation" | "mentorship",
+): string {
+  const query = new URLSearchParams({ type, focus: requestId });
+  return `${getAppUrl()}/dashboard/organization/${organizationId}/requests?${query}`;
 }
 
 /**
@@ -72,11 +113,11 @@ export function appointmentRecordingsHref(
  * know which personal dashboard is theirs, link straight to it.
  */
 export function personalHref(
-  kind: "consultant" | "consultee",
+  kind: "expert" | "learner",
   profileId: string,
   surface: Surface,
 ): string {
-  const path = kind === "consultee" ? libraryAwarePath(surface) : surface;
+  const path = kind === "learner" ? libraryAwarePath(surface) : surface;
   return `${getAppUrl()}/dashboard/${kind}/${profileId}/${path}`;
 }
 
@@ -87,7 +128,7 @@ export function personalHref(
 export function scopedHref(args: {
   organizationId: string | null | undefined;
   surface: Surface;
-  personal?: { kind: "consultant" | "consultee"; profileId: string };
+  personal?: { kind: "expert" | "learner"; profileId: string };
 }): string {
   if (args.organizationId) {
     return notificationHref(args.organizationId, args.surface);

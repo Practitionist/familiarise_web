@@ -18,8 +18,8 @@ import type {
   AppointmentChatTarget,
 } from "@/lib/appointments/adapter";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
 } from "@/lib/appointments/occurrences";
 import type {
   AppointmentBucket,
@@ -45,24 +45,24 @@ import {
 import { NextUpHero, type HeroStat } from "./NextUpHero";
 
 type TabValue = AppointmentBucket | "all";
-type Viewer = "consultant" | "consultee";
+type Viewer = "expert" | "learner";
 type View = "list" | "calendar";
 
 /**
  * Per-viewer tabs. A row waiting on the other side (a request, or
- * a move the viewer proposed) has its own Waiting tab; the consultant's other
+ * a move the viewer proposed) has its own Waiting tab; the expert's other
  * pre-confirmation work lives in Requests and only appears under All.
  * "All" leads where it exists, matching the filter bar's "All types" chip.
  */
 const TABS: Record<Viewer, Array<{ value: TabValue; label: string }>> = {
-  consultee: [
+  learner: [
     { value: "upcoming", label: "Upcoming" },
     { value: "needsAction", label: "Needs you" },
     { value: "waiting", label: "Waiting on expert" },
     { value: "past", label: "Past" },
     { value: "cancelled", label: "Cancelled" },
   ],
-  consultant: [
+  expert: [
     { value: "all", label: "All" },
     { value: "upcoming", label: "Upcoming" },
     { value: "needsAction", label: "Needs action" },
@@ -77,76 +77,76 @@ type EmptyCopy = { title: string; description: string };
 /** Each tab's empty state, worded for the learner or the expert. */
 const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
   upcoming: {
-    consultee: {
+    learner: {
       title: "No upcoming appointments",
       description: "Sessions you book will show up here.",
     },
-    consultant: {
+    expert: {
       title: "No upcoming sessions",
       description: "Sessions learners book with you will show up here.",
     },
   },
   needsAction: {
-    consultee: {
+    learner: {
       title: "Nothing needs you",
       description: "Payments and scheduling tasks will collect here.",
     },
-    consultant: {
+    expert: {
       title: "Nothing needs action",
       description:
         "Confirmed bookings that still need scheduling collect here. New requests live in Requests.",
     },
   },
   waiting: {
-    consultee: {
+    learner: {
       title: "Nothing waiting on an expert",
       description: "Requests you send stay here until the expert answers.",
     },
-    consultant: {
+    expert: {
       title: "Nothing waiting on a client",
       description:
         "A new time you propose waits here until the client answers.",
     },
   },
   inRequests: {
-    consultee: {
+    learner: {
       title: "No requests",
       description: "Requests you send stay here until the expert answers.",
     },
-    consultant: {
+    expert: {
       title: "No requests",
       description: "Requests waiting on you live in Requests.",
     },
   },
   past: {
-    consultee: {
+    learner: {
       title: "No past appointments",
       description: "Sessions you have attended will appear here.",
     },
-    consultant: {
+    expert: {
       title: "No past sessions",
       description: "Sessions you have delivered will appear here.",
     },
   },
   cancelled: {
-    consultee: {
+    learner: {
       title: "No cancelled appointments",
       description:
         "Bookings that ended without their session, and why, will appear here.",
     },
-    consultant: {
+    expert: {
       title: "No cancelled sessions",
       description:
         "Bookings that ended without their session, and why, will appear here.",
     },
   },
   all: {
-    consultee: {
+    learner: {
       title: "No appointments found",
       description:
         "Try clearing the filters, or book a session to get started.",
     },
-    consultant: {
+    expert: {
       title: "No sessions found",
       description: "Try clearing the filters.",
     },
@@ -183,7 +183,7 @@ function emptyCopyOf(
   operatorView: boolean,
 ): EmptyCopy {
   const operatorCopy =
-    operatorView && viewer === "consultee"
+    operatorView && viewer === "learner"
       ? OPERATOR_LEARNER_EMPTY_COPY[value]
       : undefined;
   return operatorCopy ?? EMPTY_COPY[value][viewer];
@@ -194,9 +194,9 @@ function resolveTab(param: string | null, viewer: Viewer): TabValue {
   const tabs = TABS[viewer];
   const known = tabs.find((t) => t.value === param);
   if (known) return known.value;
-  // Old BookingHistoryTab deep-links: the consultee has no All tab now.
+  // Old BookingHistoryTab deep-links: the learner has no All tab now.
   if (param === "history" || param === "all") {
-    return viewer === "consultant" ? "all" : "past";
+    return viewer === "expert" ? "all" : "past";
   }
   return "upcoming";
 }
@@ -229,13 +229,13 @@ interface AppointmentsShellProps {
    *  client format every time from one zone (hydration #418). */
   viewerZone: ViewerZone;
   orgFilterSlot?: ReactNode;
-  /** Side-query error/retry banners (consultant trials/unscheduled). */
+  /** Side-query error/retry banners (expert trials/unscheduled). */
   notices?: ReactNode;
-  /** Row id (VM id) to flash + scroll to (consultant ?highlight= deep-link). */
+  /** Row id (VM id) to flash + scroll to (expert ?highlight= deep-link). */
   highlightedId?: string | null;
-  /** Consultant Requests URL — "In Requests" chips on pre-confirmation rows. */
+  /** Expert Requests URL — "In Requests" chips on pre-confirmation rows. */
   requestsHref?: string;
-  /** Under the bucket tabs: the consultant's window notice + "Load older". */
+  /** Under the bucket tabs: the expert's window notice + "Load older". */
   footer?: ReactNode;
   /** A compact strip right under the next appointment (the learner's alerts). */
   afterHero?: ReactNode;
@@ -257,8 +257,7 @@ export function AppointmentsShell({
 }: AppointmentsShellProps) {
   const searchParams = useSearchParams();
   const { data: session } = useSession();
-  const viewer: Viewer =
-    adapter.role === "consultant" ? "consultant" : "consultee";
+  const viewer: Viewer = adapter.role === "expert" ? "expert" : "learner";
   const tabs = TABS[viewer];
 
   // #1527 — tab and view live in the URL (?tab=, ?view=); they were read once.
@@ -274,7 +273,7 @@ export function AppointmentsShell({
     setLocalView(null);
   }, [requestedView]);
   const tab = localTab ?? resolveTab(requestedTab, viewer);
-  // Legacy consultee ?tab=calendar deep-links land on the calendar view.
+  // Legacy learner ?tab=calendar deep-links land on the calendar view.
   const urlView: View =
     requestedView === "calendar" || requestedTab === "calendar"
       ? "calendar"
@@ -426,9 +425,7 @@ export function AppointmentsShell({
     ? (vms.find((vm) => vm.id === sheetVm.id) ?? null)
     : null;
   const joinWindowMs =
-    adapter.role === "consultant"
-      ? CONSULTANT_JOIN_WINDOW_MS
-      : CONSULTEE_JOIN_WINDOW_MS;
+    adapter.role === "expert" ? EXPERT_JOIN_WINDOW_MS : LEARNER_JOIN_WINDOW_MS;
 
   return (
     <div className="space-y-5">

@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * Batch C+F of #3215: dashboard, support, back-office, collaborator and
+ * Dashboard, support, back-office, collaborator and
  * long-tail request-path reads load their relation trees in one statement.
  * Each case runs the real reader or route against a recording Prisma stub;
  * handlers that need richer rows than the stub seeds may still error after
  * the target read, so the run is settled and only recorded calls assert.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   callsTo,
@@ -19,37 +20,66 @@ import {
 } from "../fixtures/recording-prisma";
 import { mockAuthState, type MockCaller } from "../fixtures/auth-mocks";
 
-jest.mock(
+vi.mock(
   "@/lib/prisma",
-  () =>
-    jest.requireActual("../fixtures/recording-prisma").recordingPrismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/recording-prisma")>(
+        "../fixtures/recording-prisma",
+      )
+    ).recordingPrismaModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-helpers",
-  () => jest.requireActual("../fixtures/auth-mocks").routeAuthModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).routeAuthModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-server",
-  () => jest.requireActual("../fixtures/auth-mocks").authServerModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).authServerModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/rate-limit",
-  () => jest.requireActual("../fixtures/auth-mocks").rateLimitModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).rateLimitModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/report",
-  () => jest.requireActual("../fixtures/auth-mocks").reportModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).reportModule,
 );
-jest.mock(
+vi.mock(
   "@sentry/nextjs",
-  () => jest.requireActual("../fixtures/auth-mocks").sentryModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).sentryModule,
 );
 
 import { readPendingCheckout } from "@/lib/data/pending-checkout";
-import { readConsultantPayoutDetail } from "@/lib/data/consultant-payout-detail";
+import { readExpertPayoutDetail } from "@/lib/data/expert-payout-detail";
 import { getMyProgramData } from "@/lib/data/org-member-program";
 import { getMyArrangementData } from "@/lib/data/org-member-arrangement";
-import { getConsultantDashboard } from "@/lib/data/consultant-dashboard";
+import { getExpertDashboard } from "@/lib/data/expert-dashboard";
 import { buildSupportContext } from "@/lib/support/context";
 import { readCaseBooking } from "@/lib/support/case-workspace";
 import { readBookingOps } from "@/lib/backoffice/booking-ops-read";
@@ -65,8 +95,8 @@ import {
 } from "@/lib/collaborators/queries";
 import { GET as privacyExport } from "@/app/api/user/privacy/export/route";
 import { GET as approvalPayments } from "@/app/api/dashboard/admin/approval-payments/route";
-import { GET as planner } from "@/app/api/dashboard/consultant/[consultantId]/planner/route";
-import { GET as consultantProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as planner } from "@/app/api/dashboard/expert/[expertId]/planner/route";
+import { GET as expertProfile } from "@/app/api/user/experts/[id]/route";
 import { readBookingMaterials } from "@/lib/plans/booking-materials";
 import { readAllocationRequest } from "@/lib/data/allocation-request";
 import { readEventCapacity } from "@/lib/payments/checkout/locks";
@@ -78,12 +108,12 @@ import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signal
 import { previewRemediation } from "@/lib/maintenance-remediation";
 import { readFilesExport } from "@/lib/compliance/privacy-files-export";
 import { readReviewReportContext } from "@/lib/moderation/review-context";
-import { GET as subscriptionsList } from "@/app/api/bookings/subscriptions/route";
+import { GET as mentorshipsList } from "@/app/api/bookings/mentorships/route";
 import { GET as orgMaterials } from "@/app/api/organizations/[orgId]/materials/route";
-import { GET as consultantByUser } from "@/app/api/profiles/consultant/route";
+import { GET as expertByUser } from "@/app/api/profiles/expert/route";
 import { GET as eventSeats } from "@/app/api/participants/event-seats/route";
 import { POST as report } from "@/app/api/report/route";
-import { GET as consulteeDetail } from "@/app/api/user/consultees/[id]/route";
+import { GET as learnerDetail } from "@/app/api/user/learners/[id]/route";
 import { GET as overage } from "@/app/api/overage/route";
 import { GET as memberDetail } from "@/app/api/organizations/[orgId]/members/[memberId]/route";
 import { GET as members } from "@/app/api/organizations/[orgId]/members/route";
@@ -94,7 +124,7 @@ import { GET as topics } from "@/app/api/topics/route";
 import { GET as staffDocuments } from "@/app/api/staff/appointments/[appointmentId]/documents/route";
 
 const ID = "11111111-1111-4111-8111-111111111111";
-const CONSULTANT_ID = "22222222-2222-4222-8222-222222222222";
+const EXPERT_ID = "22222222-2222-4222-8222-222222222222";
 const ORG = "33333333-3333-4333-8333-333333333333";
 const orgParams = { params: Promise.resolve({ orgId: ORG }) };
 const req = (
@@ -134,13 +164,13 @@ const arrangementRun = () =>
   });
 const plannerRun = () =>
   planner(req("/x"), {
-    params: Promise.resolve({ consultantId: CONSULTANT_ID }),
+    params: Promise.resolve({ expertId: EXPERT_ID }),
   });
 const arrangePlanner = () => {
   mockAuthState.caller = {
     id: "u2",
-    role: "CONSULTANT",
-    expertProfileId: CONSULTANT_ID,
+    role: "EXPERT",
+    expertProfileId: EXPERT_ID,
   };
 };
 const arrangeSeats = () =>
@@ -168,11 +198,10 @@ const reads: Case[] = [
     () => readPendingCheckout({ paymentId: "pay-1", viewerUserId: "u1" }),
   ],
   [
-    "consultant payout detail",
+    "expert payout detail",
     "expertPayout",
     "findFirst",
-    () =>
-      readConsultantPayoutDetail({ payoutId: "po-1", expertProfileId: "cp1" }),
+    () => readExpertPayoutDetail({ payoutId: "po-1", expertProfileId: "cp1" }),
   ],
   [
     "org member program assignments",
@@ -203,10 +232,10 @@ const reads: Case[] = [
     arrangementRun,
   ],
   [
-    "consultant dashboard profile",
+    "expert dashboard profile",
     "expertProfile",
     "findUnique",
-    () => getConsultantDashboard(CONSULTANT_ID),
+    () => getExpertDashboard(EXPERT_ID),
   ],
   [
     "support context",
@@ -270,7 +299,7 @@ const reads: Case[] = [
     () => {
       mockAuthState.sessionUser = {
         id: "u1",
-        role: "CONSULTEE",
+        role: "LEARNER",
         learnerProfileId: "ce1",
       };
       rows["user.findUnique"] = { id: "u1" };
@@ -293,12 +322,12 @@ const reads: Case[] = [
   ["planner webinars", "webinar", "findMany", plannerRun, arrangePlanner],
   ["planner classes", "class", "findMany", plannerRun, arrangePlanner],
   [
-    "consultant profile",
+    "expert profile",
     "expertProfile",
     "findUnique",
-    () => consultantProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
+    () => expertProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
     () => {
-      mockAuthState.sessionUser = { id: "owner", role: "CONSULTANT" };
+      mockAuthState.sessionUser = { id: "owner", role: "EXPERT" };
       rows["expertProfile.findUnique"] = {
         userId: "owner",
         verificationStatus: "VERIFIED",
@@ -313,10 +342,10 @@ const reads: Case[] = [
     () => readBookingMaterials(ID, "u1"),
   ],
   [
-    "allocation subscription",
+    "allocation mentorship",
     "mentorship",
     "findUnique",
-    () => readAllocationRequest(ID, "subscription"),
+    () => readAllocationRequest(ID, "mentorship"),
   ],
   [
     "allocation consultation",
@@ -402,10 +431,10 @@ const reads: Case[] = [
     () => readFilesExport("u1"),
   ],
   [
-    "subscriptions list",
+    "mentorships list",
     "mentorship",
     "findMany",
-    () => subscriptionsList(req("/api/bookings/subscriptions")),
+    () => mentorshipsList(req("/api/bookings/mentorships")),
   ],
   [
     "org materials",
@@ -414,10 +443,10 @@ const reads: Case[] = [
     () => orgMaterials(req("/x"), orgParams),
   ],
   [
-    "consultant by user",
+    "expert by user",
     "expertProfile",
     "findFirst",
-    () => consultantByUser(req("/api/profiles/consultant?userId=u9")),
+    () => expertByUser(req("/api/profiles/expert?userId=u9")),
   ],
   ["event seats", "appointmentParticipant", "findMany", () => eventSeats()],
   [
@@ -441,14 +470,14 @@ const reads: Case[] = [
     },
   ],
   [
-    "consultee detail",
+    "learner detail",
     "learnerProfile",
     "findUnique",
-    () => consulteeDetail(req("/x"), { params: Promise.resolve({ id: ID }) }),
+    () => learnerDetail(req("/x"), { params: Promise.resolve({ id: ID }) }),
     () => {
       mockAuthState.caller = {
         id: "u1",
-        role: "CONSULTEE",
+        role: "LEARNER",
         learnerProfileId: ID,
       };
     },
@@ -486,7 +515,7 @@ const reads: Case[] = [
     () => {
       mockAuthState.caller = {
         id: "u2",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp1",
       };
     },
@@ -613,20 +642,20 @@ it("orders each nested list read first or cut with take", async () => {
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],
   };
-  await settled(getConsultantDashboard(CONSULTANT_ID));
+  await settled(getExpertDashboard(EXPERT_ID));
   expect(
     sel(callsTo("expertProfile", "findUnique")[0].args)?.payoutAccounts
       ?.orderBy,
   ).toEqual({ id: "asc" });
 
   resetRecording();
-  mockAuthState.sessionUser = { id: "owner", role: "CONSULTANT" };
+  mockAuthState.sessionUser = { id: "owner", role: "EXPERT" };
   rows["expertProfile.findUnique"] = {
     userId: "owner",
     verificationStatus: "VERIFIED",
   };
   await settled(
-    consultantProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
+    expertProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
   );
   const reviewsCall = callsTo("expertProfile", "findUnique").find(
     (c) => sel(c.args)?.reviews,

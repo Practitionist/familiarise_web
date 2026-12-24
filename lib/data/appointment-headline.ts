@@ -103,6 +103,21 @@ export const APPOINTMENT_HEADLINE_SELECT = {
       },
     },
   },
+  extraOf: {
+    select: {
+      mentorship: {
+        select: {
+          requestedBy: USER_ID,
+          mentorshipPlan: { select: { title: true, expertProfile: USER_ID } },
+        },
+      },
+      class: {
+        select: {
+          classPlan: { select: { title: true, expertProfile: USER_ID } },
+        },
+      },
+    },
+  },
 } satisfies Prisma.AppointmentSelect;
 
 export interface HeadlineUser {
@@ -156,6 +171,16 @@ export interface HeadlineInput {
     status: string;
     classPlan: { title: string; expertProfile: UserRef | null };
   } | null;
+  /** An extra session's class or mentorship. */
+  extraOf?: {
+    mentorship: {
+      mentorshipPlan: { title: string; expertProfile: UserRef };
+      requestedBy: UserRef;
+    } | null;
+    class: {
+      classPlan: { title: string; expertProfile: UserRef | null };
+    } | null;
+  } | null;
 }
 
 interface HeadlineTrial {
@@ -187,6 +212,9 @@ export function headlineUserIds(rows: readonly HeadlineInput[]): string[] {
       row.class?.classPlan.expertProfile?.userId,
       row.trial?.expertProfile.userId,
       row.trial?.learnerProfile.userId,
+      row.extraOf?.class?.classPlan.expertProfile?.userId,
+      row.extraOf?.mentorship?.mentorshipPlan.expertProfile.userId,
+      row.extraOf?.mentorship?.requestedBy.userId,
     ]) {
       if (id) ids.add(id);
     }
@@ -274,6 +302,18 @@ export function appointmentHeadline(
         expert: userOf(k.classPlan.expertProfile?.userId),
         attendeeLabel: attendeeLabel(attendees, "student"),
         lifecycleStatus: k.status,
+      };
+    }
+    case "EXTRA_SESSION": {
+      const { class: k, mentorship: m } = row.extraOf ?? {};
+      const plan = k?.classPlan ?? m?.mentorshipPlan;
+      if (!plan) return { ...empty, title: "Extra session (record removed)" };
+      return {
+        ...empty,
+        title: plan.title,
+        expert: userOf(plan.expertProfile?.userId),
+        learner: userOf(m?.requestedBy.userId),
+        attendeeLabel: k ? attendeeLabel(attendees, "student") : null,
       };
     }
   }

@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { describe, expect, it } from "vitest";
 import type { SupportCaseStatus } from "@prisma/client";
 import {
   assertCaseTransition,

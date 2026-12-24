@@ -4,6 +4,7 @@
  * two days later names the next Tuesday, not the one that has passed.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,7 +13,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { EarningsSchedule } from "../../app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSchedule";
+import { EarningsSchedule } from "../../app/dashboard/expert/[expertId]/(features)/earnings/EarningsSchedule";
 import type { EarningsScheduleRead } from "../../lib/dashboard/earnings-schedule";
 
 const read: EarningsScheduleRead = {
@@ -49,9 +50,9 @@ let root: Root;
 
 beforeEach(() => {
   // Mon 18 Jan 2027, one minute before the batch window. Only Date is faked.
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: new Date("2027-01-18T19:59:00.000Z"),
-    doNotFake: [
+    toNotFake: [
       "hrtime",
       "nextTick",
       "performance",
@@ -77,7 +78,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   delete (global as { fetch?: unknown }).fetch;
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 async function until(found: () => boolean) {
@@ -89,7 +90,7 @@ async function until(found: () => boolean) {
 }
 
 it("dates a retried read from the response, not from the failed first request", async () => {
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValueOnce({ ok: false, json: async () => ({}) })
     .mockResolvedValue({
@@ -103,7 +104,7 @@ it("dates a retried read from the response, not from the failed first request", 
     root.render(
       <QueryClientProvider client={client}>
         <EarningsSchedule
-          consultantId="c_1"
+          expertId="c_1"
           isOwnDashboard
           batchPayoutsCreatedAt={[]}
           payoutBlocked={false}
@@ -120,7 +121,7 @@ it("dates a retried read from the response, not from the failed first request", 
   await until(() => retry() !== undefined);
 
   // Wed 20 Jan: the Tue 19 Jan batch has passed.
-  jest.setSystemTime(new Date("2027-01-20T10:00:00.000Z"));
+  vi.setSystemTime(new Date("2027-01-20T10:00:00.000Z"));
   await act(async () => {
     retry()!.click();
   });

@@ -48,7 +48,7 @@ For a same-user race (double submit, two tabs of one account), use `Promise.all(
 
 ## Run order and environment
 
-- After 03–08 (cases reuse their bookings and fixtures). 01 → 02 → 03 → 04 → 05 → 06; 07 only inside an owner's production maintenance window.
+- After 03–08 (cases reuse their bookings and fixtures). 01 → 02 → 03 → 04 → 05 → 06; 07 cannot run on a preview (its header says why).
 - `[local]` for anything paid (Mock Pay). Gateway-dependent races (CC-12, CC-19, CC-23) need Razorpay test mode and the owner.
 - Sweeps named in a case (CC-12, CC-22, CC-23) are NEEDS-OWNER-RUN (12's README).
 - Authorisation cases (06) run on a preview and write nothing unless a step says so.
@@ -59,9 +59,9 @@ For a same-user race (double submit, two tabs of one account), use `Promise.all(
 | --- | --- |
 | 002 §6.10 (two simultaneous checkouts, one wins) | CC-01 |
 | 002 §6.1–6.3, 6.7 (401, 404, 403 non-participant reschedule/cancel) | CC-54, CC-55, CC-62 |
-| 004 Phases 2–4 (availability rows and settings PUT by another consultant, a consultee, signed out) | CC-56 ("Also" block); own-availability validation stays in HM-01…HM-07 |
-| 004 Phase 5 (checkout with another consultant's availability window) | CC-55 ("Also" block) |
-| 006 Phase 6 (consultant-scoped booked slots) | CC-53 (overlap per host) |
+| 004 Phases 2–4 (availability rows and settings PUT by another expert, a learner, signed out) | CC-56 ("Also" block); own-availability validation stays in HM-01…HM-07 |
+| 004 Phase 5 (checkout with another expert's availability window) | CC-55 ("Also" block) |
+| 006 Phase 6 (expert-scoped booked slots) | CC-53 (overlap per host) |
 | 008 Phases 1–3 (freeze with pending payment, cancel after thaw once, freeze mid-cancel) | CC-68, CC-69, CC-70 (+ CC-67 user view) |
 | 009 Phases 1–3 (checkout key replay, minted key, parallel key) | CO-05, CC-25, CC-26 |
 | 009 Phase 4 (`initialAllocation`, different vs same key) | CC-06 |

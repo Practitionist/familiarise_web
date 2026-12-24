@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,113 +9,148 @@
  * live, and is never scrubbed. Erasure never cancels a booking itself.
  */
 
-const mockScrub = jest.fn(async () => ({
-  scrubbed: true,
-  pseudonymousId: "pseudo-000000000000",
-  affectedOrganizationIds: [] as string[],
-  vendorFailures: [] as string[],
-}));
-// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+import { beforeEach, expect, it, vi } from "vitest";
+const mockScrub = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      scrubbed: true,
+      pseudonymousId: "pseudo-000000000000",
+      affectedOrganizationIds: [] as string[],
+      vendorFailures: [] as string[],
+    };
+  }),
 );
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+vi.mock(
+  "../../lib/compliance/erasure/profile-files",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/profile-files-erasure-stub")
+    >("../fixtures/profile-files-erasure-stub"),
+);
+vi.mock("../../lib/compliance/erasure/mail-footprint", () => ({
+  scrubMailFootprintTx: vi.fn(),
 }));
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
-jest.mock("../../lib/documents/document-erasure", () => ({
-  eraseUserSessionDocuments: jest.fn(async () => []),
+vi.mock("../../lib/documents/document-erasure", () => ({
+  eraseUserSessionDocuments: vi.fn(async () => []),
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(async () => undefined),
+vi.mock("../../lib/api/organizations/seat-count", () => ({
+  releaseSeatsForTerminatedAssignments: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/collaborators/ending", () => ({
-  endCollaborationsForUser: jest.fn(async () => []),
+vi.mock("../../lib/collaborators/ending", () => ({
+  endCollaborationsForUser: vi.fn(async () => []),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "admin_1" } },
-  })),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin_1" } },
+    };
+  }),
 }));
 // The scrub itself has its own suites; this one pins the gate in front of it.
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
-  ...jest.requireActual("../../lib/compliance/erasure/scrub-user"),
+vi.mock("../../lib/compliance/erasure/scrub-user", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/compliance/erasure/scrub-user")
+  >("../../lib/compliance/erasure/scrub-user")),
   scrubUser: () => mockScrub(),
 }));
 
-const live = { consultations: 0, plans: 0, trials: 0, seats: 0, seatOrders: 0 };
+const live = vi.hoisted(() => ({
+  consultations: 0,
+  plans: 0,
+  trials: 0,
+  seats: 0,
+  seatOrders: 0,
+}));
 /** What the user hosts as an expert; no expert profile unless `profile` is set. */
-const hosted = { profile: false, trials: 0, underWay: 0 };
+const hosted = vi.hoisted(() => ({ profile: false, trials: 0, underWay: 0 }));
 type CountArgs = { where: Record<string, unknown> };
-const mockSeatCount = jest.fn(async (_args: { where: unknown }) => live.seats);
-const mockSeatOrderCount = jest.fn(
-  async (_args: { where: unknown }) => live.seatOrders,
+const mockSeatCount = vi.hoisted(() =>
+  vi.fn(async (_args: { where: unknown }) => live.seats),
+);
+const mockSeatOrderCount = vi.hoisted(() =>
+  vi.fn(async (_args: { where: unknown }) => live.seatOrders),
 );
 type Bound = Partial<Record<"lt" | "lte" | "gt" | "gte", Date>>;
-type UnderWayWhere = { startsAt?: Bound; OR?: { startsAt: Bound }[] };
+type UnderWayWhere = {
+  startsAt?: Bound;
+  OR?: { startsAt: Bound }[];
+  completionStatus?: unknown;
+};
 type OccurrencesSome = { occurrences: { some: { startsAt: Bound } } };
 type WebinarWhere = { appointment: OccurrencesSome };
 type CollaboratorWhere = {
   OR: { webinarPlan?: { webinars: { some: WebinarWhere } } }[];
 };
-const mockUnderWayCount = jest.fn(
-  async (_args: { where: UnderWayWhere }) => hosted.underWay,
+const mockUnderWayCount = vi.hoisted(() =>
+  vi.fn(async (_args: { where: UnderWayWhere }) => hosted.underWay),
 );
-const mockWebinarCount = jest.fn(async (_args: { where: WebinarWhere }) => 0);
-const mockCollaboratorCount = jest.fn(
-  async (_args: { where: CollaboratorWhere }) => 0,
+const mockWebinarCount = vi.hoisted(() =>
+  vi.fn(async (_args: { where: WebinarWhere }) => 0),
 );
-jest.mock("../../lib/prisma", () => {
-  const zero = { count: jest.fn(async () => 0) };
-  return {
+const mockCollaboratorCount = vi.hoisted(() =>
+  vi.fn(async (_args: { where: CollaboratorWhere }) => 0),
+);
+vi.mock("../../lib/prisma", () => {
+  const zero = { count: vi.fn(async () => 0) };
+  const db = {
     __esModule: true,
     default: {
+      // A completion is one transaction on the same double.
+      $transaction: (fn: (tx: unknown) => unknown): unknown => fn(db.default),
       erasureRequest: {
-        findUnique: jest.fn(async () => ({
-          id: "er_1",
-          userId: "learner-1",
-          status: "PENDING",
-        })),
-        updateMany: jest.fn(async () => ({ count: 1 })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "er_1",
+            userId: "learner-1",
+            status: "PENDING",
+          };
+        }),
+        updateMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
       vendorErasureOutbox: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        findMany: jest.fn(async () => []),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        findMany: vi.fn(async () => []),
       },
-      streamRevocationOutbox: { findMany: jest.fn(async () => []) },
-      orgMembership: { findMany: jest.fn(async () => []) },
+      streamRevocationOutbox: { findMany: vi.fn(async () => []) },
+      orgMembership: { findMany: vi.fn(async () => []) },
       expertPayout: zero,
       expertEarnings: zero,
       dispute: zero,
       organizationInvoice: zero,
       // The learner's own bookings name the requester; the hosted ones name the plan or the expert.
       consultation: {
-        count: jest.fn(async ({ where }: CountArgs) =>
+        count: vi.fn(async ({ where }: CountArgs) =>
           "consultationPlan" in where ? 0 : live.consultations,
         ),
       },
       mentorship: {
-        count: jest.fn(async ({ where }: CountArgs) =>
+        count: vi.fn(async ({ where }: CountArgs) =>
           "mentorshipPlan" in where ? 0 : live.plans,
         ),
       },
       trial: {
-        count: jest.fn(async ({ where }: CountArgs) =>
+        count: vi.fn(async ({ where }: CountArgs) =>
           "expertProfileId" in where ? hosted.trials : live.trials,
         ),
       },
       expertProfile: {
-        findFirst: jest.fn(async () =>
+        findFirst: vi.fn(async () =>
           hosted.profile ? { id: "expert-profile" } : null,
         ),
       },
@@ -136,10 +171,15 @@ jest.mock("../../lib/prisma", () => {
             : mockSeatOrderCount(args),
       },
       appointmentOccurrence: {
-        count: (args: { where: UnderWayWhere }) => mockUnderWayCount(args),
+        // An ended session awaiting its attendance check has its own database suite.
+        count: async (args: { where: UnderWayWhere }) =>
+          args.where.completionStatus === "SCHEDULED"
+            ? 0
+            : mockUnderWayCount(args),
       },
     },
   };
+  return db;
 });
 
 import { NextRequest } from "next/server";
@@ -157,7 +197,7 @@ const process = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   Object.assign(live, {
     consultations: 0,
     plans: 0,
@@ -288,7 +328,7 @@ it("refuses a learner with a live plan, names it and the cancel door, and never 
   expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
   expect(body.counts).toEqual({
     activeConsultations: 0,
-    activeSubscriptions: 1,
+    activeMentorships: 1,
     activeTrials: 0,
     activeEventSeats: 0,
     openSeatOrders: 0,

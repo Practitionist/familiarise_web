@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,67 +8,68 @@
  * `voidVestedReferralRewards`, never the global client.
  */
 
-const mockVoidVestedReferralRewards = jest.fn();
-jest.mock("../../lib/referrals/credit-reversal", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockVoidVestedReferralRewards = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/referrals/credit-reversal", () => ({
   voidVestedReferralRewards: (...a: unknown[]) =>
     mockVoidVestedReferralRewards(...a),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
-  recordSystemError: jest.fn(),
-  recordSystemEvent: jest.fn(),
-  recordSystemErrorSafe: jest.fn(),
-  recordSystemEventSafe: jest.fn(),
+  recordSystemError: vi.fn(),
+  recordSystemEvent: vi.fn(),
+  recordSystemErrorSafe: vi.fn(),
+  recordSystemEventSafe: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => ({ payments: { fetch: async () => ({}) } }),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn(),
-  notifyDisputeCreated: jest.fn(),
-  notifyDisputeResolved: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn(),
+  notifyDisputeCreated: vi.fn(),
+  notifyDisputeResolved: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgWalletTopupConfirmed: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  confirmTopUp: jest.fn(),
-  walletCredit: jest.fn(),
-  walletDebit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  confirmTopUp: vi.fn(),
+  walletCredit: vi.fn(),
+  walletDebit: vi.fn(),
   WalletInsufficientFundsError: class extends Error {},
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  handlePayoutWebhook: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  handlePayoutWebhook: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
-  handlePaymentFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
+  handlePaymentFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
-  applyReversal: jest.fn(),
-  consultantClawbackKey: jest.fn(),
+vi.mock("../../lib/payments/operations/reversal-engine", () => ({
+  applyReversal: vi.fn(),
+  expertClawbackKey: vi.fn(),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  recordTdsReversal: jest.fn(),
+vi.mock("../../lib/payments/tax/tds-service", () => ({
+  recordTdsReversal: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  applyRefundCascade: jest.fn(),
-  mintInvoiceRefundCreditNote: jest.fn(),
-  mintRefundCreditNote: jest.fn().mockResolvedValue({ creditNoteId: null }),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  applyRefundCascade: vi.fn(),
+  mintInvoiceRefundCreditNote: vi.fn(),
+  mintRefundCreditNote: vi.fn().mockResolvedValue({ creditNoteId: null }),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerCreditNote: jest
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerCreditNote: vi
     .fn()
     .mockResolvedValue({ consumerCreditNoteId: null }),
-  mintConsumerInvoice: jest.fn(),
+  mintConsumerInvoice: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { $transaction: jest.fn() },
+  default: { $transaction: vi.fn() },
 }));
 
 import prisma, { type Tx } from "../../lib/prisma";
@@ -77,11 +78,11 @@ import { settleLostDispute } from "../../app/api/webhooks/utils";
 // A card-funded payment with no earnings and an already-posted chargeback journal,
 // so only the referral void is left to observe.
 const txStub = {
-  paymentLeg: { count: jest.fn().mockResolvedValue(0) },
-  expertEarnings: { findMany: jest.fn().mockResolvedValue([]) },
-  organizationEarnings: { findMany: jest.fn().mockResolvedValue([]) },
+  paymentLeg: { count: vi.fn().mockResolvedValue(0) },
+  expertEarnings: { findMany: vi.fn().mockResolvedValue([]) },
+  organizationEarnings: { findMany: vi.fn().mockResolvedValue([]) },
   payment: {
-    findUnique: jest.fn().mockResolvedValue({
+    findUnique: vi.fn().mockResolvedValue({
       id: "pay_1",
       organizationId: null,
       billingAccountId: null,
@@ -90,13 +91,13 @@ const txStub = {
       appointmentId: "appt_1",
     }),
   },
-  ledgerTransaction: { findUnique: jest.fn().mockResolvedValue({ id: "lt" }) },
+  ledgerTransaction: { findUnique: vi.fn().mockResolvedValue({ id: "lt" }) },
   // Nothing refunded and no other loss: the whole sale is left.
   refund: {
-    aggregate: jest.fn().mockResolvedValue({ _sum: { amountPaise: null } }),
-    findMany: jest.fn().mockResolvedValue([]),
+    aggregate: vi.fn().mockResolvedValue({ _sum: { amountPaise: null } }),
+    findMany: vi.fn().mockResolvedValue([]),
   },
-  dispute: { findMany: jest.fn().mockResolvedValue([]) },
+  dispute: { findMany: vi.fn().mockResolvedValue([]) },
 };
 const tx = txStub as unknown as Tx;
 

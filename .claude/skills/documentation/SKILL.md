@@ -1,6 +1,6 @@
 ---
 name: documentation
-description: How this repo's documentation is layered and written so a human can understand the system by reading the docs alone, without the code open beside them. Covers the four doc layers and their readers (start-here explainers, domain docs, code comments, agent-facing skills), the readable-without-code test, worked examples with real numbers, naming the enforcer of every rule, citing files and functions but never line numbers, the current-vs-future labelling, one Diátaxis type per page (tutorial, how-to, reference, explanation), the 80/20 current-vs-deprecated split, contiguous numbering, Mermaid validation, and the drift checks (manual and the CI gate) to run before a docs PR. Use when the user says "write the docs", "update the docs", "document this", "explain this subsystem", "HLD", "start-here", "runbook", "worked example", "docs are stale", or when editing anything under docs/, .claude/skills/, AGENTS.md or prompts/.
+description: How this repo's documentation is layered and written so a human can understand the system by reading the docs alone, without the code open beside them. Covers the four doc layers and their readers (start-here explainers, domain docs, code comments, agent-facing skills), the readable-without-code test, worked examples with real numbers, naming the enforcer of every rule, citing files and functions but never line numbers, the current-vs-future labelling, one Diátaxis type per page (tutorial, how-to, reference, explanation), what to keep and what to cut, page sizes, which diagram each page needs (HLD, LLD, state, sequence, flowchart, ER), decisions written beside the part they explain instead of in separate ADR files, the 80/20 current-vs-deprecated split, contiguous numbering, Mermaid validation, and the drift checks (manual and the CI gate) to run before a docs PR. Use when the user says "write the docs", "update the docs", "document this", "explain this subsystem", "HLD", "start-here", "runbook", "worked example", "docs are stale", "too verbose", "add a diagram", "ADR", "record this decision", or when editing anything under docs/, .claude/skills/, AGENTS.md or prompts/.
 ---
 
 # Documentation
@@ -24,10 +24,12 @@ Every human-facing doc declares exactly one [Diátaxis](https://diataxis.fr/) ty
 
 | Type          | Answers                      | Here it is                                                                       |
 | ------------- | ---------------------------- | -------------------------------------------------------------------------------- |
-| `explanation` | Why is it built this way?    | The start-here HLDs and ADRs (`docs/decisions/`)                                 |
+| `explanation` | Why is it built this way?    | The start-here HLDs, domain overviews and the decisions in them                  |
 | `tutorial`    | Show me one flow end to end. | Worked examples (start-here 03)                                                  |
 | `how-to`      | How do I fix or do X?        | Runbooks and local-dev guides                                                    |
 | `reference`   | What exactly are the rules?  | State machines, invariant tables, API contracts, permission and funding matrices |
+
+Two exceptions: a small domain kept in one page takes the type `explanation`, and a decision may sit in any page, under the part it explains.
 
 The most common mistake is explanation creeping into a how-to, or a reference table dropped into an explainer. Move it to its own page and link to it. Split mixed docs gradually, when you next touch them. Do not big-bang move folders.
 
@@ -49,7 +51,77 @@ The most common mistake is explanation creeping into a how-to, or a reference ta
 6. **Keep audit bookkeeping out of explainers.** Finding ids (BK-xx), wave tables and PR numbers live in the GitHub umbrella issue. A doc may end with a one-line "Related issues" list. No ticket archaeology in prose (AGENTS.md §1.5).
 7. **Split current from deprecated (AGENTS.md §4.3).** Spend 80–85 % of the doc on what is implemented now. Use 10–15 % at the bottom under `## Deprecated & Superseded Approaches` to record briefly what was replaced and why, so agents can recognise and delete leftovers.
 8. **Write full English sentences.** No telegraphic fragments and no arrow-chains as prose. Diagrams can be terse, but the text around them is not.
-9. **Respect a size budget.** A start-here doc stays under about 500 lines. Split by concern when it grows (for example, a booking HLD, a money HLD and a worked-examples guide).
+9. **Cut by kind, not by length.** Section 2.1 says what stays and what goes, and gives a guide size for each page.
+10. **Show it, then say it.** Section 2.2 says which diagram a page needs.
+11. **Put a decision beside what it explains.** Section 2.3.
+
+### 2.1 How much to write
+
+A page is the right length when removing any part would lose a rule, a reason, an example or a way to recover.
+
+| Keep, even when it is long                     | Cut                                                       |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| A rule, and what enforces it                   | What the reader sees by opening the code                  |
+| Why it is so, and what was rejected            | Dated logs, audits, finished plans, "we then changed X"   |
+| One worked example per flow, with real numbers | A second example that teaches nothing new                 |
+| What can go wrong, and how to recover          | The same fact on a second page: link to the first         |
+| A number someone measured, with its date       | A general guide to a vendor's product: link to the vendor |
+
+| Page                         | Guide size                |
+| ---------------------------- | ------------------------- |
+| Overview (HLD)               | 150 to 250 lines          |
+| Detailed design (LLD), flows | 200 to 400 lines          |
+| One decision                 | 15 to 40 lines            |
+| Runbook                      | 50 to 150 lines           |
+| Reference tables             | As long as the facts need |
+
+These are guides, and CI does not check them. A page over its size says why in the pull request, or is split by concern.
+
+### 2.2 Which diagram
+
+A domain has these pages, in this order. A small domain puts them in one file; leave out what it does not have.
+
+| Page            | Diagram                                                                                   | Mermaid type             |
+| --------------- | ----------------------------------------------------------------------------------------- | ------------------------ |
+| Overview        | HLD: who uses it, its parts, the vendors and the data that crosses between them           | `flowchart`              |
+| Detailed design | LLD: modules and who calls whom; the key tables                                           | `flowchart`, `erDiagram` |
+| States          | One per entity that has a status, with the function that makes each move                  | `stateDiagram-v2`        |
+| Flows           | One per critical path, with its failure branches (vendor down, retry, two people at once) | `sequenceDiagram`        |
+| Rules           | A rule with three or more branches, such as a refund tier                                 | `flowchart`              |
+| Decisions       | Only when the choice is about shape                                                       | any                      |
+| Runbook         | The path from symptom to fix, when it branches                                            | `flowchart`              |
+
+- About 12 nodes at most. Split a larger one.
+- One sentence before it says what to look for. The text gives the rule and the reason; the diagram gives the shape. Neither repeats the other.
+- Name things as the code does. Do not carry meaning by colour alone.
+- Give each one `accTitle` and `accDescr`, for readers who cannot see it.
+- Do not draw what a three-row table says better.
+
+### 2.3 Decisions live beside what they explain
+
+There are no separate decision files. A decision is a `### Why <the choice>` heading in the page that describes the part, or in the domain's Decisions page when it covers several parts:
+
+```markdown
+### Why every change of payout details waits 48 hours
+
+**Decided** 11 December 2026 by the owner. **Enforced by** `payoutAccountHold()` in `lib/payments/payouts/payout-requirements.ts`.
+
+Someone who takes over an account changes the bank details first. The wait gives the real owner time to see the email and freeze payouts. A payee's first account, added before any money is owed, is exempt.
+
+| Considered                                    | Why not                                                                 |
+| --------------------------------------------- | ----------------------------------------------------------------------- |
+| Skip the wait when the details did not change | Needs a stored hash of the account number and a secret, for a rare case |
+| Compare the last four digits, IFSC and bank   | Two accounts at one branch can match, so it proves nothing              |
+
+**Example.** Grace Anderson has ₹1,600.00 (160,000 paise) ready. She submits new bank details on Tuesday 12 January at 10:00 IST. Nothing can be paid to them before Thursday 14 January at 10:00 IST; the next weekly batch pays her.
+
+**Look again when** the bank partner can prove that two accounts are the same.
+```
+
+- Every decision has the choice, the enforcer, at least one rejected option, an example and a trigger to look again. Three to five sentences and a table are usually enough; use the full 40 lines only for a choice that shapes a whole domain.
+- When a decision changes, edit the text in place. The old rule becomes one line under "Deprecated & Superseded Approaches", when an agent could still find traces of it. Git keeps the rest.
+- A decision about how the team works goes to `docs/team/`.
+- `docs/decisions/` and `docs/enterprise/70-design-decisions/` are being emptied, domain by domain. Add nothing to them.
 
 ## 3. Rules for agent-facing docs (`.claude/skills/`, `AGENTS.md`, `prompts/`)
 
@@ -59,8 +131,9 @@ The most common mistake is explanation creeping into a how-to, or a reference ta
 
 ## 4. Templates
 
+- **Domain overview (HLD):** what it is, in one paragraph → the HLD diagram → the parts and what each is responsible for → the rules that always hold, with their enforcer → decisions → links to the other pages of the domain.
 - **HLD (start-here):** purpose → one pipeline picture → components and their responsibilities → invariants (plain English plus enforcer) → state machines → failure modes and recovery → target state (labelled) → glossary → Related issues → Deprecated & Superseded.
-- **Domain doc:** what it is → the invariant table (rule | enforcer | test | repair) → state machine (Mermaid) → API or contract → failure modes → runbook links → Where in code → Deprecated & Superseded.
+- **Domain doc:** what it is → the invariant table (rule | enforcer | test | repair) → state machine (Mermaid) → API or contract → failure modes → decisions → runbook links → Where in code → Deprecated & Superseded.
 - **Runbook:** symptom → how to confirm it (exact SQL, CLI or log query) → impact → fix steps → how to verify the fix → prevention link.
 - **Worked example:** cast and setup → numbered steps with timestamps → state after each step → money lines (legs, ledger, refund, credit note) → "what if" variants (race, retry, cancel) → which parts are current vs after Wave N.
 
@@ -73,7 +146,7 @@ The most common mistake is explanation creeping into a how-to, or a reference ta
 
 ## 6. Repo versus Notion
 
-Decide where each fact lives before writing it. The owner decision (2026-11-08) and the full table are in the root `README.md`, section "Repo versus Notion". Apply it like this:
+Decide where each fact lives before writing it. The full table is in the root `README.md`, section "Repo versus Notion". Apply it like this:
 
 1. **Repo test.** If an engineer or agent needs the fact to build, change or verify the system correctly, write it in the repo.
 2. **Notion test.** If a competitor would gain from reading it, or the owner can change it without a code change, keep it in Notion (the owner's "Familiarise" workspace) and write only a pointer.
@@ -92,7 +165,7 @@ Decide where each fact lives before writing it. The owner decision (2026-11-08) 
 2. Confirm no line-number citations remain in `docs/start-here/` or `docs/<domain>/`: `grep -nE '\.(ts|tsx):[0-9]+' <changed docs>`.
 3. Confirm every planned behaviour is labelled (after Wave N / planned).
 4. Mermaid renders. Numbering is contiguous. The README indexes are updated.
-5. Run one CodeRabbit CLI round (`coderabbit review --committed --base dev --agent -c .coderabbit.yaml`) and check the Sonar gate (`sonar qg status -p Practitionist_familiarise_web --pull-request <n>`).
+5. When the CodeRabbit CLI is installed (`command -v coderabbit`), run one round (`coderabbit review --committed --base dev --agent -c .coderabbit.yaml`); when it is not, rely on the review CodeRabbit posts on the pull request. Either way check the Sonar gate (`sonar qg status -p Practitionist_familiarise_web --pull-request <n>`).
 
 ### 7.1 The CI drift gate (owner decision, 2026-10-17)
 

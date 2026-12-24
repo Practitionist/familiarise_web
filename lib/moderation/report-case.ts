@@ -44,7 +44,7 @@ const PRIORITY_REASON: Record<ReportCaseCategory, string | null> = {
 
 /**
  * Appointments `userId` is a party to: a live seat, a captured payment, the
- * plan's consultant, or an accepted PRESENTER collaborator on a group plan.
+ * plan's expert, or an accepted PRESENTER collaborator on a group plan.
  */
 export function bookingPartyWhere(
   userId: string,
@@ -106,6 +106,7 @@ const sharedBookingWhere = (
 const CHANNEL_SELECT = {
   id: true,
   appointmentType: true,
+  organizationId: true,
   consultation: {
     select: {
       consultationPlan: {

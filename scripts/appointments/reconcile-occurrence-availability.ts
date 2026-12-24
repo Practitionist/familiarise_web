@@ -26,7 +26,11 @@ import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { AUTO_REFUND_PENDING_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { reportSentryMessage } from "@/lib/observability/report";
-import { buildOccupiedAppointmentFilter } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  buildDeadHoldFilter,
+  buildOccupiedAppointmentFilter,
+  OCCUPYING_OCCURRENCE_WHERE,
+} from "@/utils/scheduling-engine/occupancyPolicy";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 
 export interface SlotReconciliationResult {
@@ -39,8 +43,8 @@ export interface SlotReconciliationResult {
 }
 
 interface DoubleBookingInfo {
-  consultantId: string;
-  consultantName: string;
+  expertId: string;
+  expertName: string;
   slotTime: string;
   appointments: string[];
 }
@@ -61,7 +65,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
   // The completion from-set is the point: a partial reschedule releases a slot
   // as isTentative=true / completionStatus=RESCHEDULED while leaving the parent
   // APPROVED, so the parent-status guard below does not see it. Stamping such a
-  // slot confirmed blocks the consultant's calendar for a session nobody will
+  // slot confirmed blocks the expert's calendar for a session nobody will
   // deliver. CANCELLED is excluded for the same reason.
   const CLEARABLE_COMPLETION_STATUSES: OccurrenceCompletionStatus[] = [
     OccurrenceCompletionStatus.SCHEDULED,
@@ -198,25 +202,31 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
 /** Ids carried in a drift report's extras; the count carries the rest. */
 const DRIFT_SAMPLE_SIZE = 20;
 
-/** One page of the double-booking scan (#1583 E-P1-10); see the caller. */
+/**
+ * One page of the double-booking scan: future occurrences that still hold
+ * their time, by the occupancy rule every availability reader uses, on a
+ * booking that is occupied and not a dead hold at `now`.
+ */
 function readDoubleBookingPage(
+  now: Date,
   windowEnd: Date,
   take: number,
   cursor: string | undefined,
 ) {
   return prisma.appointmentOccurrence.findMany({
     where: {
-      endsAt: { gt: new Date() }, // Only future slots
+      // A host-cancelled or CANCELLED session keeps its row and frees its time.
+      ...OCCUPYING_OCCURRENCE_WHERE,
+      endsAt: { gt: now },
       startsAt: { lt: windowEnd },
       appointment: {
         AND: [
           { OR: buildOccupiedAppointmentFilter() },
-          // Exclude legitimately in-flight tentative holds. A consultation/
-          // subscription reset to PENDING is either awaiting first approval or
-          // mid-reschedule (#623) — its slots are transient and self-resolve, so
-          // flagging them is report noise, not a real double-booking. We still
-          // catch APPROVED_PENDING_PAYMENT (unpaid but committed) overlaps, which
-          // is the widening this detector was changed to cover.
+          // A lapsed pay-link or checkout no longer holds its time, so a booking made over it is not an overlap.
+          { NOT: buildDeadHoldFilter(now) },
+          // A request back in PENDING is awaiting approval or being moved; its
+          // holds are transient. An APPROVED_PENDING_PAYMENT hold with a live
+          // pay-link is unpaid but committed, and its overlaps are findings.
           {
             NOT: {
               OR: [
@@ -231,7 +241,7 @@ function readDoubleBookingPage(
     // FIX #625: Include all 5 appointment types (not just consultation/subscription)
     // so webinar and class overlaps are also detected. Note: trial sessions
     // typically lack SUCCEEDED payments, so they won't match this query's
-    // payment filter — their inclusion here is for consultant resolution only.
+    // payment filter — their inclusion here is for expert resolution only.
     include: {
       appointment: {
         include: {
@@ -306,9 +316,10 @@ function readDoubleBookingPage(
 }
 
 /**
- * Detect double-booked slots (overlapping confirmed bookings for same consultant)
+ * Detect double-booked slots (overlapping occupying bookings for the same
+ * expert), judged at `now`.
  */
-async function detectDoubleBookings(): Promise<{
+async function detectDoubleBookings(now: Date): Promise<{
   detected: number;
   bookings: DoubleBookingInfo[];
   errors: string[];
@@ -320,18 +331,12 @@ async function detectDoubleBookings(): Promise<{
   console.log("\n🔍 Detecting double-booked slots...");
 
   try {
-    // Get all future slots whose parent event is in an occupied state, grouped
-    // by consultant. Occupancy is defined by the canonical policy
-    // (buildOccupiedAppointmentFilter), not by a SUCCEEDED-payment filter, so
-    // overlaps involving unpaid/tentative holds (PENDING, APPROVED,
-    // APPROVED_PENDING_PAYMENT) are caught too — the old payment-only query
-    // missed them.
-    // #1169 PR 6 — window-bound: reconciling ALL future slots scans without
-    // limit as the book grows; overlaps meaningfully surface within the
+    // Future occurrences that hold an expert's time, grouped by expert; the
+    // page read states the rule. Window-bound: overlaps surface within the
     // scheduling horizon, and later runs cover later windows.
     const RECONCILE_WINDOW_DAYS = 60;
     const windowEnd = new Date(
-      Date.now() + RECONCILE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+      now.getTime() + RECONCILE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     );
     // Paged; the id tiebreak keeps the cursor stable across rows that share a
     // startsAt.
@@ -343,6 +348,7 @@ async function detectDoubleBookings(): Promise<{
     let slotCursor: string | undefined;
     for (;;) {
       const rows = await readDoubleBookingPage(
+        now,
         windowEnd,
         DOUBLE_BOOKING_PAGE,
         slotCursor,
@@ -370,22 +376,22 @@ async function detectDoubleBookings(): Promise<{
 
     console.log(`Checking ${confirmedSlots.length} confirmed future slots`);
 
-    // Group slots by consultant
-    const slotsByConsultant = new Map<
+    // Group slots by expert
+    const slotsByExpert = new Map<
       string,
       Array<{
         slot: (typeof confirmedSlots)[0];
-        consultantId: string;
+        expertId: string;
         expertProfileId: string;
-        consultantName: string;
+        expertName: string;
       }>
     >();
 
     for (const slot of confirmedSlots) {
-      // FIX #625: Resolve consultant from all 5 appointment types
+      // Resolve expert from all 5 appointment types
       const {
         consultation,
-        mentorship: subscription,
+        mentorship,
         webinar,
         class: classEvent,
         trial,
@@ -393,31 +399,29 @@ async function detectDoubleBookings(): Promise<{
 
       const expertProfile =
         consultation?.consultationPlan.expertProfile ||
-        subscription?.mentorshipPlan.expertProfile ||
+        mentorship?.mentorshipPlan.expertProfile ||
         webinar?.webinarPlan.expertProfile ||
         classEvent?.classPlan.expertProfile ||
         trial?.expertProfile;
 
       if (!expertProfile) continue;
 
-      const consultantId = expertProfile.user.id;
-      const consultantName = expertProfile.user.name || "Unknown";
+      const expertId = expertProfile.user.id;
+      const expertName = expertProfile.user.name || "Unknown";
 
-      if (!slotsByConsultant.has(consultantId)) {
-        slotsByConsultant.set(consultantId, []);
+      if (!slotsByExpert.has(expertId)) {
+        slotsByExpert.set(expertId, []);
       }
-      slotsByConsultant.get(consultantId)!.push({
+      slotsByExpert.get(expertId)!.push({
         slot,
-        consultantId,
+        expertId,
         expertProfileId: expertProfile.id,
-        consultantName,
+        expertName,
       });
     }
 
-    // Check for overlaps within each consultant's slots
-    for (const [consultantId, slots] of Array.from(
-      slotsByConsultant.entries(),
-    )) {
+    // Check for overlaps within each expert's slots
+    for (const [expertId, slots] of Array.from(slotsByExpert.entries())) {
       // Sort by start time
       const sortedSlots = [...slots].sort(
         (a: { slot: { startsAt: Date } }, b: { slot: { startsAt: Date } }) =>
@@ -432,8 +436,8 @@ async function detectDoubleBookings(): Promise<{
         if (current.slot.endsAt > next.slot.startsAt) {
           // Double booking detected!
           const doubleBooking: DoubleBookingInfo = {
-            consultantId,
-            consultantName: current.consultantName,
+            expertId,
+            expertName: current.expertName,
             slotTime: `${current.slot.startsAt.toISOString()} - ${current.slot.endsAt.toISOString()}`,
             appointments: [current.slot.appointmentId, next.slot.appointmentId],
           };
@@ -458,21 +462,27 @@ async function detectDoubleBookings(): Promise<{
           if (!alreadyRecorded) {
             await recordSystemErrorSafe({
               category: "BOOKING",
-              summary: `double-booking detected for consultant ${current.expertProfileId}`,
+              summary: `double-booking detected for expert ${current.expertProfileId}`,
               err: new Error(
                 `Overlapping occurrences ${current.slot.id} / ${next.slot.id}`,
               ),
               context: {
-                consultantProfileId: current.expertProfileId,
+                expertProfileId: current.expertProfileId,
                 occurrenceIds: [current.slot.id, next.slot.id],
                 appointmentIds: doubleBooking.appointments,
+                // A webinar's or class's status per side; DRAFT is an unpublished event's placed session.
+                eventStatuses: [current, next].map(
+                  ({ slot }) =>
+                    (slot.appointment.class ?? slot.appointment.webinar)
+                      ?.status ?? null,
+                ),
               },
               correlationId: pairKey,
             });
           }
 
           console.log(`\n🚨 DOUBLE BOOKING DETECTED:`);
-          console.log(`   Consultant: ${current.consultantName}`);
+          console.log(`   Expert: ${current.expertName}`);
           console.log(
             `   Slot 1: ${current.slot.id} (${current.slot.startsAt.toISOString()} - ${current.slot.endsAt.toISOString()})`,
           );
@@ -558,8 +568,8 @@ async function reconcileSlotAvailabilityUnlocked(): Promise<SlotReconciliationRe
   const tentativeResult = await clearTentativeOnSuccessfulPayments();
   allErrors.push(...tentativeResult.errors);
 
-  // Detect double bookings
-  const doubleBookingResult = await detectDoubleBookings();
+  // Detect double bookings, on one clock for the whole scan.
+  const doubleBookingResult = await detectDoubleBookings(new Date());
   allErrors.push(...doubleBookingResult.errors);
 
   // #1319 A9 — the only reader of the shadow participant table until the

@@ -2,7 +2,7 @@
 
 Prisma maps models to quoted PascalCase tables and camelCase columns, so always quote: `"Appointment"."consultationId"`. Money columns are **paise** (`BigInt`); divide by 100 in your prose. Times are UTC (`timestamptz`). Replace `:placeholders` with literal values.
 
-Reads are free. Writes raise the owner-approval prompt: batch them, wrap them in `BEGIN; … COMMIT;`, and add `RETURNING` so ids go into your ledger.
+Reads are free. Data writes on `familiarise-dev` run without a prompt ([00-read-first.md](00-read-first.md) §1): still touch only your own QA rows, batch writes, wrap them in `BEGIN; … COMMIT;`, and add `RETURNING` so ids go into your ledger.
 
 ## R-01 Persona ids (run first)
 
@@ -102,7 +102,7 @@ WHERE a."expertProfileId" = :cid
   AND b."completionStatus" NOT IN ('CANCELLED','RESCHEDULED','VOIDED');
 ```
 
-## R-06 Plan math for a subscription or class
+## R-06 Plan math for a mentorship or class
 
 ```sql
 SELECT s.id, s."status", s."sessionsTotal", s."sessionsPerWeek", s."sessionMinutes", s."sessionsReturned",
@@ -146,7 +146,7 @@ ORDER BY 5;
 
 ```sql
 SELECT 'consultation' k, id, "status"::text, "requestNotes" FROM "Consultation" WHERE "requestNotes" LIKE 'qa-%'
-UNION ALL SELECT 'subscription', id, "status"::text, "requestNotes" FROM "Mentorship" WHERE "requestNotes" LIKE 'qa-%'
+UNION ALL SELECT 'mentorship', id, "status"::text, "requestNotes" FROM "Mentorship" WHERE "requestNotes" LIKE 'qa-%'
 UNION ALL SELECT 'trial', id, status::text, notes FROM "Trial" WHERE notes LIKE 'qa-%'
 UNION ALL SELECT 'reschedule', id, status::text, reason FROM "RescheduleRequest" WHERE reason LIKE 'qa-%';
 ```

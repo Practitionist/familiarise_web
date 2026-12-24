@@ -15,7 +15,7 @@
  * lives in `lib/enterprise/membership-guards.ts`.
  */
 
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { refuseBackofficePersona } from "@/lib/profiles/backoffice-persona";
 import type { PrismaLike } from "@/lib/prisma";
 import type { PayoutRecipient, Persona } from "@prisma/client";
@@ -42,7 +42,7 @@ export async function applyMembershipPersonaEffects(
   if (persona === "LEARNER") {
     return {
       persona,
-      learnerProfileId: await ensureConsulteeProfile(tx, userId),
+      learnerProfileId: await ensureLearnerProfile(tx, userId),
       expertProfileId: null,
       payoutRecipient: "SELF",
     };
@@ -51,7 +51,7 @@ export async function applyMembershipPersonaEffects(
     return {
       persona,
       learnerProfileId: null,
-      expertProfileId: await ensureConsultantProfile(tx, userId),
+      expertProfileId: await ensureExpertProfile(tx, userId),
       payoutRecipient: "SELF",
     };
   }
@@ -68,7 +68,7 @@ export async function applyMembershipPersonaEffects(
  * without a write. New rows are PENDING_VERIFICATION, hidden from explore
  * until a platform admin reviews them.
  */
-export async function ensureConsultantProfile(
+export async function ensureExpertProfile(
   tx: PrismaLike,
   userId: string,
 ): Promise<string> {
@@ -97,15 +97,15 @@ export async function ensureConsultantProfile(
 }
 
 /**
- * Recompute `ConsultantProfile.isIndependent` from current membership
+ * Recompute `ExpertProfile.isIndependent` from current membership
  * state. Call this AFTER any membership mutation that touches the
- * consultant's expert-persona memberships:
+ * expert's expert-persona memberships:
  *   - PATCH /api/organizations/[orgId]/members/[memberId] (role / status change)
  *   - DELETE /api/organizations/[orgId]/members/[memberId] (soft-delete)
  *   - invitation accept (create EXPERT via accept flow)
  *   - SSO auto-join (create EXPERT via custom session hook)
  *
- * Rule: `isIndependent = true` iff the consultant has ZERO active
+ * Rule: `isIndependent = true` iff the expert has ZERO active
  * expert-persona memberships at HOST-capable orgs (`organization.canHost = true`). The
  * flag drives the "Hosted by X" badge on the marketplace explore page.
  *
@@ -113,22 +113,22 @@ export async function ensureConsultantProfile(
  * — a sponsor-only org doesn't host the expert in the marketplace sense.
  *
  * Backfill: `prisma/scripts/backfill-isindependent.ts` walks every
- * ConsultantProfile and runs this once.
+ * ExpertProfile and runs this once.
  */
-export async function recomputeConsultantIsIndependent(
+export async function recomputeExpertIsIndependent(
   tx: PrismaLike,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const activeExpertCount = await tx.orgMembership.count({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true },
     },
   });
   await tx.expertProfile.update({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     data: { isIndependent: activeExpertCount === 0 },
   });
 }
@@ -147,7 +147,7 @@ export async function recomputeIndependenceAcross(
       .filter((r) => r.persona === "EXPERT" && r.expertProfileId)
       .map((r) => r.expertProfileId as string),
   );
-  for (const id of ids) await recomputeConsultantIsIndependent(tx, id);
+  for (const id of ids) await recomputeExpertIsIndependent(tx, id);
 }
 
 /**

@@ -3,40 +3,46 @@
  * from batch to a settled bank transfer, each through the real services with only the vendors stubbed
  * (the gateway's refund call and RazorpayX). After each, the double-entry ledger is read back.
  *
- * Not a jest test file by name: scripts/dev/cutover-rehearsals/07-money-path.sh runs it with
- * `jest -c jest.db.config.ts --testMatch <this file>`, so the database tier's guard still applies.
+ * Not a test file by name: scripts/dev/cutover-rehearsals/07-money-path.sh runs it with the
+ * `vitest.config.mts` beside it, which extends the database tier's, so that tier's guard still applies.
  */
+import { describe, expect, it, vi } from "vitest";
 import "../../../__tests__/db/booking/harness-cancel-route";
 import { newId } from "../../../lib/ids/new-id";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import { shownCancelBody } from "../../../__tests__/db/booking/harness-cancel-quote";
 import { sessionUser } from "../../../__tests__/db/booking/harness-session";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../../../__tests__/db/booking/harness";
 
 // The refund front door is stubbed in the tier's setup; this run needs the real one.
-jest.mock("../../../lib/payments/operations/booking-refund", () =>
-  jest.requireActual("../../../lib/payments/operations/booking-refund"),
+vi.mock("../../../lib/payments/operations/booking-refund", () =>
+  vi.importActual("../../../lib/payments/operations/booking-refund"),
 );
 // The gateway's refund call is the only vendor edge of the refund path.
-const gatewayRefund = jest.fn(async (p: { amount: number }) => ({
+const gatewayRefund = vi.fn(async (p: { amount: number }) => ({
   refundId: `rfnd_rehearsal_${newId()}`,
   amount: p.amount,
   currency: "INR",
   status: "SUCCEEDED",
 }));
-jest.mock("../../../lib/payments/index", () => ({
-  ...jest.requireActual("../../../lib/payments/index"),
+vi.mock("../../../lib/payments/index", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/payments/index")>(
+    "../../../lib/payments/index",
+  )),
   createRefund: (p: { amount: number }) => gatewayRefund(p),
 }));
 // The booking lock is a Redis mutex; Redis is not part of the migration, so the lock is granted at once.
-jest.mock("../../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../../utils/appointmentlock"),
+vi.mock("../../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../../utils/appointmentlock")>(
+    "../../../utils/appointmentlock",
+  )),
   withAppointmentLock: async (
     _appointmentId: string,
     fn: (lock: unknown) => Promise<unknown>,
@@ -53,29 +59,31 @@ jest.mock("../../../utils/appointmentlock", () => ({
     ) => fn({}),
   }),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
-}));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  assertPayoutBalance: vi.fn(async () => ({ ok: true })),
 }));
 // The bank call: RazorpayX accepts the transfer.
-const bankCreatePayout = jest.fn();
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
+const bankCreatePayout = vi.fn();
+vi.mock("../../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/payouts/razorpay-payouts")
+  >("../../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
@@ -144,7 +152,7 @@ async function ledgerFor(where: { paymentId?: string; payoutId?: string }) {
 describe("rehearsal 7", () => {
   it("one booking: capture, then a full-notice cancel that refunds it", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(6, 9);
     const booking = await seedOneToOne(
       "consultation",
@@ -186,7 +194,10 @@ describe("rehearsal 7", () => {
         `http://localhost/api/appointments/${booking.appointmentId}/cancel`,
         {
           method: "POST",
-          body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
+          body: JSON.stringify({
+            reason: "SCHEDULE_CONFLICT",
+            ...(await shownCancelBody(booking.appointmentId)),
+          }),
           headers: { "Content-Type": "application/json" },
         },
       ),
@@ -220,7 +231,7 @@ describe("rehearsal 7", () => {
 
   it("one payout: batched, sent with the bank call stubbed, settled by the webhook", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(7, 9);
     const booking = await seedOneToOne(
       "consultation",
@@ -275,7 +286,7 @@ describe("rehearsal 7", () => {
       holdGates: payout.holdGates,
     });
     expect(payout.status).toBe("PENDING");
-    await approvePayout(payout.id, (await seedConsultee()).userId);
+    await approvePayout(payout.id, (await seedLearner()).userId);
     bankCreatePayout.mockResolvedValue({
       id: `pout_rehearsal_${newId()}`,
       status: "processing",

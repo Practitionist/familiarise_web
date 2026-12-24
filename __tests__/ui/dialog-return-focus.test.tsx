@@ -3,6 +3,7 @@
  * hands focus back to that button when it closes; a Trigger keeps Radix's own
  * return.
  */
+import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 

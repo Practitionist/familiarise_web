@@ -4,6 +4,15 @@
  * test goes to the admin with no reason asked, and a send to the list is
  * confirmed with the count the server gave for that audience.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -20,15 +29,15 @@ import { join } from "node:path";
 
 // A URL store that re-renders on writes, standing in for the App Router's
 // sync of `history.replaceState` into `useSearchParams`.
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-jest.mock("next/navigation", () => ({
+}));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/newsletter",
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
@@ -38,36 +47,40 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-const mockCan = { send: true };
-jest.mock(
+const mockCan = vi.hoisted(() => ({ send: true }));
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ can: () => mockCan.send }),
   }),
 );
-const mockToast = jest.fn();
-jest.mock("@/components/ui/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/hooks/use-media-query", () => ({
+vi.mock("@/hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
 }));
 
 import { NewsletterManagement } from "@/components/dashboard/backoffice/growth/NewsletterManagement";
+import type { CampaignSummary } from "@/lib/newsletter/campaigns";
 import {
   describeAudience,
   subscriberLine,
 } from "@/components/dashboard/backoffice/growth/newsletter-requests";
 
+/** What the broadcast route answers: `listRecentCampaigns()` as JSON. */
+const mockCampaigns: { list: CampaignSummary[] } = { list: [] };
 const RENDERED = "<meta x><p>Hello</p><div>footer</div>";
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
+const mockTestSend = { sent: 1, failed: 0 };
 
 const posts = () =>
   mockFetch.mock.calls
@@ -90,7 +103,12 @@ function renderPage(search = "") {
         };
       }
       if (body?.mode === "render") return { html: RENDERED };
-      if (body) return { success: true, sent: 1, failed: 0, total: 1 };
+      if (body?.mode === "test") {
+        return { success: true, ...mockTestSend, total: 1 };
+      }
+      if (body) return { success: true, campaignId: "c-1", queued: 2 };
+      if (url.endsWith("/broadcast"))
+        return JSON.parse(JSON.stringify({ campaigns: mockCampaigns.list }));
       return {
         items: [
           {
@@ -111,7 +129,6 @@ function renderPage(search = "") {
         stats: { SUBSCRIBED: 1240, PENDING: 86, UNSUBSCRIBED: 31, BOUNCED: 0 },
       };
     };
-    void url;
     return { ok: true, json: async () => answer() };
   });
   global.fetch = mockFetch as unknown as typeof fetch;
@@ -135,7 +152,7 @@ async function writeMessage() {
   });
   // The preview is asked for once typing has paused.
   await act(async () => {
-    jest.advanceTimersByTime(500);
+    vi.advanceTimersByTime(500);
   });
 }
 
@@ -148,14 +165,17 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
 });
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   mockFetch.mockReset();
   mockToast.mockReset();
   mockCan.send = true;
+  mockTestSend.sent = 1;
+  mockTestSend.failed = 0;
+  mockCampaigns.list = [];
 });
 afterEach(() => {
   cleanup();
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("tabs", () => {
@@ -187,6 +207,43 @@ describe("tabs", () => {
       "Subscribers",
     ]);
     expect(posts()).toEqual([]);
+  });
+});
+
+describe("campaigns", () => {
+  const finished = (unconfirmed: number): CampaignSummary => ({
+    id: "c-1",
+    subject: "Launch",
+    status: "FINISHED",
+    createdAt: new Date("2026-12-20T04:30:00.000Z"),
+    finishedAt: new Date("2026-12-20T05:00:00.000Z"),
+    queued: 0,
+    sent: 117,
+    failed: 1,
+    unconfirmed,
+    skipped: [],
+  });
+
+  it("counts messages that may have been delivered apart from failed ones, and says they are not sent again", async () => {
+    mockCampaigns.list = [finished(2)];
+    renderPage();
+    expect(
+      await screen.findByText(
+        "0 queued · 117 sent · 0 skipped · 1 failed · 2 unconfirmed",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/may have been delivered, so it is not sent again/),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of unconfirmed messages when there are none", async () => {
+    mockCampaigns.list = [finished(0)];
+    renderPage();
+    expect(
+      await screen.findByText("0 queued · 117 sent · 0 skipped · 1 failed"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/unconfirmed/i)).toBeNull();
   });
 });
 
@@ -302,6 +359,54 @@ describe("compose", () => {
       ),
     );
   });
+
+  it("says a test that did not go out failed", async () => {
+    mockTestSend.sent = 0;
+    mockTestSend.failed = 1;
+    renderPage();
+    await writeMessage();
+
+    fireEvent.click(screen.getByRole("button", { name: /Send test to me/ }));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "The test was not sent",
+          variant: "destructive",
+        }),
+      ),
+    );
+  });
+
+  it.each([
+    ["Warm-up send", "Send warm-up", "Launch"],
+    ["Send newsletter", "Send newsletter", ""],
+  ])(
+    "after %s (confirmed with %s) the subject reads %j",
+    async (trigger, confirmLabel, subjectAfter) => {
+      renderPage();
+      await writeMessage();
+      await screen.findByText(/1,240 people will receive it\./);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: new RegExp(trigger) }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("Reason"), {
+        target: { value: "December product update" },
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: confirmLabel }),
+      );
+
+      await waitFor(() =>
+        expect(mockToast).toHaveBeenCalledWith(
+          expect.objectContaining({ title: "Newsletter queued" }),
+        ),
+      );
+      expect(screen.getByLabelText("Subject")).toHaveValue(subjectAfter);
+    },
+  );
 
   it("confirms a send to the list with the count and still asks for the reason", async () => {
     renderPage();

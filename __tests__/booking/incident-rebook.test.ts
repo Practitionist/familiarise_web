@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,40 +8,53 @@
  * trial reopens, the payment's one earning is never re-minted, and the digest copy.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 type Parent = "consultation" | "trial";
 
 const HOUR = 3_600_000;
-const state = {
+const state = vi.hoisted(() => ({
   remedy: {} as Record<string, unknown>,
   occ: { completionStatus: "VOIDED", seatsSettledAt: null as Date | null },
   parentStatus: "SCHEDULED",
   refundOwedKey: null as string | null,
   overlap: false,
   buyerProfileId: null as string | null,
-};
+}));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     incidentRemedy: {
-      findUnique: jest.fn(async () => ({ ...state.remedy })),
-      findUniqueOrThrow: jest.fn(async () => ({ ...state.remedy })),
-      updateMany: jest.fn(async ({ where, data }) => {
+      findUnique: vi.fn(async function () {
+        return { ...state.remedy };
+      }),
+      findUniqueOrThrow: vi.fn(async function () {
+        return { ...state.remedy };
+      }),
+      updateMany: vi.fn(async ({ where, data }) => {
         const r = state.remedy as { doneAt: Date | null; dueAt: Date };
         const open = where.doneAt === null ? r.doneAt === null : true;
         if (!open || !(r.dueAt > where.dueAt.gt)) return { count: 0 };
         Object.assign(r, data);
         return { count: 1 };
       }),
-      update: jest.fn(async ({ data }) => Object.assign(state.remedy, data)),
+      update: vi.fn(async ({ data }) => Object.assign(state.remedy, data)),
     },
     appointmentOccurrence: {
-      updateMany: jest.fn(async ({ data }) => {
+      updateMany: vi.fn(async ({ data }) => {
         if (state.occ.completionStatus !== "VOIDED" || state.occ.seatsSettledAt)
           return { count: 0 };
         Object.assign(state.occ, data);
         return { count: 1 };
       }),
-      create: jest.fn(async () => {
+      create: vi.fn(async () => {
         if (state.overlap) {
           throw Object.assign(new Error("conflicting key value"), {
             meta: { code: "23P01" },
@@ -51,13 +64,15 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     payment: {
-      findUnique: jest.fn(async () => ({
-        refundOwedKey: state.refundOwedKey,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          refundOwedKey: state.refundOwedKey,
+        };
+      }),
     },
-    refund: { findUnique: jest.fn(async () => null) },
+    refund: { findUnique: vi.fn(async () => null) },
     expertProfile: {
-      findUnique: jest.fn(async ({ where }: { where: { userId?: string } }) =>
+      findUnique: vi.fn(async ({ where }: { where: { userId?: string } }) =>
         where.userId
           ? state.buyerProfileId && { id: state.buyerProfileId }
           : {
@@ -70,53 +85,71 @@ jest.mock("../../lib/prisma", () => {
       ),
     },
     trial: {
-      findUnique: jest.fn(async () => ({ status: state.parentStatus })),
+      findUnique: vi.fn(async function () {
+        return { status: state.parentStatus };
+      }),
     },
     consultation: {
-      findUnique: jest.fn(async () => ({ status: state.parentStatus })),
+      findUnique: vi.fn(async function () {
+        return { status: state.parentStatus };
+      }),
     },
     expertEarnings: {
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      create: jest.fn(),
-      createMany: jest.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      create: vi.fn(),
+      createMany: vi.fn(),
     },
-    organizationEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    organizationEarnings: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
   };
-  client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  client.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
 });
-const lockSlotBatch = jest.fn(async (..._a: unknown[]) => []);
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
+const lockSlotBatch = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => []));
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).lockDoubles(),
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
-  lockConsulteeBooking: jest.fn(async () => ({})),
-  unlockConsulteeBooking: jest.fn(),
+  lockLearnerBooking: vi.fn(async function () {
+    return {};
+  }),
+  unlockLearnerBooking: vi.fn(),
   lockSlotBatch: (...a: unknown[]) => lockSlotBatch(...a),
-  unlockSlotInterval: jest.fn(),
+  unlockSlotInterval: vi.fn(),
 }));
-const validate = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: jest.fn(() => ({ validate })),
+const validate = vi.hoisted(() => vi.fn());
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  ScheduleValidationService: vi.fn(function () {
+    return { validate };
+  }),
 }));
-const recomputeEarningsHold = jest.fn();
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
+const recomputeEarningsHold = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
   recomputeEarningsHold: (...a: unknown[]) => recomputeEarningsHold(...a),
 }));
-const transitionTrial = jest.fn();
-const transitionConsultationRequest = jest.fn();
-jest.mock("../../lib/booking/transitions", () => ({
+const transitionTrial = vi.hoisted(() => vi.fn());
+const transitionConsultationRequest = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/transitions", () => ({
   transitionTrial: (...a: unknown[]) => transitionTrial(...a),
   transitionConsultationRequest: (...a: unknown[]) =>
     transitionConsultationRequest(...a),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: jest.fn(async () => []),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-const stageEmail = jest.fn(async () => []);
-jest.mock("../../lib/email/senders/booking", () => ({
+const stageEmail = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentRescheduledEmail: (...a: unknown[]) =>
     stageEmail(...(a as [])),
 }));
@@ -124,6 +157,7 @@ jest.mock("../../lib/email/senders/booking", () => ({
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import prisma from "../../lib/prisma";
+import { bookingIsFrozen } from "../../lib/payments/dispute-guard";
 import {
   bringIncidentRefundForward,
   rebookIncidentRemedy,
@@ -135,11 +169,11 @@ import {
 import { incidentRemedyText } from "../../lib/email/senders/incident";
 
 const db = prisma as unknown as {
-  appointmentOccurrence: { create: jest.Mock };
+  appointmentOccurrence: { create: Mock };
   expertEarnings: {
-    create: jest.Mock;
-    createMany: jest.Mock;
-    updateMany: jest.Mock;
+    create: Mock;
+    createMany: Mock;
+    updateMany: Mock;
   };
 };
 const person = (id: string, name: string) => ({ user: { id, name } });
@@ -209,7 +243,7 @@ const rebook = (userId = "learner", startsAt = nextSlot()) =>
   rebookIncidentRemedy({ remedyId: "rem-1", userId, startsAt });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   validate.mockResolvedValue({ isValid: true, errors: [], warnings: [] });
 });
 
@@ -257,7 +291,7 @@ describe("the rebook door", () => {
       }),
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId: "learner", expertProfileId: "cp-1" },
+      { learnerUserId: "learner", expertProfileId: "cp-1" },
     );
     seed("consultation");
     await expect(
@@ -288,9 +322,7 @@ describe("the rebook door", () => {
 });
 
 describe("a rebook racing a payment dispute", () => {
-  const frozen = () =>
-    jest.requireMock("../../lib/payments/dispute-guard")
-      .bookingIsFrozen as jest.Mock;
+  const frozen = () => vi.mocked(bookingIsFrozen);
   afterEach(() => frozen().mockResolvedValue(false));
 
   it("is refused while the booking's payment is disputed, and places nothing", async () => {
@@ -303,7 +335,7 @@ describe("a rebook racing a payment dispute", () => {
 
   it("checks at Serializable and runs again when the dispute commits under it", async () => {
     seed("consultation");
-    const transaction = prisma.$transaction as jest.Mock;
+    const transaction = prisma.$transaction as Mock;
     const run = transaction.getMockImplementation()!;
     // The dispute's transaction commits first: this attempt fails to serialise.
     transaction.mockImplementationOnce(async () => {
@@ -443,6 +475,7 @@ it("the digest offers the free rebook before the refund date, in the reader's zo
     planEndsAt: null,
     rebookedStartsAt: null,
     rebookable: true,
+    oneSession: false,
   };
   expect(incidentRemedyText(item, "Asia/Kolkata")).toMatch(
     /^Rebook free with Asha by .*12:00.*, or we refund 100 % on .*20.*\.$/,
@@ -456,6 +489,12 @@ it("the digest offers the free rebook before the refund date, in the reader's zo
   expect(
     incidentRemedyText({ ...item, rebookable: false }, "Asia/Kolkata"),
   ).toMatch(/^You get a full refund on /);
+  // One session of a plan or class is never announced as a full refund.
+  const now = { ...item, kind: "REFUND_NOW" as const };
+  expect(incidentRemedyText(now, "UTC")).toBe("You get a full refund now.");
+  expect(incidentRemedyText({ ...now, oneSession: true }, "UTC")).toBe(
+    "This session is refunded now, at its share of the price.",
+  );
 });
 
 describe("who may take the free rebook", () => {

@@ -5,31 +5,42 @@
  * an error whose message merely mentions a "lock" is not contention.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/no-open-dispute";
 import "./setup";
 
 // appointmentlock pulls @upstash/redis (ESM-only uncrypto); only its error
 // classes are under test.
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {},
   withCircuitBreaker: (fn: () => unknown) => fn(),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
-const mockReportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
 }));
-const mockAutoAllocate = jest.fn();
-jest.mock("../../lib/booking/allocation/modes/auto", () => ({
+const mockFlushNotificationsAfter = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: (...args: unknown[]) =>
+    mockFlushNotificationsAfter(...args),
+}));
+const mockNotifyOverageDue = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/billing/overage-settlement", () => ({
+  notifyOverageDueAfterCommit: (...args: unknown[]) =>
+    mockNotifyOverageDue(...args),
+}));
+const mockAutoAllocate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/allocation/modes/auto", () => ({
   autoAllocate: (...args: unknown[]) => mockAutoAllocate(...args),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-    appointment: { findFirst: jest.fn().mockResolvedValue(null) },
+    appointmentOccurrence: { count: vi.fn().mockResolvedValue(0) },
+    appointment: { findFirst: vi.fn().mockResolvedValue(null) },
   },
 }));
 
@@ -39,10 +50,27 @@ import {
   AppointmentBusyError,
   AutoAllocateBusyError,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   LockContentionError,
 } from "@/utils/appointmentlock";
 import { SearchTimeoutError } from "@/utils/scheduling-engine/errors";
+import { RequestBudgetSpentError } from "@/lib/api/request-budget";
+
+/** Prisma's P2028 for an interactive transaction, with its own wording. */
+const p2028 = (text: string) =>
+  Object.assign(new Error(`Transaction API error: ${text}`), { code: "P2028" });
+/** A write that certainly did not commit for want of time. */
+const OUT_OF_TIME: ReadonlyArray<[what: string, error: Error]> = [
+  [
+    "the request budget spent before the write",
+    new RequestBudgetSpentError("the allocation"),
+  ],
+  ["a transaction rolled back past its timeout", p2028("expired transaction")],
+  [
+    "a transaction never given a connection",
+    p2028("Unable to start a transaction in the given time"),
+  ],
+];
 
 describe("classifyError — by class, not substring", () => {
   it("maps a locking-service outage to 503 BOOKING_LOCK_UNAVAILABLE", () => {
@@ -53,7 +81,7 @@ describe("classifyError — by class, not substring", () => {
 
   it.each([
     ["auto-allocate busy", new AutoAllocateBusyError()],
-    ["consultee busy", new ConsulteeBookingBusyError()],
+    ["learner busy", new LearnerBookingBusyError()],
     ["appointment busy", new AppointmentBusyError("appt-1")],
     ["raw contention", new LockContentionError("slot-booking:x", 3)],
   ])("maps %s to 409 LOCK_CONTENTION", (_label, error) => {
@@ -73,6 +101,13 @@ describe("classifyError — by class, not substring", () => {
     });
   });
 
+  it.each(OUT_OF_TIME)("maps %s to the 409 busy answer, not a 500", (_w, e) => {
+    expect(classifyError(e)).toEqual({
+      errorCode: "LOCK_CONTENTION",
+      httpStatus: 409,
+    });
+  });
+
   it("maps a truncated search to 503 SEARCH_TIMEOUT", () => {
     expect(classifyError(new SearchTimeoutError())).toEqual({
       errorCode: "SEARCH_TIMEOUT",
@@ -85,6 +120,20 @@ describe("allocate() — outage reporting and copy", () => {
   beforeEach(() => {
     mockReportSentryError.mockReset();
     mockAutoAllocate.mockReset();
+  });
+
+  it.each([
+    ["the learner's calendar", new LearnerBookingBusyError(), /learner's/],
+    ["this booking", new AppointmentBusyError("appt-1"), /this booking/],
+  ])("says %s is what is busy", async (_what, error, copy) => {
+    mockAutoAllocate.mockRejectedValue(error);
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "c-1",
+      mode: "auto",
+    });
+    expect(result).toMatchObject({ errorCode: "LOCK_CONTENTION" });
+    expect(result.error).toMatch(copy);
   });
 
   it("answers a Redis outage with 503, plain retry copy and a Sentry warning", async () => {
@@ -108,8 +157,31 @@ describe("allocate() — outage reporting and copy", () => {
     );
   });
 
+  it.each(OUT_OF_TIME)(
+    "answers %s as nothing changed and retryable, reported as a warning",
+    async (_what, error) => {
+      mockAutoAllocate.mockRejectedValue(error);
+      const result = await allocate({
+        eventType: "consultation",
+        eventId: "c-1",
+        mode: "auto",
+      });
+      expect(result).toMatchObject({
+        success: false,
+        errorCode: "LOCK_CONTENTION",
+        httpStatus: 409,
+        error:
+          "We ran out of time before saving these times, so nothing was changed. Please try again in a moment.",
+      });
+      expect(mockReportSentryError).toHaveBeenCalledWith(
+        error,
+        expect.objectContaining({ expected: false, level: "warning" }),
+      );
+    },
+  );
+
   it("never tells the expert about 'your account' when the client's key is busy", async () => {
-    mockAutoAllocate.mockRejectedValue(new ConsulteeBookingBusyError());
+    mockAutoAllocate.mockRejectedValue(new LearnerBookingBusyError());
     const result = await allocate({
       eventType: "consultation",
       eventId: "c-1",
@@ -121,6 +193,55 @@ describe("allocate() — outage reporting and copy", () => {
     expect(mockReportSentryError).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ expected: true }),
+    );
+  });
+});
+
+describe("allocate() — a step that fails after the commit", () => {
+  const cutForTime = p2028("expired transaction");
+  const committed = { success: true, appointmentIds: ["apt-1"] };
+  const allocateCommitted = () =>
+    allocate({ eventType: "consultation", eventId: "c-1", mode: "auto" });
+
+  beforeEach(() => {
+    mockReportSentryError.mockReset();
+    mockAutoAllocate.mockReset();
+    mockFlushNotificationsAfter.mockReset();
+    mockNotifyOverageDue.mockReset();
+  });
+
+  it("keeps the committed result when the email flush throws, reported as a warning and never as nothing changed", async () => {
+    mockAutoAllocate.mockResolvedValue({
+      ...committed,
+      stagedNotices: { emails: [{ rows: [], emailType: "BOOKED" }] },
+    });
+    mockFlushNotificationsAfter.mockRejectedValue(cutForTime);
+
+    await expect(allocateCommitted()).resolves.toEqual(committed);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      cutForTime,
+      expect.objectContaining({ op: "allocate.notices", level: "warning" }),
+    );
+  });
+
+  it("keeps the committed result when the overage notice throws, reported as a warning", async () => {
+    mockAutoAllocate.mockResolvedValue({
+      ...committed,
+      overageNotice: { overageEventId: "ov-1" },
+    });
+    mockNotifyOverageDue.mockImplementation(() => {
+      throw cutForTime;
+    });
+
+    await expect(allocateCommitted()).resolves.toEqual(committed);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      cutForTime,
+      expect.objectContaining({
+        op: "allocate.overage-notice",
+        level: "warning",
+      }),
     );
   });
 });

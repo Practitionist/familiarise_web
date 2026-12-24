@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 
 const MARKER = "familiarise-chrome-path";
-const noSubscription = () => () => {};
+const noMentorship = () => () => {};
 
 /**
  * Records the path the server rendered the chrome for. The prerendered root
@@ -26,7 +26,7 @@ const serverRenderedPath = () =>
 export function useChromePathname(): string {
   const pathname = usePathname();
   return useSyncExternalStore(
-    noSubscription,
+    noMentorship,
     () => pathname,
     () =>
       typeof document === "undefined"

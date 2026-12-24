@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { resolveOrgActor, type OrgActor } from "@/lib/booking/org-actor";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 
 type CancelActorPlan = {
   expertProfileId: string | null;
@@ -45,13 +46,15 @@ export type CancelActor = {
   authorized: boolean;
   /** The buyer of a 1:1 booking, held to the suspended-member refusal. */
   isLearner: boolean;
-  consultantUserId: string | null;
-  consulteeUserId: string | null;
+  expertUserId: string | null;
+  learnerUserId: string | null;
   hostProfileId: string | null;
   /** Not the buyer's choice: the expert, a platform admin or a host-org operator. */
-  isConsultantInitiated: boolean;
-  /** The expert themself acted (not an operator or admin); a paid booking earns a strike. */
+  isExpertInitiated: boolean;
+  /** The plan's expert today acted themself (not an operator, an admin or one who has left); a paid booking earns a strike. */
   isExpertSideCancel: boolean;
+  /** Acts for the plan's or the paying organisation, not as a side of the booking. */
+  forOrganisation: boolean;
 };
 
 function planOf(appointment: CancelActorAppointment): CancelActorPlan {
@@ -64,7 +67,8 @@ function planOf(appointment: CancelActorAppointment): CancelActorPlan {
   );
 }
 
-async function isHostOrgOperatorOf(
+/** An active member of the organisation that owns the plan, holding `catalog.manage` there. */
+export async function isHostOrgOperatorOf(
   userId: string,
   hostOrganizationId: string | null,
 ): Promise<boolean> {
@@ -96,23 +100,27 @@ export async function resolveCancelActor(
 ): Promise<CancelActor> {
   const plan = planOf(appointment);
   const request = appointment.consultation ?? appointment.mentorship ?? null;
-  const consultantUserId = plan?.expertProfile?.user.id ?? null;
-  const consulteeUserId = request?.requestedBy.user.id ?? null;
+  const expertUserId = plan?.expertProfile?.user.id ?? null;
+  const learnerUserId = request?.requestedBy.user.id ?? null;
   const hostProfileId = plan?.expertProfileId ?? null;
 
   const isHostOrgOperator = await isHostOrgOperatorOf(
     user.id,
     plan?.organizationId ?? null,
   );
-  const isPlanConsultant =
-    !!user.expertProfileId && user.expertProfileId === hostProfileId;
+  // On an organisation's plan the named expert is a party only while its active expert.
+  const isPlanExpert = await isNamedExpertOfPlan(
+    prisma,
+    plan,
+    user.expertProfileId,
+  );
   // Attendees of a class or webinar leave through the roster route; this door
   // is the organiser's whole-event cancel.
   const isLearner =
     !!request &&
     !!user.learnerProfileId &&
     user.learnerProfileId === request.requestedById;
-  const isParticipant = isPlanConsultant || isLearner || isHostOrgOperator;
+  const isParticipant = isPlanExpert || isLearner || isHostOrgOperator;
 
   const isPrivilegedUser = isPrivileged(user.role);
   const orgActor =
@@ -120,8 +128,9 @@ export async function resolveCancelActor(
       ? await resolveOrgActor(user.id, appointment, "cancel")
       : null;
 
-  const isBuyer = user.id === consulteeUserId;
-  const isExpert = !!user.expertProfileId && consultantUserId === user.id;
+  const isBuyer = user.id === learnerUserId;
+  // True also after they left the plan's organisation; alone it sets only the refund tier.
+  const isNamedOnPlan = !!user.expertProfileId && expertUserId === user.id;
   return {
     isParticipant,
     isPrivilegedUser,
@@ -129,16 +138,18 @@ export async function resolveCancelActor(
     orgActor,
     authorized: isParticipant || isPrivilegedUser || orgActor !== null,
     isLearner,
-    consultantUserId,
-    consulteeUserId,
+    expertUserId,
+    learnerUserId,
     hostProfileId,
     // Party rules beat operator rules: an operator who bought the booking
     // cancels at the buyer's tier.
-    isConsultantInitiated:
-      isExpert ||
+    isExpertInitiated:
+      isNamedOnPlan ||
       (isPrivilegedUser && !isBuyer) ||
       (isHostOrgOperator && !isBuyer),
     // An operator's cancel is recorded under the operator and strikes nobody.
-    isExpertSideCancel: isExpert,
+    isExpertSideCancel: isNamedOnPlan && isPlanExpert,
+    forOrganisation:
+      !isBuyer && !isPlanExpert && (isHostOrgOperator || orgActor !== null),
   };
 }

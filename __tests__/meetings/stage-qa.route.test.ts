@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("../../lib/rate-limit", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/rate-limit", () => ({
   meetingControlLimiter: {},
   meetingStageLimiter: {},
   meetingQaLimiter: {},
@@ -11,20 +12,19 @@ jest.mock("../../lib/rate-limit", () => ({
 
 import { NextRequest } from "next/server";
 
-const mockGuardMeetingRoute = jest.fn();
-const mockFindUniqueUser = jest.fn();
-const mockFindFirstParticipant = jest.fn();
-const mockSendCallEvent = jest.fn();
-const mockCallGet = jest.fn();
-const mockCallUpdate = jest.fn();
-const mockSendChatChannelMessage = jest.fn();
-const mockCreateChannel = jest.fn();
+const mockGuardMeetingRoute = vi.hoisted(() => vi.fn());
+const mockFindUniqueUser = vi.hoisted(() => vi.fn());
+const mockFindFirstParticipant = vi.hoisted(() => vi.fn());
+const mockSendCallEvent = vi.hoisted(() => vi.fn());
+const mockCallGet = vi.hoisted(() => vi.fn());
+const mockCallUpdate = vi.hoisted(() => vi.fn());
+const mockSendChatChannelMessage = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/meetings/route-guard", () => ({
+vi.mock("../../lib/meetings/route-guard", () => ({
   guardMeetingRoute: (...args: unknown[]) => mockGuardMeetingRoute(...args),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -33,14 +33,14 @@ jest.mock("../../lib/prisma", () => ({
     appointmentParticipant: {
       findFirst: (...args: unknown[]) => mockFindFirstParticipant(...args),
     },
+    // The mirror posts only into a chat the reconciler created and left open.
+    chatChannel: {
+      findUnique: async () => ({ frozenAt: null, purgedAt: null }),
+    },
   },
 }));
 
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createChannel: (...args: unknown[]) => mockCreateChannel(...args),
-}));
-
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   withStreamCircuitBreaker: async <T>(fn: () => Promise<T>) => fn(),
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   isStreamConfigured: () => true,
@@ -60,16 +60,16 @@ jest.mock("../../lib/stream-client", () => ({
   }),
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    debug: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    debug: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -127,13 +127,12 @@ function mockMeetingAccess(opts: {
 
 describe("GET & POST /api/meetings/[meetingId]/qa", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     resetRedisForTesting();
     mockSendCallEvent.mockResolvedValue({});
     mockSendChatChannelMessage.mockResolvedValue({
       message: { id: "stream_msg_1" },
     });
-    mockCreateChannel.mockResolvedValue({});
     mockCallGet.mockResolvedValue({
       call: { custom: { organizationId: "org_wipro_123" } },
     });
@@ -142,7 +141,7 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
 
   it("rejects Q&A actions on TRIAL sessions (403 trial_chat_disabled)", async () => {
     mockMeetingAccess({
-      userId: "user_consultee",
+      userId: "user_learner",
       role: "participant",
       meetingId: "occurrence-slot-1",
       streamCallId: "occurrence-slot-1",
@@ -309,7 +308,7 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
   it("mirrors 1:1 CONSULTATION chat messages into canonical DM channel", async () => {
     mockGuardMeetingRoute.mockResolvedValue({
       ok: true,
-      userId: "user_consultee_99",
+      userId: "user_learner_99",
       meetingId: "occurrence-consult-1",
       access: {
         role: "participant",
@@ -320,25 +319,25 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
           consultation: {
             consultationPlan: {
               organizationId: null,
-              expertProfile: { userId: "user_consultant_1" },
+              expertProfile: { userId: "user_expert_1" },
             },
           },
         },
       },
     });
-    mockFindFirstParticipant.mockResolvedValue({ userId: "user_consultee_99" });
-    mockFindUniqueUser.mockResolvedValue({ name: "Consultee User" });
+    mockFindFirstParticipant.mockResolvedValue({ userId: "user_learner_99" });
+    mockFindUniqueUser.mockResolvedValue({ name: "Learner User" });
 
     const res = await POST(
       makeReq({ action: "send_chat", text: "Hello before screen share!" }),
       { params: Promise.resolve({ meetingId: "occurrence-consult-1" }) },
     );
     expect(res.status).toBe(200);
-    expect(mockCreateChannel).toHaveBeenCalledWith(
-      expect.objectContaining({
-        channelType: "messaging",
-        members: ["user_consultant_1", "user_consultee_99"],
-      }),
+    // The mirror runs after the response; let its reads settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The mirror posts into the pair's DM and never creates a channel itself.
+    expect(mockSendChatChannelMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "Hello before screen share!" }),
     );
   });
 

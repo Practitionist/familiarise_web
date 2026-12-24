@@ -1,13 +1,15 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// Runs the real script with Docker, Prisma and Jest replaced by stubs.
+// Runs the real script with Docker, Prisma and Vitest replaced by stubs.
 const SCRIPT = path.join(__dirname, "../../scripts/dev/db-tier-local.sh");
+const HEAVY = path.join(__dirname, "../../scripts/dev/heavy.sh");
 const DOTENV = path.join(__dirname, "../../node_modules/dotenv");
-const MARKER = "fw-dbtier-jest-start";
+const MARKER = "fw-dbtier-tests-start";
 const SET_CLIENT = "CLIENT=node_modules/.prisma/client";
 const SCHEMA = "model A {\n  id Int\n}\n";
 
@@ -39,6 +41,8 @@ beforeAll(() => {
   bin = path.join(tmp, "bin");
   fs.mkdirSync(path.join(repo, "scripts/dev"), { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(repo, "scripts/dev/db-tier-local.sh"));
+  fs.copyFileSync(HEAVY, path.join(repo, "scripts/dev/heavy.sh"));
+  fs.chmodSync(path.join(repo, "scripts/dev/heavy.sh"), 0o755);
   fs.mkdirSync(path.join(repo, "prisma/sql"), { recursive: true });
   // A Windows checkout: the same schema with CRLF and unformatted spacing.
   fs.writeFileSync(
@@ -72,13 +76,15 @@ beforeAll(() => {
     ].join("\n"),
   );
   stub(
-    path.join(repo, "node_modules/.bin/jest"),
+    path.join(repo, "node_modules/.bin/vitest"),
     [
       'env | grep "^PROBE" > "$STUB_ENV_OUT"',
+      'echo "$*" > "$STUB_ENV_OUT.vitest"',
       SET_CLIENT,
       'for f in ${STUB_SWAPS:-}; do cp "$STUB_CLIENTS"/$f "$CLIENT"; done',
       '[[ -z "${STUB_DELETE:-}" ]] || rm -rf "$CLIENT"',
-      'echo "Tests:       1 passed, 1 total"',
+      'echo "      Tests  1 passed (1)"',
+      'exit "${STUB_VITEST_RC:-0}"',
     ].join("\n"),
   );
   stub(
@@ -124,18 +130,18 @@ beforeAll(() => {
 
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const lock = () => path.join(tmp, "heavy.lock");
+const queue = () => path.join(tmp, "heavy");
 
 function runScript(args: string[], env: Record<string, string> = {}) {
   const log = path.join(tmp, `run-${Date.now()}.log`);
-  const envOut = path.join(tmp, "jest-env.txt");
+  const envOut = path.join(tmp, "vitest-env.txt");
   const r = spawnSync("bash", ["scripts/dev/db-tier-local.sh", ...args, log], {
     cwd: repo,
     encoding: "utf8",
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      FW_HEAVY_LOCK: lock(),
+      FW_HEAVY_DIR: queue(),
       STUB_ENV_OUT: envOut,
       STUB_CLIENTS: tmp,
       ...env,
@@ -160,7 +166,40 @@ describe("db-tier-local.sh", () => {
     }
   });
 
-  it("runs the migration gate on its own shadow database before jest", () => {
+  it.each([
+    ["no file", ["-t", "refund"]],
+    ["named files", ["a.db.test.ts", "-t", "refund", "b.db.test.ts"]],
+  ])("passes Vitest the arguments as written for %s", (_what, args) => {
+    fs.rmSync(path.join(tmp, "vitest-env.txt.vitest"), { force: true });
+    const log = path.join(tmp, "args.log");
+    const envOut = path.join(tmp, "vitest-env.txt");
+    const r = spawnSync(
+      "bash",
+      ["scripts/dev/db-tier-local.sh", log, ...args],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          FW_HEAVY_DIR: queue(),
+          STUB_ENV_OUT: envOut,
+          STUB_CLIENTS: tmp,
+        },
+      },
+    );
+    expect(r.status).toBe(0);
+    const ran = fs.readFileSync(`${envOut}.vitest`, "utf8").trim().split(" ");
+    expect(ran).toEqual(["run", "-c", "vitest.db.config.mts", ...args]);
+  });
+
+  it("fails the run when Vitest fails", () => {
+    const r = runScript([], { STUB_VITEST_RC: "1" });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("vitest rc: 1");
+  });
+
+  it("runs the migration gate on its own shadow database before the tests", () => {
     const r = runScript([]);
     expect(r.status).toBe(0);
     expect(fs.readFileSync(`${r.envOut}.docker`, "utf8")).toMatch(
@@ -187,7 +226,7 @@ describe("db-tier-local.sh", () => {
     const r = runScript(["--log-statements"], env);
     expect(r.status).toBe(3);
     expect(r.stdout).toContain(`statements: UNAVAILABLE (${reason})`);
-    expect(r.stdout).toContain("jest rc: 0");
+    expect(r.stdout).toContain("vitest rc: 0");
     expect(fs.existsSync(`${r.log}.statements`)).toBe(false);
   });
 
@@ -199,10 +238,10 @@ describe("db-tier-local.sh", () => {
       { STUB_SWAPS: "client-b/index.js client-a/index.js" },
     ],
     ["is deleted", { STUB_DELETE: "1" }],
-  ])("voids the run when the client %s during jest", (_how, env) => {
+  ])("voids the run when the client %s during the tests", (_how, env) => {
     const r = runScript([], env);
     expect(r.status).toBe(4);
-    expect(r.stdout).toContain("jest rc: 0");
+    expect(r.stdout).toContain("vitest rc: 0");
     expect(r.stdout).toContain("CLIENT SWAPPED");
   });
 
@@ -226,11 +265,11 @@ describe("db-tier-local.sh", () => {
       { STUB_GENERATE_FAIL: "1" },
       "ABORT: prisma generate failed",
     ],
-  ])("aborts before jest when %s", (_why, env, message) => {
+  ])("aborts before the tests when %s", (_why, env, message) => {
     const r = runScript([], env);
     expect(r.status).toBe(1);
     expect(r.stdout).toContain(message);
-    expect(r.stdout).not.toContain("jest rc");
-    expect(fs.existsSync(lock())).toBe(false);
+    expect(r.stdout).not.toContain("vitest rc");
+    expect(fs.readdirSync(path.join(queue(), "run"))).toEqual([]);
   });
 });

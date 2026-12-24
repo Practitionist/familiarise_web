@@ -4,13 +4,14 @@
  * list and "Other" on its page.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/useListParams", () => ({
-  useListParams: () => ({ page: 1, setPage: jest.fn() }),
+vi.mock("@/hooks/useListParams", () => ({
+  useListParams: () => ({ page: 1, setPage: vi.fn() }),
 }));
-jest.mock("@/lib/time/use-zone-clock", () => ({
+vi.mock("@/lib/time/use-zone-clock", () => ({
   useZoneClock: () => ({ date: (iso: string) => iso.slice(0, 10) }),
 }));
 
@@ -44,10 +45,12 @@ const ROWS = [
 ];
 
 beforeEach(() => {
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => ({ data: ROWS, total: 2, page: 1, pageSize: 20 }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => ({ data: ROWS, total: 2, page: 1, pageSize: 20 }),
+    };
+  }) as unknown as typeof fetch;
 });
 
 it("reads each case's category as its page header does", async () => {

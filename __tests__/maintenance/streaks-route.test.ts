@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
-const groupBy = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const groupBy = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemJobExecution: { groupBy: (...a: unknown[]) => groupBy(...a) },
@@ -30,7 +31,7 @@ const call = (targets: string, auth?: string) =>
   );
 
 beforeEach(() => {
-  jest.resetAllMocks();
+  vi.resetAllMocks();
   process.env.CRON_SECRET = "s3cret";
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
   delete process.env.SENTRY_ENVIRONMENT;

@@ -1,32 +1,33 @@
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { readFileSync } from "fs";
 import { join } from "path";
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "u1" } } }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/hooks/useListParams", () => ({
+vi.mock("@/hooks/useListParams", () => ({
   useListParams: () => ({
     q: "",
     page: 1,
     sort: null,
     filters: { context: null, status: null },
-    setPage: jest.fn(),
-    setFilters: jest.fn(),
-    setFilter: jest.fn(),
+    setPage: vi.fn(),
+    setFilters: vi.fn(),
+    setFilter: vi.fn(),
   }),
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => "/dashboard/consultee/c1/support",
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/dashboard/learner/c1/support",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("@/hooks/useSessionFeedback", () => ({
+vi.mock("@/hooks/useSessionFeedback", () => ({
   bookingFeedbackKey: (id: string) => ["feedback", id],
   useSessionFeedback: () => ({
     comments: {},
@@ -34,7 +35,7 @@ jest.mock("@/hooks/useSessionFeedback", () => ({
     supportOpen: true,
   }),
 }));
-jest.mock("@/components/support/PlatformSupportSheet", () => ({
+vi.mock("@/components/support/PlatformSupportSheet", () => ({
   PlatformSupportSheet: () => null,
 }));
 
@@ -43,7 +44,7 @@ import { SessionRatingRow } from "@/components/reviews/SessionRatingRow";
 import { SupportRequestsPage } from "@/components/dashboard/shared/support/SupportRequestsPage";
 
 it("the personal support page says support cases, not requests", async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       data: [],
@@ -52,7 +53,7 @@ it("the personal support page says support cases, not requests", async () => {
   }) as unknown as typeof fetch;
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SupportRequestsPage basePath="/dashboard/consultee/c1" />
+      <SupportRequestsPage basePath="/dashboard/learner/c1" />
     </QueryClientProvider>,
   );
   expect(
@@ -76,7 +77,7 @@ it("the learner Library labels attended recordings Session recordings", () => {
 });
 
 it("notification settings call the support toggle Support Cases", async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({ allNotifications: true, supportUpdates: true }),
   }) as unknown as typeof fetch;
@@ -86,12 +87,14 @@ it("notification settings call the support toggle Support Cases", async () => {
     </QueryClientProvider>,
   );
   expect(await screen.findByText("Support Cases")).toBeInTheDocument();
-  expect(screen.getByText("Updates on your support cases")).toBeInTheDocument();
+  expect(
+    screen.getByText(/^Turns off updates on your support cases\./),
+  ).toBeInTheDocument();
   expect(screen.queryByText(/ticket/i)).toBeNull();
 });
 
 it.each([
-  ["app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab.tsx"],
+  ["app/dashboard/learner/[learnerId]/(features)/home/HomeTab.tsx"],
   ["app/support/_components/StillStuckCard.tsx"],
 ])("%s offers a support case, not a support request", (file) => {
   const src = readFileSync(join(process.cwd(), file), "utf8");

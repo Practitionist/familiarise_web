@@ -1,46 +1,71 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * A voided subscription session is not settled mid-plan: while the plan runs
+ * A voided mentorship session is not settled mid-plan: while the plan runs
  * the entitlement still offers it. Only when the fixed plan end has passed
  * does the plan settle, once, through a durable `plan-end:` owed marker for
  * every session not delivered.
  */
 
-const refundBookingPayment = jest.fn(async () => ({
-  refundId: "rf",
-  amountRefundedPaise: 10_000,
-  rail: "GATEWAY",
-}));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const refundBookingPayment = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      refundId: "rf",
+      amountRefundedPaise: 10_000,
+      rail: "GATEWAY",
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...(a as [])),
 }));
-jest.mock("../../lib/payments/operations/credit-plan-return", () => ({
+vi.mock("../../lib/payments/operations/credit-plan-return", () => ({
   creditStillUsedPaise: async () => state.creditStillUsed,
 }));
-const stampRefundOwed = jest.fn(async (..._a: unknown[]) => true);
-const driveRefundOwed = jest.fn(async (..._a: unknown[]) => ({
-  kind: "refunded",
-  refund: { refundId: "rf", amountRefundedPaise: 1 },
-}));
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
+const stampRefundOwed = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => true),
+);
+const driveRefundOwed = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      kind: "refunded",
+      refund: { refundId: "rf", amountRefundedPaise: 1 },
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/refund-owed", () => ({
   stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...a),
   driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...a),
 }));
-const transitionSubscriptionRequest = jest.fn(async (..._a: unknown[]) => {});
-jest.mock("../../lib/booking/transitions", () => ({
-  ...jest.requireActual("../../lib/booking/transitions"),
-  transitionSubscriptionRequest: (...a: unknown[]) =>
-    transitionSubscriptionRequest(...a),
+const transitionMentorshipRequest = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {}),
+);
+vi.mock("../../lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/transitions")>(
+    "../../lib/booking/transitions",
+  )),
+  transitionMentorshipRequest: (...a: unknown[]) =>
+    transitionMentorshipRequest(...a),
 }));
-const stampTranchesOnCancel = jest.fn(async (..._a: unknown[]) => 0);
-jest.mock("../../lib/booking/subscription-cycle", () => ({
+const stampTranchesOnCancel = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 0),
+);
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (
     _job: string,
     _opts: unknown,
@@ -50,26 +75,32 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: async () => state.checkpoint,
 }));
 // The deadline lands once the run has opened `budget` plans.
-jest.mock("../../lib/cron/run-deadline", () => ({
-  ...jest.requireActual("../../lib/cron/run-deadline"),
+vi.mock("../../lib/cron/run-deadline", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/run-deadline")>(
+    "../../lib/cron/run-deadline",
+  )),
   startDeadline: () => () => state.opened.length >= state.budget,
 }));
-jest.mock("../../lib/novu/outbox", () => ({ stageTrigger: jest.fn() }));
-const stageBell = jest.fn(async (_tx: unknown, args: unknown) => ({
-  staged: args,
-}));
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/outbox", () => ({ stageTrigger: vi.fn() }));
+const stageBell = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, args: unknown) {
+    return {
+      staged: args,
+    };
+  }),
+);
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (tx: unknown, args: unknown) => stageBell(tx, args),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: async () => {},
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
 
-const NOW = new Date("2026-05-20T06:00:00Z");
-const PURCHASED = new Date("2026-04-01T06:00:00Z");
+const NOW = vi.hoisted(() => new Date("2026-05-20T06:00:00Z"));
+const PURCHASED = vi.hoisted(() => new Date("2026-04-01T06:00:00Z"));
 
 type Plan = {
   id: string;
@@ -88,7 +119,7 @@ type Plan = {
   appointment: { id: string };
 };
 
-const plan = (over: Partial<Plan> = {}): Plan => ({
+const plan = vi.hoisted(() => (over: Partial<Plan> = {}): Plan => ({
   id: "sub-1",
   status: "APPROVED",
   sessionsTotal: 12,
@@ -103,10 +134,10 @@ const plan = (over: Partial<Plan> = {}): Plan => ({
   },
   appointment: { id: "apt-1" },
   ...over,
-});
+}));
 
 /** What the settling commit re-reads; by default the same row as the cohort. */
-const settleRead = (p: Plan) => ({
+const settleRead = vi.hoisted(() => (p: Plan) => ({
   ...p,
   requestedBy: { user: { id: "u-learner", name: "Asha" } },
   mentorshipPlan: {
@@ -114,7 +145,7 @@ const settleRead = (p: Plan) => ({
     expertProfile: { user: { id: "u-expert", name: "Ravi" } },
   },
   appointment: { organizationId: null },
-});
+}));
 
 const delivered = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
@@ -123,7 +154,7 @@ const delivered = (n: number) =>
     seatsSettledAt: null,
   }));
 
-const state = {
+const state = vi.hoisted(() => ({
   plan: plan(),
   reread: null as Plan | null,
   rows: [] as { id: string; completionStatus: string; seatsSettledAt: null }[],
@@ -139,15 +170,17 @@ const state = {
   opened: [] as string[],
   budget: Infinity,
   checkpoint: null as string | null,
-};
+}));
 
 type KeysetWhere = {
   planEndsAt: unknown;
   OR?: [unknown, { planEndsAt: Date; id: { gt: string } }];
 };
-const key = (p: Plan) => `${p.planEndsAt?.toISOString()}|${p.id}`;
+const key = vi.hoisted(
+  () => (p: Plan) => `${p.planEndsAt?.toISOString()}|${p.id}`,
+);
 /** The stored-end cohort as Postgres would page it. */
-const cohortPage = (where: KeysetWhere, take: number) => {
+const cohortPage = vi.hoisted(() => (where: KeysetWhere, take: number) => {
   if (where.planEndsAt === null) return [];
   const tie = where.OR?.[1];
   const after = tie ? `${tie.planEndsAt.toISOString()}|${tie.id.gt}` : "";
@@ -155,32 +188,44 @@ const cohortPage = (where: KeysetWhere, take: number) => {
     .filter((p) => key(p) > after)
     .sort((a, b) => key(a).localeCompare(key(b)))
     .slice(0, take);
-};
-const systemEventCreate = jest.fn(async (..._a: unknown[]) => ({}));
-const occurrenceUpdateMany = jest.fn(async (..._a: unknown[]) => ({
-  count: 1,
-}));
-const subscriptionUpdateMany = jest.fn(async (..._a: unknown[]) => ({
-  count: 1,
-}));
+});
+const systemEventCreate = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {};
+  }),
+);
+const occurrenceUpdateMany = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      count: 1,
+    };
+  }),
+);
+const mentorshipUpdateMany = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      count: 1,
+    };
+  }),
+);
 
-const VOID_SESSION = () => ({
+const VOID_SESSION = vi.hoisted(() => () => ({
   id: "v1",
   appointmentId: "apt-1",
   ordinal: 3,
   startsAt: new Date("2026-04-10T06:00:00Z"),
   completionStatus: "VOIDED",
   appointment: { mentorship: state.plan },
-});
+}));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     appointmentOccurrence: {
       // The day-14 cohort answers only the arms its WHERE asks for: a void on
-      // a subscription comes back only when the WHERE names subscriptions.
+      // a mentorship comes back only when the WHERE names mentorships.
       findMany: async ({ where }: { where: Record<string, unknown> }) => {
         if ("appointmentId" in where) return state.rows;
-        return JSON.stringify(where).includes('"subscription"') &&
+        return JSON.stringify(where).includes('"mentorship"') &&
           state.plan.schedulingPeriodEndsAt < NOW
           ? [VOID_SESSION()]
           : [];
@@ -217,7 +262,7 @@ jest.mock("../../lib/prisma", () => {
             : found,
         );
       },
-      updateMany: (...a: unknown[]) => subscriptionUpdateMany(...a),
+      updateMany: (...a: unknown[]) => mentorshipUpdateMany(...a),
     },
     rescheduleRequest: { findFirst: async () => null },
     // An approved session-count remedy with no live refund holds the plan.
@@ -229,6 +274,7 @@ jest.mock("../../lib/prisma", () => {
         {
           id: "pay-1",
           ...state.payment,
+          goodwillCoveredPaise: 0,
           currency: "INR",
           userId: "u-1",
           refunds: state.refunds,
@@ -247,6 +293,8 @@ jest.mock("../../lib/prisma", () => {
       findFirst: async () => null,
       create: (...a: unknown[]) => systemEventCreate(...a),
     },
+    // The payment lock a plan's close takes before it reads the refunds.
+    $queryRaw: async () => [],
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
   return { __esModule: true, default: db };
@@ -260,8 +308,8 @@ import {
 } from "@/scripts/appointments/settle-cancelled-sessions";
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers().setSystemTime(NOW);
+  vi.clearAllMocks();
+  vi.useFakeTimers().setSystemTime(NOW);
   state.plan = plan();
   state.reread = null;
   state.rows = [
@@ -280,20 +328,21 @@ beforeEach(() => {
   state.checkpoint = null;
   mockLease.controller = new AbortController();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("a mid-plan void with nothing scheduled is not paid back while the plan runs", async () => {
   await settleCancelledSessions();
   expect(refundBookingPayment).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
   expect(driveRefundOwed).not.toHaveBeenCalled();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
 });
 
 it("a plan past its end waits while its payment is under a dispute: nothing is completed or stamped", async () => {
-  const guard = jest.requireMock("../../lib/payments/dispute-guard") as {
-    bookingIsFrozen: jest.Mock;
-  };
+  const guard =
+    (await import("../../lib/payments/dispute-guard")) as unknown as {
+      bookingIsFrozen: Mock;
+    };
   guard.bookingIsFrozen.mockResolvedValueOnce(true);
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
 
@@ -302,7 +351,7 @@ it("a plan past its end waits while its payment is under a dispute: nothing is c
   expect(guard.bookingIsFrozen).toHaveBeenCalledWith(expect.anything(), {
     appointmentId: expect.any(String),
   });
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stageBell).not.toHaveBeenCalled();
 });
 
@@ -317,7 +366,7 @@ it("at plan end, every undelivered session settles pro rata through one plan-end
     reason: "PLAN_ENDED_UNUSED_SESSIONS",
   };
   // The CAS carries the status and plan end the commit re-read.
-  expect(transitionSubscriptionRequest).toHaveBeenCalledWith(
+  expect(transitionMentorshipRequest).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
       where: { id: "sub-1", planEndsAt: new Date("2026-05-15T06:00:00Z") },
@@ -373,23 +422,23 @@ it("derives the end of a plan with no stored end from its start", async () => {
     },
   });
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).toHaveBeenCalled();
+  expect(transitionMentorshipRequest).toHaveBeenCalled();
 });
 
 it("waits while a session is undecided, writing nothing to the plan", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.undecided = 1;
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
-  expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+  expect(mentorshipUpdateMany).not.toHaveBeenCalled();
 });
 
 it("waits while an approved session-count remedy's refund is not live", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.unsentRemedy = { id: "rec-1" };
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
 });
 
@@ -397,13 +446,13 @@ it("re-reads the plan under the lock: an extension that landed first wins", asyn
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.reread = plan({ planEndsAt: new Date("2026-05-22T06:00:00Z") });
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
 });
 
 it("a lease lost while the plan-end commit runs starts no refund: the marker stays owed for the retry sweep", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
-  transitionSubscriptionRequest.mockImplementationOnce(async () => {
+  transitionMentorshipRequest.mockImplementationOnce(async () => {
     mockLease.controller.abort();
   });
 
@@ -454,7 +503,7 @@ it("a fully delivered plan completes with nothing owed", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.rows = delivered(12);
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).toHaveBeenCalled();
+  expect(transitionMentorshipRequest).toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
 });
 
@@ -489,7 +538,7 @@ describe("a plan paid wholly in referral credit", () => {
         }),
       }),
     );
-    expect(transitionSubscriptionRequest).toHaveBeenCalled();
+    expect(transitionMentorshipRequest).toHaveBeenCalled();
   });
 
   it("a plan paid by a 100% discount has no credit to return: no review, tranches held", async () => {
@@ -501,7 +550,7 @@ describe("a plan paid wholly in referral credit", () => {
       paymentId: "pay-1",
       now: NOW,
     });
-    expect(transitionSubscriptionRequest).toHaveBeenCalled();
+    expect(transitionMentorshipRequest).toHaveBeenCalled();
   });
 });
 
@@ -514,7 +563,7 @@ describe("the plan-end pass resumes where the last run stopped", () => {
     }),
   );
   const settled = () =>
-    transitionSubscriptionRequest.mock.calls.map(
+    transitionMentorshipRequest.mock.calls.map(
       (c) => (c[1] as { where: { id: string } }).where.id,
     );
   const tick = async () => {
@@ -587,7 +636,13 @@ describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 d
   }) =>
     planEndMarker(
       "sub-1",
-      { id: "pay-1", amountPaise: 2_400_000, refunds: [], disputes: [dispute] },
+      {
+        id: "pay-1",
+        amountPaise: 2_400_000,
+        goodwillCoveredPaise: 0,
+        refunds: [],
+        disputes: [dispute],
+      },
       19,
       24,
     )?.amountPaise ?? 0;

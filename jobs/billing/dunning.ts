@@ -220,7 +220,9 @@ async function recoverBeforeSuspension(
         const captured = await applyOrgInvoiceCapture(tx, {
           invoiceId: inv.id,
           gatewayPaymentId: holding.paymentId,
+          gatewayOrderId: inv.providerPaymentOrderId,
           capturedPaise: holding.amountPaise,
+          captureTime: { kind: "payment_started", at: holding.startedAt },
           notesOrganizationId: inv.organizationId,
         });
         if (captured.kind === "PAID") {

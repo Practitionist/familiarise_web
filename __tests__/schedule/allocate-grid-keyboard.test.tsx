@@ -3,15 +3,16 @@
  * switch, plain-words live status, and activation reaching the selection.
  */
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-jest.mock("../../hooks/scheduling/useCalendarData", () => ({
+vi.mock("../../hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => calendarData,
 }));
 
-jest.mock("../../hooks/scheduling/useScheduling", () => ({
+vi.mock("../../hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: () => null,
   useEventSlotAllocation: () => allocation,
 }));
@@ -47,12 +48,12 @@ function weekCells(): Map<number, ServerCell> {
 
 let calendarData: Record<string, unknown>;
 let allocation: Record<string, unknown>;
-const toggleSlotMock = jest.fn();
+const toggleSlotMock = vi.fn();
 
 beforeEach(() => {
   toggleSlotMock.mockReset();
   calendarData = {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
+    expertDetails: { id: "expert-1", name: "Ada" },
     serverCells: weekCells(),
     cellsWindow: null,
     availableSlots: [],
@@ -60,16 +61,16 @@ beforeEach(() => {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
     error: null,
     eventSlotsFailed: false,
     availabilityFreshness: { freshness: "unknown", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchEventSlots: jest.fn(),
-    refetchAvailability: jest.fn(),
+    refetch: vi.fn(),
+    refetchEventSlots: vi.fn(),
+    refetchAvailability: vi.fn(),
   };
   allocation = {
     selectedSlots: [],
@@ -79,12 +80,12 @@ beforeEach(() => {
     validationErrors: [],
     requiredSlots: 2,
     toggleSlot: toggleSlotMock,
-    clearSlots: jest.fn(),
-    removeSlots: jest.fn(),
-    manualAllocate: jest.fn(),
-    autoAllocate: jest.fn(),
+    clearSlots: vi.fn(),
+    removeSlots: vi.fn(),
+    manualAllocate: vi.fn(),
+    autoAllocate: vi.fn(),
     partialOffer: null,
-    dismissPartialOffer: jest.fn(),
+    dismissPartialOffer: vi.fn(),
     slotLimits: { slotsPerSession: 2, maxSlots: 10, totalSessions: 5 },
   };
 });
@@ -93,13 +94,7 @@ describe("SlotStatusLegend ARIA", () => {
   it("labels each key in plain words and hides the swatch", () => {
     render(
       <SlotStatusLegend
-        keys={[
-          "available",
-          "selected",
-          "rescheduling",
-          "fullyBooked",
-          "limitReached",
-        ]}
+        keys={["available", "selected", "rescheduling", "fullyBooked"]}
       />,
     );
     // Each key stays a list item; its words ride a screen-reader-only span.
@@ -108,11 +103,10 @@ describe("SlotStatusLegend ARIA", () => {
     expect(
       items.map((item) => item.querySelector(".sr-only")?.textContent),
     ).toEqual([
-      "Free: Free to book.",
-      "Selected: You have chosen this time.",
+      "Open: Open to book.",
+      "Picked: You have picked this time.",
       "Being moved: Released by a reschedule and waiting for a new time.",
       "Booked: Already taken.",
-      "Limit reached: This plan's sessions for that week or day are already used.",
     ]);
     for (const item of items) {
       expect(item.querySelector("[data-legend-swatch]")).toHaveAttribute(
@@ -120,6 +114,41 @@ describe("SlotStatusLegend ARIA", () => {
         "true",
       );
     }
+    expect(screen.queryByText("Not available")).toBeNull();
+  });
+
+  it("puts the not-available reasons together under one heading, after the other states", () => {
+    render(
+      <SlotStatusLegend
+        keys={["available", "tooSoon", "limitReached", "past"]}
+        counts={new Map([["tooSoon", 3]])}
+      />,
+    );
+    const legend = screen.getByRole("list", {
+      name: "What the colours and patterns mean",
+    });
+    const group = within(legend).getByRole("list", { name: "Not available" });
+    expect(
+      within(group)
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector(".sr-only")?.textContent),
+    ).toEqual([
+      "Too soon: Too close to its start for this booking — pick a later time., 3 half-hours this week",
+      "Limit reached: This plan's sessions for that week or day are already used.",
+    ]);
+    const swatches = Array.from(
+      legend.querySelectorAll("[data-legend-swatch]"),
+    ).map((swatch) => swatch.getAttribute("data-legend-swatch"));
+    expect(swatches).toEqual(["available", "past", "tooSoon", "limitReached"]);
+    // The reasons share one look; the glyph tells them apart.
+    expect(
+      group.querySelector("[data-legend-swatch='tooSoon'] [data-slot-icon]"),
+    ).toHaveAttribute("data-slot-icon", "clock");
+    expect(
+      group.querySelector(
+        "[data-legend-swatch='limitReached'] [data-slot-icon]",
+      ),
+    ).toHaveAttribute("data-slot-icon", "ban");
   });
 });
 
@@ -127,7 +156,7 @@ describe("UnifiedCalendar allocate grid", () => {
   function renderGrid() {
     return render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="expert-1"
         eventType="consultation"
         eventId="consultation-1"
         mode="allocate"
@@ -163,7 +192,7 @@ describe("UnifiedCalendar allocate grid", () => {
     // No test machine runs in Chatham, so the device zone always differs.
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="expert-1"
         eventType="consultation"
         mode="allocate"
         durationInHours={1}

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,81 +9,84 @@
  */
 
 // The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
-jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
-  endIfRefundedAtGateway: jest.fn(async () => false),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/payments/webhooks/gateway-refunded-capture", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/gateway-refunded-capture")
+  >("../../lib/payments/webhooks/gateway-refunded-capture")),
+  endIfRefundedAtGateway: vi.fn(async () => false),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  setTag: jest.fn(),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  getCurrentScope: () => ({ setTag: jest.fn() }),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  setTag: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  getCurrentScope: () => ({ setTag: vi.fn() }),
   logger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
     fmt: (strings: TemplateStringsArray, ...values: unknown[]) =>
       strings.reduce((acc, s, i) => acc + s + String(values[i] ?? ""), ""),
   },
 }));
 
-const handlePaymentSuccess = jest.fn();
-const handlePaymentFailure = jest.fn();
-const handleOrgPaymentSuccess = jest.fn();
-const handleOrgPaymentFailure = jest.fn();
-jest.mock("../../app/api/webhooks/utils", () => ({
+const handlePaymentSuccess = vi.hoisted(() => vi.fn());
+const handlePaymentFailure = vi.hoisted(() => vi.fn());
+const handleOrgPaymentSuccess = vi.hoisted(() => vi.fn());
+const handleOrgPaymentFailure = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/utils", () => ({
   __esModule: true,
   handlePaymentSuccess: (...a: unknown[]) => handlePaymentSuccess(...a),
   handlePaymentFailure: (...a: unknown[]) => handlePaymentFailure(...a),
   handleOrgPaymentSuccess: (...a: unknown[]) => handleOrgPaymentSuccess(...a),
   handleOrgPaymentFailure: (...a: unknown[]) => handleOrgPaymentFailure(...a),
-  handleRefundCreated: jest.fn(),
-  handleDisputeCreated: jest.fn(),
-  handleDisputeUpdated: jest.fn(),
-  handleRazorpayPayoutWebhook: jest.fn(),
-  markWebhookEventProcessed: jest.fn(),
+  handleRefundCreated: vi.fn(),
+  handleDisputeCreated: vi.fn(),
+  handleDisputeUpdated: vi.fn(),
+  handleRazorpayPayoutWebhook: vi.fn(),
+  markWebhookEventProcessed: vi.fn(),
   DeferSignal: class DeferSignal {},
 }));
 
-const handleOverageMemberSuccess = jest.fn();
-const handleOverageMemberFailure = jest.fn();
-jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
+const handleOverageMemberSuccess = vi.hoisted(() => vi.fn());
+const handleOverageMemberFailure = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberSuccess: (...a: unknown[]) =>
     handleOverageMemberSuccess(...a),
   handleOverageMemberFailure: (...a: unknown[]) =>
     handleOverageMemberFailure(...a),
 }));
-const handleDigitalProductPurchaseSuccess = jest.fn();
-jest.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
+const handleDigitalProductPurchaseSuccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
   handleDigitalProductPurchaseSuccess: (...a: unknown[]) =>
     handleDigitalProductPurchaseSuccess(...a),
-  handleDigitalProductPurchaseFailure: jest.fn(),
+  handleDigitalProductPurchaseFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
-  handleFundAccountValidationWebhook: jest.fn(),
+vi.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
+  handleFundAccountValidationWebhook: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => null,
   withRazorpaySdkTimeout: (_op: string, call: () => unknown) => call(),
 }));
-jest.mock("../../lib/payments/ledger/gateway-fee", () => ({
-  postGatewayFee: jest.fn(),
+vi.mock("../../lib/payments/ledger/gateway-fee", () => ({
+  postGatewayFee: vi.fn(),
 }));
-jest.mock("../../lib/payments/payer-instruments", () => ({
-  recordPayerInstruments: jest.fn(),
+vi.mock("../../lib/payments/payer-instruments", () => ({
+  recordPayerInstruments: vi.fn(),
 }));
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
   errorMessageOf: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-const paymentRow = jest.fn();
-const digitalRow = jest.fn();
-const invoiceRow = jest.fn();
-const topUpRows = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const paymentRow = vi.hoisted(() => vi.fn());
+const digitalRow = vi.hoisted(() => vi.fn());
+const invoiceRow = vi.hoisted(() => vi.fn());
+const topUpRows = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findUnique: (...a: unknown[]) => paymentRow(...a) },
@@ -92,7 +95,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     organizationInvoice: { findUnique: (...a: unknown[]) => invoiceRow(...a) },
     walletTopUp: { findUnique: (...a: unknown[]) => topUpRows(...a) },
-    webhookEvent: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    webhookEvent: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
   },
 }));
 
@@ -124,6 +127,12 @@ const mintedTopUp = (gatewayOrderId: string, key: string) =>
         : null,
   );
 
+/** The signed event's own time, which every rail that dates the money is handed. */
+const CAPTURE_TIME = {
+  kind: "signed_event" as const,
+  at: new Date("2026-03-31T18:20:00.000Z"),
+};
+
 /** A capture as a door hands it over; the notes default to what an empty payment entity carries. */
 const capture = (notes: Record<string, string> = {}) =>
   routeCapturedPayment({
@@ -132,10 +141,11 @@ const capture = (notes: Record<string, string> = {}) =>
     amountPaise: 50_000,
     currency: "INR",
     gatewayPaymentId: PAY,
+    captureTime: CAPTURE_TIME,
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   paymentRow.mockResolvedValue(null);
   digitalRow.mockResolvedValue(null);
   invoiceRow.mockResolvedValue(null);
@@ -172,6 +182,8 @@ describe("a capture whose payment carries no notes", () => {
       },
       PAY,
       50_000,
+      ORDER,
+      CAPTURE_TIME,
     );
     expect(handlePaymentSuccess).not.toHaveBeenCalled();
   });
@@ -197,6 +209,8 @@ describe("a capture whose payment carries no notes", () => {
       { type: "invoice_payment", invoiceId: "inv-1", organizationId: "org-1" },
       PAY,
       50_000,
+      ORDER,
+      CAPTURE_TIME,
     );
   });
 
@@ -207,6 +221,7 @@ describe("a capture whose payment carries no notes", () => {
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
       currency: "INR",
+      captureTime: CAPTURE_TIME,
     });
   });
 });
@@ -316,9 +331,10 @@ describe("a stored capture re-driven without its envelope time", () => {
     handlePaymentSuccess.mockRejectedValueOnce(
       new CaptureTimeUnknownError(ORDER),
     );
-    const { markWebhookEventProcessed } = jest.requireMock(
-      "../../app/api/webhooks/utils",
-    ) as { markWebhookEventProcessed: jest.Mock };
+    const { markWebhookEventProcessed } =
+      (await import("../../app/api/webhooks/utils")) as unknown as {
+        markWebhookEventProcessed: Mock;
+      };
 
     await processRazorpayWebhookEvent(
       {
@@ -470,6 +486,7 @@ describe("an order no row names", () => {
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
       currency: "INR",
+      captureTime: CAPTURE_TIME,
     });
   });
 });
@@ -495,7 +512,7 @@ describe("a capture whose notes name a recording purchase", () => {
       notes,
       50_000,
       PAY,
-      { currency: "INR" },
+      { currency: "INR", captureTime: CAPTURE_TIME },
     );
     expect(handlePaymentSuccess).toHaveBeenNthCalledWith(
       2,
@@ -503,7 +520,7 @@ describe("a capture whose notes name a recording purchase", () => {
       { type: "not_a_rail" },
       50_000,
       PAY,
-      { currency: "INR" },
+      { currency: "INR", captureTime: CAPTURE_TIME },
     );
     expect(handleDigitalProductPurchaseSuccess).not.toHaveBeenCalled();
     expect(handleOrgPaymentSuccess).not.toHaveBeenCalled();
@@ -521,7 +538,7 @@ describe("a capture whose notes name a recording purchase", () => {
       notes,
       50_000,
       PAY,
-      { currency: "INR" },
+      { currency: "INR", captureTime: CAPTURE_TIME },
     );
     expect(reportSentryMessage).not.toHaveBeenCalled();
   });

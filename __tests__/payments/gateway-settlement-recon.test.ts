@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The daily settlement recon: a payment line with no booked fee gets one from
  * the line, a mismatched refund is reported once, a top-up or org-invoice refund
- * matches its journal, the walk catches up day by day from its checkpoint, and a
- * settlement is booked only when its stored lines add up to the settlement
- * entity's amount.
+ * matches its journal, a parked capture's lines match its parked rows, the walk
+ * catches up day by day from its checkpoint, and a settlement is booked only
+ * when its stored lines add up to the settlement entity's amount.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Line = {
   id: string;
   entityId: string;
@@ -28,35 +29,46 @@ type Line = {
   note?: string | null;
 };
 
-const mockLines: Line[] = [];
+const mockLines: Line[] = vi.hoisted(() => []);
 /** Line ids sort in insertion order. */
-const lineId = (n: number) => `line_${String(n).padStart(6, "0")}`;
+const lineId = vi.hoisted(
+  () => (n: number) => `line_${String(n).padStart(6, "0")}`,
+);
 /** Report pages by IST day (`YYYY-M-D`), in page order. */
-const mockPagesByDay = new Map<string, unknown[][]>();
-const mockReportCalls: Array<{ day: string; skip: number }> = [];
+const mockPagesByDay = vi.hoisted(() => new Map<string, unknown[][]>());
+const mockReportCalls: Array<{ day: string; skip: number }> = vi.hoisted(
+  () => [],
+);
 /** IST days (`YYYY-M-D`) whose report throws. */
-const mockFailingDays = new Set<string>();
+const mockFailingDays = vi.hoisted(() => new Set<string>());
 /** Settlement entity amounts by id; an id that is absent cannot be read. */
-const mockSettlements = new Map<string, number>();
+const mockSettlements = vi.hoisted(() => new Map<string, number>());
 /** The currency every settlement entity is answered in; undefined omits it, as the gateway does. */
-const mockSettlementCurrency: { value: string | undefined } = {
-  value: undefined,
-};
-const mockCheckpoint: { value: string | null } = { value: null };
-const mockReport = jest.fn();
-const mockStanding = jest.fn();
+const mockSettlementCurrency: { value: string | undefined } = vi.hoisted(
+  () => ({
+    value: undefined,
+  }),
+);
+const mockCheckpoint: { value: string | null } = vi.hoisted(() => ({
+  value: null,
+}));
+const mockReport = vi.hoisted(() => vi.fn());
+const mockStanding = vi.hoisted(() => vi.fn());
 /** Σ DEBIT per journal idempotency key. */
-const mockJournals = new Map<string, number>([
-  ["topup-refund:rfnd_t", 5_000],
-  ["topup-refund-shortfall:rfnd_t", 3_000],
-  ["invoice-refund:rfnd_i", 7_000],
-  ["invoice-refund:rfnd_iw", 6_000],
-  ["topup-refund:rfnd_t2", 2_000],
-  ["invoice-refund:rfnd_i2", 1_500],
-  ["topup-refund:rfnd_neg", 2_000],
-]);
+const mockJournals = vi.hoisted(
+  () =>
+    new Map<string, number>([
+      ["topup-refund:rfnd_t", 5_000],
+      ["topup-refund-shortfall:rfnd_t", 3_000],
+      ["invoice-refund:rfnd_i", 7_000],
+      ["invoice-refund:rfnd_iw", 6_000],
+      ["topup-refund:rfnd_t2", 2_000],
+      ["invoice-refund:rfnd_i2", 1_500],
+      ["topup-refund:rfnd_neg", 2_000],
+    ]),
+);
 /** Fee journals a webhook booked after the page's lookups were read: only a direct read sees them. */
-const mockLateFees = new Map<string, number>();
+const mockLateFees = vi.hoisted(() => new Map<string, number>());
 type PostInput = {
   idempotencyKey: string;
   postings: Array<{
@@ -69,23 +81,25 @@ type PostInput = {
  * A posted settlement journal is on the books for every later run, stored as
  * its cash movement: positive into CASH, negative out of it.
  */
-const mockPost = jest.fn(async (_db: unknown, input: PostInput) => {
-  if (input.idempotencyKey.startsWith("settlement:")) {
-    mockJournals.set(
-      input.idempotencyKey,
-      input.postings
-        .filter((p) => p.account.kind === "CASH")
-        .reduce(
-          (sum, p) =>
-            sum + (p.direction === "DEBIT" ? p.amountPaise : -p.amountPaise),
-          0,
-        ),
-    );
-  }
-  return { created: true };
-});
+const mockPost = vi.hoisted(() =>
+  vi.fn(async (_db: unknown, input: PostInput) => {
+    if (input.idempotencyKey.startsWith("settlement:")) {
+      mockJournals.set(
+        input.idempotencyKey,
+        input.postings
+          .filter((p) => p.account.kind === "CASH")
+          .reduce(
+            (sum, p) =>
+              sum + (p.direction === "DEBIT" ? p.amountPaise : -p.amountPaise),
+            0,
+          ),
+      );
+    }
+    return { created: true };
+  }),
+);
 /** The entries of a stored journal: both legs of a settlement, one debit otherwise. */
-const mockEntriesOf = (key: string, value: number) => {
+const mockEntriesOf = vi.hoisted(() => (key: string, value: number) => {
   if (!key.startsWith("settlement:")) {
     return [
       { direction: "DEBIT", amountPaise: value, account: { kind: "OTHER" } },
@@ -101,8 +115,10 @@ const mockEntriesOf = (key: string, value: number) => {
       account: { kind: "GATEWAY_CLEARING" },
     },
   ];
-};
-const mockRefunds = [{ id: "r1", refundId: "rfnd_1", amountPaise: 9_000 }];
+});
+const mockRefunds = vi.hoisted(() => [
+  { id: "r1", refundId: "rfnd_1", amountPaise: 9_000 },
+]);
 const mockTopUps = [
   {
     id: "tu1",
@@ -123,7 +139,46 @@ const mockTopUps = [
     status: "FAILED",
   },
 ];
-const mockInvoices = [{ id: "inv1", providerPaymentId: "pay_i" }];
+const mockInvoices = vi.hoisted(() => [
+  { id: "inv1", providerPaymentId: "pay_i" },
+]);
+const mockParkedCaptures = vi.hoisted(() => [
+  {
+    id: "pc1",
+    gatewayPaymentId: "pay_park",
+    currency: "INR",
+    amountMinor: 30_000,
+  },
+  {
+    id: "pc2",
+    gatewayPaymentId: "pay_parkusd",
+    currency: "USD",
+    amountMinor: 1_000,
+  },
+]);
+const mockParkedRefunds = vi.hoisted(() => [
+  {
+    id: "pcr1",
+    gatewayRefundId: "rfnd_park",
+    amountMinor: 30_000,
+    status: "SUCCEEDED",
+    parkedCapture: { currency: "INR" },
+  },
+  {
+    id: "pcr2",
+    gatewayRefundId: "rfnd_parkw",
+    amountMinor: 10_000,
+    status: "SUCCEEDED",
+    parkedCapture: { currency: "INR" },
+  },
+  {
+    id: "pcr3",
+    gatewayRefundId: "rfnd_parkp",
+    amountMinor: 5_000,
+    status: "PENDING",
+    parkedCapture: { currency: "INR" },
+  },
+]);
 type PayIdWhere = { where: { providerPaymentId: { in: string[] } } };
 function mockByPayId<T extends { providerPaymentId: string }>(
   rows: T[],
@@ -148,7 +203,7 @@ type LineWhere = {
   id?: string | { gt: string };
   OR?: LineWhere[];
 };
-const mockMatches = (l: Line, where: LineWhere): boolean => {
+const mockMatches = vi.hoisted(() => (l: Line, where: LineWhere): boolean => {
   if (where.OR && !where.OR.some((either) => mockMatches(l, either))) {
     return false;
   }
@@ -177,23 +232,23 @@ const mockMatches = (l: Line, where: LineWhere): boolean => {
     }
   }
   return true;
-};
+});
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     gatewaySettlementLine: {
-      count: jest.fn(
+      count: vi.fn(
         async ({ where }: { where: LineWhere }) =>
           mockLines.filter((l) => mockMatches(l, where)).length,
       ),
-      findFirst: jest.fn(async ({ where }: { where: LineWhere }) => {
+      findFirst: vi.fn(async ({ where }: { where: LineWhere }) => {
         const dated = mockLines
           .filter((l) => mockMatches(l, where))
           .sort((x, y) => y.settledAt!.getTime() - x.settledAt!.getTime());
         return dated[0] ?? null;
       }),
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
           orderBy,
@@ -222,20 +277,20 @@ jest.mock("../../lib/prisma", () => ({
             : ordered.slice(skip, skip + take);
         },
       ),
-      createMany: jest.fn(async ({ data }: { data: Omit<Line, "id">[] }) => {
+      createMany: vi.fn(async ({ data }: { data: Omit<Line, "id">[] }) => {
         for (const row of data) {
           mockLines.push({ ...row, id: lineId(mockLines.length + 1) });
         }
         return { count: data.length };
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({ where, data }: { where: LineWhere; data: Partial<Line> }) => {
           const hits = mockLines.filter((l) => mockMatches(l, where));
           hits.forEach((l) => Object.assign(l, data));
           return { count: hits.length };
         },
       ),
-      groupBy: jest.fn(async ({ where }: { where: LineWhere }) => {
+      groupBy: vi.fn(async ({ where }: { where: LineWhere }) => {
         const sums = new Map<
           string,
           { c: bigint; d: bigint; oldest: Date | null }
@@ -265,25 +320,41 @@ jest.mock("../../lib/prisma", () => ({
       }),
     },
     payment: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { id: "p1", gatewayPaymentId: "pay_1", amountPaise: 100_000 },
       ]),
     },
     walletTopUp: {
-      findMany: jest.fn(async (a: TopUpPayIdWhere) => mockTopUpsByPayId(a)),
+      findMany: vi.fn(async (a: TopUpPayIdWhere) => mockTopUpsByPayId(a)),
     },
     organizationInvoice: {
-      findMany: jest.fn(async (a: PayIdWhere) => mockByPayId(mockInvoices, a)),
+      findMany: vi.fn(async (a: PayIdWhere) => mockByPayId(mockInvoices, a)),
     },
     refund: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({ where }: { where: { refundId: { in: string[] } } }) =>
           mockRefunds.filter((r) => where.refundId.in.includes(r.refundId)),
       ),
     },
-    dispute: { findMany: jest.fn(async () => []) },
+    dispute: { findMany: vi.fn(async () => []) },
+    parkedCapture: {
+      findMany: vi.fn(
+        async ({ where }: { where: { gatewayPaymentId: { in: string[] } } }) =>
+          mockParkedCaptures.filter((c) =>
+            where.gatewayPaymentId.in.includes(c.gatewayPaymentId),
+          ),
+      ),
+    },
+    parkedCaptureRefund: {
+      findMany: vi.fn(
+        async ({ where }: { where: { gatewayRefundId: { in: string[] } } }) =>
+          mockParkedRefunds.filter((r) =>
+            where.gatewayRefundId.in.includes(r.gatewayRefundId),
+          ),
+      ),
+    },
     ledgerTransaction: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { idempotencyKey: string } }) => {
           const key = where.idempotencyKey;
           const late = mockLateFees.get(key);
@@ -294,7 +365,7 @@ jest.mock("../../lib/prisma", () => ({
           return { id: `ltxn_${key}`, entries: mockEntriesOf(key, value) };
         },
       ),
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
           select,
@@ -321,21 +392,23 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 /** The run is past its deadline once this many report pages were requested. */
-const mockDeadline: { afterReports: number } = { afterReports: Infinity };
-jest.mock("../../lib/cron/run-deadline", () => ({
+const mockDeadline: { afterReports: number } = vi.hoisted(() => ({
+  afterReports: Infinity,
+}));
+vi.mock("../../lib/cron/run-deadline", () => ({
   startDeadline: () => () =>
     mockReportCalls.length >= mockDeadline.afterReports,
   untilAborted: (deadline: () => boolean) => deadline,
 }));
-const mockWithCronLock = jest.fn();
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const mockWithCronLock = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (...a: unknown[]) => mockWithCronLock(...a),
   readJobCheckpoint: async () => mockCheckpoint.value,
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => ({
     settlements: {
-      reports: jest.fn(
+      reports: vi.fn(
         async (q: {
           year: number;
           month: number;
@@ -348,7 +421,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
           return { items: mockPagesByDay.get(day)?.[q.skip / 1000] ?? [] };
         },
       ),
-      fetch: jest.fn(async (id: string) => {
+      fetch: vi.fn(async (id: string) => {
         const amount = mockSettlements.get(id);
         if (amount === undefined)
           throw new Error("The id provided does not exist");
@@ -363,22 +436,29 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   }),
   withRazorpaySdkTimeout: (_op: string, fn: () => Promise<unknown>) => fn(),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  ...jest.requireActual("../../lib/payments/ledger/post"),
+vi.mock("../../lib/payments/ledger/post", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/ledger/post")>(
+    "../../lib/payments/ledger/post",
+  )),
   postLedgerTxn: (db: unknown, input: PostInput) => mockPost(db, input),
 }));
-const mockCleanupRoute = jest.fn<
-  object,
-  [{ needsAttention: (result: unknown) => boolean }]
->(() => ({}));
-jest.mock("../../lib/cron/cleanup-route", () => ({
-  ...jest.requireActual("../../lib/cron/cleanup-route"),
+const mockCleanupRoute = vi.hoisted(() =>
+  vi.fn<
+    (...args: [{ needsAttention: (result: unknown) => boolean }]) => object
+  >(function () {
+    return {};
+  }),
+);
+vi.mock("../../lib/cron/cleanup-route", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/cleanup-route")>(
+    "../../lib/cron/cleanup-route",
+  )),
   cleanupRoute: (options: never) => mockCleanupRoute(options),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
 }));
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: async (args: unknown) => {
     mockStanding(args);
     return true;
@@ -424,9 +504,13 @@ const carryOn = (result: RunResult) => {
 const settledOn = (date: string) =>
   Math.floor(Date.parse(`${date}T10:00:00+05:30`) / 1000);
 
-beforeEach(() => {
+beforeEach(async () => {
   mockWithCronLock.mockImplementation(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   );
   mockLines.length = 0;
   mockPagesByDay.clear();
@@ -442,7 +526,7 @@ beforeEach(() => {
   mockRefunds.length = 1;
   for (const key of mockLateFees.keys()) mockJournals.delete(key);
   mockLateFees.clear();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 it("books the missing fee, flags the mismatch once, and settles the net to CASH when the lines add up", async () => {
@@ -622,9 +706,10 @@ describe("a fee booked by the webhook after the page lookups were read", () => {
 
   it("a fee booked by a writer that won the insert race is flagged the same way", async () => {
     mockPagesByDay.set("2026-10-19", [[reportLine]]);
-    const { LedgerReplayConflictError, ledgerAccountId } = jest.requireActual<
-      typeof import("../../lib/payments/ledger/post")
-    >("../../lib/payments/ledger/post");
+    const { LedgerReplayConflictError, ledgerAccountId } =
+      await vi.importActual<typeof import("../../lib/payments/ledger/post")>(
+        "../../lib/payments/ledger/post",
+      );
     const winner = {
       kind: "GATEWAY_FEE" as const,
       paymentId: null,
@@ -750,6 +835,101 @@ it("matches top-up and org-invoice refunds by their journal, keeping a missed on
     UNMATCHED: 0,
   });
   expect(mockReport).not.toHaveBeenCalled();
+});
+
+it("matches a parked capture's payment line and its refund lines to the parked rows, keeping a wrong amount visible", async () => {
+  const now = new Date("2027-02-20T02:30:00Z");
+  const base = {
+    settlement_id: "setl_park",
+    settled_at: settledOn("2027-02-19"),
+    fee: 0,
+  };
+  const payment = (entity_id: string, amount: number) => ({
+    ...base,
+    entity_id,
+    type: "payment",
+    amount,
+    credit: amount,
+  });
+  const refund = (entity_id: string, amount: number) => ({
+    ...base,
+    entity_id,
+    payment_id: "pay_park",
+    type: "refund",
+    amount,
+    debit: amount,
+  });
+  mockPagesByDay.set("2027-2-19", [
+    [
+      payment("pay_park", 30_000),
+      payment("pay_parkusd", 1_000),
+      refund("rfnd_park", 30_000),
+      refund("rfnd_parkw", 12_000),
+      refund("rfnd_parku", 500),
+      refund("rfnd_parkp", 5_000),
+    ],
+  ]);
+
+  const result = await runReconcileGatewaySettlements(Date.now(), now);
+
+  const stored = (id: string) => {
+    const l = mockLines.find((x) => x.entityId === id);
+    return l && [l.matchedKind, l.matchedId, l.status, l.note];
+  };
+  expect(stored("pay_park")).toEqual([
+    "PARKED_CAPTURE",
+    "pc1",
+    "MATCHED",
+    null,
+  ]);
+  expect(stored("pay_parkusd")).toEqual([
+    "PARKED_CAPTURE",
+    "pc2",
+    "AMOUNT_MISMATCH",
+    "gateway 1000 vs ours unbooked",
+  ]);
+  expect(stored("rfnd_park")).toEqual([
+    "PARKED_CAPTURE_REFUND",
+    "pcr1",
+    "MATCHED",
+    null,
+  ]);
+  expect(stored("rfnd_parkw")).toEqual([
+    "PARKED_CAPTURE_REFUND",
+    "pcr2",
+    "AMOUNT_MISMATCH",
+    "gateway 12000 vs ours 10000",
+  ]);
+  expect(stored("rfnd_parku")).toEqual(["NONE", null, "UNMATCHED", null]);
+  // A refund still pending has booked no journal, so its line stays unresolved.
+  expect(stored("rfnd_parkp")).toEqual([
+    "PARKED_CAPTURE_REFUND",
+    "pcr3",
+    "AMOUNT_MISMATCH",
+    "gateway 5000 vs ours unbooked",
+  ]);
+  expect(result.byStatus).toEqual({
+    MATCHED: 2,
+    AMOUNT_MISMATCH: 3,
+    FEE_MISMATCH: 0,
+    UNMATCHED: 1,
+  });
+
+  // Once the refund succeeds, the re-match pass matches the same line in place.
+  const pending = mockParkedRefunds[2];
+  pending.status = "SUCCEEDED";
+  try {
+    const rerun = await runReconcileGatewaySettlements(Date.now(), now);
+    expect(rerun.rematched).toBeGreaterThanOrEqual(1);
+    expect(stored("rfnd_parkp")).toEqual([
+      "PARKED_CAPTURE_REFUND",
+      "pcr3",
+      "MATCHED",
+      null,
+    ]);
+  } finally {
+    pending.status = "PENDING";
+  }
 });
 
 it("never matches a zero or negative refund line, even against a booked journal", async () => {
@@ -966,7 +1146,7 @@ describe("the walk, the completeness check and the later passes", () => {
   });
 
   it("a run that only met a line not in INR asks for attention, with or without a settlement to hold", async () => {
-    const { CLEANUP_JOB_BUILDERS } = jest.requireActual<
+    const { CLEANUP_JOB_BUILDERS } = await vi.importActual<
       typeof import("../../lib/cron/cleanup-registry")
     >("../../lib/cron/cleanup-registry");
     CLEANUP_JOB_BUILDERS["reconcile-gateway-settlements"].build();
@@ -1399,7 +1579,7 @@ describe("bounded work resumes from the job's one continuation record", () => {
         note: null,
       });
     }
-    const refundLookups = jest.mocked(prisma.refund.findMany);
+    const refundLookups = vi.mocked(prisma.refund.findMany, { deep: true });
     const examined = () =>
       new Set(
         refundLookups.mock.calls.flatMap(

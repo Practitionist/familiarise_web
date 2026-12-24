@@ -1,12 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Removing a paid attendee has to return their fee (#1003).
  *
  * The participant-removal endpoints moved the roster and left the money alone:
- * a consultant could pull a paying attendee out of a class or webinar and keep
+ * an expert could pull a paying attendee out of a class or webinar and keep
  * the fee, with no refund, no earnings reversal and no notice to the attendee.
  * The moderation bulk-cancel has always refunded a removed attendee in full;
  * the interactive endpoints were the outlier.
@@ -14,24 +14,25 @@
  * Pinned here:
  *  - the removed attendee's OWN payment is the one refunded, not the first row
  *    on an appointment every attendee's payment hangs off
- *  - the organiser's act settles at the consultant-initiated percentage
+ *  - the organiser's act settles at the expert-initiated percentage
  *  - an org-funded seat goes through the rail-aware front door
  *  - a free seat and a failed refund both leave the removal standing
  */
 
-const mockPaymentFindFirst = jest.fn();
-const mockSlotFindFirst = jest.fn();
-const mockRefundBookingPayment = jest.fn();
-const mockNotifyRefundProcessed = jest.fn();
-const mockRecordSystemError = jest.fn();
-const mockReportSentryError = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+const mockSlotFindFirst = vi.hoisted(() => vi.fn());
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockNotifyRefundProcessed = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+const mockReportSentryError = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     appointmentOccurrence: {
       findFirst: (...a: unknown[]) => mockSlotFindFirst(...a),
@@ -39,12 +40,12 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
-  refundPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  refundPayment: vi.fn(),
   RefundValidationError: class extends Error {
     constructor(
       m: string,
@@ -55,24 +56,24 @@ jest.mock("../../lib/payments/operations/refund", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
-  applyReversal: jest.fn(),
+vi.mock("../../lib/payments/operations/reversal-engine", () => ({
+  applyReversal: vi.fn(),
 }));
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   notifyRefundProcessed: (...a: unknown[]) => mockNotifyRefundProcessed(...a),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
   };
 });
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReportSentryError(...a),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { refundRemovedAttendeeSeat } from "../../lib/payments/operations/event-refunds";
@@ -101,7 +102,7 @@ function seat(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPaymentFindFirst.mockResolvedValue(seat("pay_ABC"));
   mockSlotFindFirst.mockResolvedValue({
     startsAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
@@ -121,10 +122,10 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
-    // Organiser-initiated, so the consultant-initiated tier applies whatever
+    // Organiser-initiated, so the expert-initiated tier applies whatever
     // the clock says — the attendee did not choose to leave. The rail rides
     // along so the caller's toast can name where the money went (defect 1).
     expect(result).toEqual({
@@ -139,7 +140,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     // Every attendee's Payment hangs off the same appointment, so an unscoped
@@ -167,7 +168,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockRefundBookingPayment).toHaveBeenCalledWith(
@@ -190,7 +191,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(result).toBeNull();
@@ -202,7 +203,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockNotifyRefundProcessed).toHaveBeenCalledWith(
@@ -227,7 +228,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockNotifyRefundProcessed).not.toHaveBeenCalled();
@@ -249,16 +250,18 @@ describe("refundRemovedAttendeeSeat", () => {
       rail: "GATEWAY",
     });
 
-    await refundRemovedAttendeeSeat({
+    const answer = await refundRemovedAttendeeSeat({
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockRefundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({ amountPaise: 25_000 }),
     );
+    // The organiser is told what ₹250 of the ₹500 seat is, not the 100% the balance could not pay.
+    expect(answer?.refundPct).toBe(50);
   });
 
   it("reports a seat failure to the funding organisation", async () => {
@@ -273,7 +276,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockRecordSystemError).toHaveBeenCalledWith(
@@ -283,9 +286,10 @@ describe("refundRemovedAttendeeSeat", () => {
 
   it("does not page ops for an idempotent re-drive", async () => {
     // A repeat click or a stale tab is not an incident.
-    const { RefundValidationError } = jest.requireMock(
-      "../../lib/payments/operations/refund",
-    ) as { RefundValidationError: new (m: string, c: string) => Error };
+    const { RefundValidationError } =
+      (await import("../../lib/payments/operations/refund")) as unknown as {
+        RefundValidationError: new (m: string, c: string) => Error;
+      };
     mockRefundBookingPayment.mockRejectedValue(
       new RefundValidationError("already done", "ALREADY_FULLY_REFUNDED"),
     );
@@ -294,7 +298,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     // Nothing moved, so there is no rail to name.
@@ -315,7 +319,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(result).toEqual({

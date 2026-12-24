@@ -3,40 +3,50 @@
  * server's `expectUser` check sees who is acting. The host reaches the cancel
  * door from the session's own row action, through one confirm dialog.
  */
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockFetchWithIdentity = jest.fn(
-  async (_url: string, _init?: RequestInit) =>
-    new Response(JSON.stringify({}), { status: 200 }),
+const mockFetchWithIdentity = vi.hoisted(() =>
+  vi.fn(
+    async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({}), { status: 200 }),
+  ),
 );
-jest.mock("../../lib/auth/identity-header", () => ({
+vi.mock("../../lib/auth/identity-header", () => ({
   fetchWithIdentity: (url: string, init?: RequestInit) =>
     mockFetchWithIdentity(url, init),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../components/scheduling/SingleTimePicker", () => ({
+/** What the make-up dialog last handed the picker. */
+const mockPicker: { props: Record<string, unknown> | null } = vi.hoisted(
+  () => ({ props: null }),
+);
+vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: (props: {
     onChange: (value: { startsAt: string; endsAt: string } | null) => void;
-  }) => (
-    <button
-      type="button"
-      onClick={() =>
-        props.onChange({
-          startsAt: "2099-12-10T06:00:00.000Z",
-          endsAt: "2099-12-10T07:30:00.000Z",
-        })
-      }
-    >
-      pick make-up time
-    </button>
-  ),
+  }) => {
+    mockPicker.props = props;
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          props.onChange({
+            startsAt: "2099-12-10T06:00:00.000Z",
+            endsAt: "2099-12-10T07:30:00.000Z",
+          })
+        }
+      >
+        pick make-up time
+      </button>
+    );
+  },
 }));
 
 import {
@@ -49,9 +59,12 @@ function Harness({ sessions }: Readonly<{ sessions: ClassSessionRow[] }>) {
     appointmentId: "apt-1",
     classId: "class-1",
     expertProfileId: "profile-1",
-    role: "consultant",
+    role: "expert",
+    liveSeats: 1,
+    schedulingZone: "Asia/Kolkata",
+    seatPriceFree: false,
     unitLabel: null,
-    onChanged: jest.fn(),
+    onChanged: vi.fn(),
     sessions,
   });
   return (
@@ -158,6 +171,64 @@ it("schedules a make-up at the picked instant, unchanged", async () => {
       }),
     ),
   );
+});
+
+it("tells the make-up picker which days the class already meets twice, in the class's zone", () => {
+  const cancelledAt = new Date(Date.now() - 86_400_000);
+  const live = (id: string, ordinal: number, iso: string) => ({
+    id,
+    ordinal,
+    startsAt: new Date(iso),
+    completionStatus: "SCHEDULED",
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness
+        sessions={[
+          {
+            id: "occ-1",
+            ordinal: 1,
+            startsAt: cancelledAt,
+            completionStatus: "CANCELLED",
+            hostCancelledAt: cancelledAt,
+          },
+          // Both on 9 March 2099 in Kolkata; the third is the 10th there.
+          live("occ-2", 2, "2099-03-09T04:30:00Z"),
+          live("occ-3", 3, "2099-03-09T12:30:00Z"),
+          live("occ-4", 4, "2099-03-09T20:00:00Z"),
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Schedule make-up" }));
+  expect(mockPicker.props?.fullDays).toEqual({
+    zone: "Asia/Kolkata",
+    days: new Set(["2099-03-09"]),
+  });
+});
+
+it("bounds the make-up picker by the latest start, the server's rule, not by the session's end", () => {
+  const cancelledAt = new Date("2099-11-01T12:00:00Z");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness
+        sessions={[
+          {
+            id: "occ-1",
+            ordinal: 1,
+            startsAt: cancelledAt,
+            completionStatus: "CANCELLED",
+            hostCancelledAt: cancelledAt,
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Schedule make-up" }));
+  expect(mockPicker.props?.latestStart).toEqual(
+    new Date("2099-11-15T12:00:00Z"),
+  );
+  expect(mockPicker.props?.allowedEnd).toBeUndefined();
 });
 
 it("names a confirmed void's make-up deadline 14 days from its confirmation, not from the void", () => {

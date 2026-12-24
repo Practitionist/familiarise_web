@@ -1,24 +1,25 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-/** A paid trial's earnings count toward the subscription plan it trials. */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+/** A paid trial's earnings count toward the mentorship plan it trials. */
+import { expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertEarnings: { groupBy: jest.fn() },
-    payment: { findMany: jest.fn() },
-    consultationPlan: { findMany: jest.fn(async () => []) },
-    mentorshipPlan: { findMany: jest.fn(async () => []) },
-    webinarPlan: { findMany: jest.fn(async () => []) },
-    classPlan: { findMany: jest.fn(async () => []) },
-    consultation: { groupBy: jest.fn(async () => []) },
-    mentorship: { groupBy: jest.fn(async () => []) },
-    webinar: { findMany: jest.fn(async () => []) },
-    class: { findMany: jest.fn(async () => []) },
-    appointmentWaitlist: { groupBy: jest.fn(async () => []) },
-    appointment: { findMany: jest.fn(async () => []) },
+    expertEarnings: { groupBy: vi.fn() },
+    payment: { findMany: vi.fn() },
+    consultationPlan: { findMany: vi.fn(async () => []) },
+    mentorshipPlan: { findMany: vi.fn(async () => []) },
+    webinarPlan: { findMany: vi.fn(async () => []) },
+    classPlan: { findMany: vi.fn(async () => []) },
+    consultation: { groupBy: vi.fn(async () => []) },
+    mentorship: { groupBy: vi.fn(async () => []) },
+    webinar: { findMany: vi.fn(async () => []) },
+    class: { findMany: vi.fn(async () => []) },
+    appointmentWaitlist: { groupBy: vi.fn(async () => []) },
+    appointment: { findMany: vi.fn(async () => []) },
   },
 }));
 
@@ -26,9 +27,9 @@ import prisma from "@/lib/prisma";
 import { readOfferingStats } from "@/lib/data/offering-stats";
 
 const db = prisma as unknown as {
-  expertEarnings: { groupBy: jest.Mock };
-  payment: { findMany: jest.Mock };
-  mentorshipPlan: { findMany: jest.Mock };
+  expertEarnings: { groupBy: Mock };
+  payment: { findMany: Mock };
+  mentorshipPlan: { findMany: Mock };
 };
 
 // The payment read's select shape: every event kind, null when absent.

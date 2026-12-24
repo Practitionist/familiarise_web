@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a payment sold while unregistered (or unstamped) never gets a tax invoice, and the daily
 // turnover alarm reports once at ₹15 lakh of financial-year turnover.
 
-const mockReport = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { expect, it, vi } from "vitest";
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   CONSUMER_INVOICEABLE_PAYMENT_WHERE,
@@ -23,7 +24,7 @@ import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
 it.each(["UNREGISTERED", null])(
   "never mints, and never cohorts, a payment stamped %s",
   async (gstRegime) => {
-    const allocate = jest.fn();
+    const allocate = vi.fn();
     const tx = {
       consumerInvoice: { findUnique: async () => null, create: allocate },
       consumerInvoiceCounter: { upsert: allocate },
@@ -181,7 +182,24 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         amountPaise: 118_000,
         taxAmountPaise: 18_000,
       }),
-      // Organisation wallet and invoice bookings: no instrument, stored with the mock flag.
+      // Checkout's no-instrument sales now store no mock flag: ₹300 by wallet, and a licensed seat.
+      row({
+        id: "wallet-now",
+        paymentMethod: "NONE",
+        paymentIntent: "org_wallet_2",
+        isMockPayment: false,
+        amountPaise: 35_400,
+        taxAmountPaise: 5_400,
+      }),
+      row({
+        id: "licence-now",
+        paymentMethod: "NONE",
+        paymentIntent: "org_license_2",
+        isMockPayment: false,
+        amountPaise: 118_000,
+        legs: [{ source: "LICENSE", amountPaise: 0 }],
+      }),
+      // Older wallet and invoice bookings: no instrument, stored with the mock flag.
       row({
         id: "wallet",
         paymentMethod: "NONE",
@@ -230,9 +248,9 @@ it("counts every rail confirmed at checkout and leaves out only development mock
       { paymentId: "mock", status: "SUCCEEDED", amountPaise: 200_000 },
     ],
   );
-  // ₹1,000 + ₹500 − ₹100 refunded + ₹200 + ₹300 credit.
+  // ₹1,000 + ₹300 + ₹500 − ₹100 refunded + ₹200 + ₹300 credit.
   await expect(checkGstRegistrationTurnover(db, now)).resolves.toMatchObject({
-    turnoverPaise: 190_000,
+    turnoverPaise: 220_000,
   });
 });
 

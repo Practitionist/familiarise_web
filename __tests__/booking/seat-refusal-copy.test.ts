@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * holds the payment says the seat couldn't be released yet, never that a
  * booking couldn't be cancelled; the host's removal page shows that sentence.
  */
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 
@@ -53,7 +54,7 @@ it("the host removal page shows the server's sentence for a refusal", () => {
   const source = fs.readFileSync(
     path.join(
       process.cwd(),
-      "app/dashboard/consultant/[consultantId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
+      "app/dashboard/expert/[expertId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
     ),
     "utf8",
   );

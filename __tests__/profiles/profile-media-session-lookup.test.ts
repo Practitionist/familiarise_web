@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,40 +8,49 @@
  * still gets 401. The session, database and services are mocked.
  */
 
-const mockSession = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: () => mockSession(),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentUploadUrlLimiter: {},
   documentCommitLimiter: {},
 }));
-const mockReport = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReport(...a),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: { findFirst: jest.fn(async () => ({ id: "cp1" })) },
+    expertProfile: {
+      findFirst: vi.fn(async function () {
+        return { id: "cp1" };
+      }),
+    },
   },
 }));
-jest.mock("@/lib/storage/image-upload", () => ({
-  removeImage: jest.fn(async () => ({ ok: true, removed: true })),
+vi.mock("@/lib/storage/image-upload", () => ({
+  removeImage: vi.fn(async function () {
+    return { ok: true, removed: true };
+  }),
 }));
-jest.mock("@/lib/profiles/intro-video", () => ({
-  commitIntroVideo: jest.fn(),
-  createIntroVideoUpload: jest.fn(),
-  removeIntroVideo: jest.fn(async () => ({ ok: true, removed: true })),
+vi.mock("@/lib/profiles/intro-video", () => ({
+  commitIntroVideo: vi.fn(),
+  createIntroVideoUpload: vi.fn(),
+  removeIntroVideo: vi.fn(async function () {
+    return { ok: true, removed: true };
+  }),
 }));
 
 import { SessionLookupFailedError } from "@/lib/auth/session-lookup-error";
-import { DELETE as deleteCover } from "@/app/api/consultant/cover-image/route";
-import { DELETE as deleteVideo } from "@/app/api/consultant/intro-video/route";
-import { POST as videoUploadUrl } from "@/app/api/consultant/intro-video/upload-url/route";
-import { POST as commitVideo } from "@/app/api/consultant/intro-video/commit/route";
+import { DELETE as deleteCover } from "@/app/api/expert/cover-image/route";
+import { DELETE as deleteVideo } from "@/app/api/expert/intro-video/route";
+import { POST as videoUploadUrl } from "@/app/api/expert/intro-video/upload-url/route";
+import { POST as commitVideo } from "@/app/api/expert/intro-video/commit/route";
 
 const post = () =>
   new Request("http://localhost/x", {
@@ -57,7 +66,7 @@ const handlers: Array<[string, () => Promise<Response>]> = [
   ["intro video commit", () => commitVideo(post())],
 ];
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe.each(handlers)("%s", (_name, call) => {
   it("answers a failed session lookup with 503 and Retry-After", async () => {

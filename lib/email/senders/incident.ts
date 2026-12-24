@@ -26,12 +26,14 @@ export interface IncidentDigestItem {
   expertName: string | null;
   startsAt: Date;
   dueAt: Date;
-  /** A subscription's plan end, when the plan is still live. */
+  /** A mentorship's plan end, when the plan is still live. */
   planEndsAt: Date | null;
   /** The free session a 1:1 was already rebooked to. */
   rebookedStartsAt: Date | null;
   /** The booking can still take a free rebook. */
   rebookable: boolean;
+  /** One session of a plan or class, refunded at its share of the price. */
+  oneSession: boolean;
 }
 
 interface IncidentDigestArgs {
@@ -54,7 +56,9 @@ export function incidentRemedyText(
         ? `You get a full refund on ${dateText(item.dueAt, zone)}.`
         : `Rebook free with ${item.expertName ?? "your expert"} by ${whenText(item.dueAt, zone)}, or we refund 100 % on ${dateText(item.dueAt, zone)}.`;
     case "REFUND_NOW":
-      return "You get a full refund now.";
+      return item.oneSession
+        ? "This session is refunded now, at its share of the price."
+        : "You get a full refund now.";
     case "TRIAL_REOFFER":
       return "This trial did not count, so you can request a new trial with the same expert.";
     case "MENTORSHIP_EXTEND":

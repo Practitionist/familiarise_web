@@ -4,15 +4,19 @@
  * existing row (REMOVED and SUSPENDED included) is left alone, so the IdP never
  * undoes an admin's removal. A pending invitation for the email supplies the
  * role and persona and is marked accepted in the same transaction; otherwise
- * the member joins as MEMBER with the org's default persona.
+ * the member joins as MEMBER with the org's default persona. An account erased
+ * since the callback found it, member or not, is refused with an APIError,
+ * which fails the callback before the cookie is set.
  */
 
 import { Prisma, type OrgRole, type Persona } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   applyMembershipPersonaEffects,
-  recomputeConsultantIsIndependent,
+  recomputeExpertIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
+import { accountGoneError } from "@/lib/auth/refuse-erased-session";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { UNVERIFIED_ORG_SEAT_CAP } from "@/lib/enterprise/governance";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
@@ -69,6 +73,7 @@ export async function provisionSsoMembership(
   if (existing?.status === "ACTIVE") {
     return { kind: "already_member", organizationId };
   }
+  if (existing?.status === "ERASED") throw accountGoneError();
   if (existing) return { kind: "skipped", reason: "MEMBERSHIP_NOT_ACTIVE" };
 
   const org = await prisma.organization.findUnique({
@@ -110,6 +115,9 @@ export async function provisionSsoMembership(
     const role = await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx): Promise<OrgRole | "SEAT_CAP_REACHED"> => {
+          if (!(await lockUnerasedUserTx(tx, userId, "key"))) {
+            throw accountGoneError();
+          }
           if (orgStatus === "PENDING_VERIFICATION") {
             const activeMembers = await tx.orgMembership.count({
               where: { organizationId, status: "ACTIVE" },
@@ -165,7 +173,7 @@ export async function provisionSsoMembership(
             },
           });
           if (joinPersona === "EXPERT" && personaEffects.expertProfileId) {
-            await recomputeConsultantIsIndependent(
+            await recomputeExpertIsIndependent(
               tx,
               personaEffects.expertProfileId,
             );

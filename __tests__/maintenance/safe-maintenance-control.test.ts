@@ -1,55 +1,64 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
-const getState = jest.fn();
-const setState = jest.fn();
-const drain = jest.fn();
-const unfreeze = jest.fn();
-const recovery = jest.fn();
-const incident = jest.fn();
-const resolveIncident = jest.fn();
-const pause = jest.fn();
-const lock = jest.fn(
-  (_name: string, _options: unknown, run: () => Promise<unknown>) => run(),
+const getState = vi.hoisted(() => vi.fn());
+const setState = vi.hoisted(() => vi.fn());
+const drain = vi.hoisted(() => vi.fn());
+const unfreeze = vi.hoisted(() => vi.fn());
+const recovery = vi.hoisted(() => vi.fn());
+const incident = vi.hoisted(() => vi.fn());
+const resolveIncident = vi.hoisted(() => vi.fn());
+const pause = vi.hoisted(() => vi.fn());
+const lock = vi.hoisted(() =>
+  vi.fn((_name: string, _options: unknown, run: () => Promise<unknown>) =>
+    run(),
+  ),
 );
-const gate = jest.fn(async (_surface: string) => ({
-  session: { user: { id: "admin", role: "ADMIN" } },
-}));
-jest.mock("../../lib/auth-helpers", () => ({
+const gate = vi.hoisted(() =>
+  vi.fn(async function (_surface: string) {
+    return {
+      session: { user: { id: "admin", role: "ADMIN" } },
+    };
+  }),
+);
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (surface: string) => gate(surface),
 }));
-const audit = jest.fn();
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+const audit = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   opsActorOf: (session: { user: { id: string; role: string } }) => ({
     userId: session.user.id,
     role: session.user.role,
   }),
   recordOpsAction: (...args: unknown[]) => audit(...args),
 }));
-const history = jest.fn();
-const stampOffline = jest.fn();
-const urgentDisputes = jest.fn(async (): Promise<unknown[]> => []);
-jest.mock("../../lib/maintenance", () => ({
+const history = vi.hoisted(() => vi.fn());
+const stampOffline = vi.hoisted(() => vi.fn());
+const urgentDisputes = vi.hoisted(() =>
+  vi.fn(async (): Promise<unknown[]> => []),
+);
+vi.mock("../../lib/maintenance", () => ({
   getMaintenanceState: (...args: unknown[]) => getState(...args),
   setMaintenanceState: (...args: unknown[]) => setState(...args),
   MaintenancePublishError: class MaintenancePublishError extends Error {},
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (name: string, options: unknown, run: () => Promise<unknown>) =>
     lock(name, options, run),
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
 }));
-jest.mock("../../lib/maintenance-edge", () => ({
+vi.mock("../../lib/maintenance-edge", () => ({
   signMaintenanceBypassCookie: async () => "signed",
 }));
-jest.mock("../../lib/betterstack", () => ({
+vi.mock("../../lib/betterstack", () => ({
   createIncident: (...args: unknown[]) => incident(...args),
   resolveIncident: (...args: unknown[]) => resolveIncident(...args),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const maintenanceWindow = {
     findFirstOrThrow: async () => ({ id: "window", offlineActivatedAt: null }),
     findMany: (...args: unknown[]) => history(...args),
@@ -65,19 +74,17 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../actions/maintenance/drain-sessions", () => ({
+vi.mock("../../actions/maintenance/drain-sessions", () => ({
   drainActiveSessions: (...args: unknown[]) => drain(...args),
   unfreezeChannelsAfterMaintenance: (...args: unknown[]) => unfreeze(...args),
 }));
-jest.mock("../../actions/maintenance/pause-discount-codes", () => ({
+vi.mock("../../actions/maintenance/pause-discount-codes", () => ({
   pauseDiscountCodes: (...args: unknown[]) => pause(...args),
 }));
-jest.mock("../../actions/maintenance/post-recovery", () => ({
+vi.mock("../../actions/maintenance/post-recovery", () => ({
   runPostRecovery: (...args: unknown[]) => recovery(...args),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  stageNowAttemptAfter: jest.fn(),
-}));
+vi.mock("../../lib/novu/stage-then-attempt", () => ({}));
 import {
   GET,
   POST,
@@ -95,7 +102,7 @@ const request = (body: unknown) =>
 process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   getState.mockResolvedValue({
     phase: "OFF",
     reason: null,
@@ -183,9 +190,27 @@ it("names INR on each dispute that blocks the window", async () => {
   const body = (await response.json()) as { disputes: { currency: string }[] };
   expect(body.disputes.map((d) => d.currency)).toEqual(["INR"]);
 });
+it("refuses to take the site offline without the typed OFFLINE, before any state change", async () => {
+  const started = await POST(
+    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+  );
+  expect(started.status).toBe(400);
+  getState.mockResolvedValue({ phase: "DEGRADED", offlineActivatedAt: null });
+  const escalated = await PATCH(
+    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+  );
+  expect(escalated.status).toBe(400);
+  expect(setState).not.toHaveBeenCalled();
+  expect(incident).not.toHaveBeenCalled();
+});
+
 it("activates OFFLINE without invoking booking remediation", async () => {
   const result = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect(result.status).toBe(200);
   expect(setState).toHaveBeenCalledWith(
@@ -225,7 +250,11 @@ it("retries activation with the same bypass secret and no duplicate incident", a
     betterstackIncidentId: "original-incident",
   });
   const result = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect((await result.json()).bypassSecret).toBe("original");
   expect(incident).not.toHaveBeenCalled();
@@ -253,7 +282,11 @@ it("returns a retryable partial setup while preserving the OFFLINE gate", async 
     errors: ["remaining backlog"],
   });
   const response = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({
@@ -266,7 +299,11 @@ it("returns a retryable partial setup while preserving the OFFLINE gate", async 
 it("writes no second activation row when another request stamped the window first", async () => {
   stampOffline.mockResolvedValue({ count: 0 });
   const response = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect(response.status).toBe(200);
   expect(audit).not.toHaveBeenCalled();
@@ -313,15 +350,18 @@ describe("the Better Stack incident follows the committed transition", () => {
   );
   const publishFailed = new MaintenancePublishError("mirror write failed");
   const attached = () =>
-    stampOffline.mock.calls.filter(
-      ([args]: [{ data: Record<string, unknown> }]) =>
-        "betterstackIncidentId" in args.data,
+    (stampOffline.mock.calls as [{ data: Record<string, unknown> }][]).filter(
+      ([args]) => "betterstackIncidentId" in args.data,
     );
 
   it("starting OFFLINE opens no incident when the transition rolls back", async () => {
     setState.mockRejectedValueOnce(rolledBack);
     const response = await POST(
-      request({ phase: "OFFLINE", reason: "Database maintenance" }),
+      request({
+        phase: "OFFLINE",
+        reason: "Database maintenance",
+        confirm: "OFFLINE",
+      }),
     );
     expect(response.status).toBe(503);
     expect(incident).not.toHaveBeenCalled();
@@ -330,7 +370,11 @@ describe("the Better Stack incident follows the committed transition", () => {
   it("starting OFFLINE opens the incident after the commit and records it on the window, even when the publish failed", async () => {
     setState.mockRejectedValueOnce(publishFailed);
     const response = await POST(
-      request({ phase: "OFFLINE", reason: "Database maintenance" }),
+      request({
+        phase: "OFFLINE",
+        reason: "Database maintenance",
+        confirm: "OFFLINE",
+      }),
     );
     expect(response.status).toBe(503);
     expect(incident).toHaveBeenCalledTimes(1);

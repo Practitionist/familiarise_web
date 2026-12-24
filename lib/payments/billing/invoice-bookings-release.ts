@@ -3,7 +3,7 @@
  * what they accrued, and what an invoice that ends unowed (a cancelled draft, or
  * a void to re-bill) gives back.
  */
-import type { PaymentLegSource } from "@prisma/client";
+import type { PaymentLegSource, Prisma } from "@prisma/client";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import type { Tx } from "@/lib/prisma";
@@ -116,10 +116,20 @@ export async function releaseInvoiceBookings(
   return released.count;
 }
 
+/** A contract the licence renewal job still bills at `now`: active and in term. */
+export function billableLicenceContractWhere(
+  now: Date,
+): Prisma.ContractWhereInput {
+  return {
+    status: "ACTIVE",
+    OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+  };
+}
+
 /**
  * Returns a cancelled licence draft's period to the renewal job, which bills it
- * again. False when a later period has started or the contract that billed it was
- * replaced, so this one can't be billed again on its own terms.
+ * again. False when a later period has started, or the contract that billed it was
+ * replaced or has ended, so the job would never bill this period again.
  */
 export async function releaseLicencePeriod(
   tx: Pick<Tx, "billingSubscription">,
@@ -128,12 +138,17 @@ export async function releaseLicencePeriod(
     billingCycleStart: Date | null;
     billingCycleEnd: Date | null;
   },
+  now: Date,
 ): Promise<boolean> {
   const { contractId, billingCycleStart, billingCycleEnd } = invoice;
   if (!billingCycleStart || !billingCycleEnd) return true;
   if (!contractId) return false;
   const returned = await tx.billingSubscription.updateMany({
-    where: { contractId, currentCycleStart: billingCycleEnd },
+    where: {
+      contractId,
+      currentCycleStart: billingCycleEnd,
+      contract: billableLicenceContractWhere(now),
+    },
     data: {
       currentCycleStart: billingCycleStart,
       currentCycleEnd: billingCycleEnd,

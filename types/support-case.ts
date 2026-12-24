@@ -1,5 +1,8 @@
 import type { SupportChannel, SupportPriority } from "@prisma/client";
-import type { FundingRail } from "@/lib/payments/funding-rail";
+import type {
+  FundingRail,
+  RefundReturnedTo,
+} from "@/lib/payments/funding-rail";
 
 import type { UserSentryIssues } from "@/lib/observability/sentry-issues-types";
 import type { CaseTopic } from "@/lib/support/case-topic";
@@ -87,11 +90,16 @@ export interface CaseBookingFacts {
   payDeadline?: string | null;
   payLapsed?: boolean;
   /** Landed refunds summed, as the lists show them; absent without payments.read. */
-  refunded?: { paise: number; currency: string; at: string | null } | null;
+  refunded?: {
+    paise: number;
+    paidPaise: number;
+    currency: string;
+    at: string | null;
+  } | null;
   /** Sessions parked for ops, as the lists count them. */
   parkedSessions?: number;
   reschedule: {
-    by: "CONSULTANT" | "REQUESTER";
+    by: "EXPERT" | "REQUESTER";
     proposedStartsAt: string | null;
     originalStartsAt: string | null;
     expiresAt: string | null;
@@ -176,6 +184,16 @@ export interface CaseWorkspace {
   attachments: { id: string; name: string; url: string; size: number }[];
 }
 
+/** A refund on the customer's own case: sent and on its way, or settled on `settledAt`. */
+export interface OwnCaseRefund {
+  id: string;
+  /** The refund row's money; 0 when only credits came back. */
+  amountPaise: number;
+  returnedTo: RefundReturnedTo;
+  state: "ON_ITS_WAY" | "REFUNDED";
+  settledAt: string | null;
+}
+
 /** Customer case view: private notes are excluded before serialization. */
 export interface OwnTicketCase {
   key: string;
@@ -183,20 +201,23 @@ export interface OwnTicketCase {
   appointmentId?: string | null;
   filedByOrganizationNotice?: boolean;
   canReply?: boolean;
-  /** An accepted presenter on the linked booking: thread-only access, no CSAT or reopen. */
-  viewerIsPresenter?: boolean;
   subject: string;
   reference: string | null;
   topic: CaseTopic;
   status: string;
   ackDueAt?: string | null;
-  acknowledgedAt?: string | null;
+  /** The first staff reply; the receipt acknowledges a case, but a reply is owed until a person writes. */
+  firstReplyAt?: string | null;
+  /** Resolved, and the customer has written since with no staff answer yet. */
+  followUpPending?: boolean;
   resolvedAt?: string | null;
   /** Submitted as `{ rating }` to `/api/support/cases/[caseId]/csat`; returned as `csatRating`. */
   csatRating?: number | null;
   createdAt: string;
   payment: CasePayment | null;
   organization: { id: string; name: string } | null;
+  /** Empty for a summary-only viewer. */
+  refunds?: OwnCaseRefund[];
   timeline: TimelineItem[];
   hasMore?: boolean;
   nextBeforeSeq?: number | null;

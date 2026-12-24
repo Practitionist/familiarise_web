@@ -1,15 +1,16 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { registryJobs } from "../../scripts/maintenance/generate-cron-reference";
 
-jest.mock("../../lib/cron/cleanup-registry", () => {
+vi.mock("../../lib/cron/cleanup-registry", () => {
   throw new Error(
     "Documentation generation must not import worker-bearing registry code",
   );
 });
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   throw new Error("Documentation generation must not load Prisma");
 });
 

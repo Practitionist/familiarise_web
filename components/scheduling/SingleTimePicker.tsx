@@ -25,9 +25,11 @@ import {
   type AvailabilityWindowRef,
   type DayOptionsInput,
   type DayPeriod,
+  type FullDays,
   type PickerAudience,
   type SingleSessionOption,
   type SingleTimePurpose,
+  SINGLE_SESSION_STATE_LABEL,
 } from "@/lib/scheduling/single-session-options";
 import {
   AVAILABILITY_READ_FAILED_MESSAGE,
@@ -44,6 +46,7 @@ import { cn } from "@/utils/tailwind";
 import { noLengthFreeInMonths } from "@/lib/scheduling/no-free-time";
 import { MonthGrid } from "./MonthGrid";
 import { PICKER_TOKENS, type PickerTheme } from "./single-time-theme";
+import { timeRangeParts } from "@/lib/time/time-range";
 
 export interface SingleTimeValue {
   startsAt: string;
@@ -54,7 +57,7 @@ export interface SingleTimeValue {
 
 export interface SingleTimePickerProps {
   /** The host whose published hours and bookings decide the times. */
-  consultantId: string;
+  expertId: string;
   sessionMinutes: number;
   /** The viewer's zone: every day and label is drawn in it. */
   zone: string;
@@ -67,8 +70,16 @@ export interface SingleTimePickerProps {
   settled?: boolean;
   allowedStart?: Date;
   allowedEnd?: Date;
-  /** The viewer as a consultee, so their own busy times read taken. */
-  consulteeUserId?: string;
+  /** The last instant the pick may start (a make-up's deadline); the session may end after it. */
+  latestStart?: Date;
+  /** Days on which the event being placed takes no more sessions; their times are not offered. */
+  fullDays?: FullDays;
+  /** The writer refuses a time outside the host's published hours, so none is offered. */
+  ownHoursOnly?: boolean;
+  /** Times the moving event's other sessions keep. */
+  staying?: readonly { startMs: number; endMs: number }[];
+  /** The viewer as a learner, so their own busy times read taken. */
+  learnerUserId?: string;
   /** The event being placed or moved: a move frees its own sessions. */
   event?: AvailabilityEvent;
   /**
@@ -95,6 +106,9 @@ export interface SingleTimePickerProps {
 
 export const TIME_JUST_TAKEN_MESSAGE =
   "That time was just taken — pick another.";
+
+const TIME_COHOST_CLOSED_MESSAGE =
+  "That time is now outside a co-host's hours — pick another.";
 
 const PERIODS: readonly DayPeriod[] = ["Morning", "Afternoon", "Evening"];
 
@@ -126,6 +140,22 @@ const SHORT_DAY = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   month: "short",
 });
 
+/** "9:30 am to 10:30 am", for a label that is read out. */
+function timeInWords(
+  { startMs, endMs }: Readonly<{ startMs: number; endMs: number }>,
+  zone: string,
+): string {
+  const { from, to } = timeRangeParts(
+    new Date(startMs),
+    new Date(endMs),
+    zone,
+    {
+      clock: "grid",
+    },
+  );
+  return `${from} to ${to}`;
+}
+
 const keyToDay = (key: string) => {
   const [year, month, day] = key.split("-").map(Number);
   return new Date(year, month - 1, day, 12);
@@ -151,6 +181,7 @@ const STATE_WORDS: Record<
     taken: "taken",
     contended: "taken, someone else is booking it",
     "outside-hours": "outside the expert's hours",
+    "outside-cohost-hours": "outside a co-host's hours",
     "too-soon": "too soon",
   },
   host: {
@@ -158,6 +189,7 @@ const STATE_WORDS: Record<
     taken: "booked",
     contended: "taken",
     "outside-hours": "outside your hours",
+    "outside-cohost-hours": "outside a co-host's hours",
     "too-soon": "too soon",
   },
 };
@@ -165,7 +197,11 @@ const STATE_WORDS: Record<
 const VISIBLE_TAG: Partial<
   Record<PickerAudience, Partial<Record<SingleSessionOption["state"], string>>>
 > = {
-  host: { taken: "Booked", "outside-hours": "Outside your hours" },
+  host: {
+    taken: SINGLE_SESSION_STATE_LABEL.taken,
+    "outside-hours": SINGLE_SESSION_STATE_LABEL["outside-hours"],
+    "outside-cohost-hours": SINGLE_SESSION_STATE_LABEL["outside-cohost-hours"],
+  },
 };
 
 /**
@@ -176,7 +212,7 @@ const VISIBLE_TAG: Partial<
  * shows gone is cleared and the pane says so.
  */
 export function SingleTimePicker({
-  consultantId,
+  expertId,
   sessionMinutes,
   zone,
   theme,
@@ -185,7 +221,11 @@ export function SingleTimePicker({
   settled = true,
   allowedStart,
   allowedEnd,
-  consulteeUserId,
+  latestStart,
+  fullDays,
+  ownHoursOnly,
+  staying,
+  learnerUserId,
   event,
   heldStarts,
   notifyPlan,
@@ -227,15 +267,20 @@ export function SingleTimePicker({
   const leadMs = singleTimeLeadMs(purpose, settled);
   const allowedStartMs = allowedStart?.getTime();
   const allowedEndMs = allowedEnd?.getTime();
+  const latestStartMs = latestStart?.getTime();
   const openFromMs = Math.max(nowMs + leadMs, allowedStartMs ?? 0);
   const today = calendarDayOf(now, zone);
   const firstOpenKey = calendarDateKey(
     calendarDayOf(new Date(openFromMs), zone),
   );
-  const lastOpenKey =
-    allowedEndMs === undefined
-      ? null
-      : calendarDateKey(calendarDayOf(new Date(allowedEndMs - 1), zone));
+  // The last day with a start to offer: the earlier of the allowed end and the latest start.
+  const lastOpenMs = Math.min(
+    allowedEndMs === undefined ? Infinity : allowedEndMs - 1,
+    latestStartMs ?? Infinity,
+  );
+  const lastOpenKey = Number.isFinite(lastOpenMs)
+    ? calendarDateKey(calendarDayOf(new Date(lastOpenMs), zone))
+    : null;
 
   const valueDayKey = value
     ? calendarDateKey(calendarDayOf(new Date(value.startsAt), zone))
@@ -283,10 +328,10 @@ export function SingleTimePicker({
   // A move is not bound by the booking horizon; every other pick reads the route's default.
   const lead = purpose === "reschedule" ? MOVE_LEAD : undefined;
   const query = useAvailabilityMonth({
-    consultantId,
+    expertId,
     monthStart: month,
     timezone: mounted ? zone : null,
-    consulteeUserId,
+    learnerUserId,
     event,
     lead,
     bypassRef,
@@ -310,6 +355,10 @@ export function SingleTimePicker({
       heldStarts: liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      latestStartMs,
+      fullDays,
+      ownHoursOnly,
+      staying,
     }),
     [
       audience,
@@ -321,6 +370,10 @@ export function SingleTimePicker({
       liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      latestStartMs,
+      fullDays,
+      ownHoursOnly,
+      staying,
     ],
   );
   const monthDays = useMemo(() => daysOfMonth(month), [month]);
@@ -388,11 +441,14 @@ export function SingleTimePicker({
     valueReadable &&
     !valueLive &&
     (audience === "buyer" || valueStartMs === seenLiveStart);
+  const closedByCoHost = valueOption?.state === "outside-cohost-hours";
   const dropTaken = useCallback(() => {
     onChange(null);
-    setNotice(TIME_JUST_TAKEN_MESSAGE);
+    setNotice(
+      closedByCoHost ? TIME_COHOST_CLOSED_MESSAGE : TIME_JUST_TAKEN_MESSAGE,
+    );
     setTakenOpen(true);
-  }, [onChange]);
+  }, [onChange, closedByCoHost]);
   const justTaken = useJustTaken(
     stale && value ? [value.startsAt] : [],
     dropTaken,
@@ -410,10 +466,10 @@ export function SingleTimePicker({
   const nextMonthStart = useMemo(() => keyToDay(nextMonthKey), [nextMonthKey]);
   const canGoForward = lastOpenKey === null || nextMonthKey <= lastOpenKey;
   const nextQuery = useAvailabilityMonth({
-    consultantId,
+    expertId,
     monthStart: nextMonthStart,
     timezone: mounted && needNextMonth && canGoForward ? zone : null,
-    consulteeUserId,
+    learnerUserId,
     event,
     lead,
   });
@@ -440,6 +496,9 @@ export function SingleTimePicker({
   const shown = options.filter((option) => {
     if (audience === "buyer") return option.state === "free";
     if (option.state === "outside-hours") return showOutside;
+    if (option.state === "outside-cohost-hours") {
+      return showOutside || option.outsideHostHours !== true;
+    }
     return option.state === "free" || option.state === "taken";
   });
   const justTakenRow =
@@ -562,7 +621,7 @@ export function SingleTimePicker({
             ? ""
             : `${freeCount} free ${freeCount === 1 ? "time" : "times"} on ${dayHeading}`}
         </p>
-        {audience === "host" && (
+        {audience === "host" && !ownHoursOnly && (
           <label
             className={cn(
               "mb-4 flex min-h-10 items-center justify-between gap-4 text-sm",
@@ -572,6 +631,16 @@ export function SingleTimePicker({
             <span>Show times outside my hours</span>
             <Switch checked={showOutside} onCheckedChange={setShowOutside} />
           </label>
+        )}
+        {audience === "host" && valueOption?.state === "outside-hours" && (
+          <p
+            className={cn(
+              "mb-4 rounded-lg border px-3 py-2 text-sm",
+              tokens.notice,
+            )}
+          >
+            This time is outside your published hours. You can still use it.
+          </p>
         )}
         {notice && (
           <p
@@ -668,7 +737,7 @@ export function SingleTimePicker({
                     {ghost && (
                       <div
                         data-just-taken="true"
-                        aria-label={`${formatClockTime(new Date(ghost.startMs), { zone })} to ${formatClockTime(new Date(ghost.endMs), { zone })}, just taken`}
+                        aria-label={`${timeInWords(ghost, zone)}, just taken`}
                         className={cn(
                           "flex min-h-11 items-center justify-between rounded-lg border px-3 py-2 text-sm line-through",
                           tokens.timeUnavailable,
@@ -686,9 +755,6 @@ export function SingleTimePicker({
                       const start = formatClockTime(new Date(option.startMs), {
                         zone,
                       });
-                      const end = formatClockTime(new Date(option.endMs), {
-                        zone,
-                      });
                       const tag = VISIBLE_TAG[audience]?.[option.state];
                       return (
                         <div key={option.startMs} className="space-y-1">
@@ -696,7 +762,7 @@ export function SingleTimePicker({
                             type="button"
                             aria-pressed={selected}
                             aria-disabled={!option.selectable || undefined}
-                            aria-label={`${start} to ${end}, ${STATE_WORDS[audience][option.state]}`}
+                            aria-label={`${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}`}
                             data-state={option.state}
                             onClick={() => pick(option)}
                             className={timeClass(option, selected)}
@@ -750,9 +816,6 @@ export function SingleTimePicker({
                           new Date(option.startMs),
                           { zone },
                         );
-                        const end = formatClockTime(new Date(option.endMs), {
-                          zone,
-                        });
                         const takenSlot: SingleTimeValue = {
                           startsAt: new Date(option.startMs).toISOString(),
                           endsAt: new Date(option.endMs).toISOString(),
@@ -768,7 +831,7 @@ export function SingleTimePicker({
                             )}
                           >
                             <span>
-                              {start} to {end}
+                              {timeInWords(option, zone)}
                               <span className="sr-only">
                                 , {STATE_WORDS.buyer[option.state]}
                               </span>
@@ -776,7 +839,7 @@ export function SingleTimePicker({
                             {notifyPlan && (
                               <NotifyWhenFreeButton
                                 window={{
-                                  expertProfileId: consultantId,
+                                  expertProfileId: expertId,
                                   windowStart: takenSlot.startsAt,
                                   windowEnd: takenSlot.endsAt,
                                   planKind: notifyPlan.planKind,

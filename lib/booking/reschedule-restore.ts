@@ -16,7 +16,7 @@ import {
   HISTORY_FROM_UNKNOWN,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "./transitions";
 
 /**
@@ -33,7 +33,7 @@ import {
  * does — it hands them to the allocator instead.)
  *
  * The flip back to non-tentative can meet `occurrence_no_confirmed_overlap`
- * (SQLSTATE 23P01) when the consultant's original time was taken while the
+ * (SQLSTATE 23P01) when the expert's original time was taken while the
  * proposal was open. That aborts the caller's transaction; each caller decides
  * what the answer is (a typed 409 for withdraw, an unrestored expiry for the
  * sweep, a parked booking for a decline) — see {@link isRestoreMiss}.
@@ -96,7 +96,7 @@ async function readRescheduleOrigin(
 
 /**
  * Where a restored request goes back to. A never-approved PENDING request
- * must not come back APPROVED (consultant-gate bypass) and an unpaid
+ * must not come back APPROVED (expert-gate bypass) and an unpaid
  * APPROVED_PENDING_PAYMENT one must not come back APPROVED (payment bypass).
  * `null` writes nothing: the parent never left PENDING, or its origin is unknown.
  */
@@ -125,7 +125,7 @@ function restoreTargetFor(
  * came back, and both must land the parent somewhere, because PENDING with no
  * live session and no open proposal is exactly the shape the 48-hour "paid but
  * never allocated" sweep selects — and that sweep refunds in full
- * (`expireUnallocatedPaidSubscriptions`). A paid booking whose consultant
+ * (`expireUnallocatedPaidMentorships`). A paid booking whose expert
  * answered a reschedule would otherwise be refunded for a decision a human
  * made. See {@link parkParentForUnrestoredEnding}.
  */
@@ -148,8 +148,8 @@ export async function settleParentAfterReschedule(
     });
 
   // A consultation reschedule sends the booking back to PENDING so it
-  // re-enters the consultant's queue; restoring has to undo that or the
-  // consultee is left with a confirmed-looking booking still sitting in
+  // re-enters the expert's queue; restoring has to undo that or the
+  // learner is left with a confirmed-looking booking still sitting in
   // someone's inbox.
   //
   // fromIn narrows to PENDING rather than the map's default: this edge is
@@ -180,39 +180,39 @@ export async function settleParentAfterReschedule(
     }
   }
 
-  // E2E-audit P1 fix — subscriptions need the same undo. #448 kept PARTIAL
-  // subscription reschedules from flipping the parent, but the whole-booking
+  // E2E-audit P1 fix — mentorships need the same undo. #448 kept PARTIAL
+  // mentorship reschedules from flipping the parent, but the whole-booking
   // reschedule (no slotIds) DOES flip it to PENDING via the reschedule route.
-  // Leaving a restored, paid plan in PENDING strands it in the consultant's
-  // request queue, where expirePendingSubscriptions can EXPIRE + refund a plan
+  // Leaving a restored, paid plan in PENDING strands it in the expert's
+  // request queue, where expirePendingMentorships can EXPIRE + refund a plan
   // that still owes (or already delivered) sessions. Restore only when the
   // parent actually sits in PENDING — i.e., this proposal was a whole-booking
   // flip; partial proposals left the parent APPROVED and must not be touched
   // (#448). The CAS keeps the concurrent-answer race modelled.
-  const subscriptionId = request.appointment?.mentorshipId;
-  if (subscriptionId) {
+  const mentorshipId = request.appointment?.mentorshipId;
+  if (mentorshipId) {
     const sub = await tx.mentorship.findUnique({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       select: { status: true },
     });
     if (sub?.status === "PENDING") {
       const origin = await readRescheduleOrigin(
         tx,
         "MENTORSHIP",
-        subscriptionId,
+        mentorshipId,
         request,
       );
       if (origin === undefined) reportMissingOrigin("MENTORSHIP");
       // No origin row and the parent sits in PENDING: the request row cannot
       // tell a whole-booking flip from a PARTIAL proposal on a never-approved
-      // subscription (#448 leaves that parent untouched), so the safe
-      // direction is no write — promoting it would be the consultant-gate
+      // mentorship (#448 leaves that parent untouched), so the safe
+      // direction is no write — promoting it would be the expert-gate
       // bypass this restore exists to prevent.
       const to = restoreTargetFor(origin);
       if (to) {
-        await transitionSubscriptionRequest(tx, {
+        await transitionMentorshipRequest(tx, {
           ...auditMeta,
-          where: { id: subscriptionId },
+          where: { id: mentorshipId },
           to,
           fromIn: ["PENDING"],
         });
@@ -327,7 +327,7 @@ export async function restoreRescheduledBooking(
  * The declined-reschedule case: the counterparty said no, the original time was
  * taken while the proposal was open, so the sessions stay released and a human
  * has to place them. Leaving the parent in PENDING is not a neutral waiting
- * state — `expireUnallocatedPaidSubscriptions` matches PENDING + zero live
+ * state — `expireUnallocatedPaidMentorships` matches PENDING + zero live
  * session + no open proposal + a payment captured over 48h ago, and refunds the
  * plan in full. A DECLINED proposal is no longer open, so the decline is
  * precisely what makes the booking match.

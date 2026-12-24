@@ -4,9 +4,10 @@
  * days it runs, and the plan-wide count. Pinned string-level on the extracted pure fn for
  * the four owner scenarios.
  */
+import { expect, it } from "vitest";
 import {
-  subscriptionCycleHeading,
-  subscriptionEntitlement,
+  mentorshipCycleHeading,
+  mentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 
 const NOW = new Date("2026-03-02T09:00:00.000Z");
@@ -29,8 +30,8 @@ function rows(spec: Record<string, number>) {
 }
 
 function heading(spec: Record<string, number>) {
-  return subscriptionCycleHeading(
-    subscriptionEntitlement({
+  return mentorshipCycleHeading(
+    mentorshipEntitlement({
       sessionsTotal: 12,
       sessionsRefunded: 0,
       sessionsPerWeek: 4,

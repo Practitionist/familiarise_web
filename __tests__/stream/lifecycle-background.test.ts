@@ -1,53 +1,48 @@
-/** @jest-environment node */
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
-const mockExpire = jest.fn();
-const mockRecover = jest.fn();
-const mockWindDown = jest.fn();
-const mockSync = jest.fn();
-const mockChannels = jest.fn();
-const mockRunCreate = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
+const mockExpire = vi.hoisted(() => vi.fn());
+const mockRecover = vi.hoisted(() => vi.fn());
+const mockWindDown = vi.hoisted(() => vi.fn());
+const mockSync = vi.hoisted(() => vi.fn());
+const mockRunCreate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { systemJobExecution: { create: mockRunCreate } },
 }));
-jest.mock("../../lib/stream/recording-retention", () => ({
+vi.mock("../../lib/stream/recording-retention", () => ({
   expireRecordings: mockExpire,
 }));
-jest.mock("../../scripts/stream/reconcile-orphaned-recordings", () => ({
+vi.mock("../../scripts/stream/reconcile-orphaned-recordings", () => ({
   reconcileOrphanedRecordings: mockRecover,
 }));
-jest.mock("../../jobs/stream/wind-down-deactivated-orgs", () => ({
+vi.mock("../../jobs/stream/wind-down-deactivated-orgs", () => ({
   windDownDeactivatedOrgs: mockWindDown,
 }));
-jest.mock("../../scripts/stream/stream-sync", () => ({
+vi.mock("../../scripts/stream/stream-sync", () => ({
   performStreamUserSync: mockSync,
 }));
-jest.mock("../../jobs/stream/expire-event-channels", () => ({
-  expireEventChannels: mockChannels,
-}));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceActiveError: class extends Error {},
   MaintenanceUnavailableError: class extends Error {},
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
-jest.mock("../../lib/observability/job-sentry", () => ({
-  initJobSentry: jest.fn(),
-  flushJobSentry: jest.fn().mockResolvedValue(true),
+vi.mock("../../lib/observability/job-sentry", () => ({
+  initJobSentry: vi.fn(),
+  flushJobSentry: vi.fn().mockResolvedValue(true),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  flush: jest.fn().mockResolvedValue(true),
-  logger: { info: jest.fn() },
+vi.mock("@sentry/nextjs", () => ({
+  getIsolationScope: undefined,
+  captureException: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+  logger: { info: vi.fn() },
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 import { STREAM_LIFECYCLE_JOBS } from "../../lib/cron/schedule";
 import { assertNotInMaintenance } from "../../lib/maintenance-cron";
+import * as workerModule from "../../netlify/functions/stream-maintenance-background.mjs";
 import { flushJobSentry } from "../../lib/observability/job-sentry";
 import { CronLockUnavailableError } from "../../lib/cron/cron-lock-errors";
 const mocks = new Map([
@@ -55,39 +50,11 @@ const mocks = new Map([
   ["reconcile-orphaned-recordings", mockRecover],
   ["wind-down-deactivated-orgs", mockWindDown],
   ["stream-sync", mockSync],
-  ["expire-event-channels", mockChannels],
 ]);
-// Jest cannot import an .mts entry, so it runs the CommonJS transpile against these mocks.
-function loadWorker() {
-  const file = path.join(
-    __dirname,
-    "../../netlify/functions/stream-maintenance-background.mts",
-  );
-  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const exports: Partial<
-    typeof import("../../netlify/functions/stream-maintenance-background.mjs")
-  > = {};
-  vm.runInNewContext(outputText, {
-    module: { exports },
-    exports,
-    require,
-    process,
-    URL,
-    console,
-  });
-  if (!exports.default || !exports.config)
-    throw new Error("Missing worker exports");
-  return { run: exports.default, config: exports.config };
-}
-const worker = loadWorker();
+const worker = { run: workerModule.default, config: workerModule.config };
 const priorSecret = process.env.CRON_SECRET;
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.CRON_SECRET = "test-lifecycle";
   for (const mock of mocks.values()) mock.mockResolvedValue({ success: true });
 });
@@ -115,7 +82,7 @@ it.each(STREAM_LIFECYCLE_JOBS)(
 it.each(STREAM_LIFECYCLE_JOBS)(
   "logs a failed %s run instead of throwing into Netlify's retries",
   async (job) => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.get(job)?.mockResolvedValueOnce({ success: false });
     await expect(worker.run(request(job))).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(
@@ -126,7 +93,7 @@ it.each(STREAM_LIFECYCLE_JOBS)(
   },
 );
 it("records a refused lease, which leaves no run row of its own", async () => {
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   mockSync.mockRejectedValueOnce(new CronLockUnavailableError("stream-sync"));
   await worker.run(request("stream-sync"));
   expect(mockRunCreate).toHaveBeenCalledWith(
@@ -143,7 +110,7 @@ it("records a refused lease, which leaves no run row of its own", async () => {
   expect(mockRunCreate).not.toHaveBeenCalled();
 });
 it("refuses off production before any work, whatever the bearer", async () => {
-  const log = jest.spyOn(console, "log").mockImplementation(() => {});
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await worker.run(request("stream-sync"), {
     deploy: { context: "deploy-preview", id: "d1" },
   });
@@ -160,7 +127,7 @@ it("refuses off production before any work, whatever the bearer", async () => {
   log.mockRestore();
 });
 it("refuses wrong bearers, unknown targets and non-POST requests without executing any core", async () => {
-  const log = jest.spyOn(console, "log").mockImplementation(() => {});
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await worker.run(request("stream-sync", "wrong"), {
     deploy: { context: "production" },
   });
@@ -184,10 +151,10 @@ it("preserves dry-run dispatch for principal sync", async () => {
   expect(mockSync).toHaveBeenCalledWith({ dryRun: true });
 });
 it("refuses every core when maintenance admission fails", async () => {
-  jest
-    .mocked(assertNotInMaintenance)
-    .mockRejectedValueOnce(new Error("maintenance unavailable"));
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(assertNotInMaintenance, { deep: true }).mockRejectedValueOnce(
+    new Error("maintenance unavailable"),
+  );
+  vi.spyOn(console, "error").mockImplementation(() => {});
   await expect(worker.run(request("stream-sync"))).resolves.toBeUndefined();
   expect(mockSync).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE,
   CLASS_SESSION_STARTED_MESSAGE,
@@ -152,13 +153,15 @@ describe("what a seat bought after a host-cancelled session is sold", () => {
   });
 });
 
-it("labels the sessions a seat was sold: a run by its range, any other set by count", () => {
+it("labels the sessions a seat was sold: a run by its range, any other set by its numbers", () => {
   expect(sessionsBoughtLabel([2, 3, 4, 5, 6, 7, 8], 8)).toBe(
     "Sessions 2–8 of 8",
   );
   expect(sessionsBoughtLabel([3, 4, 6, 7, 8], 8)).toBe(
-    "5 sessions from session 3 of 8",
+    "Sessions 3, 4 and 6–8 of 8",
   );
+  expect(sessionsBoughtLabel([2, 4], 4)).toBe("Sessions 2 and 4 of 4");
+  expect(sessionsBoughtLabel([4], 4)).toBe("Session 4 of 4");
 });
 
 describe("why checkout refuses a changed class price", () => {

@@ -4,17 +4,18 @@
  * plans of the same length told apart by their names.
  */
 
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({ formatBuyerPrice: (paise: number) => `₹${paise}` }),
 }));
 
 import {
   PlanPicker,
   type PlanPickerChoice,
-} from "@/app/explore/experts/[consultantId]/components/PlanPicker";
+} from "@/app/explore/experts/[expertId]/components/PlanPicker";
 
 const CHOICES: PlanPickerChoice[] = [
   { id: "a", name: "Career Strategy Session", length: "1 h", pricePaise: 1499 },
@@ -83,7 +84,7 @@ it("checks the chosen plan, and only it is in the tab order", () => {
 });
 
 it("a click changes the selection", () => {
-  const onChange = jest.fn();
+  const onChange = vi.fn();
   render(<Picker onChange={onChange} />);
   fireEvent.click(radio(/Mock Interview/));
   expect(onChange).toHaveBeenCalledWith("b");
@@ -92,7 +93,7 @@ it("a click changes the selection", () => {
 });
 
 it("arrow keys move the choice and the focus, wrapping round", () => {
-  const onChange = jest.fn();
+  const onChange = vi.fn();
   render(<Picker onChange={onChange} />);
   fireEvent.keyDown(radio(/Career Strategy/), { key: "ArrowDown" });
   expect(onChange).toHaveBeenLastCalledWith("b");
@@ -107,14 +108,14 @@ it("arrow keys move the choice and the focus, wrapping round", () => {
 });
 
 it("reports nothing when the chosen plan is chosen again", () => {
-  const onChange = jest.fn();
+  const onChange = vi.fn();
   render(<Picker onChange={onChange} />);
   fireEvent.click(radio(/Career Strategy/));
   expect(onChange).not.toHaveBeenCalled();
 });
 
 it("an arrow key on a lone plan keeps it without reporting a change", () => {
-  const onChange = jest.fn();
+  const onChange = vi.fn();
   render(
     <PlanPicker
       label="Consultation plan"
@@ -129,7 +130,7 @@ it("an arrow key on a lone plan keeps it without reporting a change", () => {
 });
 
 it("ignores other keys", () => {
-  const onChange = jest.fn();
+  const onChange = vi.fn();
   render(<Picker onChange={onChange} />);
   fireEvent.keyDown(radio(/Career Strategy/), { key: "a" });
   expect(onChange).not.toHaveBeenCalled();

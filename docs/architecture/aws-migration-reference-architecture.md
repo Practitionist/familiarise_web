@@ -8,6 +8,8 @@
 
 This issue documents the complete architecture plan for migrating the Familiarise platform from the current managed SaaS stack (Next.js + Supabase + Stream.io + Novu + Resend + ConvertKit + Directus) to a **Spring Boot + AWS-native** architecture.
 
+> Directus is not part of the current stack: the blog is files in this repository (`content/blog/`) with no CMS. Read the Directus and `cms` parts below as not needed.
+
 > **Decision context**: This is a forward-looking reference architecture, not an immediate action item. The current stack is appropriate for MVP and early growth. This migration would be justified when the platform needs enterprise compliance (SOC 2, HIPAA, data residency), predictable scaling beyond 100K users, or the team shifts to Java-heavy.
 
 ---
@@ -113,7 +115,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │  │  Spring Security     │  │  Controllers (REST API)    │ │   │  • Community threads   │ │
 │  │  │  + Cognito JWT       │  │                            │ │   │  • Media uploads → S3  │ │
 │  │  │                      │  │  /api/consultations/**     │ │   │  • Webhooks on publish │ │
-│  │  │  • JWT validation    │  │  /api/subscriptions/**     │ │   │  • Admin panel UI      │ │
+│  │  │  • JWT validation    │  │  /api/mentorships/**     │ │   │  • Admin panel UI      │ │
 │  │  │  • Role extraction   │  │  /api/payments/**          │ │   │                         │ │
 │  │  │  • RBAC filters      │  │  /api/organizations/**     │ │   │  Connects to:          │ │
 │  │  │  • Method security   │  │  /api/recordings/**        │ │   │  Aurora (cms schema)   │ │
@@ -127,7 +129,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │  │  • JPA repositories  │  │  Service Layer             │ │   │  Consumes SQS queues:  │ │
 │  │  │  • Query methods     │  │                            │ │   │  • Email queue          │ │
 │  │  │  • Flyway migrations │  │  ConsultationService       │ │   │  • Notification queue   │ │
-│  │  │  • Connection pool   │  │  SubscriptionService       │ │   │  • Payout queue         │ │
+│  │  │  • Connection pool   │  │  MentorshipService       │ │   │  • Payout queue         │ │
 │  │  │    (HikariCP)        │  │  PaymentService            │ │   │  • Recording transfer   │ │
 │  │  └──────────────────────┘  │  OrganizationService       │ │   │  • Webhook processing   │ │
 │  │                            │  PayoutService              │ │   │                         │ │
@@ -171,8 +173,8 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │  • MFA (TOTP, SMS)                     • JIT (Just-In-Time) user creation                │ │
 │  │                                                                                          │ │
 │  │  Custom attributes:                     Groups (→ RBAC):                                  │ │
-│  │  • custom:role                          • CONSULTEE                                       │ │
-│  │  • custom:expertProfileId           • CONSULTANT                                      │ │
+│  │  • custom:role                          • LEARNER                                       │ │
+│  │  • custom:expertProfileId           • EXPERT                                      │ │
 │  │  • custom:learnerProfileId            • STAFF                                           │ │
 │  │  • custom:organizationId                • ADMIN                                           │ │
 │  │  • custom:orgRole (OrgRole)          • ORG_OPERATOR                                       │ │
@@ -188,7 +190,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  Spring Security integration:                                                                 │
 │    @EnableWebSecurity                                                                         │
 │    JwtDecoder → Cognito JWKS endpoint                                                        │
-│    @PreAuthorize("hasRole('CONSULTANT')") on controller methods                              │
+│    @PreAuthorize("hasRole('EXPERT')") on controller methods                              │
 │    Custom OrganizationPermissionEvaluator for org-level RBAC                                 │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -206,11 +208,11 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │  (Replaces Supabase PostgreSQL)             │   │  (Replaces Upstash Redis)              │ │
 │  │                                             │   │                                        │ │
 │  │  "public" schema (Spring Data JPA):         │   │  • Session cache                      │ │
-│  │    User, ConsultantProfile,                 │   │  • Rate limiting counters              │ │
+│  │    User, ExpertProfile,                 │   │  • Rate limiting counters              │ │
 │  │    LearnerProfile, StaffProfile,          │   │  • Slot lock (distributed locking)     │ │
 │  │    AdminProfile, Organization,              │   │  • API response cache                  │ │
-│  │    OrgMember, Consultation,                 │   │  • Consultant availability cache       │ │
-│  │    Subscription, Payment, Payout,           │   │  • User online presence                │ │
+│  │    OrgMember, Consultation,                 │   │  • Expert availability cache       │ │
+│  │    Mentorship, Payment, Payout,           │   │  • User online presence                │ │
 │  │    Recording, Meeting,               │   │                                        │ │
 │  │    ...51+ entities (JPA @Entity)            │   │  Spring Boot integration:              │ │
 │  │                                             │   │    spring-boot-starter-data-redis      │ │
@@ -255,7 +257,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │   │  Spring Boot publishes events:                                                       │    │
 │   │    "consultation.booked"    "payment.succeeded"     "org.member.invited"             │    │
 │   │    "consultation.completed" "payout.completed"      "org.seat.threshold"             │    │
-│   │    "subscription.approved"  "recording.ready"       "blog.post.published"            │    │
+│   │    "mentorship.approved"  "recording.ready"       "blog.post.published"            │    │
 │   │    "trial.converted"        "dispute.opened"        "community.reply.created"        │    │
 │   │                                                                                      │    │
 │   │  EventBridge Rules route each event to appropriate targets:                          │    │
@@ -289,8 +291,8 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │   │  │  • Org invitation     │  │  • A/B testing       │  │  • Appointment reminder  │  │    │
 │   │  │                       │  │                      │  │                          │  │    │
 │   │  │  Templates:           │  │  Segments:           │  │  In-App:                 │  │    │
-│   │  │    SES v2 templates   │  │  • B2C consultees    │  │  • WebSocket push from   │  │    │
-│   │  │    with handlebars    │  │  • B2C consultants   │  │    Spring Boot STOMP     │  │    │
+│   │  │    SES v2 templates   │  │  • B2C learners    │  │  • WebSocket push from   │  │    │
+│   │  │    with handlebars    │  │  • B2C experts   │  │    Spring Boot STOMP     │  │    │
 │   │  │                       │  │  • Enterprise admins │  │  • Stored in DynamoDB    │  │    │
 │   │  │  Deliverability:      │  │  • Enterprise members│  │    (notification inbox)  │  │    │
 │   │  │  • DKIM/SPF/DMARC    │  │  • Churning users    │  │                          │  │    │
@@ -420,19 +422,19 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 
 ## Complete Request Flows
 
-### B2C Flow: "Consultee books a consultation"
+### B2C Flow: "Learner books a consultation"
 
 ```
-COMPLETE REQUEST FLOW: "Consultee books a consultation"
+COMPLETE REQUEST FLOW: "Learner books a consultation"
 ════════════════════════════════════════════════════════
 
 Browser (React SPA on CloudFront)
   │
-  ├─── GET /api/consultants?domain=tech ──────────────────────────────────────────┐
+  ├─── GET /api/experts?domain=tech ──────────────────────────────────────────┐
   │                                                                                │
   │    CloudFront → ALB → Spring Boot (ECS)                                       │
   │      → Spring Security validates Cognito JWT                                  │
-  │      → ConsultantController.search()                                          │
+  │      → ExpertController.search()                                          │
   │      → ElastiCache check (cache hit? return cached)                           │
   │      → Spring Data JPA → Aurora PostgreSQL (public schema)                    │
   │      → Cache result in ElastiCache                                            │
@@ -452,7 +454,7 @@ Browser (React SPA on CloudFront)
   │                                                                                │
   │    EventBridge rule "consultation.booked" triggers:                            │
   │      → SQS (email-queue) → Lambda → SES: send booking confirmation email     │
-  │      → SQS (push-queue) → Lambda → SNS: push notification to consultant     │
+  │      → SQS (push-queue) → Lambda → SNS: push notification to expert     │
   │      → Lambda → DynamoDB: write to NotificationInbox (in-app bell)           │
   │      → Lambda → Pinpoint: track "consultation_booked" analytics event        │
   │                                                                                │
@@ -461,11 +463,11 @@ Browser (React SPA on CloudFront)
   │    Stripe → ALB → Spring Boot /api/webhooks/stripe                            │
   │      → Verify webhook signature                                               │
   │      → PaymentService.handlePaymentSuccess()                                  │
-  │        → Aurora: update Payment status, create ConsultantEarnings             │
+  │        → Aurora: update Payment status, create ExpertEarnings             │
   │        → Aurora: update Consultation status → SCHEDULED                       │
   │        → EventBridge: publish "payment.succeeded"                             │
-  │          → SES: payment receipt to consultee                                  │
-  │          → SES: new booking alert to consultant                               │
+  │          → SES: payment receipt to learner                                  │
+  │          → SES: new booking alert to expert                               │
   │          → SNS: push to both parties                                          │
   │          → Pinpoint: track revenue event                                      │
   │                                                                                │

@@ -4,11 +4,11 @@
 
 - [Overview](#overview)
 - [Design Philosophy: Why Rescheduling Works This Way](#design-philosophy-why-rescheduling-works-this-way)
-- [The Consultee Journey (Frontend)](#the-consultee-journey-frontend)
-- [The Consultant Journey](#the-consultant-journey)
+- [The Learner Journey (Frontend)](#the-learner-journey-frontend)
+- [The Expert Journey](#the-expert-journey)
 - [End-to-End Sequence: The Full Picture](#end-to-end-sequence-the-full-picture)
 - [Reschedule Types](#reschedule-types)
-- [Multi-Appointment Complexity (Subscriptions)](#multi-appointment-complexity-subscriptions)
+- [Multi-Appointment Complexity (Mentorships)](#multi-appointment-complexity-mentorships)
 - [Reschedule Detection in Auto-Allocation](#reschedule-detection-in-auto-allocation)
 - [API Reference](#api-reference)
 - [Event-Type-Specific Behavior](#event-type-specific-behavior)
@@ -23,9 +23,9 @@
 
 ## Overview
 
-Rescheduling allows a consultee to request new time slots for an existing appointment without creating a new booking and without triggering any payment operation. The original payment is fully reused -- there is no charge, no refund, and no new invoice.
+Rescheduling allows a learner to request new time slots for an existing appointment without creating a new booking and without triggering any payment operation. The original payment is fully reused -- there is no charge, no refund, and no new invoice.
 
-**Who can trigger a reschedule:** For consultations and subscriptions, the consultee who booked (or the consultant on Manage Timings / allocate). Webinars and classes are **not** consultee-reschedulable; group events are organiser-managed. A trial is moved once by each side, always to one named window, by `confirmTrialProposal` (see [09-trials.md](./09-trials.md) "Rescheduling a trial").
+**Who can trigger a reschedule:** For consultations and mentorships, the learner who booked, or the expert from the booking's Reschedule page. Neither the allocate page nor the timings URL moves a session that has a confirmed time: both answer "This booking already has a time. Use Reschedule to move it." with a link to that page (`AlreadyScheduledNotice` in `components/scheduling/`). The timings URL answers it for a consultation or a mentorship while a confirmed session has not ended, and otherwise redirects to the allocate page; the allocate page answers it for a consultation with any live confirmed session, ended or not. Webinars and classes are **not** learner-reschedulable; group events are organiser-managed. A trial is moved once by each side, always to one named window, by `confirmTrialProposal` (see [09-trials.md](./09-trials.md) "Rescheduling a trial").
 
 **Notice, and who must agree.** The threshold is 24 hours (`RESCHEDULE_MIN_LEAD_HOURS` in `lib/booking/lead-time.ts`, tested through `isShortNotice`). With 24 hours or more before the session and a new time 24 hours or more away, a learner's proposal inside the expert's published hours with both calendars free confirms itself, and an expert's proposal waits for the learner. A move from a session less than 24 hours away, or to a time less than 24 hours away, is an agreed move: either party may propose times (a release with no times is refused with 409 `RESCHEDULE_WINDOW`), it never confirms itself, and the other side must accept before the session's join window opens, 15 minutes before the start. A proposal still open then expires and the session stands as it was: the join gate and the detail read end it and restore the booking at that instant (`settleLapsedProposal`), the lists render it restored from then (`withLapsedMoveRestored`), and the expiry job writes the same on its next run. A proposed time must also clear the lead its acceptance needs: 15 minutes, or 2 hours while the booking is unpaid. A session that has started, a trial and a platform operator's release keep the plain 24-hour refusal. See the [decision record](../decisions/2026-11-14-allocation-reschedule-and-short-notice-moves.md), decision 3, for the full table and worked examples.
 
@@ -37,7 +37,7 @@ Rescheduling allows a consultee to request new time slots for an existing appoin
 
 **Stale-tab guard (#1012):** Re-allocation after a reschedule must send `expectedTentativeSlotCount` matching the live tentative set. A second tab that submits after the first finished receives 409 instead of delete+recreating confirmed slots.
 
-**Planner webinar time/duration edits (#1071):** Host edits go through `replaceContiguousSlotRun`, which reconciles the live N×30min atoms in place (tentative-flip first so `occurrence_no_confirmed_overlap` cannot self-collide, then update / create / soft-retire). This is distinct from consultee allocate-reschedule; class planner PATCH does not rewrite session slot runs when only `sessionDurationInHours` changes.
+**Planner webinar time/duration edits (#1071):** Host edits go through `replaceContiguousSlotRun`, which reconciles the live N×30min atoms in place (tentative-flip first so `occurrence_no_confirmed_overlap` cannot self-collide, then update / create / soft-retire). This is distinct from learner allocate-reschedule; class planner PATCH does not rewrite session slot runs when only `sessionDurationInHours` changes.
 
 **Code location:** `app/api/appointments/[appointmentId]/reschedule/route.ts`
 
@@ -49,13 +49,13 @@ Before diving into the technical flow, it is important to understand the archite
 
 ### Why mark slots as "tentative" instead of deleting them?
 
-When a consultee reschedules, the system does **not** delete the old slots. Instead, it marks them with `isTentative: true`. This is a deliberate choice for several reasons:
+When a learner reschedules, the system does **not** delete the old slots. Instead, it marks them with `isTentative: true`. This is a deliberate choice for several reasons:
 
 1. **Audit trail preservation.** Deleted rows are gone forever. Tentative flags preserve the history of what was originally booked, which matters for dispute resolution and debugging.
 
 2. **Slot count integrity.** The auto-allocation algorithm uses the count of existing slots (tentative + non-tentative) to determine how many new slots to create. If we deleted the old slots, the algorithm would not know how many slots the event originally required and could allocate the wrong number. See [Reschedule Detection in Auto-Allocation](#reschedule-detection-in-auto-allocation) for the full explanation.
 
-3. **Graceful abandonment handling.** If a consultee initiates a reschedule but never follows through, a cron job can clean up stale tentative slots after a timeout period (currently 24 hours, `TENTATIVE_EXPIRATION_HOURS = 24`). Deletion would leave the event in a broken state with fewer slots than expected.
+3. **Graceful abandonment handling.** If a learner initiates a reschedule but never follows through, a cron job can clean up stale tentative slots after a timeout period (currently 24 hours, `TENTATIVE_EXPIRATION_HOURS = 24`). Deletion would leave the event in a broken state with fewer slots than expected.
 
 4. **No payment side effects.** Deleting slots could trigger cascading effects in the payment system (refund calculations, earnings adjustments). Marking as tentative keeps the payment records cleanly attached.
 
@@ -65,26 +65,26 @@ With less than 24 hours' notice one side cannot be moved by the other alone: the
 
 Every released session is checked: a release that includes any session less than 24 hours away needs proposed times.
 
-### Why does the subscription type need special handling?
+### Why does the mentorship type need special handling?
 
-Consultations, webinars, and classes are simple: one event, one appointment, a handful of slots. Subscriptions are fundamentally different:
+Consultations, webinars, and classes are simple: one event, one appointment, a handful of slots. Mentorships are fundamentally different:
 
-- A subscription can span months (e.g., a 6-month plan with 2 calls per week = 48+ sessions).
+- A mentorship can span months (e.g., a 6-month plan with 2 calls per week = 48+ sessions).
 - Each session is its own `Appointment` record.
 - Each appointment has its own set of `AppointmentOccurrence` records.
-- The consultee might want to reschedule just 3 sessions out of 48, and those 3 sessions could be spread across 3 different appointments.
+- The learner might want to reschedule just 3 sessions out of 48, and those 3 sessions could be spread across 3 different appointments.
 
-This one-to-many-to-many relationship requires the API to look beyond the single appointment ID in the URL and traverse the entire subscription's appointment tree. Without this, partial rescheduling of subscriptions would be impossible.
+This one-to-many-to-many relationship requires the API to look beyond the single appointment ID in the URL and traverse the entire mentorship's appointment tree. Without this, partial rescheduling of mentorships would be impossible.
 
 ---
 
-## The Consultee Journey (Frontend)
+## The Learner Journey (Frontend)
 
-This section walks through exactly what the consultee (the person who booked the appointment) sees and does when they want to reschedule.
+This section walks through exactly what the learner (the person who booked the appointment) sees and does when they want to reschedule.
 
 ### Step 1: Finding the Reschedule Button
 
-The consultee navigates to their bookings page and finds the appointment they want to change. Each booking card (`EventCard.tsx`) has a "Reschedule" action button. This button is only visible when the appointment is in a reschedulable state (approved or confirmed, not already pending).
+The learner navigates to their bookings page and finds the appointment they want to change. Each booking card (`EventCard.tsx`) has a "Reschedule" action button. This button is only visible when the appointment is in a reschedulable state (approved or confirmed, not already pending).
 
 ### Step 2: The Decision Tree
 
@@ -92,7 +92,7 @@ What happens next depends on the event type:
 
 ```mermaid
 flowchart TD
-    A[Consultee clicks 'Reschedule'] --> B{What event type?}
+    A[Learner clicks 'Reschedule'] --> B{What event type?}
 
     B -->|Consultation| C[No dialog needed]
     C --> D["All slots marked tentative<br/>(always entire_booking)"]
@@ -102,14 +102,14 @@ flowchart TD
     E --> F["All slots marked tentative<br/>(always entire_booking)"]
     F --> API
 
-    B -->|Subscription| G{Is it multi-session?}
+    B -->|Mentorship| G{Is it multi-session?}
     G -->|Single session sub| H[No dialog needed]
     H --> API
 
     G -->|Multi-session sub| I[Reschedule Options Dialog appears]
     I --> J[Option 1: Individual Session]
     I --> K[Option 2: Multiple Sessions]
-    I --> L[Option 3: Entire Subscription]
+    I --> L[Option 3: Entire Mentorship]
 
     J --> M[Select ONE session checkbox]
     M --> N["POST /reschedule with slotIds=[selected]"]
@@ -127,17 +127,17 @@ flowchart TD
     API --> S[Error: toast with reason]
 ```
 
-### Step 3: The Subscription Dialog (Multi-Session Only)
+### Step 3: The Mentorship Dialog (Multi-Session Only)
 
-For multi-session subscriptions, a dialog (`showRescheduleDialog`) presents three options:
+For multi-session mentorships, a dialog (`showRescheduleDialog`) presents three options:
 
-| Option                  | What it does                           | When to use                                   |
-| ----------------------- | -------------------------------------- | --------------------------------------------- |
-| **Individual Session**  | Reschedule exactly 1 session           | "My Tuesday 3pm this week doesn't work"       |
-| **Multiple Sessions**   | Reschedule 2 or more specific sessions | "I'm traveling next week, move both sessions" |
-| **Entire Subscription** | Reschedule every remaining session     | "I need to change my entire schedule"         |
+| Option                 | What it does                           | When to use                                   |
+| ---------------------- | -------------------------------------- | --------------------------------------------- |
+| **Individual Session** | Reschedule exactly 1 session           | "My Tuesday 3pm this week doesn't work"       |
+| **Multiple Sessions**  | Reschedule 2 or more specific sessions | "I'm traveling next week, move both sessions" |
+| **Entire Mentorship**  | Reschedule every remaining session     | "I need to change my entire schedule"         |
 
-When "Individual Session" or "Multiple Sessions" is selected, the dialog shows a list of all sessions in the subscription with checkboxes. Each session shows its date, time, and status. Sessions that start within 24 hours have their checkboxes **disabled** with a visual indicator explaining why (the 24-hour restriction).
+When "Individual Session" or "Multiple Sessions" is selected, the dialog shows a list of all sessions in the mentorship with checkboxes. Each session shows its date, time, and status. Sessions that start within 24 hours have their checkboxes **disabled** with a visual indicator explaining why (the 24-hour restriction).
 
 The frontend component tracks the selection state:
 
@@ -150,52 +150,52 @@ const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
 
 ### Step 4: Confirmation and API Call
 
-When the consultee confirms their selection, the frontend sends:
+When the learner confirms their selection, the frontend sends:
 
 ```typescript
 POST /api/appointments/{appointmentId}/reschedule?type=MENTORSHIP
 Body: { slotIds: ["slot_abc", "slot_def", "slot_ghi"] }
 ```
 
-For non-subscription types or entire subscription reschedules, `slotIds` is omitted.
+For non-mentorship types or entire mentorship reschedules, `slotIds` is omitted.
 
 ### Step 5: After the Reschedule Request
 
-On success, the page updates to reflect the pending state. The consultee sees:
+On success, the page updates to reflect the pending state. The learner sees:
 
 - The booking status changes to "Pending Reschedule" (or equivalent visual indicator).
-- The consultee is told to wait for the consultant to assign new times.
+- The learner is told to wait for the expert to assign new times.
 - The affected sessions show as "awaiting new time" rather than showing their old times.
 
-The consultee cannot select new times themselves. The consultant must re-allocate slots using the allocation system. This is by design: the consultant controls their own calendar.
+The learner cannot select new times themselves. The expert must re-allocate slots using the allocation system. This is by design: the expert controls their own calendar.
 
 ### Where an open move is listed
 
-A pending move is filed by who must answer it next, not by the booking's status. While a move is open the booking is `PENDING`, so before this rule every move landed where a request does: under "Waiting on expert" for the learner and in Requests for the expert, whoever had proposed it. `deriveBucket` (`lib/appointments/bucket.ts`) now reads the open move first. The side that proposed it files the row under Waiting (the learner's "Waiting on expert" tab, the expert's "Waiting on client" tab), and the other side files it under Needs you with the reason `ANSWER_MOVE`, which the row reads as "Answer the new time". The rule covers only a move that puts the whole booking back to `PENDING`, which is a consultation move or a whole-plan subscription release. A per-session move on a subscription leaves the plan `APPROVED` or `SCHEDULED`, because only the released sessions change, so a 24-session plan with one session moving stays under Upcoming for both sides, and the open move shows on the row's status chip instead.
+A pending move is filed by who must answer it next, not by the booking's status. While a move is open the booking is `PENDING`, so before this rule every move landed where a request does: under "Waiting on expert" for the learner and in Requests for the expert, whoever had proposed it. `deriveBucket` (`lib/appointments/bucket.ts`) now reads the open move first. The side that proposed it files the row under Waiting (the learner's "Waiting on expert" tab, the expert's "Waiting on client" tab), and the other side files it under Needs you with the reason `ANSWER_MOVE`, which the row reads as "Answer the new time". The rule covers only a move that puts the whole booking back to `PENDING`, which is a consultation move or a whole-plan mentorship release. A per-session move on a mentorship leaves the plan `APPROVED` or `SCHEDULED`, because only the released sessions change, so a 24-session plan with one session moving stays under Upcoming for both sides, and the open move shows on the row's status chip instead.
 
-Whose move it is comes from `listStatusFacts` (`lib/appointments/list-status-facts.ts`), which both list mappers call with their side and the signed-in user. It compares the proposal's `initiatedById` with the user, the rule the detail page's `openReschedule` (`lib/appointments/presentation-input.ts`) and the learner's Home "Needs you" strip already use. Until the session has loaded it falls back to the list's own side. The expert's Home badge reads the same open move through `consultantHomeStatus` (`lib/appointments/map-consultant.ts`), so it says "Being moved" too.
+Whose move it is comes from `listStatusFacts` (`lib/appointments/list-status-facts.ts`), which both list mappers call with their side and the signed-in user. It compares the proposal's `initiatedById` with the user, the rule the detail page's `openReschedule` (`lib/appointments/presentation-input.ts`) and the learner's Home "Needs you" strip already use. Until the session has loaded it falls back to the list's own side. The expert's Home badge reads the same open move through `expertHomeStatus` (`lib/appointments/map-expert.ts`), so it says "Being moved" too.
 
 A worked example: Hannah, an expert, proposes moving Charlotte's Thursday call to Friday at 10:00. Hannah's Appointments list shows the call under "Waiting on client". Charlotte's shows it under "Needs you" with "Answer the new time", and her Home strip lists it under the proposals waiting on her. Had Charlotte proposed the move instead, the two lists would swap.
 
-### Consultee Journey: Sequence of Events
+### Learner Journey: Sequence of Events
 
 ```mermaid
 sequenceDiagram
-    participant Consultee as Consultee (Browser)
+    participant Learner as Learner (Browser)
     participant UI as EventCard Component
     participant Dialog as Reschedule Dialog
     participant API as POST /reschedule
     participant Toast as Toast Notification
 
-    Consultee->>UI: Clicks "Reschedule" button
+    Learner->>UI: Clicks "Reschedule" button
     UI->>UI: Check event type
 
-    alt Subscription with multiple sessions
+    alt Mentorship with multiple sessions
         UI->>Dialog: Open reschedule options dialog
-        Dialog->>Consultee: Show 3 options
-        Consultee->>Dialog: Select "Multiple Sessions"
-        Dialog->>Consultee: Show session list with checkboxes
-        Consultee->>Dialog: Check 3 sessions, click Confirm
+        Dialog->>Learner: Show 3 options
+        Learner->>Dialog: Select "Multiple Sessions"
+        Dialog->>Learner: Show session list with checkboxes
+        Learner->>Dialog: Check 3 sessions, click Confirm
         Dialog->>API: POST with slotIds array
     else Consultation / Webinar / Class
         UI->>API: POST with no slotIds
@@ -213,13 +213,13 @@ sequenceDiagram
 
 ---
 
-## The Consultant Journey
+## The Expert Journey
 
-After the consultee initiates a reschedule, the request appears on the consultant's side. Here is what the consultant sees and does.
+After the learner initiates a reschedule, the request appears on the expert's side. Here is what the expert sees and does.
 
 ### How Rescheduled Requests Appear
 
-The consultant's dashboard includes a **Requests** inbox (`components/dashboard/shared/requests/RequestsInbox.tsx` over `lib/data/requests-inbox.ts`). Its read returns consultations and subscriptions in `PENDING` and `APPROVED_PENDING_PAYMENT` as well as paid `APPROVED` consultations and subscriptions that still need occurrences placed (including bookings parked in `APPROVED` after a declined, withdrawn, or expired whole-booking reschedule could not restore its original slot). A paid consultation parked that way is not left there: if no new time is placed within 7 days of the park, or by 48 hours after the released session's original start, `cancelAgedParkedConsultations` (`lib/booking/parked-consultation-sweep.ts`, run by `expire-stale-requests`) cancels it with a full refund, records a strike when the consultant started the move, and tells both parties. When a request is a reschedule (as opposed to a fresh booking), the system detects this by examining the slots with the canonical `isReleasedForReschedule` predicate (`utils/scheduling-engine/types.ts`): a row counts as released only when it is tentative **and** `completionStatus === "RESCHEDULED"` **and** live (`deletedAt == null`).
+The expert's dashboard includes a **Requests** inbox (`components/dashboard/shared/requests/RequestsInbox.tsx` over `lib/data/requests-inbox.ts`). Its read returns consultations and mentorships in `PENDING` and `APPROVED_PENDING_PAYMENT` as well as paid `APPROVED` consultations and mentorships that still need occurrences placed (including bookings parked in `APPROVED` after a declined, withdrawn, or expired whole-booking reschedule could not restore its original slot). A paid consultation parked that way is not left there: if no new time is placed within 7 days of the park, or by 48 hours after the released session's original start, `cancelAgedParkedConsultations` (`lib/booking/parked-consultation-sweep.ts`, run by `expire-stale-requests`) cancels it with a full refund, records a strike when the expert started the move, and tells both parties. When a request is a reschedule (as opposed to a fresh booking), the system detects this by examining the slots with the canonical `isReleasedForReschedule` predicate (`utils/scheduling-engine/types.ts`): a row counts as released only when it is tentative **and** `completionStatus === "RESCHEDULED"` **and** live (`deletedAt == null`).
 
 - Bare tentativeness is NOT the signal: every fresh request already carries tentative holds (request-for-approval and unpaid checkout create them that way), and tombstoned/stale duplicates linger. Counting bare `isTentative` over-counted reschedules (e.g. demanded 12 slots for a 4-session plan, #1739).
 - The ratio of **released** to total sessions determines the badge type.
@@ -234,7 +234,7 @@ All three allocate paths (`autoAllocate` in `lib/booking/allocation/modes/auto.t
 
 ### Badge Indicators
 
-The consultant sees color-coded badges on rescheduled requests:
+The expert sees color-coded badges on rescheduled requests:
 
 | Badge                  | Color | Condition                            | Meaning                            |
 | ---------------------- | ----- | ------------------------------------ | ---------------------------------- |
@@ -252,33 +252,33 @@ Within the request detail, each slot is displayed with a visual indicator:
 
 This makes it immediately clear which sessions are affected by the reschedule.
 
-### The Consultant's Two Options
+### The Expert's Two Options
 
-The consultant has two buttons for handling any pending request:
+The expert has two buttons for handling any pending request:
 
-| Button                  | Action                                                     | When to use                                                                   |
-| ----------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| **Use Requested Times** | Accept the times the consultee proposed on a FIRST request | Consultee submitted preferred times and they work                             |
-| **Allocate Slots**      | Run the auto-allocation algorithm to find new times        | Need the system to find optimal times, and the only option after a reschedule |
+| Button                  | Action                                                   | When to use                                                                   |
+| ----------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Use Requested Times** | Accept the times the learner proposed on a FIRST request | Learner submitted preferred times and they work                               |
+| **Allocate Slots**      | Run the auto-allocation algorithm to find new times      | Need the system to find optimal times, and the only option after a reschedule |
 
 #### Option A: "Use Requested Times" (useRequestedSlots)
 
-This path is used when the consultee has already proposed specific times on
+This path is used when the learner has already proposed specific times on
 their original request. It is **not** available once a reschedule has been
 requested. A reschedule releases slots by flipping `isTentative` and
 `completionStatus` on the existing rows; it never writes a new `startsAt`.
-Those rows therefore still hold the very times the consultee is trying to move
+Those rows therefore still hold the very times the learner is trying to move
 away from, and `fetchEventData` derives `requestedSlots` from them, so reusing
 them would silently re-confirm the original booking. The service rejects that
 case and the button is hidden whenever any slot is `RESCHEDULED`.
 
 The flow:
 
-1. Take the consultant allocation lock, then the consultee booking lock, in that
+1. Take the expert allocation lock, then the learner booking lock, in that
    order. This path used to hold no lock at all, which let an approval run
-   alongside an auto or manual allocation of the same event. The consultee lock
-   matters separately: the overlap exclusion constraint is keyed by consultant,
-   so it cannot see the same person being booked with two different consultants
+   alongside an auto or manual allocation of the same event. The learner lock
+   matters separately: the overlap exclusion constraint is keyed by expert,
+   so it cannot see the same person being booked with two different experts
    at once.
 2. Inside the transaction, apply the initial-allocation guard under an advisory
    lock. It is always armed here, because approving stored times is only ever
@@ -304,11 +304,11 @@ This path runs the full auto-allocation algorithm. It is reschedule-aware -- see
 4. Replaces the tentative slots with new confirmed slots.
 5. Leaves non-tentative slots unchanged.
 
-### Consultant Flow: Sequence Diagram
+### Expert Flow: Sequence Diagram
 
 ```mermaid
 sequenceDiagram
-    participant Con as Consultant (Browser)
+    participant Con as Expert (Browser)
     participant Tab as RequestsInbox
     participant API_List as GET /api/bookings/inbox
     participant API_Alloc as POST /api/allocate
@@ -317,7 +317,7 @@ sequenceDiagram
 
     Con->>Tab: Opens the Requests inbox
     Tab->>API_List: Fetch the tab's cohort
-    API_List->>DB: readRequestsInbox: consultations/subscriptions<br/>where status in (PENDING, APPROVED_PENDING_PAYMENT)
+    API_List->>DB: readRequestsInbox: consultations/mentorships<br/>where status in (PENDING, APPROVED_PENDING_PAYMENT)
     DB-->>API_List: Return rows with live occurrences
     API_List-->>Tab: Rows with released/tentative counts and a deadline bucket
 
@@ -328,7 +328,7 @@ sequenceDiagram
 
     Con->>Con: Reviews request, sees tentative slots
 
-    alt Consultant clicks "Use Requested Times"
+    alt Expert clicks "Use Requested Times"
         Con->>API_Alloc: useRequestedSlots(eventType, eventId)
         API_Alloc->>Service: useRequestedSlots()
         Service->>DB: Verify appointments exist
@@ -339,7 +339,7 @@ sequenceDiagram
         DB-->>Service: Success
         Service-->>API_Alloc: (success, appointments)
         API_Alloc-->>Con: Allocation complete
-    else Consultant clicks "Allocate Slots"
+    else Expert clicks "Allocate Slots"
         Con->>API_Alloc: autoAllocate(eventType, eventId)
         API_Alloc->>Service: autoAllocate()
         Service->>DB: Fetch existing slots
@@ -358,50 +358,50 @@ sequenceDiagram
 
 ## End-to-End Sequence: The Full Picture
 
-This diagram shows the complete lifecycle of a reschedule from the moment the consultee decides to reschedule to the moment both parties have confirmed new times.
+This diagram shows the complete lifecycle of a reschedule from the moment the learner decides to reschedule to the moment both parties have confirmed new times.
 
 ```mermaid
 sequenceDiagram
-    participant Consultee
-    participant Frontend as Consultee Frontend
+    participant Learner
+    participant Frontend as Learner Frontend
     participant RescheduleAPI as POST /reschedule
     participant DB as Database (Prisma)
-    participant ConsultantUI as Consultant Frontend
+    participant ExpertUI as Expert Frontend
     participant AllocateAPI as POST /allocate
     participant SlotService as allocate (lib/booking/allocation)
 
-    Note over Consultee,SlotService: PHASE 1: Consultee Initiates Reschedule
+    Note over Learner,SlotService: PHASE 1: Learner Initiates Reschedule
 
-    Consultee->>Frontend: Clicks "Reschedule" on booking
-    Frontend->>Frontend: Determine event type, show dialog if subscription
+    Learner->>Frontend: Clicks "Reschedule" on booking
+    Frontend->>Frontend: Determine event type, show dialog if mentorship
 
     Frontend->>RescheduleAPI: POST /appointments/id/reschedule?type=MENTORSHIP with slotIds
 
-    RescheduleAPI->>DB: BEGIN TRANSACTION (60s timeout)
+    RescheduleAPI->>DB: BEGIN TRANSACTION (ends by 16 s into the request)
     RescheduleAPI->>DB: Fetch appointment with includes
-    DB-->>RescheduleAPI: Appointment + slots + subscription data
+    DB-->>RescheduleAPI: Appointment + slots + mentorship data
 
-    RescheduleAPI->>DB: Fetch ALL appointments for subscription
+    RescheduleAPI->>DB: Fetch ALL appointments for mentorship
     DB-->>RescheduleAPI: All appointments with all slots
 
     RescheduleAPI->>RescheduleAPI: Filter slots to requested slotIds
     RescheduleAPI->>RescheduleAPI: Validate 24-hour window for each slot
 
     RescheduleAPI->>DB: UPDATE slots SET isTentative = true, completionStatus = RESCHEDULED<br/>WHERE id IN (s1, s2, s3)
-    Note over RescheduleAPI,DB: Partial reschedule (slotIds): subscription status left unchanged.<br/>Only a full reschedule (no slotIds) sets status = PENDING.
+    Note over RescheduleAPI,DB: Partial reschedule (slotIds): mentorship status left unchanged.<br/>Only a full reschedule (no slotIds) sets status = PENDING.
     RescheduleAPI->>DB: COMMIT TRANSACTION
 
     RescheduleAPI-->>Frontend: success, rescheduleType = multiple_sessions,<br/>slotsAffected = 3
-    Frontend->>Consultee: 3 sessions marked for rescheduling
+    Frontend->>Learner: 3 sessions marked for rescheduling
 
-    Note over Consultee,SlotService: PHASE 2: Consultant Reviews and Re-Allocates
+    Note over Learner,SlotService: PHASE 2: Expert Reviews and Re-Allocates
 
-    ConsultantUI->>DB: Fetch PENDING requests
-    DB-->>ConsultantUI: Subscription with status = PENDING
+    ExpertUI->>DB: Fetch PENDING requests
+    DB-->>ExpertUI: Mentorship with status = PENDING
 
-    ConsultantUI->>ConsultantUI: Count tentative slots, show "Multiple Sessions" badge
+    ExpertUI->>ExpertUI: Count tentative slots, show "Multiple Sessions" badge
 
-    ConsultantUI->>AllocateAPI: POST /allocate (autoAllocate or useRequestedSlots)
+    ExpertUI->>AllocateAPI: POST /allocate (autoAllocate or useRequestedSlots)
     AllocateAPI->>SlotService: allocate(eventType, eventId)
 
     SlotService->>DB: Fetch existing appointments + slots
@@ -410,14 +410,14 @@ sequenceDiagram
 
     SlotService->>DB: Create/update slots with new times
     SlotService->>DB: Set isTentative = false on all slots
-    SlotService->>DB: Update subscription status to APPROVED
+    SlotService->>DB: Update mentorship status to APPROVED
 
     SlotService-->>AllocateAPI: (success)
-    AllocateAPI-->>ConsultantUI: Allocation complete
+    AllocateAPI-->>ExpertUI: Allocation complete
 
-    Note over Consultee,SlotService: PHASE 3: Both Parties See Updated Schedule
+    Note over Learner,SlotService: PHASE 3: Both Parties See Updated Schedule
 
-    ConsultantUI->>ConsultantUI: Request removed from pending list
+    ExpertUI->>ExpertUI: Request removed from pending list
     Frontend->>Frontend: Booking shows new confirmed times
 ```
 
@@ -427,11 +427,11 @@ sequenceDiagram
 
 Reschedules are categorized into three types based on how many slots are affected:
 
-| Type               | `rescheduleType` value | When used                                       | Example                                                                              |
-| ------------------ | ---------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Entire booking     | `entire_booking`       | No `slotIds` provided, or non-subscription type | User reschedules a consultation (always entire) or an entire 18-session subscription |
-| Individual session | `individual_session`   | `slotIds` contains exactly 1 slot               | User picks 1 session out of 18 to move to a different day                            |
-| Multiple sessions  | `multiple_sessions`    | `slotIds` contains 2+ slots                     | User picks 5 sessions out of 18 to reschedule                                        |
+| Type               | `rescheduleType` value | When used                                     | Example                                                                            |
+| ------------------ | ---------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Entire booking     | `entire_booking`       | No `slotIds` provided, or non-mentorship type | User reschedules a consultation (always entire) or an entire 18-session mentorship |
+| Individual session | `individual_session`   | `slotIds` contains exactly 1 slot             | User picks 1 session out of 18 to move to a different day                          |
+| Multiple sessions  | `multiple_sessions`    | `slotIds` contains 2+ slots                   | User picks 5 sessions out of 18 to reschedule                                      |
 
 The type is determined by the API based on the `slotIds` array length:
 
@@ -452,17 +452,17 @@ const getRescheduleType = () => {
 
 ---
 
-## Multi-Appointment Complexity (Subscriptions)
+## Multi-Appointment Complexity (Mentorships)
 
-This section is critical for understanding why subscription rescheduling requires special handling. If you are new to the codebase, read this carefully.
+This section is critical for understanding why mentorship rescheduling requires special handling. If you are new to the codebase, read this carefully.
 
 ### The Data Model
 
-A subscription is not a single appointment. It is a container for many appointments, each with their own slots:
+A mentorship is not a single appointment. It is a container for many appointments, each with their own slots:
 
 ```mermaid
 graph TD
-    SUB["Subscription<br/>(e.g., 6-month plan, 2 calls/week)"]
+    SUB["Mentorship<br/>(e.g., 6-month plan, 2 calls/week)"]
 
     SUB --> APT1["Appointment 1<br/>(Week 1, Session 1)"]
     SUB --> APT2["Appointment 2<br/>(Week 1, Session 2)"]
@@ -492,12 +492,12 @@ graph TD
 
 Key relationships:
 
-- **Subscription** 1 ---> N **Appointments** (one per session)
+- **Mentorship** 1 ---> N **Appointments** (one per session)
 - **Appointment** 1 ---> N **AppointmentOccurrence** (time blocks within that session; typically 2 per 1-hour session since slots are 30 minutes each)
 
 ### The Problem
 
-The frontend shows all sessions from a subscription in a single list. The consultee selects checkboxes for the sessions they want to reschedule. But the API URL only accepts a single `appointmentId`:
+The frontend shows all sessions from a mentorship in a single list. The learner selects checkboxes for the sessions they want to reschedule. But the API URL only accepts a single `appointmentId`:
 
 ```
 POST /api/appointments/{appointmentId}/reschedule?type=MENTORSHIP
@@ -507,18 +507,18 @@ The selected sessions might belong to **different** appointments. If the user se
 
 ### How the API Solves This
 
-The API uses the single `appointmentId` as an entry point to discover the full subscription:
+The API uses the single `appointmentId` as an entry point to discover the full mentorship:
 
 ```mermaid
 flowchart TD
     A["Receive appointmentId from URL"] --> B["Fetch appointment from DB"]
-    B --> C["Extract subscription.id from appointment"]
-    C --> D["Fetch ALL appointments<br/>WHERE subscriptionId = subscription.id"]
-    D --> E["Flatten all slots from all appointments<br/>into allSubscriptionSlots array"]
+    B --> C["Extract mentorship.id from appointment"]
+    C --> D["Fetch ALL appointments<br/>WHERE mentorshipId = mentorship.id"]
+    D --> E["Flatten all slots from all appointments<br/>into allMentorshipSlots array"]
     E --> F{"Were slotIds provided<br/>in request body?"}
 
-    F -->|Yes| G["Filter allSubscriptionSlots<br/>to only requested slotIds"]
-    G --> H["Validate: all requested IDs<br/>found in allSubscriptionSlots?"]
+    F -->|Yes| G["Filter allMentorshipSlots<br/>to only requested slotIds"]
+    G --> H["Validate: all requested IDs<br/>found in allMentorshipSlots?"]
     H -->|All found| I["slotsToReschedule = filtered slots"]
     H -->|Some missing| J["Throw AppointmentNotFoundError<br/>with missing slot IDs"]
 
@@ -533,28 +533,28 @@ The code that performs this flattening (route.ts L101-114):
 ```typescript
 // For MENTORSHIP type, we need to get ALL slots across ALL appointments
 // because the UI collects slots from all appointments but only passes one appointmentId
-let allSubscriptionSlots: typeof appointment.appointmentOccurrences = [];
+let allMentorshipSlots: typeof appointment.appointmentOccurrences = [];
 
-if (appointmentType === "MENTORSHIP" && appointment.subscription) {
+if (appointmentType === "MENTORSHIP" && appointment.mentorship) {
   const allAppointments = await tx.appointment.findMany({
-    where: { subscriptionId: appointment.subscription.id },
+    where: { mentorshipId: appointment.mentorship.id },
     include: { appointmentOccurrences: { orderBy: { startsAt: "asc" } } },
   });
-  allSubscriptionSlots = allAppointments.flatMap(
+  allMentorshipSlots = allAppointments.flatMap(
     (apt) => apt.appointmentOccurrences,
   );
 }
 ```
 
-### Concrete Example: Partial Subscription Reschedule
+### Concrete Example: Partial Mentorship Reschedule
 
-Suppose a consultee has a 6-month subscription with 2 calls per week, each call being 1 hour long (= 2 slots of 30 minutes each). That is:
+Suppose a learner has a 6-month mentorship with 2 calls per week, each call being 1 hour long (= 2 slots of 30 minutes each). That is:
 
 - 48 sessions total
 - 48 appointments
 - 96 slots (2 per appointment)
 
-The consultee wants to reschedule 3 sessions (Sessions 5, 12, and 20) because they have a vacation conflict.
+The learner wants to reschedule 3 sessions (Sessions 5, 12, and 20) because they have a vacation conflict.
 
 **Step 1: Frontend collects the slot IDs.**
 
@@ -577,9 +577,9 @@ Body: { slotIds: ["slot_5a", "slot_5b", "slot_12a", "slot_12b", "slot_20a", "slo
 
 Note: `appointment_5` is just the entry point. The API will look beyond it.
 
-**Step 3: API flattens the subscription.**
+**Step 3: API flattens the mentorship.**
 
-The API discovers that `appointment_5` belongs to subscription `sub_xyz`. It fetches all 48 appointments and flattens their 96 slots into a single array `allSubscriptionSlots`.
+The API discovers that `appointment_5` belongs to mentorship `sub_xyz`. It fetches all 48 appointments and flattens their 96 slots into a single array `allMentorshipSlots`.
 
 **Step 4: API filters to the requested slots.**
 
@@ -593,9 +593,9 @@ Each of the 6 slots is checked. If `slot_5a` starts in 18 hours, the entire requ
 
 Only the 6 requested slots have `isTentative` set to `true`. The other 90 slots remain `isTentative: false`.
 
-**Step 7: Subscription status is left untouched.**
+**Step 7: Mentorship status is left untouched.**
 
-A partial reschedule of specific sessions no longer flips the whole subscription back to `PENDING`. The subscription keeps its existing status (for example `APPROVED`), and only the rescheduled slots are re-tentatived; session-level state is tracked on the slots via their `completionStatus` (`RESCHEDULED`). Only an entire-subscription reschedule (no `slotIds`) genuinely re-enters `PENDING`.
+A partial reschedule of specific sessions no longer flips the whole mentorship back to `PENDING`. The mentorship keeps its existing status (for example `APPROVED`), and only the rescheduled slots are re-tentatived; session-level state is tracked on the slots via their `completionStatus` (`RESCHEDULED`). Only an entire-subscription reschedule (no `slotIds`) genuinely re-enters `PENDING`.
 
 **Step 8: Response.**
 
@@ -614,18 +614,18 @@ Note: The API returns `slotsAffected: 6` (slot count), not `sessionsAffected: 3`
 
 ## Reschedule Detection in Auto-Allocation
 
-When the consultant clicks "Allocate Slots" after a reschedule request, the `autoAllocate()` function (`lib/booking/allocation/modes/auto.ts`) runs. This method must be reschedule-aware. Here is why and how.
+When the expert clicks "Allocate Slots" after a reschedule request, the `autoAllocate()` function (`lib/booking/allocation/modes/auto.ts`) runs. This method must be reschedule-aware. Here is why and how.
 
 ### The Problem Without Detection
 
 Imagine this scenario without reschedule detection:
 
-1. A consultee books a subscription: 48 sessions, 96 slots.
-2. The consultant approves and allocates 96 slots.
-3. The consultee reschedules 3 sessions (6 slots marked tentative).
-4. The consultant clicks "Allocate Slots".
+1. A learner books a mentorship: 48 sessions, 96 slots.
+2. The expert approves and allocates 96 slots.
+3. The learner reschedules 3 sessions (6 slots marked tentative).
+4. The expert clicks "Allocate Slots".
 
-If the algorithm did not detect the reschedule, it would call `calculateRequiredSlots()` which reads the subscription configuration (48 sessions x 2 slots = 96 slots). But there are already 90 confirmed slots. The algorithm might try to allocate 96 **new** slots, resulting in 186 total slots -- completely wrong.
+If the algorithm did not detect the reschedule, it would call `calculateRequiredSlots()` which reads the mentorship configuration (48 sessions x 2 slots = 96 slots). But there are already 90 confirmed slots. The algorithm might try to allocate 96 **new** slots, resulting in 186 total slots -- completely wrong.
 
 ### How Detection Works
 
@@ -691,7 +691,7 @@ flowchart LR
         B1 --> C1["calculateRequiredSlots() = 96"]
         C1 --> D1["Algorithm allocates 96 NEW slots"]
         D1 --> E1["Total: 90 confirmed + 96 new = 186 slots"]
-        E1 --> F1["WRONG: Subscription now has<br/>93 sessions instead of 48"]
+        E1 --> F1["WRONG: Mentorship now has<br/>93 sessions instead of 48"]
     end
 
     subgraph With_Detection["WITH Reschedule Detection"]
@@ -699,22 +699,26 @@ flowchart LR
         B2 --> C2["requiredSlots = 3 sessions × 2 = 6"]
         C2 --> D2["Algorithm allocates 6 replacement slots"]
         D2 --> E2["Total: 90 confirmed + 6 new = 96 slots"]
-        E2 --> F2["CORRECT: Subscription still has<br/>48 sessions"]
+        E2 --> F2["CORRECT: Mentorship still has<br/>48 sessions"]
     end
 
     style F1 fill:#ffcdd2
     style F2 fill:#c8e6c9
 ```
 
-### Preserving Paid Appointments During Re-Allocation
+### The Booking Row Outlives Every Re-Plan
 
-When the allocator clears an event's old slots before writing the new ones, it must not destroy any appointment that carries a `Payment`. Deleting such an appointment is refused by Postgres, because `Payment.appointment` is `onDelete: Restrict`, so the delete would abort the whole transaction. The allocator therefore preserves any payment-bearing appointment and strips only its slots.
+A re-plan frees an event's replaceable sessions and writes the new ones on the same `Appointment` row. The row is never deleted, so the booking keeps one id for its whole life: a detail link, an inbox row or a bookmark opened before the re-plan still resolves after it. This holds whether or not anything protects the row. An unpaid request the expert answers with different times, a draft class re-planned from Manage timings and an unsold webinar given a new time all keep their row, their seat rows and their status history, exactly as a booking with a `Payment` does (`Payment.appointment` is `onDelete: Restrict`, so that one could never be deleted anyway).
 
-For subscriptions and classes this is sufficient, because their relation to `Appointment` is one-to-many: the allocator writes the new slots onto fresh appointment rows alongside the preserved one. Consultations and webinars are one-to-one (`consultationId` and `webinarId` are unique), so creating a second appointment for the same event would violate that unique constraint. For those two types the allocator instead reuses the preserved appointment, attaching the new slots to the existing row rather than creating a replacement (#898). The original payment, earnings, and cancellation-policy snapshot all stay attached, and a rescheduled webinar's enrolled attendees are re-linked to the new slots.
+`deleteExistingAppointments` (`lib/booking/allocation/commit/release-tentative.ts`) strips only the replaceable sessions in its full re-plan branch: a session with a `Meeting`, a completed or past confirmed session and a cancelled or tombstoned row all stay, and the replacements inherit the freed ordinals. `createAppointments` then attaches the new sessions to the kept row; a consultation or webinar is handed the row's id explicitly, because `consultationId` and `webinarId` are unique. The request's own seat rows stay on the row. When the approval lands with nothing left to pay (a free plan, or a payment that already succeeded), `updateEventStatus` (`lib/booking/allocation/event-data.ts`) confirms the `HELD` seats in the same transaction, whichever mode approved it; a priced request awaiting payment keeps them `HELD` until its capture confirms them.
+
+A row that keeps nothing of the replaced plan (no payment, no held session, no history row) drops that plan's `allocationIdempotencyKey`, so the re-plan's batch stamps its own key and a double submit of it replays instead of running twice.
+
+A reschedule keeps the row the same way, paid or free. When the move released its only session, the new time is written on the same booking, so links from before the move still open it and its `RescheduleRequest` history stays.
 
 ### Per-Day Session Cap
 
-Auto-allocation also enforces a per-day session cap -- one call per day for subscriptions and two for classes -- so a week's sessions are spread across days rather than stacked onto one. The cap buckets candidate slots by local day, matching the consultant's manual-allocation guard so that automatic and manual allocation agree at timezone boundaries (#898).
+Auto-allocation also enforces a per-day session cap -- one call per day for mentorships and two for classes -- so a week's sessions are spread across days rather than stacked onto one. The cap buckets candidate slots by local day, matching the expert's manual-allocation guard so that automatic and manual allocation agree at timezone boundaries (#898).
 
 ---
 
@@ -730,7 +734,7 @@ POST /api/appointments/{appointmentId}/reschedule?type={APPOINTMENT_TYPE}
 
 Requires an active session. Returns `401 Unauthorized` if not authenticated.
 
-The caller must be a party: the expert or a host-org operator, the consultee, or an admin of the funding organization. A STAFF or ADMIN who is not a party is refused with 403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`; they reschedule through `POST /api/staff/appointments/{appointmentId}/reschedule` (surface `appointments.manage`, step-up, a typed reason, the booking maintenance gate and one `OpsActionLog` row with the sessions before and the release after). That door runs this route under a one-request grant (`lib/booking/platform-reschedule.ts`), so the lock, the CAS transitions, the 24-hour window and the notices are the same. An operator is neither party, so the release opens no proposal and counts against neither side's cap. The expert places the new time; with no proposal there is nothing to expire, so the original time is not put back on its own and the operator follows up until a new one is placed. The participant surfaces (the consultee and consultant appointment menus, the org appointment detail and both reschedule pages) hide Reschedule and Cancel from such an operator and link to the booking's Ops panel instead (`operatorOpsHref` in `lib/backoffice/booking-href.ts`).
+The caller must be a party: the expert or a host-org operator, the learner, or an admin of the funding organization. A STAFF or ADMIN who is not a party is refused with 403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`; they reschedule through `POST /api/staff/appointments/{appointmentId}/reschedule` (surface `appointments.manage`, step-up, a typed reason, the booking maintenance gate and one `OpsActionLog` row with the sessions before and the release after). That door runs this route under a one-request grant (`lib/booking/platform-reschedule.ts`), so the lock, the CAS transitions, the 24-hour window and the notices are the same. An operator is neither party, so the release opens no proposal and counts against neither side's cap. The expert places the new time; with no proposal there is nothing to expire, so the original time is not put back on its own and the operator follows up until a new one is placed. The participant surfaces (the learner and expert appointment menus, the org appointment detail and both reschedule pages) hide Reschedule and Cancel from such an operator and link to the booking's Ops panel instead (`operatorOpsHref` in `lib/backoffice/booking-href.ts`).
 
 ### Query Parameters
 
@@ -755,7 +759,7 @@ If the body is empty or carries no slot fields, the system treats it as "resched
 
 ### Idempotency-Key
 
-The route runs inside `withIdempotency` (`lib/api/idempotency.ts`), scoped to `booking.reschedule:<appointmentId>` and the caller. A request that repeats an `Idempotency-Key` with the same body gets the committed 2xx answer replayed (header `Idempotent-Replay: true`) and releases nothing again; one that arrives while the first is still running answers 409 `IDEMPOTENCY_IN_FLIGHT`; the same key with a different body answers 422 `IDEMPOTENCY_KEY_REUSED`. A refusal (any non-2xx) frees the key, so the user can retry after fixing the cause. A claim is completed or freed only by the request that holds it (the write repeats the claim's creation instant), and an expired claim is taken over by one conditional write that repeats the expiry it read, so of two retries only one runs. Every reschedule submit sends one: the time picker (`TimePicker`, through `createSubmissionKeys` in `lib/api/submission-key.ts`) reuses the key while the submission is unchanged and mints a new one when the picks change, ignores a submit while one is in flight, and passes it through `handleReschedule` in `useEventActions` and `useConsultantEventActions`; the org detail page's reason-only reschedule does the same. A request without the header behaves as before.
+The route runs inside `withIdempotency` (`lib/api/idempotency.ts`), scoped to `booking.reschedule:<appointmentId>` and the caller. A request that repeats an `Idempotency-Key` with the same body gets the committed 2xx answer replayed (header `Idempotent-Replay: true`) and releases nothing again; one that arrives while the first is still running answers 409 `IDEMPOTENCY_IN_FLIGHT`; the same key with a different body answers 422 `IDEMPOTENCY_KEY_REUSED`. A refusal (any non-2xx) frees the key, so the user can retry after fixing the cause. A claim is completed or freed only by the request that holds it (the write repeats the claim's creation instant), and an expired claim is taken over by one conditional write that repeats the expiry it read, so of two retries only one runs. A claim whose handler died before settling stays in flight until the key expires at 24 hours: this door does not declare `rerunSafe`, because once the first release's request has been closed (auto-confirmed or answered) the same body would release the booking a second time, so it gets no 44 s lease ([Lock order and failure posture](./12-concurrency-and-locking.md#lock-order-and-failure-posture-adr-b13)). Every reschedule submit sends one: the time picker (`TimePicker`, through `createSubmissionKeys` in `lib/api/submission-key.ts`) reuses the key while the submission is unchanged and mints a new one when the picks change, ignores a submit while one is in flight, and passes it through `handleReschedule` in `useEventActions` and `useExpertEventActions`; the org detail page's reason-only reschedule does the same. A request without the header behaves as before.
 
 ### Response (200)
 
@@ -777,25 +781,26 @@ The route runs inside `withIdempotency` (`lib/api/idempotency.ts`), scoped to `b
 
 ### Error Responses
 
-| Status | Condition                                                                 | Error Class                | Example Message                                                                              |
-| ------ | ------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
-| 401    | Not authenticated                                                         | --                         | `Unauthorized`                                                                               |
-| 403    | STAFF/ADMIN non-party without the door                                    | --                         | `PLATFORM_RESCHEDULE_DOOR_REQUIRED`                                                          |
-| 400    | Invalid request body or missing `type`                                    | --                         | Varies                                                                                       |
-| 409    | Session inside 24 hours, no times named                                   | --                         | `RESCHEDULE_WINDOW`: "This session starts within 24 hours. To move it, propose new times; …" |
-| 409    | Trial, operator or started session inside 24 hours                        | `ReschedulePolicyError`    | `RESCHEDULE_WINDOW`                                                                          |
-| 400    | A proposed time sooner than 15 minutes (24 hours for a trial or operator) | --                         | `PROPOSAL_TOO_SOON`                                                                          |
-| 404    | Appointment not found                                                     | `AppointmentNotFoundError` | `appointment not found: apt_123`                                                             |
-| 404    | Slot ID not found in subscription                                         | `AppointmentNotFoundError` | `slot not found: slot_xyz, slot_abc`                                                         |
-| 500    | Transaction failure or unexpected error                                   | --                         | `Failed to request reschedule`                                                               |
+| Status | Condition                                                                  | Error Class                | Example Message                                                                              |
+| ------ | -------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| 401    | Not authenticated                                                          | --                         | `Unauthorized`                                                                               |
+| 403    | STAFF/ADMIN non-party without the door                                     | --                         | `PLATFORM_RESCHEDULE_DOOR_REQUIRED`                                                          |
+| 400    | Invalid request body or missing `type`                                     | --                         | Varies                                                                                       |
+| 409    | Session inside 24 hours, no times named                                    | --                         | `RESCHEDULE_WINDOW`: "This session starts within 24 hours. To move it, propose new times; …" |
+| 409    | Trial, operator or started session inside 24 hours                         | `ReschedulePolicyError`    | `RESCHEDULE_WINDOW`                                                                          |
+| 400    | A proposed time sooner than 15 minutes (24 hours for a trial or operator)  | --                         | `PROPOSAL_TOO_SOON`                                                                          |
+| 404    | Appointment not found                                                      | `AppointmentNotFoundError` | `appointment not found: apt_123`                                                             |
+| 404    | Slot ID not found in mentorship                                            | `AppointmentNotFoundError` | `slot not found: slot_xyz, slot_abc`                                                         |
+| 423    | The appointment lock is held, or the release ran out of its request budget | --                         | `APPOINTMENT_BUSY`: nothing was changed                                                      |
+| 500    | Transaction failure or unexpected error                                    | --                         | `Failed to request reschedule`                                                               |
 
 ### Transaction Details
 
-The entire operation runs inside a Prisma `$transaction` with a 60-second timeout. This means:
+The release runs inside one transaction (`bookingTransaction`) whose limits are cut from the request budget: 22 s from the instant the request started, of which the release must commit by 16 s ([Request budgets](./12-concurrency-and-locking.md#request-budgets)). This means:
 
 - All database writes are atomic -- either everything succeeds or nothing changes.
-- If the transaction times out (large subscriptions with hundreds of slots), the entire operation rolls back.
-- The 60-second limit was chosen to accommodate subscriptions with up to ~200 slots while preventing runaway queries.
+- A release that cannot start or finish in time rolls back and answers 423 `APPOINTMENT_BUSY`, "We couldn't finish this in time, so nothing was changed. Please try again in a moment."; a refusal frees the `Idempotency-Key`, so the same submission can be sent again.
+- Once the release has committed, nothing fails for time: past 22 s no auto-confirm is started, the proposal stays open for the other side, and the route answers 200 with `autoConfirmReason: "APPOINTMENT_BUSY"`.
 
 ---
 
@@ -803,20 +808,28 @@ The entire operation runs inside a Prisma `$transaction` with a 60-second timeou
 
 ### Comparison Table
 
-| Event Type       | Partial reschedule? | Status field updated              | New status value | Notes                                                                                                                                                                                                                                                                                         |
-| ---------------- | ------------------- | --------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Consultation** | No (always entire)  | `status`                          | `PENDING`        | Single session, single appointment. All slots marked tentative.                                                                                                                                                                                                                               |
-| **Subscription** | Yes (via `slotIds`) | `status` (entire reschedule only) | `PENDING`        | Supports all three reschedule types. Only an entire reschedule (no `slotIds`) reverts `status` to `PENDING`; a partial reschedule of specific sessions leaves the subscription status unchanged and re-tentatives only the selected slots.                                                    |
-| **Webinar**      | Never rescheduled   | —                                 | —                | The reschedule route refuses it. The host re-times it (`retimeWebinar`, 24 h out, free leave until `retimeDeadlineAt`; the button is "Move to a new date"). The moved session gets one `BookingStatusHistory` row (`SCHEDULED` to `SCHEDULED`, reason "Moved to a new time", with the actor). |
-| **Class**        | Never rescheduled   | —                                 | —                | The reschedule route refuses it. The host moves every session 24 h or more away as a series (`retimeClassSeries`) or cancels one session and schedules a make-up. A series move writes one history row per moved session, the same way.                                                       |
+| Event Type       | Partial reschedule? | Status field updated              | New status value | Notes                                                                                                                                                                                                                                                                                           |
+| ---------------- | ------------------- | --------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Consultation** | No (always entire)  | `status`                          | `PENDING`        | Single session, single appointment. All slots marked tentative.                                                                                                                                                                                                                                 |
+| **Mentorship**   | Yes (via `slotIds`) | `status` (entire reschedule only) | `PENDING`        | Supports all three reschedule types. Only an entire reschedule (no `slotIds`) reverts `status` to `PENDING`; a partial reschedule of specific sessions leaves the mentorship status unchanged and re-tentatives only the selected slots.                                                        |
+| **Webinar**      | Never rescheduled   | —                                 | —                | The reschedule route refuses it. The host re-times it (`retimeWebinar`, 24 h out, free leave until `retimeDeadlineAt`; the button is "Move to a new date"). The moved session gets one `BookingStatusHistory` row (`SCHEDULED` to `SCHEDULED`, reason "Moved to a new time", with the actor).   |
+| **Class**        | Never rescheduled   | —                                 | —                | The reschedule route refuses it. The host moves every session 24 h or more away as a series (`retimeClassSeries`), moves chosen sessions once each (`moveClassSessions`), or cancels one session and schedules a make-up. A series move writes one history row per moved session, the same way. |
+
+**Moving one session of a sold class.** `POST /api/appointments/[appointmentId]/move-sessions` (`moveClassSessions`, `lib/booking/class-session-move.ts`) moves the listed sessions in place, each at least 24 hours away and to a time at least 24 hours away. It shares its commit with the series move (`commitClassMove`, `lib/booking/class-move.ts`): the same locks in the same order, the same free and co-host hours checks, the two-a-day cap and one notice per seat holder. It differs in three ways: each session moves once, no free leave opens, and `movedAt` is not stamped. The move is the session's history row (`sessionMoveReason` in `lib/booking/session-move-record.ts`), which carries the old start; `movedFromReason` is its one reader. A learner who bought before that row may take the session's share back until it starts ([cancellation flow](08-cancellation-flow.md)). The notice promises it only where the page and the door would give it: the payment still holds money, no bank dispute is open on it and the session has not been returned (`openSharePaise`, `lib/booking/moved-session-share.ts`). When the moved sessions can't be read, the page says so with a retry, and the host's move stays off until they are. See [the decision](../decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md).
+
+**How often a whole event moves.** A webinar or class series on which a learner holds a confirmed seat moves twice; the third move answers 409 `MOVE_LIMIT_REACHED` and the screens say to cancel instead (`claimEventMove`, `lib/booking/event-move-limit.ts`). The count is the number of different instants on the booking's history rows with `SOLD_MOVE_REASON`. `GET …/retime` and `GET …/retime-series` answer `movesLeft`. In all three moves the host's own published hours only warn on the screen; a co-host's block. See [the decision](../decisions/2026-12-23-how-often-a-host-may-move-an-event.md).
+
+**Who the host of a webinar or class is.** The webinar re-time (`POST /api/appointments/[appointmentId]/retime`) and the class moves (`/retime-series`, `/move-sessions`) admit the plan's expert or an operator of the plan's host organisation, resolved by `resolveEventHostActor` (`lib/auth-helpers.ts`). On an organisation's plan the named expert is the host only while an `ACTIVE` member of that organisation with the `EXPERT` persona (`orgPlanEditRefusal` in `lib/enterprise/membership-guards.ts`, the test the event edit gate applies). A removed or suspended expert gets the door's ordinary not-the-host answer, 404 `RETIME_HOST_ONLY` on the re-time and 403 on the series move, unless they are separately an operator of the host organisation. An independent expert's own plan reads no membership.
+
+**Who the expert side of a 1:1 or mentorship move is.** The reschedule, respond and withdraw routes take the plan's expert or an operator of the plan's host organisation as the expert side. On an organisation's plan the named expert is that side only while an `ACTIVE` member of that organisation with the `EXPERT` persona: `isNamedExpertOfPlan` (`lib/enterprise/membership-guards.ts`) is asked by the reschedule route inside its transaction, and by `resolveEventHostActor` behind `actsForRescheduleSide` (`lib/booking/reschedule-side.ts`) for respond and withdraw. A removed or suspended expert gets each door's ordinary not-a-party answer (403 on the reschedule route, 404 on respond, 403 `NO_LONGER_A_PARTY` on withdrawing a move they opened earlier) and is never taken for the learner side. The booking stays movable without them: the learner still asks for a move, a proposal inside the expert's published hours still auto-confirms, an operator of the host organisation answers or opens a move as the expert side, and an unanswered move is restored by the expiry sweep. A trial's expert is `Trial.expertProfileId`, held to the same rule through its plan's organisation (`trialPlanOf`), and an independent expert's plan reads no membership.
 
 ### Why Different Status Fields?
 
-Consultations and subscriptions use `status` because they follow a request/approval workflow. The consultee requests, the consultant approves. Setting `status` back to `PENDING` puts the booking back into the approval queue.
+Consultations and mentorships use `status` because they follow a request/approval workflow. The learner requests, the expert approves. Setting `status` back to `PENDING` puts the booking back into the approval queue.
 
 Webinars and classes use `status` because they do not have the same request/approval model. Setting `status` to `SCHEDULED` indicates the event needs new time allocation without implying a request/approval step.
 
-### Subscription Slot Marking: Three Branches
+### Mentorship Slot Marking: Three Branches
 
 The API has three distinct code paths for marking slots as tentative. Understanding which branch executes is important for debugging:
 
@@ -825,14 +838,14 @@ flowchart TD
     A{"Is it MENTORSHIP type<br/>AND slotIds provided?"}
 
     A -->|"Yes: Specific slots"| B["Branch 1: Individual/Multiple Session"]
-    B --> B1["Filter allSubscriptionSlots to slotIds"]
+    B --> B1["Filter allMentorshipSlots to slotIds"]
     B1 --> B2["UPDATE appointmentOccurrence<br/>SET isTentative = true<br/>WHERE id IN (validated slot IDs)"]
 
-    A -->|"MENTORSHIP but no slotIds"| C["Branch 2: Entire Subscription"]
-    C --> C1["Fetch ALL appointment IDs<br/>for this subscription"]
+    A -->|"MENTORSHIP but no slotIds"| C["Branch 2: Entire Mentorship"]
+    C --> C1["Fetch ALL appointment IDs<br/>for this mentorship"]
     C1 --> C2["UPDATE appointmentOccurrence<br/>SET isTentative = true<br/>WHERE appointmentId IN (all appointment IDs)"]
 
-    A -->|"Not MENTORSHIP"| D["Branch 3: Non-Subscription"]
+    A -->|"Not MENTORSHIP"| D["Branch 3: Non-Mentorship"]
     D --> D1["UPDATE appointmentOccurrence<br/>SET isTentative = true<br/>WHERE appointmentId = {appointmentId}"]
 
     style B fill:#e3f2fd
@@ -854,17 +867,17 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Allocated: Consultant allocates initial slots
+    [*] --> Allocated: Expert allocates initial slots
     Allocated: isTentative = false
     Allocated: startsAt / endsAt set
     Allocated: appointmentId linked
 
-    Allocated --> Tentative: Consultee requests reschedule
+    Allocated --> Tentative: Learner requests reschedule
     Tentative: isTentative = true
     Tentative: Original startsAt/endsAt preserved
     Tentative: Slot is NOT deleted
 
-    Tentative --> ReAllocated: Consultant runs allocation
+    Tentative --> ReAllocated: Expert runs allocation
     ReAllocated: isTentative = false
     ReAllocated: New startsAt/endsAt assigned
     ReAllocated: Same slot record, updated times
@@ -877,18 +890,18 @@ stateDiagram-v2
     CleanedUp: Slot deleted from DB
     CleanedUp: Event may need manual review
 
-    ReAllocated --> Tentative: Consultee reschedules again
+    ReAllocated --> Tentative: Learner reschedules again
 ```
 
 ### State Transition Table
 
-| From State            | To State                 | Trigger                          | Database Change                                      |
-| --------------------- | ------------------------ | -------------------------------- | ---------------------------------------------------- |
-| Allocated (confirmed) | Tentative                | Consultee calls POST /reschedule | `isTentative` = `true`                               |
-| Tentative             | Re-allocated (confirmed) | Consultant approves/allocates    | `isTentative` = `false`, `startsAt`/`endsAt` updated |
-| Tentative             | Abandoned                | No action for 24+ hours          | No change (still `isTentative` = `true`)             |
-| Abandoned             | Cleaned up               | Cron job fires                   | Slot record deleted                                  |
-| Re-allocated          | Tentative                | Consultee reschedules again      | `isTentative` = `true`                               |
+| From State            | To State                 | Trigger                        | Database Change                                      |
+| --------------------- | ------------------------ | ------------------------------ | ---------------------------------------------------- |
+| Allocated (confirmed) | Tentative                | Learner calls POST /reschedule | `isTentative` = `true`                               |
+| Tentative             | Re-allocated (confirmed) | Expert approves/allocates      | `isTentative` = `false`, `startsAt`/`endsAt` updated |
+| Tentative             | Abandoned                | No action for 24+ hours        | No change (still `isTentative` = `true`)             |
+| Abandoned             | Cleaned up               | Cron job fires                 | Slot record deleted                                  |
+| Re-allocated          | Tentative                | Learner reschedules again      | `isTentative` = `true`                               |
 
 ### What "Tentative" Means in Practice
 
@@ -897,7 +910,7 @@ A tentative slot is a slot that:
 - Still exists in the database (not deleted).
 - Still has its old `startsAt` and `endsAt` values (the times it was originally scheduled for).
 - Is flagged with `isTentative: true` so the system knows it needs new times.
-- Is **not** counted as a "real" upcoming session for the consultee.
+- Is **not** counted as a "real" upcoming session for the learner.
 - **Is** counted by the auto-allocation algorithm to preserve the original slot count.
 
 Think of it as a placeholder. The slot is saying: "I represent a session that needs to happen, but my current time is no longer valid. Please give me a new time."
@@ -910,35 +923,35 @@ Understanding the difference between rescheduling and cancellation is important 
 
 ### Side-by-Side Comparison
 
-| Aspect                       | Reschedule                                            | Cancellation                                                |
-| ---------------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
-| **Intent**                   | Change the time, keep the booking                     | End the booking entirely                                    |
-| **Payment**                  | No payment operation. Original payment reused.        | Refund may be issued (full or partial depending on policy). |
-| **Slots**                    | Marked `isTentative: true`, awaiting new times        | Deleted or marked cancelled                                 |
-| **Event status**             | Reverts to `PENDING` / `SCHEDULED`                    | Changes to `CANCELLED`                                      |
-| **Consultant action needed** | Yes -- must re-allocate slots                         | No -- booking is done                                       |
-| **Consultee can undo**       | No (but can reschedule again after re-allocation)     | No (must rebook and pay again)                              |
-| **Earnings impact**          | None. Consultant earnings unchanged.                  | Earnings may be clawed back or adjusted.                    |
-| **Time restriction**         | 24 hours before any affected slot                     | Varies by cancellation policy                               |
-| **Partial support**          | Yes (for subscriptions: individual/multiple sessions) | Depends on implementation                                   |
+| Aspect                   | Reschedule                                          | Cancellation                                                |
+| ------------------------ | --------------------------------------------------- | ----------------------------------------------------------- |
+| **Intent**               | Change the time, keep the booking                   | End the booking entirely                                    |
+| **Payment**              | No payment operation. Original payment reused.      | Refund may be issued (full or partial depending on policy). |
+| **Slots**                | Marked `isTentative: true`, awaiting new times      | Deleted or marked cancelled                                 |
+| **Event status**         | Reverts to `PENDING` / `SCHEDULED`                  | Changes to `CANCELLED`                                      |
+| **Expert action needed** | Yes -- must re-allocate slots                       | No -- booking is done                                       |
+| **Learner can undo**     | No (but can reschedule again after re-allocation)   | No (must rebook and pay again)                              |
+| **Earnings impact**      | None. Expert earnings unchanged.                    | Earnings may be clawed back or adjusted.                    |
+| **Time restriction**     | 24 hours before any affected slot                   | Varies by cancellation policy                               |
+| **Partial support**      | Yes (for mentorships: individual/multiple sessions) | Depends on implementation                                   |
 
 ### Flow Comparison Diagram
 
 ```mermaid
 flowchart LR
     subgraph Reschedule["Reschedule Flow"]
-        R1["Consultee initiates"] --> R2["Slots marked tentative"]
+        R1["Learner initiates"] --> R2["Slots marked tentative"]
         R2 --> R3["Event status: PENDING"]
-        R3 --> R4["Consultant re-allocates"]
+        R3 --> R4["Expert re-allocates"]
         R4 --> R5["Slots confirmed with new times"]
         R5 --> R6["Booking continues<br/>No payment change"]
     end
 
     subgraph Cancel["Cancellation Flow"]
-        C1["Consultee initiates"] --> C2["Slots removed/cancelled"]
+        C1["Learner initiates"] --> C2["Slots removed/cancelled"]
         C2 --> C3["Event status: CANCELLED"]
         C3 --> C4["Refund calculated"]
-        C4 --> C5["Refund issued to consultee"]
+        C4 --> C5["Refund issued to learner"]
         C5 --> C6["Booking ends<br/>Earnings adjusted"]
     end
 
@@ -948,13 +961,13 @@ flowchart LR
 
 ### When Should a User Reschedule vs Cancel?
 
-| Situation                                 | Recommended Action             | Why                                                                 |
-| ----------------------------------------- | ------------------------------ | ------------------------------------------------------------------- |
-| "I can't make Tuesday but Thursday works" | Reschedule                     | Same service, different time. No payment friction.                  |
-| "I no longer need this service"           | Cancel                         | The booking serves no purpose.                                      |
-| "The consultant isn't a good fit"         | Cancel                         | Rescheduling won't fix a fit problem.                               |
-| "I'm traveling for 2 weeks"               | Reschedule (specific sessions) | Only move the affected sessions, keep the rest.                     |
-| "I want to pause for 3 months"            | Depends on policy              | May need cancellation + rebooking, or a subscription pause feature. |
+| Situation                                 | Recommended Action             | Why                                                               |
+| ----------------------------------------- | ------------------------------ | ----------------------------------------------------------------- |
+| "I can't make Tuesday but Thursday works" | Reschedule                     | Same service, different time. No payment friction.                |
+| "I no longer need this service"           | Cancel                         | The booking serves no purpose.                                    |
+| "The expert isn't a good fit"             | Cancel                         | Rescheduling won't fix a fit problem.                             |
+| "I'm traveling for 2 weeks"               | Reschedule (specific sessions) | Only move the affected sessions, keep the rest.                   |
+| "I want to pause for 3 months"            | Depends on policy              | May need cancellation + rebooking, or a mentorship pause feature. |
 
 ---
 
@@ -962,16 +975,16 @@ flowchart LR
 
 Rescheduling does **not** trigger any payment operations:
 
-| Concern             | Behavior                                                |
-| ------------------- | ------------------------------------------------------- |
-| New charge          | None. No new payment is created.                        |
-| Refund              | None. No refund is issued.                              |
-| Payment record      | Stays `SUCCEEDED`, unmodified.                          |
-| Consultant earnings | Status unchanged (`PENDING` / `READY` / `PAID`).        |
-| Hold period         | Not reset -- continues from original payment timestamp. |
-| Invoice             | Unchanged. Original invoice remains valid.              |
+| Concern         | Behavior                                                |
+| --------------- | ------------------------------------------------------- |
+| New charge      | None. No new payment is created.                        |
+| Refund          | None. No refund is issued.                              |
+| Payment record  | Stays `SUCCEEDED`, unmodified.                          |
+| Expert earnings | Status unchanged (`PENDING` / `READY` / `PAID`).        |
+| Hold period     | Not reset -- continues from original payment timestamp. |
+| Invoice         | Unchanged. Original invoice remains valid.              |
 
-The original payment covers the new slots once the consultant re-allocates. From the payment system's perspective, a reschedule is invisible -- it only affects appointment slots and event statuses, not financial records.
+The original payment covers the new slots once the expert re-allocates. From the payment system's perspective, a reschedule is invisible -- it only affects appointment slots and event statuses, not financial records.
 
 **Cross-reference:** [`docs/finance/30-refunds-disputes/01-refunds.md`](../finance/30-refunds-disputes/01-refunds.md)
 
@@ -991,9 +1004,9 @@ The original payment covers the new slots once the consultant re-allocates. From
 
 ### Scenario 2: Slot ID Not Found
 
-**What happens:** The frontend sends `slotIds` that include an ID that does not exist in the subscription.
+**What happens:** The frontend sends `slotIds` that include an ID that does not exist in the mentorship.
 
-**System behavior:** After filtering `allSubscriptionSlots` by the provided `slotIds`, the API checks if the result count matches:
+**System behavior:** After filtering `allMentorshipSlots` by the provided `slotIds`, the API checks if the result count matches:
 
 ```typescript
 if (slotsToReschedule.length !== slotIds.length) {
@@ -1019,7 +1032,7 @@ if (slotsToReschedule.length !== slotIds.length) {
 
 **What happens:** Two tabs or two users (if somehow both have access) try to reschedule the same appointment simultaneously.
 
-**System behavior:** The 60-second transaction provides some protection. Prisma transactions use database-level isolation, so:
+**System behavior:** The appointment lock serialises the two requests, and the transaction provides further protection. Prisma transactions use database-level isolation, so:
 
 - The first transaction to commit wins.
 - The second transaction may see stale data (slots already marked tentative) and could:
@@ -1027,7 +1040,7 @@ if (slotsToReschedule.length !== slotIds.length) {
   - Update the status to PENDING when it is already PENDING (no-op).
   - In most cases, both succeed without conflict since `SET isTentative = true` is idempotent.
 
-**Risk:** The real risk is not data corruption but user confusion. Both tabs show success, but only one set of slot selections is meaningful. The consultant sees the combined effect (all slots from both requests marked tentative).
+**Risk:** The real risk is not data corruption but user confusion. Both tabs show success, but only one set of slot selections is meaningful. The expert sees the combined effect (all slots from both requests marked tentative).
 
 ### Scenario 5: Appointment Not Found
 
@@ -1047,13 +1060,13 @@ if (!appointment) {
 
 ### Scenario 6: Transaction Timeout
 
-**What happens:** The database transaction exceeds 60 seconds.
+**What happens:** The release cannot commit by 16 s into the request: the lock wait or the reads ran long, the pool gave no connection, or the transaction passed its limit.
 
-**System behavior:** Prisma aborts the transaction and rolls back all changes. The API catches this as a generic error.
+**System behavior:** The write is not started, or Prisma rolls it back at its timeout. Nothing changes.
 
-**Result:** `500 Internal Server Error` with message: "Failed to request reschedule".
+**Result:** `423 APPOINTMENT_BUSY` with message: "We couldn't finish this in time, so nothing was changed. Please try again in a moment."
 
-**When this happens:** Very large subscriptions (hundreds of appointments), database performance issues, or lock contention from concurrent operations.
+**When this happens:** Very large mentorships (hundreds of appointments), database performance issues, or lock contention from concurrent operations.
 
 ---
 
@@ -1073,37 +1086,37 @@ Five issues have been validated against the codebase. All are legitimate and tra
 - The frontend must group slots by appointment to display them as "sessions," adding complexity.
 - Slot IDs are database-generated UUIDs with no inherent session grouping.
 
-**Example of the fragility:** The consultee sees "Session 5 - Monday 10:00 AM" but the frontend must know that this is `["slot_5a", "slot_5b"]` and send both IDs. If it only sends `"slot_5a"`, the API marks half a session as tentative and half as confirmed -- an invalid state.
+**Example of the fragility:** The learner sees "Session 5 - Monday 10:00 AM" but the frontend must know that this is `["slot_5a", "slot_5b"]` and send both IDs. If it only sends `"slot_5a"`, the API marks half a session as tentative and half as confirmed -- an invalid state.
 
 **Planned fix:** Migrate to `appointmentIds[]` in a new endpoint version. The API would resolve appointment IDs to their constituent slots internally, removing the burden from the frontend.
 
 ### Issue 2: Status Always Set to PENDING
 
-**Priority:** HIGH | **Status:** FIXED — a partial reschedule no longer flips the whole subscription to `PENDING`.
+**Priority:** HIGH | **Status:** FIXED — a partial reschedule no longer flips the whole mentorship to `PENDING`.
 
-**The former problem:** A subscription reschedule used to set the subscription's `status` to `PENDING` unconditionally, regardless of whether it was a partial or full reschedule.
+**The former problem:** A mentorship reschedule used to set the mentorship's `status` to `PENDING` unconditionally, regardless of whether it was a partial or full reschedule.
 
-**Why this mattered:** Consider a 48-session subscription where the consultee reschedules 1 session. Setting the entire subscription to `PENDING` implied the whole subscription needed re-approval, which:
+**Why this mattered:** Consider a 48-session mentorship where the learner reschedules 1 session. Setting the entire mentorship to `PENDING` implied the whole mentorship needed re-approval, which:
 
 - Removed it from the "active" list and placed it in the "pending" queue.
-- Could confuse the consultant into thinking the entire subscription needed attention.
+- Could confuse the expert into thinking the entire mentorship needed attention.
 - The other 47 sessions were fully confirmed and should not have appeared to need action.
 
-**The fix:** For partial reschedules (`individual_session` or `multiple_sessions`), the subscription keeps its existing status (for example `APPROVED`) and only the rescheduled slots are re-tentatived and stamped `completionStatus = RESCHEDULED`. Only an entire (`entire_booking`) reschedule re-enters `PENDING`.
+**The fix:** For partial reschedules (`individual_session` or `multiple_sessions`), the mentorship keeps its existing status (for example `APPROVED`) and only the rescheduled slots are re-tentatived and stamped `completionStatus = RESCHEDULED`. Only an entire (`entire_booking`) reschedule re-enters `PENDING`.
 
 ### Issue 3: No Partial Reschedule Tracking Field
 
 **Priority:** MEDIUM | **Status:** Planned (Phase 2)
 
-**The problem:** The Subscription model has no `sessionsAwaitingReschedule` counter or similar field. The only way to determine which sessions need rescheduling is to query all slots and check individual `isTentative` flags.
+**The problem:** The Mentorship model has no `sessionsAwaitingReschedule` counter or similar field. The only way to determine which sessions need rescheduling is to query all slots and check individual `isTentative` flags.
 
-**Why this matters:** The consultant's dashboard must load all slots for every pending subscription to compute reschedule badges and counts. For large subscriptions (48+ sessions, 96+ slots), this is:
+**Why this matters:** The expert's dashboard must load all slots for every pending mentorship to compute reschedule badges and counts. For large mentorships (48+ sessions, 96+ slots), this is:
 
 - Expensive in terms of database queries.
 - Slow to render on the frontend.
 - Error-prone because the count must be computed at display time rather than read from a field.
 
-**Planned fix:** Add a `sessionsAwaitingReschedule` integer field to the Subscription model. The reschedule API would increment it, and the allocation service would decrement it upon re-allocation.
+**Planned fix:** Add a `sessionsAwaitingReschedule` integer field to the Mentorship model. The reschedule API would increment it, and the allocation service would decrement it upon re-allocation.
 
 ### Issue 4: 24-Hour Validation on Individual Slots
 
@@ -1122,19 +1135,19 @@ In practice, this edge case is unlikely because sessions rarely span midnight. B
 
 ### Issue 5: Toast Shows Slot Count, Not Session Count
 
-**Priority:** HIGH | **Status:** FIXED ([#448](https://github.com/Practitionist/familiarise_web/issues/448) follow-up) — the reschedule API now returns `sessionsAffected` (the count of distinct appointments) alongside `slotsAffected`, derives `rescheduleType` from sessions, and the consultee toast displays the session count. A one-hour (two-slot) session now correctly reports one session rather than "2 sessions".
+**Priority:** HIGH | **Status:** FIXED ([#448](https://github.com/Practitionist/familiarise_web/issues/448) follow-up) — the reschedule API now returns `sessionsAffected` (the count of distinct appointments) alongside `slotsAffected`, derives `rescheduleType` from sessions, and the learner toast displays the session count. A one-hour (two-slot) session now correctly reports one session rather than "2 sessions".
 
 **The problem:** The API returns `slotsAffected` (e.g., 72 slots for 18 four-slot sessions), and the frontend displays this as a session count. The user sees "72 sessions marked for rescheduling" when it should say "18 sessions."
 
-**Why this matters:** This is a direct user-facing confusion. If a consultee reschedules 3 sessions (6 slots), they see "6 sessions marked for rescheduling" and may think the system malfunctioned, rescheduling more than they intended.
+**Why this matters:** This is a direct user-facing confusion. If a learner reschedules 3 sessions (6 slots), they see "6 sessions marked for rescheduling" and may think the system malfunctioned, rescheduling more than they intended.
 
 **Example:**
 
-- Subscription: 18 sessions, each 2 hours (4 slots of 30 minutes each).
-- Consultee reschedules 5 sessions.
+- Mentorship: 18 sessions, each 2 hours (4 slots of 30 minutes each).
+- Learner reschedules 5 sessions.
 - API returns `slotsAffected: 20` (5 sessions x 4 slots).
 - Frontend displays: "20 session(s) marked for rescheduling."
-- Consultee panics: "I only picked 5!"
+- Learner panics: "I only picked 5!"
 
 **Planned fix:** Add a `sessionsAffected` field to the API response that counts unique appointments affected, not individual slots. The frontend should display `sessionsAffected` to the user and keep `slotsAffected` for debugging.
 
@@ -1158,35 +1171,35 @@ In practice, this edge case is unlikely because sessions rarely span midnight. B
 
 ## The response loop (2026-08-14, #1163 / #1169 PR 4)
 
-A proposal can now be answered by the other side. `POST /api/appointments/[appointmentId]/reschedule/respond` with `{ "action": "accept" }` re-validates the proposed times through the full allocator (manual mode under the consultant-wide lock — the same machinery auto-confirm uses, so nothing is written unless validation commits) and finalizes the request to `ACCEPTED`; `{ "action": "decline" }` is a guarded transition to `DECLINED` that restores the released sessions to their original times (`restoreRescheduledBooking`), answered as `DECLINED`; when an original time was booked while the proposal was open, the decline still commits and those sessions stay released in the consultant's allocate queue, answered as `RELEASED`. The initiator's own exit remains `withdraw`, which restores the booking. Authorization is the counterparty alone, with the withdraw route's anti-oracle 404 discipline. Both routes judge a side with one helper, `actsForRescheduleSide` in `lib/booking/reschedule-side.ts`: respond asks it about the side that did not open the request, and withdraw asks it about the side that did, so an initiator who has since lost authority over the booking (an operator who left the host organization, for example) gets 403 `NO_LONGER_A_PARTY` instead of a withdrawal. The consultee's event reads now carry the live proposal (`rescheduleRequests` with `proposedSlots`), so a consultant-initiated reschedule finally renders on the consultee side instead of an indefinite "Awaiting schedule confirmation". Admins of the organization funding a booking may cancel and reschedule it, acting on the payer side of the policy tiers; their proposals carry the consultee role, so the same auto-confirm consent rules apply.
+A proposal can now be answered by the other side. `POST /api/appointments/[appointmentId]/reschedule/respond` with `{ "action": "accept" }` re-validates the proposed times through the full allocator (manual mode under the expert-wide lock — the same machinery auto-confirm uses, so nothing is written unless validation commits) and finalizes the request to `ACCEPTED`; `{ "action": "decline" }` is a guarded transition to `DECLINED` that restores the released sessions to their original times (`restoreRescheduledBooking`), answered as `DECLINED`; when an original time was booked while the proposal was open, the decline still commits and those sessions stay released in the expert's allocate queue, answered as `RELEASED`. The initiator's own exit remains `withdraw`, which restores the booking. Authorization is the counterparty alone, with the withdraw route's anti-oracle 404 discipline. Both routes judge a side with one helper, `actsForRescheduleSide` in `lib/booking/reschedule-side.ts`: respond asks it about the side that did not open the request, and withdraw asks it about the side that did, so an initiator who has since lost authority over the booking (an operator who left the host organization, for example) gets 403 `NO_LONGER_A_PARTY` instead of a withdrawal. The learner's event reads now carry the live proposal (`rescheduleRequests` with `proposedSlots`), so an expert-initiated reschedule finally renders on the learner side instead of an indefinite "Awaiting schedule confirmation". Admins of the organization funding a booking may cancel and reschedule it, acting on the payer side of the policy tiers; their proposals carry the learner role, so the same auto-confirm consent rules apply.
 
 Two refusals guard the accept path specifically, because accept is the action that moves the booking's slots to new times. A proposal that has passed its `expiresAt` is refused with `PROPOSAL_EXPIRED` before the allocator is asked for anything. The deadline is also part of the final write: the `ACCEPTED` transition carries `expiresAt > now` in its `WHERE`, so an acceptance that passed the preflight but reaches its commit after the deadline moves nothing and answers the same `PROPOSAL_EXPIRED`. A trial's confirmation (`confirmTrialProposal` in `lib/booking/trial-reschedule.ts`, for `ACCEPTED` and `AUTO_ACCEPTED`) carries the same deadline in its write. The deadline cannot be inferred from the status alone: `expireRescheduleProposals` runs every 15 minutes, so a lapsed proposal remains `PENDING_REVIEW` for up to 15 minutes after it stops being answerable. The deadline is `min(now + 72h, earliest released session − 24h)`, or the session's start for a proposal opened inside 24 hours, so a late acceptance never moves a session after it was due to start. The race between that check and the final transition needs no lock of its own, since `EXPIRED` is not an allowed from-state for `ACCEPTED` and a cron that wins the race therefore makes the transition fail rather than accept. A booking carrying a live payment dispute is refused with `DISPUTE_ACTIVE`, matching the freeze that the cancel and reschedule routes already apply: while a dispute is contested the booking's state is evidence and must not move. That guard sits deliberately after the counterparty check rather than before it, because answering `409` to an unauthorized caller would turn the endpoint into the dispute oracle that the surrounding 404 discipline exists to prevent. Decline is exempt from both refusals, as it moves nothing.
 
 ## Confirming a proposal without declining it (2026-09-05, #1340)
 
-Both confirmation paths — the consultee-initiated auto-confirm in `lib/booking/reschedule-auto-confirm.ts` and the explicit accept in `lib/booking/reschedule-respond.ts` — are one atomic transaction. They call `allocate` (`lib/booking/allocation`) in manual mode under the consultant-wide lock, so the full availability, cap and conflict validation happens before anything is written, and they pass an `inTx(tx)` hook. The allocator runs the hook inside its own transaction after the status compare-and-swap, and the hook closes the proposal from `PENDING_REVIEW` to `AUTO_ACCEPTED` or `ACCEPTED` (`closeConfirmedProposal` in `lib/booking/reschedule-confirm.ts`). If the proposal is no longer open, because it expired, was withdrawn or was declined in the meantime, the hook throws 409 `RESCHEDULE_NO_LONGER_OPEN` and the entire move rolls back. The booking therefore never moves while its proposal says something else. Earlier versions committed the move first and closed the proposal in a second transaction, which could leave a moved booking with a refusal in its audit trail.
+Both confirmation paths — the learner-initiated auto-confirm in `lib/booking/reschedule-auto-confirm.ts` and the explicit accept in `lib/booking/reschedule-respond.ts` — are one atomic transaction. They call `allocate` (`lib/booking/allocation`) in manual mode under the expert-wide lock, so the full availability, cap and conflict validation happens before anything is written, and they pass an `inTx(tx)` hook. The allocator runs the hook inside its own transaction after the status compare-and-swap, and the hook closes the proposal from `PENDING_REVIEW` to `AUTO_ACCEPTED` or `ACCEPTED` (`closeConfirmedProposal` in `lib/booking/reschedule-confirm.ts`). If the proposal is no longer open, because it expired, was withdrawn or was declined in the meantime, the hook throws 409 `RESCHEDULE_NO_LONGER_OPEN` and the entire move rolls back. The booking therefore never moves while its proposal says something else. Earlier versions committed the move first and closed the proposal in a second transaction, which could leave a moved booking with a refusal in its audit trail.
 
-The allocator's final act inside that transaction is `resolveConsumedPreferenceRequests`, which closes every open reschedule proposal whose released slots the newly placed times replace. That sweep exists because placing times on the calendar is itself an answer: a competing proposal must not keep holding its `openForAppointmentId` reservation once the session has been moved. A request that named no times ("Any time works", with or without a stated preference) asked for any new time, so placing one fulfils it and it closes `ACCEPTED`; a request that named times and got different ones closes `DECLINED`. Until #1340 the sweep had no way to tell a competing proposal from the one it was serving, so a confirmation superseded itself. The proposal was marked `DECLINED` inside the allocator's transaction, the caller's compare-and-swap then matched zero rows and threw `IllegalTransitionError`, and the booking moved while its audit trail recorded a refusal. Auto-confirm swallowed the error and answered `autoConfirmed: false` to a consultee whose session had already been rescheduled, and the explicit accept rethrew it as a `409` and never sent the MOVED notification.
+The allocator's final act inside that transaction is `resolveConsumedPreferenceRequests`, which closes every open reschedule proposal whose released slots the newly placed times replace. That sweep exists because placing times on the calendar is itself an answer: a competing proposal must not keep holding its `openForAppointmentId` reservation once the session has been moved. A request that named no times ("Any time works", with or without a stated preference) asked for any new time, so placing one fulfils it and it closes `ACCEPTED`; a request that named times and got different ones closes `DECLINED`. Until #1340 the sweep had no way to tell a competing proposal from the one it was serving, so a confirmation superseded itself. The proposal was marked `DECLINED` inside the allocator's transaction, the caller's compare-and-swap then matched zero rows and threw `IllegalTransitionError`, and the booking moved while its audit trail recorded a refusal. Auto-confirm swallowed the error and answered `autoConfirmed: false` to a learner whose session had already been rescheduled, and the explicit accept rethrew it as a `409` and never sent the MOVED notification.
 
-Both callers therefore pass `excludeRescheduleRequestId` on the allocation request, and the sweep adds `id: { not: … }` to its supersede query. The exclusion is opt-in and deliberately narrow: an allocation that is not confirming a specific proposal — a consultant placing different times by hand, or any ordinary re-plan — still supersedes every open proposal on those slots exactly as before.
+Both callers therefore pass `excludeRescheduleRequestId` on the allocation request, and the sweep adds `id: { not: … }` to its supersede query. The exclusion is opt-in and deliberately narrow: an allocation that is not confirming a specific proposal — an expert placing different times by hand, or any ordinary re-plan — still supersedes every open proposal on those slots exactly as before.
 
-Accept now also runs inside `withAppointmentLock`, the same per-appointment atom the cancel and reschedule routes take. Accept is a lifecycle mutation that moves this appointment's slots, and the allocator's own locks are keyed by consultant and by consultee rather than by appointment, so an accept and a concurrent cancellation of the same booking never contended for anything. The lock order is unchanged, because the appointment atom is the coarsest key and is taken before the allocator acquires its own. A caller that arrives while another mutation holds the appointment receives `423 APPOINTMENT_BUSY`, and a caller that arrives while the locking service is unreachable receives `503 BOOKING_LOCK_UNAVAILABLE`, both matching the reschedule route's answers.
+Accept now also runs inside `withAppointmentLock`, the same per-appointment atom the cancel and reschedule routes take. Accept is a lifecycle mutation that moves this appointment's slots, and the allocator's own locks are keyed by expert and by learner rather than by appointment, so an accept and a concurrent cancellation of the same booking never contended for anything. The lock order is unchanged, because the appointment atom is the coarsest key and is taken before the allocator acquires its own. A caller that arrives while another mutation holds the appointment receives `423 APPOINTMENT_BUSY`, and a caller that arrives while the locking service is unreachable receives `503 BOOKING_LOCK_UNAVAILABLE`, both matching the reschedule route's answers. An accept whose allocation met a held allocator lock, or ran out of the request budget before its write committed, answers 409 `LOCK_CONTENTION` with "We couldn't confirm these times just now, so nothing was changed. Please try again in a moment."; the proposal stays open.
 
 ## Expiry restores the booking, and withdraw can meet a taken time (2026-09-28, #1846)
 
-A proposal that nobody answers normally leaves the booking as it was before the reschedule (#1527 decision 9); the exception, an original time that was taken in the meantime, is described below. The restore moved into `lib/booking/reschedule-restore.ts`, and the initiator's withdrawal and the expiry sweep both call its `restoreRescheduledBooking`. A move opened by an organisation actor can also be withdrawn by anyone acting for that same side: the learner for a sponsor admin's move, the plan's expert for a host-organisation operator's (`rescheduleWithdrawAuthority` in `lib/booking/reschedule-withdraw.ts`). The booking detail read stamps `viewerMayWithdraw` from the same rule, and the proposal card then reads "Your organisation asked to move this booking" with the button "Keep my time". The sweep expires each lapsed proposal under the appointment lock and restores the booking in the same transaction, so an answer or a cancel cannot interleave with the restore. Decline takes the same restore, and leaves the slots released for the consultant's allocate queue only when an original time was taken.
+A proposal that nobody answers normally leaves the booking as it was before the reschedule (#1527 decision 9); the exception, an original time that was taken in the meantime, is described below. The restore moved into `lib/booking/reschedule-restore.ts`, and the initiator's withdrawal and the expiry sweep both call its `restoreRescheduledBooking`. A move opened by an organisation actor can also be withdrawn by anyone acting for that same side: the learner for a sponsor admin's move, the plan's expert for a host-organisation operator's (`rescheduleWithdrawAuthority` in `lib/booking/reschedule-withdraw.ts`). The booking detail read stamps `viewerMayWithdraw` from the same rule, and the proposal card then reads "Your organisation asked to move this booking" with the button "Keep my time". The sweep expires each lapsed proposal under the appointment lock and restores the booking in the same transaction, so an answer or a cancel cannot interleave with the restore. Decline takes the same restore, and leaves the slots released for the expert's allocate queue only when an original time was taken.
 
-A restore flips the released rows back to confirmed, and that can meet the `occurrence_no_confirmed_overlap` constraint (SQLSTATE 23P01) when the consultant's original time was booked while the proposal was open. The two callers answer that differently. Withdraw rolls back whole and answers 409 `ORIGINAL_TIME_TAKEN` instead of a raw 500, and the proposal stays open so that the parties can agree a new time. The sweep reports the miss, expires the proposal without the restore, leaves the slots released, and counts the row in its result as `proposalsExpiredUnrestored`.
+A restore flips the released rows back to confirmed, and that can meet the `occurrence_no_confirmed_overlap` constraint (SQLSTATE 23P01) when the expert's original time was booked while the proposal was open. The two callers answer that differently. Withdraw rolls back whole and answers 409 `ORIGINAL_TIME_TAKEN` instead of a raw 500, and the proposal stays open so that the parties can agree a new time. The sweep reports the miss, expires the proposal without the restore, leaves the slots released, and counts the row in its result as `proposalsExpiredUnrestored`.
 
 When a restore brings at least one slot back, both parties hear that the original time stands through the `EXPIRED` outcome of the existing `appointment-rescheduled` Novu family and its email, sent by `notifyRescheduleRestored` in `lib/booking/reschedule-outcome-notice.ts`. The withdraw notice uses the same helper. The lifecycle view of this change is in [06-booking-lifecycle.md](./06-booking-lifecycle.md), and the job itself is documented in [13-cron-jobs-and-background-tasks.md](./13-cron-jobs-and-background-tasks.md).
 
 ## Unknown origin is refused, not guessed
 
-When a withdrawn or expired proposal is restored, `restoreRescheduledBooking` reads the origin status from the `BookingStatusHistory` row the reschedule wrote. If that row is missing or its `fromStatus` is the unknown marker, the consultation arm now writes nothing, as the subscription arm always did, and reports once to Sentry as an expected event. It no longer restores to `APPROVED`, because that could confirm a booking whose payment was never made. Parking such a booking in a visible state instead is a separate state-machine decision that has not been taken.
+When a withdrawn or expired proposal is restored, `restoreRescheduledBooking` reads the origin status from the `BookingStatusHistory` row the reschedule wrote. If that row is missing or its `fromStatus` is the unknown marker, the consultation arm now writes nothing, as the mentorship arm always did, and reports once to Sentry as an expected event. It no longer restores to `APPROVED`, because that could confirm a booking whose payment was never made. Parking such a booking in a visible state instead is a separate state-machine decision that has not been taken.
 
 ## Reschedule caps, per session on both sides
 
-Each side may move each session (its ordinal) at most twice: the learner (`MAX_CONSULTEE_RESCHEDULES`) and the expert (`MAX_EXPERT_RESCHEDULES`), both in `lib/booking/reschedule-caps.ts`. The count comes from the `RescheduleRequest` rows that really moved sessions (`countedReleases` in `lib/booking/released-sessions.ts`): a withdrawn request, one whose ending restored the booking (`restoredAt`) and one a payment dispute's freeze closed cost nothing. `priorReschedules` counts, per ordinal, the requests of one side that released it, and the route refuses a release that names an ordinal already moved twice by that side (`consulteeCapReached`, `expertCapReached`, both over `sessionCapReached`).
+Each side may move each session (its ordinal) at most twice: the learner (`MAX_LEARNER_RESCHEDULES`) and the expert (`MAX_EXPERT_RESCHEDULES`), both in `lib/booking/reschedule-caps.ts`. The count comes from the `RescheduleRequest` rows that really moved sessions (`countedReleases` in `lib/booking/released-sessions.ts`): a withdrawn request, one whose ending restored the booking (`restoredAt`) and one a payment dispute's freeze closed cost nothing. `priorReschedules` counts, per ordinal, the requests of one side that released it, and the route refuses a release that names an ordinal already moved twice by that side (`learnerCapReached`, `expertCapReached`, both over `sessionCapReached`).
 
 - A learner over the cap gets 422 `MAX_RESCHEDULES_EXCEEDED`: "You can move each session at most 2 times."
 - An expert over the cap gets 409 `EXPERT_RESCHEDULE_CAP` (`expertRescheduleCapMessage`). On a plan it reads "You've already moved this session 2 times. If its time no longer works, use "I can't make this session" on it: the session goes back to the learner's plan." (the expert's drop, `docs/booking/08-cancellation-flow.md`); on a consultation it names cancelling and the reliability record. The toast title is "No moves left for this session".
@@ -1206,3 +1219,10 @@ Example: on a 24-session plan an expert who moved sessions 3 and 7 can still mov
 8. **Withdraw for the initiator only.** A learner whose sponsor admin opened a move, or an expert whose host-organisation operator did, could not take it back. Anyone acting for the side that opened it now can.
 9. **A webinar re-time and a class series move that wrote no session history.** Each moved session now gets one row with the actor.
 10. **An expert cap of two reschedules per booking in total.** A long plan let its expert move two sessions in its whole life, then left only cancelling the plan or not showing up. The expert's cap now counts per session, the learner's rule.
+11. **A webinar or class host judged by the plan alone.** The re-time and the series move admitted the expert named on the plan without reading their membership, so an expert removed from or suspended in the organisation that owns the plan could still move its sessions. The host check now applies the active-expert rule.
+12. **A timings URL that answered Not found for a consultation or mentorship with a confirmed session.** An old link or bookmark gave the expert no way on. It now shows the allocate page's own pointer to Reschedule.
+13. **Deleting the booking row on a re-plan when nothing protected it.** An unpaid request answered with different times, a draft class and an unsold webinar came back under a new id, and every link to the old one answered "not found". The row is now kept and only its replaceable sessions are freed.
+14. **A free request approved from the learner's own times kept its seats `HELD`.** No capture ever confirmed them, so the learner got no "host is live" bell and the seat never became `ATTENDED`. Every approval with nothing left to pay now confirms the held seats.
+15. **A 1:1 or mentorship expert side judged by the plan alone.** The reschedule, respond and withdraw routes took the expert named on an organisation's consultation or mentorship plan without reading their membership, so a removed or suspended expert could still move the booking. Each now applies the active-expert rule.
+16. **Only two ways to change a sold class's dates.** A host moved every upcoming session, or cancelled one and owed a make-up that counted as a miss. One session with 24 hours' notice now moves on its own.
+17. **Deleting an unpaid booking a move had emptied.** The free 1:1 came back under a new id, so older links answered Not found and its move history started empty. The row is now kept and reused.

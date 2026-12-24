@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,87 +7,110 @@
  * frozen or ends it now, and every door that places a session asks the guard.
  */
 
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-const transitionOccurrenceCompletion = jest.fn(async (..._a: unknown[]) => 1);
-const transitionRescheduleRequest = jest.fn(
-  async (..._a: unknown[]) => undefined,
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const transitionOccurrenceCompletion = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 1),
 );
-jest.mock("@/lib/booking/transitions", () => ({
-  ...jest.requireActual("@/lib/booking/transitions"),
+const transitionRescheduleRequest = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("@/lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/booking/transitions")>(
+    "@/lib/booking/transitions",
+  )),
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     transitionOccurrenceCompletion(...a),
   transitionRescheduleRequest: (...a: unknown[]) =>
     transitionRescheduleRequest(...a),
 }));
-const settleParentAfterReschedule = jest.fn(
-  async (..._a: unknown[]) => undefined,
+const settleParentAfterReschedule = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
 );
-jest.mock("@/lib/booking/reschedule-restore", () => ({
+vi.mock("@/lib/booking/reschedule-restore", () => ({
   settleParentAfterReschedule: (...a: unknown[]) =>
     settleParentAfterReschedule(...a),
 }));
-const stageNoticesForFreedWindows = jest.fn(async (..._a: unknown[]) => ({
-  bells: [],
-  emails: [],
-}));
-jest.mock("@/lib/booking/backup-interest", () => ({
+const stageNoticesForFreedWindows = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
+);
+vi.mock("@/lib/booking/backup-interest", () => ({
   stageNoticesForFreedWindows: (...a: unknown[]) =>
     stageNoticesForFreedWindows(...a),
-  flushBackupInterestNotices: jest.fn(),
+  flushBackupInterestNotices: vi.fn(),
 }));
-const stageBell = jest.fn(async (..._a: unknown[]) => null);
-const releaseParticipant = jest.fn(async (..._a: unknown[]) => 1);
-const persistSeatRevocationInTx = jest.fn(async (..._a: unknown[]) => null);
-const stageSeatOpenedNotices = jest.fn(async (..._a: unknown[]) => null);
-jest.mock("@/lib/novu/stage-bell", () => ({
+const stageBell = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => null));
+const releaseParticipant = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 1),
+);
+const persistSeatRevocationInTx = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null),
+);
+const stageSeatOpenedNotices = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null),
+);
+vi.mock("@/lib/novu/stage-bell", () => ({
   stageBell: (...a: unknown[]) => stageBell(...a),
 }));
-jest.mock("@/lib/booking/participants", () => ({
+vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   releaseParticipant: (...a: unknown[]) => releaseParticipant(...a),
 }));
-jest.mock("@/lib/booking/event-waitlist", () => ({
+vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: (...a: unknown[]) => stageSeatOpenedNotices(...a),
 }));
-const releasedSeatOwedTx = jest.fn(
-  async (..._a: unknown[]): Promise<{ amountPaise: number | null } | null> =>
-    null,
+const releasedSeatOwedTx = vi.hoisted(() =>
+  vi.fn(
+    async (..._a: unknown[]): Promise<{ amountPaise: number | null } | null> =>
+      null,
+  ),
 );
-const stampOwedOrHeld = jest.fn(async (..._a: unknown[]) => null);
-jest.mock("@/lib/payments/operations/event-refunds", () => ({
+const stampOwedOrHeld = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null),
+);
+vi.mock("@/lib/payments/operations/event-refunds", () => ({
   releasedSeatOwedTx: (...a: unknown[]) => releasedSeatOwedTx(...a),
 }));
-const netOwedOfDisputeReturn = jest.fn(
-  async (_tx: unknown, _paymentId: string, returnedPaise: number) =>
-    returnedPaise,
+const netOwedOfDisputeReturn = vi.hoisted(() =>
+  vi.fn(
+    async (_tx: unknown, _paymentId: string, returnedPaise: number) =>
+      returnedPaise,
+  ),
 );
-jest.mock("@/lib/payments/operations/refund-owed", () => ({
+vi.mock("@/lib/payments/operations/refund-owed", () => ({
   stampOwedOrHeld: (...a: unknown[]) => stampOwedOrHeld(...a),
   netOwedOfDisputeReturn: (tx: unknown, paymentId: string, paise: number) =>
     netOwedOfDisputeReturn(tx, paymentId, paise),
 }));
-const netHeldTopUpsOfDisputeReturnTx = jest.fn(
-  async (..._a: unknown[]) => undefined,
+const netHeldTopUpsOfDisputeReturnTx = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
 );
-jest.mock("@/lib/backoffice/top-up-hold", () => ({
+vi.mock("@/lib/backoffice/top-up-hold", () => ({
   netHeldTopUpsOfDisputeReturnTx: (...a: unknown[]) =>
     netHeldTopUpsOfDisputeReturnTx(...a),
 }));
-jest.mock("@/lib/stream/access-revocation", () => ({
+vi.mock("@/lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: (...a: unknown[]) =>
     persistSeatRevocationInTx(...a),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("@/lib/novu/humanize", () => ({
+vi.mock("@/lib/novu/humanize", () => ({
   DEFAULT_NOTIFICATION_TIMEZONE: "Asia/Kolkata",
   formatNotificationDateTime: (at: Date) => at.toISOString(),
   resolveRecipientTimezones: async () => new Map(),
 }));
-jest.mock("@/lib/novu/resolve-href", () => ({
+vi.mock("@/lib/novu/resolve-href", () => ({
   notificationHref: () => "/appointments",
+  appointmentItemHref: (id: string) => `/appointments/${id}`,
 }));
-jest.mock("@/lib/email/senders/booking", () => ({}));
+vi.mock("@/lib/email/senders/booking", () => ({}));
 
 import type { Tx } from "@/lib/prisma";
 import { applyDisputeVerdictToBooking } from "@/lib/booking/dispute-freeze";
@@ -112,37 +135,43 @@ function planTx(
     sessions?: Record<string, unknown>[];
   } = { mark: { reason: "PAYMENT_DISPUTE_PAUSED", createdAt: PAUSED_AT } },
 ) {
-  const updateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
-  const writeMark = jest.fn(async (_args: unknown) => ({}));
+  const updateMany = vi.fn(async function (_args: unknown) {
+    return { count: 1 };
+  });
+  const writeMark = vi.fn(async function (_args: unknown) {
+    return {};
+  });
   const tx = {
     payment: {
-      findUnique: jest.fn(async () => ({
-        id: "pay-1",
-        userId: "u-learner",
-        appointment: {
-          id: "apt-1",
-          organizationId: null,
-          classId: null,
-          webinarId: null,
-          mentorship: sub,
-        },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "pay-1",
+          userId: "u-learner",
+          appointment: {
+            id: "apt-1",
+            organizationId: null,
+            classId: null,
+            webinarId: null,
+            mentorship: sub,
+          },
+        };
+      }),
     },
     mentorship: { updateMany },
     bookingStatusHistory: {
-      findFirst: jest.fn(async () => world.mark ?? null),
+      findFirst: vi.fn(async () => world.mark ?? null),
       create: writeMark,
     },
     dispute: {
-      findFirst: jest.fn(async () =>
+      findFirst: vi.fn(async () =>
         world.stillDisputed ? { id: "dispute-2" } : null,
       ),
     },
     rescheduleRequest: {
-      findFirst: jest.fn(async () => world.proposal ?? null),
+      findFirst: vi.fn(async () => world.proposal ?? null),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => world.sessions ?? []),
+      findMany: vi.fn(async () => world.sessions ?? []),
     },
   } as unknown as Tx;
   return { tx, updateMany, writeMark };
@@ -182,7 +211,7 @@ const verdict = (tx: Tx, settledAs: "won" | "lost") =>
     now: NOW,
   });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("the plan's half of a dispute verdict", () => {
   it("won: both sides are told the plan has resumed, with its new end date", async () => {
@@ -371,21 +400,25 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
   ) {
     return {
       payment: {
-        findUnique: jest.fn(async () => ({
-          id: "pay-1",
-          userId: "u-seat",
-          disputes,
-          appointment: {
-            id: "apt-class",
-            organizationId: null,
-            classId: "class-1",
-            webinarId: null,
-            mentorship: null,
-          },
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "pay-1",
+            userId: "u-seat",
+            disputes,
+            appointment: {
+              id: "apt-class",
+              organizationId: null,
+              classId: "class-1",
+              webinarId: null,
+              mentorship: null,
+            },
+          };
+        }),
       },
-      appointmentParticipant: { findFirst: jest.fn(async () => seat) },
-      $queryRaw: jest.fn(async () => []),
+      appointmentParticipant: { findFirst: vi.fn(async () => seat) },
+      // The class has no extra session ahead.
+      appointment: { findMany: vi.fn(async () => []) },
+      $queryRaw: vi.fn(async () => []),
     } as unknown as Tx;
   }
 
@@ -583,7 +616,9 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
 });
 
 it("the guard reads live disputes, and decided ones still waiting for their figure, on the payments it is given, on the client it is given", async () => {
-  const findFirst = jest.fn(async (_args: unknown) => ({ id: "d-1" }));
+  const findFirst = vi.fn(async function (_args: unknown) {
+    return { id: "d-1" };
+  });
   expect(
     await bookingIsFrozen({ dispute: { findFirst } } as never, {
       appointmentId: "apt-1",

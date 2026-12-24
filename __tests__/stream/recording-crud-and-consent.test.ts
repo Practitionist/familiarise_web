@@ -1,92 +1,80 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockGetSession = jest.fn();
-const mockResolveMeetingAccess = jest.fn();
-const mockGetRecordingNotice = jest.fn();
-const mockRecordRecordingConsent = jest.fn();
-const mockGetRecordingById = jest.fn();
-const mockRecordingUpdate = jest.fn();
-const mockRecordingUpdateMany = jest.fn();
-const mockRecordingUpdateManyAndReturn = jest.fn();
-const mockRecordingFindUnique = jest.fn();
-const mockMeetingUpdate = jest.fn();
-const mockDeleteRecordingAssets = jest.fn();
-const mockStopRecording = jest.fn();
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockGetRecordingById = vi.hoisted(() => vi.fn());
+const mockRecordingUpdate = vi.hoisted(() => vi.fn());
+const mockRecordingUpdateMany = vi.hoisted(() => vi.fn());
+const mockRecordingUpdateManyAndReturn = vi.hoisted(() => vi.fn());
+const mockRecordingFindUnique = vi.hoisted(() => vi.fn());
+const mockDeleteRecordingAssets = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   // The route now authenticates through the banned-user-aware helper; this
   // suite's session fixtures still drive it.
   requireApiAuth: async () => ({ session: await mockGetSession() }),
 }));
 
-jest.mock("../../lib/meetings/access", () => ({
-  resolveMeetingAccess: (...args: unknown[]) =>
-    mockResolveMeetingAccess(...args),
-}));
-
-jest.mock("../../lib/stream/recording-consent", () => ({
-  RECORDING_NOTICE_VERSION: 1,
-  consentRegimeFor: () => "OPT_OUT",
-  getRecordingNotice: (...args: unknown[]) => mockGetRecordingNotice(...args),
-  recordRecordingConsent: (...args: unknown[]) =>
-    mockRecordRecordingConsent(...args),
-}));
-
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    recording: {
-      update: (...args: unknown[]) => mockRecordingUpdate(...args),
-      updateMany: (...args: unknown[]) => mockRecordingUpdateMany(...args),
-      updateManyAndReturn: (...args: unknown[]) =>
-        mockRecordingUpdateManyAndReturn(...args),
-      findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
+vi.mock("../../lib/prisma", () => {
+  const recording = {
+    update: (...args: unknown[]) => mockRecordingUpdate(...args),
+    updateMany: (...args: unknown[]) => mockRecordingUpdateMany(...args),
+    updateManyAndReturn: (...args: unknown[]) =>
+      mockRecordingUpdateManyAndReturn(...args),
+    findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
+  };
+  return {
+    __esModule: true,
+    default: {
+      $transaction: (run: (tx: unknown) => unknown) => run({ recording }),
+      recording,
     },
-    meeting: {
-      update: (...args: unknown[]) => mockMeetingUpdate(...args),
-    },
-  },
-}));
+  };
+});
 
-const mockNotifyRemoved = jest.fn(async (..._args: unknown[]) => undefined);
+const mockStageRemoved = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
 // The write rule has its own suite; here the fixtures' plan owner is the only writer.
-jest.mock("../../lib/stream/recording-write-access", () => ({
+vi.mock("../../lib/stream/recording-write-access", () => ({
   resolveRecordingWriteAccess: async (user: { expertProfileId?: string }) =>
-    user.expertProfileId === "consultant-profile-1"
+    user.expertProfileId === "expert-profile-1"
       ? { allowed: true, via: "host" }
       : { allowed: false },
 }));
-jest.mock("../../lib/stream/recording-removal-notice", () => ({
-  notifyAttendeesOfRemovedRecording: (...args: unknown[]) =>
-    mockNotifyRemoved(...args),
+vi.mock("../../lib/stream/recording-removal-notice", () => ({
+  prepareRecordingRemovedNotice: async (args: unknown) => args,
+  stageRecordingRemovedNotice: (...args: unknown[]) =>
+    mockStageRemoved(...args),
 }));
 
-jest.mock("../../lib/stream/recording-storage", () => ({
-  getBestRecordingUrl: jest.fn(),
+vi.mock("../../lib/stream/recording-storage", () => ({
+  getBestRecordingUrl: vi.fn(),
   deleteRecordingAssets: (...args: unknown[]) =>
     mockDeleteRecordingAssets(...args),
 }));
 
-jest.mock("../../lib/stream/recording-service", () => ({
+vi.mock("../../lib/stream/recording-service", () => ({
   RecordingService: {
     getRecordingById: (...args: unknown[]) => mockGetRecordingById(...args),
-    stopRecording: (...args: unknown[]) => mockStopRecording(...args),
   },
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -94,23 +82,19 @@ import {
   PATCH as patchRecording,
   DELETE as deleteRecording,
 } from "../../app/api/stream/recordings/[recordingId]/route";
-import {
-  GET as getRecordingConsent,
-  POST as postRecordingConsent,
-} from "../../app/api/meetings/[meetingId]/recording-consent/route";
 
-describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
+describe("Recording CRUD", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe("PATCH /api/stream/recordings/[recordingId]", () => {
-    it("allows the host consultant to rename a recording", async () => {
+    it("allows the host expert to rename a recording", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
-          role: "CONSULTANT",
-          expertProfileId: "consultant-profile-1",
+          id: "expert-user-1",
+          role: "EXPERT",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -121,7 +105,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -162,8 +146,8 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "other-user",
-          role: "CONSULTANT",
-          expertProfileId: "other-consultant-profile",
+          role: "EXPERT",
+          expertProfileId: "other-expert-profile",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -174,7 +158,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -205,9 +189,9 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
     it("deletes storage objects and marks recording EXPIRED when authorized", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
-          role: "CONSULTANT",
-          expertProfileId: "consultant-profile-1",
+          id: "expert-user-1",
+          role: "EXPERT",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -219,7 +203,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -257,7 +241,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
           },
         }),
       );
-      expect(mockNotifyRemoved).toHaveBeenCalledTimes(1);
+      expect(mockStageRemoved).toHaveBeenCalledTimes(1);
       expect(
         mockRecordingUpdateManyAndReturn.mock.invocationCallOrder[0],
       ).toBeLessThan(mockDeleteRecordingAssets.mock.invocationCallOrder[0]);
@@ -279,9 +263,9 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
     it("refuses with 409 and deletes nothing when the row changed status mid-request", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
-          role: "CONSULTANT",
-          expertProfileId: "consultant-profile-1",
+          id: "expert-user-1",
+          role: "EXPERT",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -293,7 +277,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -321,9 +305,9 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
     it("keeps the deletion when the asset delete fails, leaving pointers for the expiry sweep", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
-          role: "CONSULTANT",
-          expertProfileId: "consultant-profile-1",
+          id: "expert-user-1",
+          role: "EXPERT",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -335,7 +319,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -366,89 +350,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
           data: expect.objectContaining({ storagePath: null }),
         }),
       );
-    });
-  });
-
-  describe("POST /api/meetings/[meetingId]/recording-consent", () => {
-    it("immediately stops an active recording when a 1:1 participant withdraws consent", async () => {
-      mockGetSession.mockResolvedValue({
-        user: { id: "consultee-user-1", role: "LEARNER" },
-      });
-      mockResolveMeetingAccess.mockResolvedValue({
-        hasAccess: true,
-        meetingId: "meeting-1",
-        streamCallId: "consultation-slot-1",
-        isRecording: true,
-        appointment: {
-          consultationId: "cons-1",
-        },
-      });
-      mockGetRecordingNotice.mockResolvedValue({
-        required: true,
-        regime: "CO_CONSENT",
-        noticeVersion: "v1",
-      });
-      mockRecordRecordingConsent.mockResolvedValue(undefined);
-      mockStopRecording.mockResolvedValue({ success: true });
-      mockMeetingUpdate.mockResolvedValue({});
-
-      const req = new NextRequest(
-        "http://localhost:3000/api/meetings/meeting-1/recording-consent",
-        {
-          method: "POST",
-          body: JSON.stringify({ decision: "DECLINED" }),
-          headers: { "Content-Type": "application/json" },
-        },
-      );
-
-      const res = await postRecordingConsent(req, {
-        params: Promise.resolve({ meetingId: "meeting-1" }),
-      });
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.decision).toBe("DECLINED");
-      expect(data.recordingStopped).toBe(true);
-      expect(mockStopRecording).toHaveBeenCalledWith(
-        "consultation-slot-1",
-        "consultee-user-1",
-      );
-      expect(mockMeetingUpdate).toHaveBeenCalledWith({
-        where: { id: "meeting-1" },
-        data: { isRecording: false },
-      });
-    });
-
-    it("never asks or stores a decision for the host", async () => {
-      mockGetSession.mockResolvedValue({
-        user: { id: "consultant-user-1" },
-      });
-      mockResolveMeetingAccess.mockResolvedValue({
-        hasAccess: true,
-        role: "host",
-        meetingId: "meeting-1",
-        appointment: { consultationId: "cons-1" },
-      });
-      const params = { params: Promise.resolve({ meetingId: "meeting-1" }) };
-      const url =
-        "http://localhost:3000/api/meetings/meeting-1/recording-consent";
-
-      const getRes = await getRecordingConsent(new NextRequest(url), params);
-      expect(await getRes.json()).toMatchObject({
-        required: false,
-        decision: null,
-      });
-
-      const postRes = await postRecordingConsent(
-        new NextRequest(url, {
-          method: "POST",
-          body: JSON.stringify({ decision: "DECLINED" }),
-          headers: { "Content-Type": "application/json" },
-        }),
-        params,
-      );
-      expect(postRes.status).toBe(403);
-      expect(mockGetRecordingNotice).not.toHaveBeenCalled();
-      expect(mockRecordRecordingConsent).not.toHaveBeenCalled();
     });
   });
 });

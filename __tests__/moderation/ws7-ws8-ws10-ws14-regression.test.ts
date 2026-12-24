@@ -1,64 +1,67 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockModerationReport = {
-  findFirst: jest.fn(),
-  findUnique: jest.fn(),
-  create: jest.fn(),
-  update: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockConsultantReview = {
-  findFirst: jest.fn(),
-  findUnique: jest.fn(),
-  findMany: jest.fn(),
-  update: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockMembership = {
-  findFirst: jest.fn(),
-  findMany: jest.fn().mockResolvedValue([]),
-};
-const mockUser = {
-  findUnique: jest.fn().mockResolvedValue({ id: "reviewer-user" }),
-  findFirst: jest.fn(),
-  findMany: jest.fn(),
-};
-const mockDispute = {
-  findUnique: jest.fn(),
-  findMany: jest.fn(),
-  count: jest.fn(),
-  groupBy: jest.fn(),
-};
-const mockAppointment = {
-  findMany: jest.fn(),
-};
-const mockSupportTicket = {
-  create: jest.fn(),
-};
-const mockSupportCase = {
-  create: jest.fn(),
-};
-const mockTransaction = jest.fn();
+const mockModerationReport = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockExpertReview = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+  findMany: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockMembership = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn().mockResolvedValue([]),
+}));
+const mockUser = vi.hoisted(() => ({
+  findUnique: vi.fn().mockResolvedValue({ id: "reviewer-user" }),
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+}));
+const mockDispute = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  findMany: vi.fn(),
+  count: vi.fn(),
+  groupBy: vi.fn(),
+}));
+const mockAppointment = vi.hoisted(() => ({
+  findMany: vi.fn(),
+}));
+const mockSupportTicket = vi.hoisted(() => ({
+  create: vi.fn(),
+}));
+const mockSupportCase = vi.hoisted(() => ({
+  create: vi.fn(),
+}));
+const mockTransaction = vi.hoisted(() => vi.fn());
 
-const mockGetSession = jest.fn();
-const mockRequireApiAuth = jest.fn();
-const mockRequireBackofficeSurface = jest.fn();
-const mockApplyRateLimit = jest.fn().mockResolvedValue(null);
-const mockPurgeReviewSurfaces = jest.fn();
-const mockAllocateTicketReference = jest.fn();
-const mockSendContactInquiryEmail = jest.fn();
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+const mockRequireBackofficeSurface = vi.hoisted(() => vi.fn());
+const mockApplyRateLimit = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+const mockPurgeReviewSurfaces = vi.hoisted(() => vi.fn());
+const mockAllocateTicketReference = vi.hoisted(() => vi.fn());
+const mockSendContactInquiryEmail = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
   __esModule: true,
   default: {
     get moderationReport() {
       return mockModerationReport;
     },
     get expertReview() {
-      return mockConsultantReview;
+      return mockExpertReview;
     },
     get orgMembership() {
       return mockMembership;
@@ -84,12 +87,14 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-jest.mock("../../lib/auth-helpers", () => {
-  const actual = jest.requireActual("../../lib/auth-helpers");
+vi.mock("../../lib/auth-helpers", async () => {
+  const actual = await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  );
   return {
     ...actual,
     requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
@@ -98,7 +103,7 @@ jest.mock("../../lib/auth-helpers", () => {
   };
 });
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: (...args: unknown[]) => mockApplyRateLimit(...args),
   getClientIp: () => "127.0.0.1",
   spamLimiter: { name: "spamLimiter" },
@@ -106,20 +111,20 @@ jest.mock("../../lib/rate-limit", () => ({
   reviewWriteLimiter: { name: "reviewWriteLimiter" },
 }));
 
-jest.mock("../../lib/email/recipient-cap", () => ({
+vi.mock("../../lib/email/recipient-cap", () => ({
   overRecipientCap: async () => false,
 }));
 
-jest.mock("../../lib/data/public-cache", () => ({
+vi.mock("../../lib/data/public-cache", () => ({
   purgeReviewSurfaces: (...args: unknown[]) => mockPurgeReviewSurfaces(...args),
 }));
 
-jest.mock("../../lib/support/reference", () => ({
+vi.mock("../../lib/support/reference", () => ({
   allocateTicketReference: (...args: unknown[]) =>
     mockAllocateTicketReference(...args),
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   sendContactInquiryEmail: (...args: unknown[]) =>
     mockSendContactInquiryEmail(...args),
 }));
@@ -145,10 +150,7 @@ import { PATCH as patchReportRoute } from "../../app/api/staff/moderation/report
 import { DELETE as deleteReviewModerationRoute } from "../../app/api/staff/moderation/reviews/[reviewId]/route";
 import { GET as getAdminDisputesListRoute } from "../../app/api/admin/disputes/route";
 import { GET as getAdminDisputeRoute } from "../../app/api/admin/disputes/[disputeId]/route";
-import {
-  PUT as putUserReviewRoute,
-  DELETE as deleteUserReviewRoute,
-} from "../../app/api/user/reviews/[id]/route";
+import { DELETE as deleteUserReviewRoute } from "../../app/api/user/reviews/[id]/route";
 import { GET as getReviewableSessionsRoute } from "../../app/api/user/reviews/reviewable-sessions/route";
 
 /** A dispute row as the route's select returns it, for one booked session. */
@@ -220,7 +222,7 @@ const PAST_SESSION = {
 
 describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     delete process.env.TURNSTILE_SECRET_KEY;
     delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
     mockApplyRateLimit.mockResolvedValue(null);
@@ -228,13 +230,13 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>
         fn({
           moderationReport: mockModerationReport,
-          expertReview: mockConsultantReview,
-          moderationAction: { create: jest.fn() },
-          expertProfile: { update: jest.fn() },
+          expertReview: mockExpertReview,
+          moderationAction: { create: vi.fn() },
+          expertProfile: { update: vi.fn() },
           user: mockUser,
           supportTicket: mockSupportTicket,
           supportCase: mockSupportCase,
-          notificationOutbox: { upsert: jest.fn() },
+          notificationOutbox: { upsert: vi.fn() },
         }),
     );
   });
@@ -308,17 +310,17 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(res.status).toBe(400);
   });
 
-  test("POST /api/report enforces consultant or host OWNER/MAINTAINER gate on reviews and gives each reporter their own receipt", async () => {
+  test("POST /api/report refuses a review's own author and gives each reporter their own receipt", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "outsider-user", role: "LEARNER" },
+      user: { id: "reviewer-user", role: "LEARNER" },
     });
-    mockConsultantReview.findFirst.mockResolvedValue({
+    mockExpertReview.findFirst.mockResolvedValue({
       id: "rev-1",
       deletedAt: null,
       reviewDescription: "Unfair review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      expertProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "expert-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
@@ -331,14 +333,14 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         targetUserId: "reviewer-user",
         reviewId: "rev-1",
         reason: "SPAM_OR_FAKE",
-        description: "Outsider attempt",
+        description: "Author attempt",
       }),
     });
     const forbiddenRes = await createReportRoute(forbiddenReq);
-    expect(forbiddenRes.status).toBe(403);
+    expect(forbiddenRes.status).toBe(400);
 
     mockGetSession.mockResolvedValue({
-      user: { id: "org-admin-user", role: "CONSULTANT" },
+      user: { id: "org-admin-user", role: "EXPERT" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
     // No open report from this reporter yet, so this is their own row.
@@ -397,10 +399,10 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
-    mockConsultantReview.findUnique.mockResolvedValue({
+    mockExpertReview.findUnique.mockResolvedValue({
       expertProfileId: "cp-1",
     });
-    mockConsultantReview.updateMany.mockResolvedValue({ count: 0 });
+    mockExpertReview.updateMany.mockResolvedValue({ count: 0 });
 
     const req = new NextRequest(
       "http://localhost/api/staff/moderation/reviews/rev-1",
@@ -428,7 +430,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(notice).toContain("Coercion, extortion, or retaliatory pressure");
     expect(notice).toContain("human moderator");
     expect(notice).toContain("no automated decision was used");
-    expect(notice).toContain("RPT-ABCDEF12");
+    expect(notice).toContain("RPT-EF123456");
     expect(notice).not.toContain("Details:");
   });
 
@@ -581,10 +583,10 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       user: mockUser,
       supportCase: mockSupportCase,
       orgMembership: mockMembership,
-      notificationOutbox: { upsert: jest.fn() },
-      emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
+      notificationOutbox: { upsert: vi.fn() },
+      emailSuppression: { findUnique: vi.fn().mockResolvedValue(null) },
       emailOutbox: {
-        create: jest.fn().mockResolvedValue({ id: "staged-email" }),
+        create: vi.fn().mockResolvedValue({ id: "staged-email" }),
       },
     };
     mockTransaction.mockImplementationOnce(
@@ -651,15 +653,15 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
 
   test("POST /api/report preserves the newest reporter statement because each reporter has their own row", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "org-admin-user", role: "CONSULTANT" },
+      user: { id: "org-admin-user", role: "EXPERT" },
     });
-    mockConsultantReview.findFirst.mockResolvedValue({
+    mockExpertReview.findFirst.mockResolvedValue({
       id: "rev-long",
       deletedAt: null,
       reviewDescription: "Long history review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      expertProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "expert-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
@@ -689,19 +691,19 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     );
   });
 
-  test("PUT and DELETE on /api/user/reviews/[id] share reviewWriteLimiter and repeat author DELETE returns 200", async () => {
+  test("DELETE on /api/user/reviews/[id] uses reviewWriteLimiter and repeat author DELETE returns 200", async () => {
     mockRequireApiAuth.mockResolvedValue({
       session: {
         user: {
-          id: "consultee-user-1",
+          id: "learner-user-1",
           role: "LEARNER",
-          learnerProfileId: "consultee-profile-1",
+          learnerProfileId: "learner-profile-1",
         },
       },
     });
-    mockConsultantReview.findUnique.mockResolvedValue({
+    mockExpertReview.findUnique.mockResolvedValue({
       id: "rev-1",
-      learnerProfileId: "consultee-profile-1",
+      learnerProfileId: "learner-profile-1",
       expertProfileId: "cp-1",
       deletedAt: new Date("2026-10-09T00:00:00Z"),
       removedBy: "AUTHOR",
@@ -717,29 +719,15 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(await delRes.json()).toEqual({ message: "Review withdrawn" });
     expect(mockApplyRateLimit).toHaveBeenCalledWith(
       { name: "reviewWriteLimiter" },
-      "reviews:consultee-user-1",
-    );
-
-    mockApplyRateLimit.mockClear();
-    const putReq = new NextRequest("http://localhost/api/user/reviews/rev-1", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ rating: 5 }),
-    });
-    await putUserReviewRoute(putReq, {
-      params: Promise.resolve({ id: "rev-1" }),
-    });
-    expect(mockApplyRateLimit).toHaveBeenCalledWith(
-      { name: "reviewWriteLimiter" },
-      "reviews:consultee-user-1",
+      "reviews:learner-user-1",
     );
   });
 
   test("GET /api/user/reviews/reviewable-sessions?unreviewed=1 excludes already-reviewed sessions", async () => {
     mockGetSession.mockResolvedValue({
       user: {
-        id: "consultee-user-1",
-        learnerProfileId: "consultee-profile-1",
+        id: "learner-user-1",
+        learnerProfileId: "learner-profile-1",
       },
     });
     mockAppointment.findMany.mockResolvedValue([
@@ -782,7 +770,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         occurrences: [{ endsAt: new Date("2026-10-09T10:00:00Z") }],
       },
     ]);
-    mockConsultantReview.findMany.mockResolvedValue([
+    mockExpertReview.findMany.mockResolvedValue([
       {
         id: "rev-existing",
         rating: 5,

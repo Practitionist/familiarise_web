@@ -6,7 +6,11 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { memberRoleLabel } from "@/lib/labels/org-labels";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { withdrawExpertPlans } from "@/lib/enterprise/expert-plans";
+import { assertHostsNoSessions } from "@/lib/enterprise/hosted-sessions";
+import { LEAVER_HOSTS_SESSIONS_MESSAGE } from "@/lib/enterprise/removal-obligations";
 import { transitionMembership } from "@/lib/enterprise/transitions";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { revokeOrgManagedUserSessions } from "@/lib/sso/session-sweeps";
 import {
   stampSessionEnds,
@@ -21,7 +25,7 @@ import {
   type RemovalObligations,
 } from "@/lib/enterprise/membership-guards";
 import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
-import { recomputeConsultantIsIndependent } from "@/lib/api/organizations/membership-transitions";
+import { recomputeExpertIsIndependent } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgExpertRemoved } from "@/lib/novu/service";
 import { notifyOrgMemberRemoved } from "@/lib/novu/org-workflows";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
@@ -66,6 +70,8 @@ interface PostCommit {
   /** The member's collaborations on this organisation's plans, ended with the removal. */
   endedCollaborations: EndedCollaboration[];
   endedSessions: EndedSessions[];
+  /** The expert whose plans here came off sale with the removal. */
+  withdrawnPlansOf: string | null;
 }
 
 async function validateSelfLeaveObligations(
@@ -154,6 +160,7 @@ async function removeInTx(
       email: null,
       endedCollaborations: [],
       endedSessions: [],
+      withdrawnPlansOf: null,
     };
   }
 
@@ -179,15 +186,31 @@ async function removeInTx(
     forced = res.forced;
   }
 
+  // `force` settles nothing here: the organisation's learners keep a host.
+  await assertHostsNoSessions(
+    tx,
+    current,
+    now,
+    isSelfLeave ? LEAVER_HOSTS_SESSIONS_MESSAGE : undefined,
+  );
+
   await transitionMembership(tx, {
     where: { id: memberId, organizationId: orgId },
     to: "REMOVED",
   });
+  const withdrawn = current.expertProfileId
+    ? await withdrawExpertPlans(
+        tx,
+        { organizationId: orgId, expertProfileId: current.expertProfileId },
+        now,
+      )
+    : null;
+  const withdrawnPlansOf = withdrawn ? current.expertProfileId : null;
   const endedSessions = isSelfLeave
     ? []
     : (await revokeOrgManagedUserSessions(tx, orgId, current.userId)).ended;
   if (current.persona === "EXPERT" && current.expertProfileId) {
-    await recomputeConsultantIsIndependent(tx, current.expertProfileId);
+    await recomputeExpertIsIndependent(tx, current.expertProfileId);
   }
 
   const endedCollaborations = await endOrgCollaborations(
@@ -222,6 +245,7 @@ async function removeInTx(
         persona: current.persona,
         previousStatus: current.status,
         assignmentsTerminated: terminated.count,
+        ...withdrawn,
         ...(isSelfLeave && { selfLeave: true }),
         ...(forced && { forced: true, obligations: { ...obligations } }),
       },
@@ -258,6 +282,7 @@ async function removeInTx(
       email: null,
       endedCollaborations,
       endedSessions,
+      withdrawnPlansOf,
     };
   }
   const actorName = actorUser?.name ?? actorUser?.email ?? "An operator";
@@ -286,6 +311,7 @@ async function removeInTx(
       memberBells: [],
       endedCollaborations,
       endedSessions,
+      withdrawnPlansOf,
       expertNotice: {
         userId: current.userId,
         payload: {
@@ -318,6 +344,7 @@ async function removeInTx(
     email,
     endedCollaborations,
     endedSessions,
+    withdrawnPlansOf,
   };
 }
 
@@ -368,6 +395,12 @@ export async function removeMember(
   );
 
   await stampSessionEnds(result.endedSessions);
+  if (result.withdrawnPlansOf) {
+    await purgePlanSurfaces({
+      expertProfileId: result.withdrawnPlansOf,
+      organizationId: input.orgId,
+    });
+  }
   // Fire-and-forget after commit: a failed notice must not undo a removal.
   if (result.expertNotice) {
     const notice = result.expertNotice;

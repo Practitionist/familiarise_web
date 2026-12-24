@@ -42,7 +42,7 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 - 2: only the Monday session is removed (both of its cells); Wednesday stays.
 - 3: ✕ removes only Wednesday.
-- 4: refused by the one-a-day cap: the cells already paint Limit reached, or a "One session per day" toast ("You can only schedule one session per day. Please choose a different day."). If the grid accepts two picks on one day for a subscription, FAIL (P1, the server will refuse the save).
+- 4: refused by the one-a-day cap: the cells already paint Limit reached, or a "One session per day" toast ("You can only schedule one session per day. Please choose a different day."). If the grid accepts two picks on one day for a mentorship, FAIL (P1, the server will refuse the save).
 - Two back-to-back picks staying two sessions (not one merged pick) needs a grid that allows two a day: check it on a class's calendar view in 06-classes (cap 2 a day) and reference that case here.
 
 **Probe further:** the same removal across midnight: if a 60-min session can start at 23:30 on some grid (H3's overnight row from HM-01), the ghost draws one piece per day column and the tray lists one session; clicking either piece removes both. Run it only if HM-01's row is present.
@@ -64,7 +64,11 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 - 2: numbered picks "Session 1 · Mon <d> · 9:00 am–10:00 am", 2, 3, each with a remove button; the placeholder disappears at 3 of 3.
 - 3: the live text reads "1 of 3 times picked", "2 of 3 times picked", "3 of 3 times picked".
 - 4: the grid scrolls to the picks.
-- Actions: **Cancel**, **Auto-schedule this week** (subscription; plain "Auto-schedule" for a consultation), **Save picked times** sticky at the bottom.
+- Actions: **Cancel**, **Auto-schedule this week** (mentorship; plain "Auto-schedule" for a consultation), **Save picked times** sticky at the bottom.
+- Short of the week on G-SUB (1 or 2 of 3 picked): the save reads **Save N now** and is enabled, with one line above it, "The other 1 session stays to be placed later. Your learner is told now how many are booked." Do not click it here (it saves); 04-mentorships owns the partial save's outcome, including its toast, which must name the remainder ("2 of 3 sessions now have times. The remaining 1 session stays unscheduled until more availability opens.") and never read as a full save. G-REQ (a 1:1) and Manage timings never show "Save N now".
+- Ways forward above the actions on the allocate page: a **Place outside my hours** checkbox ("For this booking only. Your published hours do not change.") and an **Edit my hours** link that opens the Availability page in a new tab. With the checkbox off, a click on closed time says "Outside your hours" and how to switch it on. With it on, closed time inside the booking's dates gets a dotted outline, can be picked, and stays named "Closed"; the allocate PATCH carries `override: true` only when at least one pick sits on closed time (switch on with every pick inside the hours: no `override` in the body; check both in 04-mentorships, which saves); a time before the lead time, outside the booking's dates or past the plan's limits still cannot. Switching it off removes the picks on closed time. Manage timings (a webinar or class) shows **Edit my hours** but never the checkbox: FAIL (P1) if it does, because the server's override would waive a co-host's hours.
+- Needs attention: move one of G-SUB's confirmed sessions outside F-AV1 by SQL (or shorten F-AV1 around it), reload, and restore it afterwards. The tray shows "Needs attention this week" with one button per such session ("<day> · <from>–<to>"); the button scrolls the grid to the session and moves focus to its cell, from the month view too; the session's rows are drawn even when the hours around them are hidden behind Earlier or Later. With no such session there is no section. It lists this booking's sessions in the shown week only: another booking's uncovered session is a red "Needs attention" block on the grid and not a tray item, and a learner's tray never shows the section.
+- The shortage: shorten F-AV1 so fewer sessions fit in G-SUB's plan week than it needs (then restore it): the tray says "N of 3 fit in your open hours" before any pick, and the sentence does not change as you pick. With F-AV1 as seeded there is no such line. A class's Manage timings never shows it (its period is longer than the grid loads).
 
 **Probe further:** the dates in tray labels: `Mon 9 Nov` vs `Mon, Nov 9`: consistent with the rest of the app? Is "Save picked times" disabled with a reason (`title`) when nothing is picked ("Pick the times first.")? Quote the disabled reason in each state: 0 picks, 2 of 3, 4 of 3 (if the grid lets you).
 
@@ -91,7 +95,7 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 **Steps:**
 
 1. G-SUB allocate: read the amber warnings list in the tray. With F-AV1 and only F-BUSY booked, expect none.
-2. If 04-subscriptions has left a subscription whose coming weeks are short (for example on H2, whose hours hold only 5 one-hour sessions a week), open its allocate page and read the warnings. Otherwise mark this step BLOCKED and point to 04.
+2. If 04-mentorships has left a mentorship whose coming weeks are short (for example on H2, whose hours hold only 5 one-hour sessions a week), open its allocate page and read the warnings. Otherwise mark this step BLOCKED and point to 04.
 
 **Expect:**
 
@@ -104,12 +108,13 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 **Why it matters:** one row of facts replaces stacked banners; each fact must be true.
 
-**Steps:** read the chip row above the grid on G-SUB allocate, G-REQ allocate, F-BUSY consultee reschedule (B3), F-BUSY manage timings (H1).
+**Steps:** read the chip row above the grid on G-SUB allocate, G-REQ allocate, F-BUSY learner reschedule (B3), F-BUSY expert reschedule (H1).
 
 **Expect:**
 
-- G-SUB: "Plan · 3 a week · 1 hour each", "Week · 1 of 4", "Plan ends · <D+27>", a window chip ("This cycle" or "Scheduling period" with the range), "Earliest start · <now + 15 min>", then the zone line.
-- G-REQ: "Session · 1 hour 30 min" (or "90 min"), "Requested window · <range>", "Earliest start · <now + 2 h>".
+- G-SUB: "Plan · 3 a week · 1 hour each", the booking's dates as the one emphasised chip (a heavier border and bold text: "Plan week 1 of 4" with the week's range), "Plan ends · <D+27>", "Earliest start · <now + 15 min>", then the zone line. No second chip repeats the week number.
+- G-REQ: "Session · 1 hour 30 min" (or "90 min"), "Requested window · <range>" as the emphasised chip, "Earliest start · <now + 2 h>".
+- On the grid, a heavy line marks where the emphasised chip's dates start and end inside the shown week: above and left of the first in-dates cells, below and right of the last, stepping across two columns when the dates start part-way through a day. The Key explains it.
 - F-BUSY reschedule: the notice chip "not within 24 h of the start · not refunded" (title "Sessions cannot be moved within 24 hours of their start time, and rescheduling is not refunded."), "Earliest start · <now + 24 h>".
 - No stacked blue, amber or lead banners. A refresh failure shows a compact inline alert with "Try again" under the row.
 
@@ -132,9 +137,9 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 - The count ignores the plan's 1-a-day cap (the tray states that separately).
 - G-REQ 90 min: Mon D "4 fit" (two in each 4-hour window); Tue D+1 "3 fit" (2 in the morning, 17:00–18:00 holds none, 19:00–21:00 holds 1).
 - Week header and month view agree for every day.
-- B3: days are bucketed by Los Angeles calendar day. IST 09:00–13:00 Monday is Sunday 19:30–23:30 PST, so part of Monday's IST hours count on **Sunday** in B3's month view. Weeks start on Sunday (or the subscription's cycle weekday for G-SUB); leading blanks match the real first weekday of the month.
+- B3: days are bucketed by Los Angeles calendar day. IST 09:00–13:00 Monday is Sunday 19:30–23:30 PST, so part of Monday's IST hours count on **Sunday** in B3's month view. Weeks start on Sunday (or the mentorship's cycle weekday for G-SUB); leading blanks match the real first weekday of the month.
 
-**Probe further:** for B3's grid only reschedule-window days should count (others are Outside period/Too soon). Do Outside period days say "None fit" or nothing? Month view in Kathmandu (H4) if HM-29 exists.
+**Probe further:** for B3's grid only reschedule-window days should count (others are Outside this booking's dates/Too soon). Do days outside the booking's dates say "None fit" or nothing? Month view in Kathmandu (H4) if HM-29 exists.
 
 ## HM-38 — Week navigation and the booking's window
 
@@ -144,25 +149,37 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 1. G-SUB allocate: press **Previous week** until before D, then **Next week** until after `planEndsAt`.
 2. Click **Today** from a far week; read its disabled state on the current week.
-3. F-BUSY consultee reschedule (B3): page forward 8 weeks.
+3. F-BUSY learner reschedule (B3): page forward 8 weeks.
 
 **Expect:**
 
-- Arrows never disable (record if they do); weeks before D paint Outside period, weeks after the plan end paint Limit reached or Outside period with the empty-week note from HM-17.
+- Arrows never disable (record if they do); weeks before D paint "Outside this booking's dates", weeks after the plan end paint Limit reached or "Outside this booking's dates" with the empty-week note from HM-17.
 - "Today" (title "Jump to today") returns to the current week and is disabled while on it.
-- F-BUSY reschedule: cells beyond the reschedule window paint Outside period; record the last bookable day and compare with the consultation horizon (the auto search walks 8 weeks for a consultation).
+- F-BUSY reschedule: cells beyond the reschedule window paint "Outside this booking's dates" (to B3, a learner, simply "Not available"); record the last bookable day and compare with the consultation horizon (the auto search walks 8 weeks for a consultation).
 
 **Probe further:** MISSED-OPPORTUNITY if the host can page 20 weeks into nothing with no hint where the plan ends; the "Plan ends" chip may be enough. Judge it.
 
-## HM-39 — Clear selection, Cancel and leaving with picks
+## HM-39 — Clear selection, Cancel, leaving with picks and coming back
 
-**Why it matters:** picks are local; leaving must not save, and the user should know.
+**Why it matters:** picks are not saved until Save; leaving must not save, must ask first, and must not lose the picks.
 
-**Steps:** G-SUB: pick two sessions. Click **Clear selection**. Pick one again and click **Cancel**. Return to the page.
+**Steps (G-SUB):**
 
-**Expect:** Clear selection removes all picks (disabled when none). Cancel leaves without a PATCH (network panel). On return, no picks remain; the request is still unallocated (R-03).
+1. Pick two sessions. Click **Clear selection**. Pick two again.
+2. Click a sidebar link. Choose **Stay**. Click it again and choose **Leave**. Come back to the allocate page (from Requests, not the Back button).
+3. With the picks restored, book one of the picked times as another learner in a second browser profile (or occupy it by SQL), then leave and come back again.
+4. Reload the tab with picks present. Ctrl-click a sidebar link. Click **Edit my hours**.
+5. Pick one session and click **Cancel**. Return to the page.
 
-**Probe further:** does the page warn before leaving with unsaved picks (browser back, nav link)? Note as MISSED-OPPORTUNITY if not; don't call it a bug.
+**Expect:**
+
+- 1: Clear selection removes all picks (disabled when none) and `sessionStorage` holds no `scheduling-picks:mentorship:<id>` key.
+- 2: the dialog "Leave without saving your picks?" with **Stay** and **Leave**; Stay keeps the page and the picks; Leave navigates with no PATCH (network panel). On return both picks are back on the grid and in the tray. `sessionStorage` holds the picks as ISO UTC instants.
+- 3: on return the taken session is dropped, the other is restored, and a toast says "1 saved pick was dropped" / "That time is no longer free. Your other pick is back on the grid."
+- 4: the browser's own "leave site?" prompt on reload; the Ctrl-click and **Edit my hours** open new tabs with no dialog, and the picks stay.
+- 5: Cancel leaves with no dialog and no PATCH. On return no picks remain, the `sessionStorage` key is gone, and the request is still unallocated (R-03).
+
+**Probe further:** browser Back with unsaved picks shows no prompt (the App Router cannot hold it): confirm the picks are restored on Forward instead. Close the tab and reopen the page in a new one: the draft is gone, which is intended. Sign out and in as another expert in the same tab: does a stale key linger (it is keyed by the booking's id, which the other expert cannot open)?
 
 ## HM-40 — Freshness label and refresh failure
 

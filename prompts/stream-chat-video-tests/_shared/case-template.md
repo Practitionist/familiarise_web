@@ -14,7 +14,7 @@ Every workflow file under `prompts/stream-chat-video-tests/<N-folder>/<N.seq>-<s
 
 ### Preconditions
 - **Target Preview URL:** `https://deploy-preview-<PR>--familiarise.netlify.app`
-- **Active Persona(s):** <Consultant / Consultee / Collaborator / Org Admin>
+- **Active Persona(s):** <Expert / Learner / Collaborator / Org Admin>
 - **Supabase Pre-Check (`execute_sql`):**
   ```sql
   <exact SQL verifying or setting up fixture state>
@@ -28,7 +28,7 @@ Every workflow file under `prompts/stream-chat-video-tests/<N-folder>/<N.seq>-<s
 
 ### Expected Invariants & Assertions
 - **UI & Network:** <HTTP status code, URL redirect, absence of error toasts, screenshot artifact>
-- **Database (`pzmbxqdgibfkhjwzeprf`):** <`Meeting`, `AppointmentOccurrence`, `AppointmentParticipant`, or SQLSTATE assertion>
+- **Database (`familiarise-dev`):** <`Meeting`, `AppointmentOccurrence`, `AppointmentParticipant`, or SQLSTATE assertion>
 - **Stream State (`1366319`):** <`created_by.id`, `settings_override`, `members`, `custom` metadata>
 - **Sentry & Console:** <Zero unhandled exceptions or unexpected 5xx logs>
 
@@ -52,10 +52,10 @@ When a QA subagent executes any workflow in `prompts/stream-chat-video-tests/` a
   "environment": {
     "previewUrl": "https://deploy-preview-<PR>--familiarise.netlify.app",
     "commitSha": "<git-sha>",
-    "supabaseProjectId": "pzmbxqdgibfkhjwzeprf",
+    "supabaseProjectId": "<familiarise-dev-project-id>",
     "streamAppId": "1366319",
     "actorUserId": "<users.id>",
-    "actorRole": "CONSULTANT | CONSULTEE | CO_PRESENTER | ORG_ADMIN | UNBOUND"
+    "actorRole": "EXPERT | LEARNER | CO_PRESENTER | ORG_ADMIN | UNBOUND"
   },
   "reproduction": {
     "stepsExecuted": [

@@ -4,12 +4,13 @@
  * support times carry their UTC reading on hover.
  */
 
+import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { render, renderHook, screen } from "@testing-library/react";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import {
@@ -35,12 +36,12 @@ it.each([
   ["", null],
   ["50.01", null],
   ["-1", null],
-])("reads the fee %p%% as %p basis points", (raw, expected) => {
+])('reads the fee "$0"% as $1 basis points', (raw, expected) => {
   expect(parseFeePercent(raw)).toBe(expected);
 });
 
 it("moves a pager back to the last page when the list shrinks under it", () => {
-  const setPage = jest.fn();
+  const setPage = vi.fn();
   const { rerender } = renderHook(
     ({ total }) => usePageWithinTotal(2, setPage, total, 20),
     { initialProps: { total: 21 } },

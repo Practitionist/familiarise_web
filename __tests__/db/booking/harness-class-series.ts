@@ -3,9 +3,17 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { HOUR_MS, type SeededHost } from "./harness";
+import {
+  HOUR_MS,
+  seedHost,
+  type SeededLearner,
+  type SeededHost,
+} from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { sessionUser } from "./harness-session";
+import { previewedCancel, shownCancelBody } from "./harness-cancel-quote";
+import { grantPlatformCancel } from "../../../lib/booking/platform-cancel";
+import { classEnrolmentFrom } from "../../../lib/booking/class-enrolment";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -69,10 +77,38 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
   return { classId: cls.id, appointmentId: appointment.id, occurrenceIds };
 }
 
-/** A buyer who paid for the whole class by card twenty days ago and holds a confirmed seat. */
+/** An expert who accepted a co-instructor place on the class's plan. */
+export async function acceptedCoInstructor(classId: string) {
+  const cohost = await seedHost();
+  const { classPlanId } = await prisma.class.findUniqueOrThrow({
+    where: { id: classId },
+    select: { classPlanId: true },
+  });
+  const invitation = await prisma.collaborator.create({
+    data: {
+      expertProfileId: cohost.expertProfileId,
+      collaboratorType: "CLASS",
+      classPlanId,
+      role: "CO_INSTRUCTOR",
+      tier: "PRESENTER",
+      revenueShareBps: 1000,
+    },
+  });
+  await prisma.collaborator.update({
+    where: { id: invitation.id },
+    data: { status: "ACCEPTED" },
+  });
+  return cohost;
+}
+
+/**
+ * A buyer who paid for the whole class by card twenty days ago and holds a confirmed seat;
+ * `unpaid` leaves them mid-checkout instead: a HELD seat on a PENDING payment.
+ */
 export async function seatClassBuyer(
   cls: { appointmentId: string },
   shape: Pick<ClassShape, "price" | "sessions">,
+  { unpaid = false }: { unpaid?: boolean } = {},
 ) {
   const buyer = await seedSeatBuyer();
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
@@ -83,7 +119,7 @@ export async function seatClassBuyer(
       paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
-      paymentStatus: "SUCCEEDED",
+      paymentStatus: unpaid ? "PENDING" : "SUCCEEDED",
       userId: buyer.userId,
       appointmentId: cls.appointmentId,
       isMockPayment: true,
@@ -96,7 +132,7 @@ export async function seatClassBuyer(
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
       role: "LEARNER",
-      status: "CONFIRMED",
+      status: unpaid ? "HELD" : "CONFIRMED",
       paymentId: payment.id,
       ...soldSessions(shape.sessions),
       createdAt: boughtAt,
@@ -105,27 +141,95 @@ export async function seatClassBuyer(
   return { userId: buyer.userId, paymentId: payment.id };
 }
 
-/** The host cancels the whole class through the real cancel route. */
-export async function hostCancels(host: SeededHost, appointmentId: string) {
-  sessionUser.current = {
-    id: host.userId,
-    role: "CONSULTANT",
-    expertProfileId: host.expertProfileId,
-    learnerProfileId: null,
-    name: "Host",
-  };
-  const res = await cancel(
-    new NextRequest(
-      `http://localhost/api/appointments/${appointmentId}/cancel`,
-      {
-        method: "POST",
-        body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-    { params: Promise.resolve({ appointmentId }) },
+/** Cancels the whole class through the real cancel route as `session`. */
+async function cancelAs(
+  session: Record<string, unknown>,
+  appointmentId: string,
+  door?: (request: NextRequest) => void,
+  shown: { expectedRefundPaise?: number } = {},
+) {
+  sessionUser.current = session;
+  sessionUser.privileged = door !== undefined;
+  const request = new NextRequest(
+    `http://localhost/api/appointments/${appointmentId}/cancel`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason: "SCHEDULE_CONFLICT", ...shown }),
+      headers: { "Content-Type": "application/json" },
+    },
   );
+  door?.(request);
+  const res = await cancel(request, {
+    params: Promise.resolve({ appointmentId }),
+  });
   return { status: res.status, body: (await res.json()) as unknown };
+}
+
+/** The host cancels the whole booking through the real cancel route; a paid 1:1 names the refund `shown`. */
+export function hostCancels(
+  host: SeededHost,
+  appointmentId: string,
+  shown?: { expectedRefundPaise?: number },
+) {
+  return cancelAs(
+    {
+      id: host.userId,
+      role: "EXPERT",
+      expertProfileId: host.expertProfileId,
+      learnerProfileId: null,
+      name: "Host",
+    },
+    appointmentId,
+    undefined,
+    shown,
+  );
+}
+
+const learnerSession = (learner: SeededLearner) => ({
+  id: learner.userId,
+  role: "LEARNER",
+  learnerProfileId: learner.learnerProfileId,
+  expertProfileId: null,
+  name: "Learner",
+});
+
+/** The learner cancels their booking through the real cancel route, bound to the figure they were `shown`, or to the one the dialog shows now. */
+export async function learnerCancels(
+  learner: SeededLearner,
+  appointmentId: string,
+  shown?: { expectedRefundPaise?: number },
+) {
+  const session = learnerSession(learner);
+  sessionUser.current = session;
+  sessionUser.privileged = false;
+  const confirmed = shown ?? (await shownCancelBody(appointmentId));
+  return cancelAs(session, appointmentId, undefined, confirmed);
+}
+
+/** What the real cancel preview shows the learner before they confirm. */
+export async function learnerPreviews(
+  learner: SeededLearner,
+  appointmentId: string,
+) {
+  sessionUser.current = learnerSession(learner);
+  sessionUser.privileged = false;
+  return previewedCancel(appointmentId);
+}
+
+/** An admin who is not a party cancels the whole class through the audited platform door. */
+export function staffCancels(staffUserId: string, appointmentId: string) {
+  return cancelAs(
+    {
+      id: staffUserId,
+      role: "ADMIN",
+      twoFactorEnabled: true,
+      expertProfileId: null,
+      learnerProfileId: null,
+      name: "Ops",
+    },
+    appointmentId,
+    (request) => grantPlatformCancel(request, `ops-${randomUUID()}`),
+  );
 }
 
 /** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */
@@ -150,8 +254,33 @@ export async function seedLateJoinClass(host: SeededHost, price: number) {
   return { ...cls, classPlanId };
 }
 
-/** The checkout body that buys a seat on `cls`. */
-export function classCheckoutInput(
+/** The session numbers the class checkout page shows now; none while enrolment is not open. */
+export async function classSessionsOnOffer(classId: string) {
+  const cls = await prisma.class.findUniqueOrThrow({
+    where: { id: classId },
+    select: {
+      classPlan: {
+        select: {
+          pricePaise: true,
+          totalSessions: true,
+          lateJoinUntilSession: true,
+        },
+      },
+      appointment: { select: { occurrences: true } },
+    },
+  });
+  const enrolment = classEnrolmentFrom({
+    pricePaise: cls.classPlan.pricePaise,
+    N: cls.classPlan.totalSessions,
+    lateJoinUntilSession: cls.classPlan.lateJoinUntilSession,
+    sessions: cls.appointment?.occurrences ?? [],
+    now: new Date(),
+  });
+  return enrolment.state === "open" ? enrolment.soldOrdinals : [];
+}
+
+/** The checkout body that buys a seat on `cls`, naming the sessions its page shows now. */
+export async function classCheckoutInput(
   cls: { classPlanId: string; classId: string },
   key: string,
 ) {
@@ -162,5 +291,6 @@ export function classCheckoutInput(
     paymentGateway: "RAZORPAY" as const,
     clientIdempotencyKey: key,
     consumerStateCode: "29",
+    classSessionsShown: await classSessionsOnOffer(cls.classId),
   };
 }

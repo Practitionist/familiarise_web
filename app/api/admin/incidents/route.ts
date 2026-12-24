@@ -7,6 +7,8 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { pageNumberSchema } from "@/lib/backoffice/list-paging";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import {
   INCIDENTS_PAGE_SIZE,
   incidentStateSchema,
@@ -60,11 +62,15 @@ export async function GET(req: NextRequest) {
 
 const isoDateTime = z.string().datetime({ offset: true });
 
-/** Declares one incident window; the same window again returns the first incident. */
+/** Declares one incident window; the same window again returns the first incident. The settle job then voids and refunds it unasked, so REFUND is typed here. */
 export const POST = withOpsAction(
   "incidents.declare",
   "incident.declare",
-  { startsAt: isoDateTime, endsAt: isoDateTime },
+  {
+    startsAt: isoDateTime,
+    endsAt: isoDateTime,
+    ...requiredConfirmShape(TYPED_CONFIRM_WORDS.refund),
+  },
   {
     mode: "tx",
     run: async (tx, { body, actor }) => {

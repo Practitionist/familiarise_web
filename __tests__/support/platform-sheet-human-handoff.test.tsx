@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,14 +8,15 @@
  * answer itself, without a rating step.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/time/use-zone-clock", () => ({
+vi.mock("@/lib/time/use-zone-clock", () => ({
   useZoneClock: () => ({ zone: "UTC", now: () => new Date(0) }),
 }));
 
@@ -30,8 +31,8 @@ const resolvedTurn = {
 };
 
 beforeEach(() => {
-  Element.prototype.scrollIntoView = jest.fn();
-  global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+  Element.prototype.scrollIntoView = vi.fn();
+  global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     const body =
       init?.method === "POST"
         ? resolvedTurn

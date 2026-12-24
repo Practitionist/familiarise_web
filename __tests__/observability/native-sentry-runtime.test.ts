@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -19,6 +20,7 @@ it("captures, scrubs and flushes native ESM job telemetry through the shared SDK
     "lib/observability/caller-request",
     "lib/observability/sentry-scrubber",
     "lib/observability/translate-dom-noise",
+    "lib/observability/request-noise",
     "lib/observability/report",
     "lib/observability/job-sentry",
     "lib/cron/cron-lock-errors",

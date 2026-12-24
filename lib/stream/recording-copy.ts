@@ -89,8 +89,8 @@ export function slotStateText(slot: RecordingSlot, day: DayFormat): string {
       }.`;
     case "upcoming":
       return "Upcoming";
-    case "processing":
-      return "Processing — the recording will appear here shortly.";
+    case "preparing":
+      return "Being prepared";
     case "before_you_joined":
       return "This session took place before you joined.";
     case "cancelled":
@@ -139,10 +139,10 @@ export function rowBadge(row: LibraryRecording, day: DayFormat): string | null {
       return row.declinedBy
         ? `Not recorded · ${row.declinedBy} declined recording`
         : "Not recorded · recording was declined";
-    case "not_recorded":
-      return "Not recorded";
     case "preparing":
       return "Being prepared";
+    case "not_recorded":
+      return "Not recorded";
     case "expired":
       return "Expired";
     case "upcoming":
@@ -181,8 +181,8 @@ export function retentionText(
       return `Available until ${day(retention.until)}`;
     case "WHILE_ACTIVE":
       return "Kept while the booking is active";
-    case "SUBSCRIPTION_ACTIVE":
-      return `Kept while ${host ? "the" : "your"} subscription is active, then ${RECORDING_RETENTION_SCHEDULE.subscriptionDays} days`;
+    case "MENTORSHIP_ACTIVE":
+      return `Kept while ${host ? "the" : "your"} mentorship is active, then ${RECORDING_RETENTION_SCHEDULE.mentorshipDays} days`;
     case "CLASS_RUNNING":
       return `Kept until ${yearsOrDays(RECORDING_RETENTION_SCHEDULE.groupDays)} after the last session`;
   }

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * malformed value instead of matching no row, so an unchecked id would surface as a 500.
  */
 
-const reads: string[] = [];
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const reads: string[] = vi.hoisted(() => []);
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const client: Record<string, unknown> = new Proxy(
     {},
     {
@@ -34,24 +35,26 @@ jest.mock("@/lib/prisma", () => {
   );
   return { __esModule: true, default: client };
 });
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => null,
   getOptionalSession: async () => null,
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  ...jest.requireActual("@/lib/rate-limit"),
+vi.mock("@/lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/rate-limit")>(
+    "@/lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
   getClientIp: () => "203.0.113.7",
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as invitationPreview } from "@/app/api/invitations/preview/route";
-import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as expertProfile } from "@/app/api/user/experts/[id]/route";
 import { GET as review } from "@/app/api/user/reviews/[id]/route";
 import { GET as weeklyWindow } from "@/app/api/scheduling/availability/weekly/[id]/route";
 import { GET as customWindow } from "@/app/api/scheduling/availability/custom/[id]/route";
-import { GET as availabilityGrid } from "@/app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET as availabilityGrid } from "@/app/api/scheduling/availability-with-allocation/[expertId]/route";
 import { GET as productReviews } from "@/app/api/digital-products/[productId]/reviews/route";
 
 const UUID = "0193a8b2-5c4e-7abc-8def-0123456789ab";
@@ -82,7 +85,7 @@ const routes: Array<[string, Call]> = [
         ),
       ),
   ],
-  ["consultant profile", byPath(expertProfile, "id")],
+  ["expert profile", byPath(expertProfile, "id")],
   ["review", byPath(review, "id")],
   ["weekly window", byPath(weeklyWindow, "id")],
   ["custom window", byPath(customWindow, "id")],
@@ -90,7 +93,7 @@ const routes: Array<[string, Call]> = [
     "availability grid",
     byPath(
       availabilityGrid,
-      "consultantId",
+      "expertId",
       "?startDate=2026-12-01T00:00:00.000Z&endDate=2026-12-02T00:00:00.000Z",
     ),
   ],
@@ -105,7 +108,7 @@ beforeEach(() => {
 });
 
 describe.each(routes)("%s", (_label, call) => {
-  it.each(["not-an-id", "' OR 1=1 --", "consultant-1"])(
+  it.each(["not-an-id", "' OR 1=1 --", "expert-1"])(
     "answers 400 to %j without reading",
     async (junk) => {
       const res = await call(junk);

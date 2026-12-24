@@ -1,37 +1,46 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The consultation PUT holds only a real price or length change to the floor,
  * and saves only against the price and length it validated.
  */
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const consultationPlan = {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
   };
   // A price change first stamps the requests still reading the plan.
-  const consultation = { updateMany: jest.fn(async () => ({ count: 0 })) };
+  const consultation = {
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  };
   return {
     __esModule: true,
     default: {
       consultationPlan,
-      $transaction: jest.fn((cb: (tx: unknown) => unknown) =>
+      $transaction: vi.fn((cb: (tx: unknown) => unknown) =>
         cb({ consultationPlan, consultation }),
       ),
     },
   };
 });
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/topics", () => ({
-  findOrCreateTopics: jest.fn(async () => []),
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/topics", () => ({
+  findOrCreateTopics: vi.fn(async () => []),
   transformTopicsToStrings: (plan: unknown) => plan,
 }));
 // Every text but a blank one passes.
-jest.mock("../../utils/contentValidation", () => {
+vi.mock("../../utils/contentValidation", () => {
   const pass = () => true;
   const fail = () => false;
   return {
@@ -52,9 +61,9 @@ import { getSession } from "@/lib/auth-server";
 import { PUT } from "@/app/api/plans/consultations/[consultationPlanId]/route";
 
 const plans = prisma.consultationPlan as unknown as {
-  findUnique: jest.Mock;
-  update: jest.Mock;
-  updateMany: jest.Mock;
+  findUnique: Mock;
+  update: Mock;
+  updateMany: Mock;
 };
 
 const put = (body: unknown) =>
@@ -67,8 +76,8 @@ const put = (body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (getSession as jest.Mock).mockResolvedValue({ user: { id: "owner" } });
+  vi.clearAllMocks();
+  (getSession as Mock).mockResolvedValue({ user: { id: "owner" } });
   // A plan saved before the floor: ₹200 for 60 minutes.
   plans.findUnique.mockResolvedValue({
     id: "plan-1",

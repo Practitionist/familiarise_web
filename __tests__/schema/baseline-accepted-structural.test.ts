@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The structural accepted items on the cutover baseline, read from the schema
  * and the sidecar: the end reason is an enum whose stored labels are the old
  * text, phones are E.164-sized, a recording may hold no URL, and a plan's
  * prerequisites and materials have no "None" placeholder.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

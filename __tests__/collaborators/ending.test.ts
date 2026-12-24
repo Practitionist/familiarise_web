@@ -1,54 +1,55 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Every way a collaboration ends goes through `endCollaboration`: the status
 // change applies only from the statuses that ending allows, and someone who
 // was on the team has the order to take their access back written with it.
 
-const mockStageNotices = jest.fn();
-const mockFlush = jest.fn();
-const mockSendOwed = jest.fn();
-const mockPersist = jest.fn();
-const mockRevoke = jest.fn();
-const mockReport = jest.fn();
-const mockOutOfTime = jest.fn(() => false);
-const reminderKey = (r: { id: string; updatedAt: Date }) =>
-  `${r.id}:EXPIRING_SOON:${r.updatedAt.toISOString()}`;
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockStageNotices = vi.hoisted(() => vi.fn());
+const mockFlush = vi.hoisted(() => vi.fn());
+const mockSendOwed = vi.hoisted(() => vi.fn());
+const mockPersist = vi.hoisted(() => vi.fn());
+const mockRevoke = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+const mockOutOfTime = vi.hoisted(() => vi.fn(() => false));
+const reminderKey = vi.hoisted(
+  () => (r: { id: string; updatedAt: Date }) =>
+    `${r.id}:EXPIRING_SOON:${r.updatedAt.toISOString()}`,
+);
 // The purge helpers revalidate the programs tag, which needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-jest.mock("@/lib/collaborators/notifications", () => ({
+vi.mock("@/lib/collaborators/notifications", () => ({
   INVITE_REMINDER_SCOPE: "collaborator.invite-expiring",
   inviteReminderKey: (r: { id: string; updatedAt: Date }) => reminderKey(r),
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
   sendOwedCohostEmails: (...args: unknown[]) => mockSendOwed(...args),
 }));
-jest.mock("@/lib/cron/run-deadline", () => ({
+vi.mock("@/lib/cron/run-deadline", () => ({
   startDeadlineShare: () => () => mockOutOfTime(),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...args: unknown[]) => mockFlush(...args),
 }));
-jest.mock("@/lib/observability/report", () => ({
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
-jest.mock("@/lib/stream/access-revocation", () => ({
+vi.mock("@/lib/stream/access-revocation", () => ({
   persistCollaboratorRevocationInTx: (...args: unknown[]) =>
     mockPersist(...args),
   revokeCollaboratorAccess: (...args: unknown[]) => mockRevoke(...args),
 }));
-jest.mock("@/lib/stream/collaborator-access", () => ({
-  grantCollaboratorAccess: jest.fn(),
-}));
-jest.mock("@/lib/booking/host-slot-batch", () => ({
+vi.mock("@/lib/booking/host-slot-batch", () => ({
   HostTimeHeldError: class HostTimeHeldError extends Error {},
-  hostBatchEntries: jest.fn(),
-  withHostSlotBatch: jest.fn(),
+  hostBatchEntries: vi.fn(),
+  withHostSlotBatch: vi.fn(),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
+  isDbConnectionOrPoolError: undefined,
   withCronLock: (_name: string, _opts: unknown, run: () => unknown) => run(),
 }));
 
@@ -78,14 +79,14 @@ type Write = { where: Where; data: Partial<Row> };
 const DAY_MS = 86_400_000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 const GENERATION = new Date("2027-01-12T10:00:00Z");
-const USER_OF: Record<string, string> = {
+const USER_OF: Record<string, string> = vi.hoisted(() => ({
   "cp-guest": "u-guest",
   "cp-other": "u-other",
-};
+}));
 
-let rows: Row[] = [];
+let rows: Row[] = vi.hoisted(() => []);
 /** The reminders already claimed, by key. */
-let reminded: Set<string> = new Set();
+let reminded: Set<string> = vi.hoisted(() => new Set());
 const row = (over: Partial<Row> = {}): Row => ({
   id: "c-1",
   expertProfileId: "cp-guest",
@@ -129,9 +130,10 @@ function matches(r: Row, where: Where): boolean {
   );
 }
 
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
+  chatChannelDirtyMark: { createMany: vi.fn() },
   collaborator: {
-    findMany: jest.fn(async ({ where, take }: Read) =>
+    findMany: vi.fn(async ({ where, take }: Read) =>
       rows
         .filter((r) => matches(r, where))
         .sort(
@@ -142,24 +144,28 @@ const mockTx = {
         .slice(0, take)
         .map(({ id, updatedAt }) => ({ id, updatedAt })),
     ),
-    findFirst: jest.fn(
+    findFirst: vi.fn(
       async ({ where }: { where: Where }) =>
         rows.find((r) => matches(r, where)) ?? null,
     ),
-    updateManyAndReturn: jest.fn(async ({ where, data }: Write) => {
+    updateManyAndReturn: vi.fn(async ({ where, data }: Write) => {
       const hit = rows.filter((r) => matches(r, where));
       hit.forEach((r) => Object.assign(r, data));
       return hit;
     }),
   },
   expertProfile: {
-    findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
-      userId: USER_OF[where.id],
-    })),
+    findUnique: vi.fn(async function ({ where }: { where: { id: string } }) {
+      return {
+        userId: USER_OF[where.id],
+      };
+    }),
   },
-};
-const mockTransaction = jest.fn((run: (tx: unknown) => unknown) => run(mockTx));
-jest.mock("@/lib/prisma", () => ({
+}));
+const mockTransaction = vi.hoisted(() =>
+  vi.fn((run: (tx: unknown) => unknown) => run(mockTx)),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: unknown) => unknown) => mockTransaction(run),
@@ -417,11 +423,11 @@ describe("afterCollaborationEnded", () => {
 });
 
 describe("leaving and removing through the service", () => {
-  const leave = (consultantProfileId = "cp-guest") =>
+  const leave = (expertProfileId = "cp-guest") =>
     leaveCollaboration({
       ref,
       collaboratorId: "c-1",
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       userId: "u-guest",
     });
   const remove = (planId = "plan-1") =>
@@ -435,7 +441,7 @@ describe("leaving and removing through the service", () => {
     rows = [onTeam()];
     const owed = { collaboratorId: "c-1", userIds: ["u-l1"] };
     mockStageNotices.mockResolvedValueOnce({ learnerEmails: owed });
-    const committed = jest.fn();
+    const committed = vi.fn();
     mockTransaction.mockImplementationOnce(async (run) => {
       const result = await run(mockTx);
       committed();

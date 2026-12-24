@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The whole pre-push check for the current worktree, behind the heavy lock.
+# The whole pre-push check for the current worktree. Each heavy step queues in heavy.sh on its own.
 # Usage: scripts/dev/pre-push-checks.sh <log-dir>
 # Each step logs to <log-dir>/<step>.log; <log-dir>/summary.txt gets one
 # "name rc=N Ns" line per step, then DONE. Exits 1 if any step failed.
@@ -11,6 +11,7 @@ if [[ "$#" -ne 1 ]]; then
 fi
 LOG_ARG="$1"
 
+HEAVY="$(cd "$(dirname "$0")" && pwd)/heavy.sh"
 ROOT="$(git rev-parse --show-toplevel)" || exit 2
 mkdir -p "$LOG_ARG" || exit 2
 LOG="$(cd "$LOG_ARG" && pwd)" || exit 2
@@ -18,20 +19,14 @@ cd "$ROOT" || exit 2
 
 # The installed binaries only: npx could fetch and run a package on demand.
 BIN=node_modules/.bin
-for tool in prisma tsc eslint prettier tsx jest; do
+for tool in prisma tsc eslint prettier tsx vitest; do
   if [[ ! -x "$BIN/$tool" ]]; then
     echo "missing $BIN/$tool: install or link node_modules in $ROOT first" >&2
     exit 2
   fi
 done
 
-# The heavy lock, as model-orchestration.md section 6b defines it.
-LOCK=/tmp/fw-heavy.lock
-if ! mkdir "$LOCK" 2>/dev/null; then
-  echo "waiting for $LOCK"
-  until mkdir "$LOCK" 2>/dev/null; do sleep 15; done
-fi
-trap 'rmdir "$LOCK"' EXIT
+# Without this a Ctrl-C ends only the current step and the later ones still queue.
 trap 'exit 130' INT TERM HUP
 
 SUMMARY="$LOG/summary.txt"
@@ -77,6 +72,8 @@ no_session_links() {
 note "worktree $ROOT"
 note "head start $(git rev-parse --short HEAD)"
 note "origin/dev $(git rev-parse --short origin/dev)"
+[[ ! -L node_modules ]] ||
+  note "warning: node_modules is a symlink; a generate in another worktree can rewrite the client under these checks"
 git merge-base --is-ancestor origin/dev HEAD ||
   note "warning: origin/dev is not merged into HEAD"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] ||
@@ -111,35 +108,59 @@ fi
 grep -zE '\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$' "$LOG/changed.z" >"$LOG/changed-src.z" || true
 note "changed files $(tr -cd '\0' <"$LOG/changed.z" | wc -c | tr -d ' '), source files $(tr -cd '\0' <"$LOG/changed-src.z" | wc -c | tr -d ' ')"
 
+heavy() { # heavy <label> <MB> <command...>
+  local label="$1" mem="$2"
+  shift 2
+  "$HEAVY" --label "$label" --mem "$mem" -- "$@"
+}
+
 begin
-"$BIN/prisma" generate >"$LOG/generate.log" 2>&1
+heavy generate 1024 "$BIN/prisma" generate >"$LOG/generate.log" 2>&1
 record generate $?
 
+# The type check peaks near 7 GB; a bigger heap than 8 GB buys nothing.
 begin
-NODE_OPTIONS=--max-old-space-size=6144 "$BIN/tsc" --noEmit --incremental false >"$LOG/tsc.log" 2>&1
-record tsc $?
+eval "$("$HEAVY" --machine)"
+# shellcheck disable=SC2154 # total_mb comes from --machine
+HEAP=$((total_mb - 1024 < 8192 ? total_mb - 1024 : 8192))
+if ((HEAP < 7168)); then
+  echo "this machine has $total_mb MB, too little for a 7168 MB type-check heap; leave tsc to CI" >"$LOG/tsc.log"
+  note "  $(cat "$LOG/tsc.log")"
+  record tsc 1
+else
+  heavy tsc 7168 env NODE_OPTIONS="--max-old-space-size=$HEAP" "$BIN/tsc" --noEmit --incremental false >"$LOG/tsc.log" 2>&1
+  record tsc $?
+fi
 
 begin
-run_on_files "$LOG/changed-src.z" "$BIN/eslint" --max-warnings=0 --no-warn-ignored -- >"$LOG/eslint.log" 2>&1
+run_on_files "$LOG/changed-src.z" "$HEAVY" --label eslint --mem 2048 -- "$BIN/eslint" --max-warnings=0 --no-warn-ignored -- >"$LOG/eslint.log" 2>&1
 record eslint $?
 
 begin
-run_on_files "$LOG/changed.z" "$BIN/prettier" --check --ignore-unknown -- >"$LOG/prettier.log" 2>&1
+run_on_files "$LOG/changed.z" "$HEAVY" --label prettier --mem 512 -- "$BIN/prettier" --check --ignore-unknown -- >"$LOG/prettier.log" 2>&1
 record prettier $?
 
 begin
-"$BIN/tsx" scripts/ci/check-comment-archaeology.ts origin/prod >"$LOG/archaeology.log" 2>&1
+heavy archaeology 512 "$BIN/tsx" scripts/ci/check-comment-archaeology.ts origin/prod >"$LOG/archaeology.log" 2>&1
 record archaeology $?
 
 begin
 no_session_links >"$LOG/session-links.log" 2>&1
 record session-links $?
 
+# One worker per two cores, fewer when free memory is short of 1.5 GB each, but two where there are cores.
 begin
-# Recycles a worker found above the limit after a suite; it does not bound memory during a suite.
-"$BIN/jest" --coverage=false --maxWorkers=2 --workerIdleMemoryLimit=1200MB >"$LOG/jest.log" 2>&1
-record jest $?
-grep -E '^(Test Suites|Tests):' "$LOG/jest.log" | sed 's/^/  /' | tee -a "$SUMMARY"
+eval "$("$HEAVY" --machine)"
+# shellcheck disable=SC2154 # available_mb and cores come from --machine
+FIT=$((available_mb / 1500 > 2 ? available_mb / 1500 : 2))
+# shellcheck disable=SC2154
+WORKERS=$((cores / 2 < FIT ? cores / 2 : FIT))
+((WORKERS > 0)) || WORKERS=1
+begin
+heavy vitest $((WORKERS * 1500 + 500)) \
+  env NO_COLOR=1 "$BIN/vitest" run --maxWorkers="$WORKERS" >"$LOG/vitest.log" 2>&1
+record vitest $?
+grep -E '^ *(Test Files|Tests) ' "$LOG/vitest.log" | sed 's/^ */  /' | tee -a "$SUMMARY"
 
 note "head end $(git rev-parse --short HEAD)"
 note "DONE"

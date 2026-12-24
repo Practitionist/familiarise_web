@@ -86,7 +86,7 @@ The enterprise-critical `event` names are:
 - `dpdp.sweeper.counted` / `dpdp.sweeper.deleted` — retention sweep
 - `msme.alert.logged` / `msme.alert.sent` — MSME 43B(h) deadline alert
 
-### Subscription cron
+### Mentorship cron
 
 - `subs.invoice.claimed` — an individual subscription was claimed for
   billing (atomic `updateMany`)
@@ -133,14 +133,14 @@ and because `stream-sync` held a bespoke Redis lock rather than the fleet's
 `withCronLock`, it wrote no `SystemJobExecution` row at all and would have shown
 as never having run even after being listed.
 
-| Job id                          | Summary fields                                       | What a non-zero value means                                                                                                                                                                                                  |
-| ------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stream-sync`                   | `staleIdentified / usersDeleted / failedDeletions`   | Users that exist on Stream but not here were removed. Persistent `failedDeletions` usually means a Stream rate limit.                                                                                                        |
-| `transfer-recordings`           | `processed / succeeded / failed / exhaustedReported` | `failed` rows stay READY and retry next run; `exhaustedReported` rows hit the attempt cap and will lapse with Stream's fourteen-day copy; there is no requeue path, so page on it and fix the cause before the copy expires. |
-| `expire-recordings`             | `scanned / lapsed / expired / cleaned / failed`      | Recordings past retention (or whose Stream copy lapsed uncopied) were expired and their R2 and preview objects deleted. A non-zero `failed` is a DPDP erasure gap; the next run retries it.                                  |
-| `reconcile-orphaned-recordings` | `scanned / recovered / stillMissing / unrecoverable` | `recovered` is good news about the job and bad news about the webhook: the row exists only because a delivery was lost. `unrecoverable` counts recordings Stream has already deleted, and it only ever grows.                |
-| `expire-event-channels`         | `frozen / deleted / skippedAlreadyFrozen`            | Post-event chat channels moved through the freeze and delete stages.                                                                                                                                                         |
-| `reconcile-orphaned-sessions`   | `processed / reconciled / streamNotFound`            | Meeting sessions whose `call.session_ended` webhook never landed were closed.                                                                                                                                                |
+| Job id                          | Summary fields                                                                                                                                       | What a non-zero value means                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stream-sync`                   | `staleIdentified / usersDeleted / failedDeletions`                                                                                                   | Users that exist on Stream but not here were removed. Persistent `failedDeletions` usually means a Stream rate limit.                                                                                                                                                                                                                                                                                                                                                   |
+| `transfer-recordings`           | `processed / succeeded / failed / exhaustedReported`                                                                                                 | `failed` rows stay READY and retry next run; `exhaustedReported` rows hit the attempt cap and will lapse with Stream's fourteen-day copy; there is no requeue path, so page on it and fix the cause before the copy expires.                                                                                                                                                                                                                                            |
+| `expire-recordings`             | `scanned / lapsed / expired / cleaned / failed`                                                                                                      | Recordings past retention (or whose Stream copy lapsed uncopied) were expired and their R2 and preview objects deleted. A non-zero `failed` is a DPDP erasure gap; the next run retries it.                                                                                                                                                                                                                                                                             |
+| `reconcile-orphaned-recordings` | `scanned / recovered / stillMissing / unrecoverable`                                                                                                 | `recovered` is good news about the job and bad news about the webhook: the row exists only because a delivery was lost. `unrecoverable` counts recordings Stream has already deleted, and it only ever grows.                                                                                                                                                                                                                                                           |
+| `reconcile-chat-channels`       | `marksFolded / rowsReconciled / rowsFailed / rowsBraked / channelsFrozen / channelsUnfrozen / channelsPurged / purgesPending / erasedAwaitingFreeze` | Chat channels brought to their desired members, read-only state and deletion. A non-zero `rowsFailed` retries with backoff; `rowsBraked` is a standing finding to read before anything else. `channelsPurged` counts deletions Stream confirmed, `purgesPending` those it is still running. `erasedAwaitingFreeze` counts DMs with an erased side not yet confirmed read-only after the run; non-zero also records the standing finding `chat-channel-erased-unfrozen`. |
+| `reconcile-orphaned-sessions`   | `processed / reconciled / streamNotFound`                                                                                                            | Meeting sessions whose `call.session_ended` webhook never landed were closed.                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Two guards keep this fleet honest, and both are static, so they fail in CI rather
 than in production. `__tests__/maintenance/cron-lock-registry.test.ts` re-derives
@@ -160,9 +160,9 @@ you have 30 days of traffic data.
 
 ### Critical (page on-call immediately)
 
-The money alerts (webhook backlog, ledger reconciler and wallet drift, signature failures, payout crashes, cycle-engine and renewal stalls, overage, dunning, wallet floor and MSME) are mapped to their conditions and runbooks in [money runbooks](../../finance/70-operations/05-money-runbooks.md#alerts-that-lead-to-a-runbook). The rows below are the platform alerts that are not about money, plus the subscription cron crash, which is a money alert remediated by money runbook 7.
+The money alerts (webhook backlog, ledger reconciler and wallet drift, signature failures, payout crashes, cycle-engine and renewal stalls, overage, dunning, wallet floor and MSME) are mapped to their conditions and runbooks in [money runbooks](../../finance/70-operations/05-money-runbooks.md#alerts-that-lead-to-a-runbook). The rows below are the platform alerts that are not about money, plus the mentorship cron crash, which is a money alert remediated by money runbook 7.
 
-Every row here represents a condition where money integrity, subscription continuity, or cycle correctness is at risk; each cell links to the runbook section that contains the remediation steps.
+Every row here represents a condition where money integrity, mentorship continuity, or cycle correctness is at risk; each cell links to the runbook section that contains the remediation steps.
 
 | Alert                   | Condition                                                                                                                   | Runbook                                                             |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -208,7 +208,7 @@ Keep each dashboard **single-responsibility**:
 
 2. **Ops dashboard**
    - Webhook backlog size
-   - Subscription cron last run + row count
+   - Mentorship cron last run + row count
    - DPDP sweeper last run
    - MSME alerts last run + rows alerted
 
@@ -252,7 +252,7 @@ for CI.
   limiting.
 - **Individual webhook retries** — Razorpay will retry up to 24h, and
   the dedup layer handles it. Alert only on aggregate backlog.
-- **Cancelled subscriptions** — user action; the funnel analytics team
+- **Cancelled mentorships** — user action; the funnel analytics team
   owns this, not the SRE on-call.
 
 This list grows over time. When in doubt, add the metric to the info

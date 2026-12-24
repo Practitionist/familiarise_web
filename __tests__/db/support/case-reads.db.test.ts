@@ -1,4 +1,5 @@
 /** The support reads that run inside a transaction: none queues a query on its connection, and each returns the right rows. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type {
   CollaboratorRole,
@@ -19,7 +20,7 @@ import { deliveringPartiesByAppointment } from "../../../lib/support/evidence-pa
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -32,14 +33,14 @@ failOnQueuedPgQueries();
 
 const PRICE_PAISE = 100_000;
 
-type OneToOne = "consultation" | "subscription";
+type OneToOne = "consultation" | "mentorship";
 
 async function seedPaidBooking(
   kind: OneToOne,
   participantStatus?: ParticipantStatus,
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     kind,
@@ -255,7 +256,7 @@ it("resolves a webinar's chat and its parties on the grant door's transaction", 
   );
 });
 
-it.each<OneToOne>(["consultation", "subscription"])(
+it.each<OneToOne>(["consultation", "mentorship"])(
   "resolves a %s's direct chat from its plan's expert on the grant door's transaction",
   async (kind) => {
     const { host, learner, booking } = await seedPaidBooking(kind);
@@ -314,11 +315,11 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
 
   // With no live expert seat, only the plan names the expert.
   const consultation = await seedPaidBooking("consultation", "CANCELLED");
-  const subscription = await seedPaidBooking("subscription", "CANCELLED");
+  const mentorship = await seedPaidBooking("mentorship", "CANCELLED");
   const ownerOnly = [
     { id: classBooking.id, host: classHost },
     { id: consultation.booking.appointmentId, host: consultation.host },
-    { id: subscription.booking.appointmentId, host: subscription.host },
+    { id: mentorship.booking.appointmentId, host: mentorship.host },
   ];
 
   const parties = await deliveringPartiesByAppointment(prisma, [
@@ -328,13 +329,11 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
 
   expect(parties.get(webinar.appointmentId)).toEqual({
     deliveringIds: new Set([webinar.host.userId, seated.userId, presenterId]),
-    presenterIds: new Set([presenterId]),
     hostOrganizationIds: new Set([hostOrgId]),
   });
   for (const { id, host } of ownerOnly)
     expect(parties.get(id)).toEqual({
       deliveringIds: new Set([host.userId]),
-      presenterIds: new Set(),
       hostOrganizationIds: new Set(),
     });
 });

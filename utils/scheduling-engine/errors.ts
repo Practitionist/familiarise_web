@@ -44,7 +44,7 @@ export class AllocationValidationError extends AllocationError {
 /**
  * 400 — SLOT_SHORTAGE, carrying how many WHOLE sessions the search COULD place
  * (#1206). Without that number the client can only say "not enough free
- * slots"; with it, it can offer the consultant the choice between waiting and
+ * slots"; with it, it can offer the expert the choice between waiting and
  * placing what fits now.
  */
 export class SlotShortageError extends AllocationValidationError {
@@ -57,7 +57,18 @@ export class SlotShortageError extends AllocationValidationError {
   }
 }
 
-/** 400 — event or consultant not found */
+/** 400 — the pre-save check found picked times already booked, and names them (never who holds them). */
+export class PickedTimesBookedError extends AllocationValidationError {
+  constructor(
+    message: string,
+    readonly takenSlotStarts: string[],
+    details?: Record<string, unknown>,
+  ) {
+    super(message, "VALIDATION_ERROR", details);
+  }
+}
+
+/** 400 — event or expert not found */
 export class AllocationNotFoundError extends AllocationError {
   readonly httpStatus = 400 as const;
   readonly errorCode = "NOT_FOUND" as const;
@@ -73,6 +84,7 @@ export type AllocationConflictCode = Extract<
   | "TIMES_TAKEN"
   | "ALLOCATION_RACE"
   | "AVAILABILITY_CHANGED"
+  | "COHOST_OUTSIDE_HOURS"
   | "RESCHEDULE_NO_LONGER_OPEN"
   | "SESSION_HAS_REMEDY"
   | "DISPUTE_ACTIVE"
@@ -93,6 +105,15 @@ export class AllocationConflictError extends AllocationError {
   ) {
     super(message, details);
     this.errorCode = code;
+  }
+}
+
+/** 409 — a session outside an accepted co-host's published hours, with its start so the grid drops that pick alone. */
+export class CohostOutsideHoursError extends AllocationConflictError {
+  readonly takenSlotStarts: string[];
+  constructor(message: string, sessionStart: Date) {
+    super(message, "COHOST_OUTSIDE_HOURS");
+    this.takenSlotStarts = [sessionStart.toISOString()];
   }
 }
 

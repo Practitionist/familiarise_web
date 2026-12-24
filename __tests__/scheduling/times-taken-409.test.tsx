@@ -1,7 +1,10 @@
 /**
- * A 409 TIMES_TAKEN names the times someone else took: only those leave the
- * selection, and the message lists them in the grid's zone.
+ * A refusal that names times, a 409 TIMES_TAKEN from a lost lock or a 400 from
+ * the pre-save check that finds a pick already booked: only those sessions
+ * leave the selection, the message lists them in the grid's zone, and the grid
+ * is told to refetch.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
 import { act, render } from "@testing-library/react";
 
@@ -11,21 +14,14 @@ const ATOM = 30 * 60 * 1000;
 const FIRST = Date.UTC(2030, 5, 12, 4, 30);
 const SECOND = Date.UTC(2030, 5, 13, 4, 30);
 
-const mockToast = jest.fn();
-jest.mock("@/components/ui/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/lib/scheduling/allocationAlgorithms", () => ({
+const mockManualAllocate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/scheduling/allocationAlgorithms", () => ({
   AllocationAlgorithms: {
-    manualAllocate: jest.fn(() =>
-      Promise.resolve({
-        success: false,
-        selectedSlots: [],
-        httpStatus: 409,
-        errorCode: "TIMES_TAKEN",
-        takenSlotStarts: [new Date(Date.UTC(2030, 5, 12, 4, 30)).toISOString()],
-      }),
-    ),
+    manualAllocate: (...args: unknown[]) => mockManualAllocate(...args),
   },
 }));
 
@@ -43,13 +39,13 @@ const atoms = (startMs: number): CalendarInterval[] =>
   }));
 
 let api: UseEventSlotAllocationReturn | null = null;
-const onStaleData = jest.fn();
+const onStaleData = vi.fn();
 
 function Probe() {
   const value = useEventSlotAllocation({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "subscription-1",
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 2,
     startDate: new Date(Date.UTC(2030, 5, 10)),
@@ -70,9 +66,55 @@ function Probe() {
   );
 }
 
-describe("409 TIMES_TAKEN", () => {
-  it("drops only the taken session, keeps the other picks and names the time", async () => {
-    jest.useFakeTimers();
+const refusals = [
+  {
+    name: "409 TIMES_TAKEN, naming the session's first half-hour",
+    title: "This time was just taken",
+    answer: {
+      httpStatus: 409,
+      errorCode: "TIMES_TAKEN",
+      takenSlotStarts: [new Date(FIRST).toISOString()],
+    },
+  },
+  {
+    name: "400 VALIDATION_ERROR, naming both booked half-hours",
+    title: "These times were just taken",
+    answer: {
+      httpStatus: 400,
+      errorCode: "VALIDATION_ERROR",
+      error: "One of these times is already booked. Pick another time.",
+      takenSlotStarts: [FIRST, FIRST + ATOM].map((ms) =>
+        new Date(ms).toISOString(),
+      ),
+    },
+  },
+  {
+    name: "409 COHOST_OUTSIDE_HOURS, in the server's own words",
+    title: "Outside a co-host's hours",
+    answer: {
+      httpStatus: 409,
+      errorCode: "COHOST_OUTSIDE_HOURS",
+      error:
+        "Arjun Mehta's published hours don't cover Wed 12 Jun, 10:00 AM. Pick another time.",
+      takenSlotStarts: [new Date(FIRST).toISOString()],
+    },
+  },
+];
+
+describe("a refusal naming only the second half-hour of a picked session", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockManualAllocate.mockResolvedValue({
+      success: false,
+      selectedSlots: [],
+      httpStatus: 400,
+      errorCode: "VALIDATION_ERROR",
+      takenSlotStarts: [new Date(FIRST + ATOM).toISOString()],
+    });
+  });
+
+  it("drops that whole session, never half of it", async () => {
+    vi.useFakeTimers();
     const view = render(<Probe />);
     act(() => api?.setSelectedSlots([...atoms(FIRST), ...atoms(SECOND)]));
 
@@ -80,7 +122,38 @@ describe("409 TIMES_TAKEN", () => {
       await api?.manualAllocate();
     });
     await act(async () => {
-      jest.runOnlyPendingTimers();
+      vi.runOnlyPendingTimers();
+    });
+
+    expect(mockManualAllocate).toHaveBeenCalledTimes(1);
+    expect(view.container.querySelector("span")).toHaveAttribute(
+      "data-starts",
+      `${SECOND},${SECOND + ATOM}`,
+    );
+    vi.useRealTimers();
+  });
+});
+
+describe.each(refusals)("$name", ({ answer, title }) => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockManualAllocate.mockResolvedValue({
+      success: false,
+      selectedSlots: [],
+      ...answer,
+    });
+  });
+
+  it("drops only the named session, keeps the other picks, names the time and refetches", async () => {
+    vi.useFakeTimers();
+    const view = render(<Probe />);
+    act(() => api?.setSelectedSlots([...atoms(FIRST), ...atoms(SECOND)]));
+
+    await act(async () => {
+      await api?.manualAllocate();
+    });
+    await act(async () => {
+      vi.runOnlyPendingTimers();
     });
 
     expect(view.container.querySelector("span")).toHaveAttribute(
@@ -90,10 +163,10 @@ describe("409 TIMES_TAKEN", () => {
     expect(onStaleData).toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "This time was just taken",
+        title,
         description: expect.stringMatching(/10:00\s?am/i),
       }),
     );
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 });

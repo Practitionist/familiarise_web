@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,26 +8,32 @@
  * charge agree.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "user_1" } })),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "user_1" } };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   discountLimiter: {},
 }));
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     discountCode: { findUnique: (...a: unknown[]) => findUnique(...a) },
     expertProfile: {
-      findUnique: async () => ({ id: "cp_1", userId: "expert_1" }),
+      findUnique: async () => ({
+        id: "0196f0a0-0000-7000-8000-000000000001",
+        userId: "expert_1",
+      }),
     },
   },
 }));
-jest.mock("../../lib/referrals/attribution", () => ({
+vi.mock("../../lib/referrals/attribution", () => ({
   resolveCheckoutAttribution: async () => ({ promoFeeBps: 1000 }),
 }));
 
@@ -60,7 +66,7 @@ const base = {
   maxDiscountPaise: null,
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("discount preview shares checkout's arithmetic and guard", () => {
   runAsUnregisteredPlatform();
@@ -78,7 +84,7 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     const res = await post({
       code: "save25",
       amount: 118_000,
-      expertProfileId: "cp_1",
+      expertProfileId: "0196f0a0-0000-7000-8000-000000000001",
     });
     const body = await res.json();
 

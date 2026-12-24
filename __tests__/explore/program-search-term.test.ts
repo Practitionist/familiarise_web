@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import { parsePlanFilters } from "@/app/api/plans/shared/plan-filters";
 import { normaliseSearchTerm } from "@/lib/explore/programs";
 

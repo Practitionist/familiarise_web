@@ -17,6 +17,8 @@ import {
   REQUIRED_NOTICE_KINDS,
   REQUIRED_NOTICE_LABEL,
   REQUIRED_WORKFLOW_NOTICES,
+  SERVICE_EMAILS_PHRASE,
+  joinWithAnd,
   type NoticeAudience,
 } from "@/lib/notifications/required-notices";
 
@@ -71,7 +73,7 @@ function isExpert(viewer: PreferenceViewer): boolean {
   return personasOf(viewer).includes("EXPERT");
 }
 
-/** Quiet hours are read only by the consultant planning reminder (`lib/booking/week-nudge.ts`). */
+/** Quiet hours are read only by the expert planning reminder (`lib/booking/week-nudge.ts`). */
 export function showsQuietHours(viewer: PreferenceViewer): boolean {
   return isExpert(viewer);
 }
@@ -96,12 +98,6 @@ function reaches(audience: NoticeAudience, viewer: PreferenceViewer): boolean {
   }
 }
 
-function joinWithAnd(items: readonly string[]): string {
-  return items.length < 2
-    ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
-
 /** The Settings list of what reaches this viewer whatever their switches say. */
 export function alwaysSentNotices(viewer: PreferenceViewer): string[] {
   const system = [
@@ -112,10 +108,11 @@ export function alwaysSentNotices(viewer: PreferenceViewer): string[] {
     ),
   ];
   const first = joinWithAnd(system);
-  const items = [
-    first.charAt(0).toUpperCase() + first.slice(1),
-    "Payment receipts and invitations you must answer, by email",
-  ];
+  const items = [first.charAt(0).toUpperCase() + first.slice(1)];
+  if (reaches("booker", viewer)) {
+    items.push(`For your own bookings, by email: ${SERVICE_EMAILS_PHRASE}`);
+  }
+  items.push("Invitations you must answer, by email");
   const kinds = REQUIRED_NOTICE_KINDS.filter((kind) =>
     reaches(REQUIRED_NOTICE_AUDIENCE[kind], viewer),
   );

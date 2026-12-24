@@ -44,7 +44,7 @@ export const UNSETTLED_MISS = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /**
- * An unsettled miss that holds its booking's earnings. A subscription's misses
+ * An unsettled miss that holds its booking's earnings. A mentorship's misses
  * do not: its earnings release per delivered tranche, and the money a miss is
  * owed is settled at plan end or by the cancel quote.
  */
@@ -87,6 +87,13 @@ export const AWAITING_HUMAN = {
   ],
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/** A session its expert did not join, by a verdict confirmed or still open. */
+export const EXPERT_ABSENCE = {
+  completionStatus: "VOIDED",
+  outcome: "HOST_ABSENT",
+  deletedAt: null,
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
+
 /** The verdicts that forfeit, refund, strike or void on a person's account; each waits for a confirmation. */
 export const NEGATIVE_MONEY_OUTCOMES = [
   "HOST_ABSENT",
@@ -103,22 +110,45 @@ export const isNegativeMoneyOutcome = (
 ): outcome is NegativeMoneyOutcome =>
   outcome !== null && NEGATIVE_SET.has(outcome);
 
+/** A miss's dates as the database holds them (`Date`) or as a page carries them (ISO strings). */
+export interface MissedSessionDates<T extends Date | string = Date> {
+  hostCancelledAt?: T | null;
+  voidedAt?: T | null;
+  outcome?: string | null;
+  outcomeConfirmedAt?: T | null;
+}
+
 /**
  * When a miss's 14-day make-up window starts: the host's cancellation, or the void. A void whose
  * negative verdict waits for a confirmation starts at that confirmation, and has not started (null) before it.
  */
-export const makeUpWindowStart = (o: {
-  hostCancelledAt?: Date | null;
-  voidedAt?: Date | null;
-  outcome?: OccurrenceOutcome | null;
-  outcomeConfirmedAt?: Date | null;
-}): Date | null => {
+export const makeUpWindowStart = <T extends Date | string = Date>(
+  o: MissedSessionDates<T>,
+): T | null => {
   if (o.hostCancelledAt) return o.hostCancelledAt;
   if (!o.voidedAt) return null;
-  return isNegativeMoneyOutcome(o.outcome ?? null)
+  return (NEGATIVE_MONEY_OUTCOMES as readonly string[]).includes(
+    o.outcome ?? "",
+  )
     ? (o.outcomeConfirmedAt ?? null)
     : o.voidedAt;
 };
+
+/** The last instant a make-up of this miss may start: 14 days after its window started, counted from `now` while a void's verdict waits. */
+export function makeUpStartDeadline(
+  source: MissedSessionDates<Date | string>,
+  now: Date,
+): Date {
+  const windowStart = makeUpWindowStart(source);
+  const from = windowStart ? new Date(windowStart).getTime() : now.getTime();
+  return new Date(from + MAKEUP_WINDOW_DAYS * 86_400_000);
+}
+
+/** The make-up door's and the picker's one deadline rule: the make-up starts on or before the deadline, whenever it ends. */
+export const makeUpStartsByDeadline = (
+  startsAt: Date,
+  deadline: Date,
+): boolean => startsAt.getTime() <= deadline.getTime();
 
 /** The database twin of {@link makeUpWindowStart} for a void: its window started before `before`. Change both together. */
 export function voidWindowStartedBefore(
@@ -145,7 +175,7 @@ export function voidWindowStartedBefore(
 /** Hours from a negative verdict (`outcomeAt`) to its window's close; must stay <= HOLD_PERIOD_HOURS.CONSULTATION. */
 export const OUTCOME_REPORT_WINDOW_HOURS = 48;
 
-/** A learner-absent verdict nobody confirmed holds its booking's earnings; on a subscription, every tranche of the plan. */
+/** A learner-absent verdict nobody confirmed holds its booking's earnings; on a mentorship, every tranche of the plan. */
 export const UNCONFIRMED_LEARNER_ABSENT = {
   outcome: "LEARNER_ABSENT",
   outcomeConfirmedAt: null,
@@ -202,7 +232,7 @@ export const AGREED_VERDICT = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** A consultation's host no-show, parked UNVERIFIED until its confirmation runs the no-show claim. */
-export const PROPOSED_CONSULTANT_NO_SHOW = {
+export const PROPOSED_EXPERT_NO_SHOW = {
   deletedAt: null,
   isTentative: false,
   completionStatus: "UNVERIFIED",
@@ -211,7 +241,7 @@ export const PROPOSED_CONSULTANT_NO_SHOW = {
   appointment: { consultationId: { not: null } },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
-/** A proposed consultant no-show whose window closed, or that the learner's report agrees with. */
+/** A proposed expert no-show whose window closed, or that the learner's report agrees with. */
 export function confirmableNoShowWhere(
   now: Date,
 ): Prisma.AppointmentOccurrenceWhereInput {
@@ -219,7 +249,7 @@ export function confirmableNoShowWhere(
     now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000,
   );
   return {
-    ...PROPOSED_CONSULTANT_NO_SHOW,
+    ...PROPOSED_EXPERT_NO_SHOW,
     OR: [
       { outcomeAt: { lt: closedBefore } },
       {

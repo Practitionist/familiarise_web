@@ -5,25 +5,37 @@ import type {
 import { B2C_TEMPLATES } from "./b2c";
 import { ORG_TEMPLATES } from "./org";
 import {
-  EVENT_FAMILY,
   FAMILIES,
+  WIRE_WORKFLOWS,
   familyOf,
-  type Family,
+  wireWorkflowOf,
   type FamilyId,
+  type WireWorkflow,
 } from "./families";
 import {
   NOVU_CATEGORY,
   type NovuWorkflowId,
   type WorkflowTemplate,
 } from "./types";
+import {
+  appointmentItemHref,
+  orgRequestHref,
+  requestItemHref,
+} from "../resolve-href";
 
 export type {
   InAppTemplate,
   PreferenceCategory,
   WorkflowTemplate,
 } from "./types";
-export { EVENT_FAMILY, FAMILIES, familyOf } from "./families";
-export type { Family, FamilyId } from "./families";
+export {
+  EVENT_FAMILY,
+  FAMILIES,
+  WIRE_WORKFLOWS,
+  familyOf,
+  wireWorkflowOf,
+} from "./families";
+export type { Family, FamilyId, WireWorkflow } from "./families";
 
 export const NOVU_WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   ...B2C_TEMPLATES,
@@ -43,7 +55,7 @@ export function templatesInFamily(id: FamilyId): WorkflowTemplate[] {
 /** The step name is the key the sync uses to match the live step. */
 export const IN_APP_STEP_NAME = "In-app";
 
-/** The one payload field every family's redirect reads. */
+/** The one payload field every workflow's redirect reads. */
 export const HREF_FIELD = "href";
 
 /**
@@ -54,31 +66,83 @@ export const FALLBACK_HREF = "/dashboard/go/auto";
 
 /**
  * Postgres owns notification preferences and gates every bell before the
- * trigger, so a family is always on and subscribers cannot mute it in Novu.
+ * trigger, so a workflow is always on and subscribers cannot mute it in Novu.
  */
 export const FAMILY_PREFERENCES: WorkflowPreferencesDto = {
   all: { enabled: true, readOnly: true },
   channels: { in_app: { enabled: true } },
 };
 
+/** Booking lifecycle bells open the booking itself, and the page of it named here. */
+const APPOINTMENT_ITEM_PAGES: Partial<
+  Record<NovuWorkflowId, "" | "/recordings">
+> = {
+  "appointment-booked": "",
+  "appointment-partially-scheduled": "",
+  "appointment-cancelled": "",
+  "appointment-rescheduled": "",
+  "appointment-reminder": "",
+  "session-host-live": "",
+  "appointment-completed": "",
+  "recording-available": "/recordings",
+  "class-session-cancelled": "",
+};
+
+const nonEmpty = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0;
+
+/** The inbox tab a request bell's row sits on. */
+function requestKind(
+  payload: Record<string, unknown>,
+): "consultation" | "mentorship" {
+  const type = String(
+    payload.appointmentTypeCode ?? payload.appointmentType ?? "",
+  ).toUpperCase();
+  return type === "MENTORSHIP" ? "mentorship" : "consultation";
+}
+
+/** The one item a bell opens for every recipient, or null to keep its list link. */
+function itemHref(
+  event: NovuWorkflowId,
+  payload: Record<string, unknown>,
+): string | null {
+  const page = APPOINTMENT_ITEM_PAGES[event];
+  // A removed seat's holder can no longer open the booking; its own link (the case page) stands.
+  if (page !== undefined && payload.seatRemoved === true) return null;
+  if (page !== undefined && nonEmpty(payload.appointmentId)) {
+    return appointmentItemHref(payload.appointmentId, page);
+  }
+  if (event !== "new-booking-request" || !nonEmpty(payload.requestId)) {
+    return null;
+  }
+  if (payload.scope === "personal") return requestItemHref(payload.requestId);
+  // An organisation's requests have no item page: its inbox opens on the row.
+  return nonEmpty(payload.organizationId)
+    ? orgRequestHref(
+        payload.organizationId,
+        payload.requestId,
+        requestKind(payload),
+      )
+    : null;
+}
+
 /**
- * What actually goes over the wire: the family as the workflow, the event
- * as a payload field the template branches on, and the event's destination
- * copied into `href` because a redirect cannot branch (types.ts). Every
- * trigger helper calls this and nothing else knows the families exist.
+ * What actually goes over the wire: the event's Novu workflow, the event as a
+ * payload field the template branches on, and the event's destination (its
+ * item, else its redirect field) copied into `href` because a redirect cannot
+ * branch (types.ts). Every trigger helper calls this and nothing else knows
+ * how events are grouped.
  */
 export function toWire<T extends Record<string, unknown>>(
   event: NovuWorkflowId,
   payload: T,
-): { workflowId: FamilyId; payload: T & { event: string; href: string } } {
-  const family = EVENT_FAMILY[event];
-  if (!family) {
-    throw new Error(`Novu: "${event}" has no workflow family`);
-  }
+): { workflowId: string; payload: T & { event: string; href: string } } {
+  const workflow = wireWorkflowOf(event);
   const field = templateFor(event)?.inApp.redirect;
-  const destination = field ? payload[field] : undefined;
+  const destination =
+    itemHref(event, payload) ?? (field ? payload[field] : undefined);
   return {
-    workflowId: family,
+    workflowId: workflow.id,
     payload: {
       ...payload,
       event,
@@ -107,15 +171,15 @@ function caseOverEvents(
 }
 
 /**
- * The exact document the sync writes for a family. Tags carry the category
- * so the Inbox can filter on it. Payload validation is off and no
- * `payloadSchema` is sent: the app's types are the schema, and a strict one
- * rejected a valid trigger once (#1442).
+ * The exact document the sync writes for a workflow. Tags carry the category of
+ * each of its families so the Inbox can filter on any. Payload validation is
+ * off and no `payloadSchema` is sent: the app's types are the schema, and a
+ * strict one rejected a valid trigger once.
  */
-export function toFamilyDto(family: Family): CreateWorkflowDto {
-  const members = templatesInFamily(family.id);
+export function toWorkflowDto(workflow: WireWorkflow): CreateWorkflowDto {
+  const members = workflow.families.flatMap((id) => templatesInFamily(id));
   if (members.length === 0) {
-    throw new Error(`Novu family "${family.id}" has no events`);
+    throw new Error(`Novu workflow "${workflow.id}" has no events`);
   }
   const subject = caseOverEvents(members, (t) => t.inApp.subject);
   // One variable, not a `case`: Novu's IN_APP_REDIRECT_URL_REGEX admits a
@@ -124,13 +188,18 @@ export function toFamilyDto(family: Family): CreateWorkflowDto {
   const redirectUrl = members.some((t) => t.inApp.redirect)
     ? `{{payload.${HREF_FIELD}}}`
     : "";
+  const categories = new Set(
+    FAMILIES.filter((f) => workflow.families.includes(f.id)).flatMap((f) =>
+      f.category ? [NOVU_CATEGORY[f.category]] : [],
+    ),
+  );
   return {
-    workflowId: family.id,
-    name: family.name,
+    workflowId: workflow.id,
+    name: workflow.name,
     // Novu caps a description at 256 characters; org-billing's ten events
     // overflowed it on the first sync. The events are listed in families.ts.
-    description: `${family.description} ${members.length} events; see lib/novu/templates/families.ts.`,
-    tags: family.category ? [NOVU_CATEGORY[family.category]] : [],
+    description: `${workflow.description} ${members.length} events; see lib/novu/templates/families.ts.`,
+    tags: Array.from(categories),
     active: true,
     validatePayload: false,
     source: "dashboard",
@@ -151,6 +220,6 @@ export function toFamilyDto(family: Family): CreateWorkflowDto {
   };
 }
 
-export function allFamilyDtos(): CreateWorkflowDto[] {
-  return FAMILIES.map(toFamilyDto);
+export function allWorkflowDtos(): CreateWorkflowDto[] {
+  return WIRE_WORKFLOWS.map(toWorkflowDto);
 }

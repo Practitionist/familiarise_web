@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,32 +8,41 @@
  * always ran unbounded. Pins that the twin forwards the parsed limit.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
   MaintenanceActiveError: class MaintenanceActiveError extends Error {},
 }));
 
-jest.mock("../../scripts/cleanup/sweep-abandoned-overage-charges", () => ({
-  sweepAbandonedOverageCharges: jest.fn(),
+vi.mock("../../scripts/cleanup/sweep-abandoned-overage-charges", () => ({
+  sweepAbandonedOverageCharges: vi.fn(),
 }));
 
 import { POST } from "../../app/api/cleanup/[job]/route";
 import { sweepAbandonedOverageCharges } from "../../scripts/cleanup/sweep-abandoned-overage-charges";
 
-const mockSweep = sweepAbandonedOverageCharges as jest.Mock;
+const mockSweep = sweepAbandonedOverageCharges as Mock;
 const SECRET = "test-cron-secret";
 
 describe("POST /api/cleanup/sweep-abandoned-overage-charges", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env = { ...OLD_ENV, CRON_SECRET: SECRET };
   });
 

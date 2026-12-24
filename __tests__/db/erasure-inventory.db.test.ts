@@ -3,9 +3,11 @@
  * account and every text column under one is in `__tests__/fixtures/erasure-inventory.ts`, and the
  * code does what that list says.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import "../fixtures/erasure-vendors-succeed";
 import prisma from "../../lib/prisma";
+import { newId } from "../../lib/ids/new-id";
 import { CASCADES, COLUMNS, type Subject } from "../fixtures/erasure-inventory";
 import { clientOf, seedSubject } from "./erasure-harness";
 import { relaxedInsert } from "./relaxed-insert-harness";
@@ -151,6 +153,8 @@ it("clears every column the list says it clears", async () => {
     product: randomUUID(),
     report: randomUUID(),
     booking: randomUUID(),
+    review: newId(),
+    productReview: newId(),
     stranger: (await seedUser()).userId,
     classPlan: randomUUID(),
   };

@@ -5,11 +5,20 @@
  * own error text. Atoms the server marks too soon or over a plan limit are
  * not "still offered".
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import {
   AVAILABILITY_READ_FAILED_MESSAGE,
   monthBounds,
@@ -17,7 +26,7 @@ import {
   useAvailabilityWindow,
 } from "@/lib/scheduling/use-availability-window";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function answer(status: number, body: unknown) {
   return {
@@ -41,11 +50,11 @@ beforeAll(() => {
 
 beforeEach(() => {
   fetchMock.mockReset();
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("month marks in the display zone", () => {
@@ -63,7 +72,7 @@ describe("month marks in the display zone", () => {
     renderHook(
       () =>
         useAvailabilityMonth({
-          consultantId: "cp-1",
+          expertId: "cp-1",
           monthStart: new Date(2026, 9, 1),
           timezone: "Asia/Kolkata",
         }),
@@ -83,7 +92,7 @@ describe("a move read through the month picker", () => {
     renderHook(
       () =>
         useAvailabilityMonth({
-          consultantId: "cp-1",
+          expertId: "cp-1",
           monthStart: new Date(2026, 9, 1),
           timezone: "UTC",
           lead: { purpose: "reschedule" },
@@ -105,7 +114,7 @@ describe("a failed grid read", () => {
     const { result } = renderHook(
       () =>
         useAvailabilityWindow({
-          consultantId: "cp-1",
+          expertId: "cp-1",
           startUtc: new Date("2026-11-02T00:00:00.000Z"),
           endUtc: new Date("2026-11-09T00:00:00.000Z"),
           timezone: "UTC",

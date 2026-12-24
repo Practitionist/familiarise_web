@@ -1,16 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A webinar is sold until its session starts; the commit's handler re-decides it inside the checkout transaction. */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-const mockRecorded = jest.fn();
-jest.mock("../../lib/booking/participants", () => ({
-  ...jest.requireActual("../../lib/booking/participants"),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+const mockRecorded = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/participants", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/participants")>(
+    "../../lib/booking/participants",
+  )),
   recordParticipants: (...args: unknown[]) => mockRecorded(...args),
 }));
-jest.mock("../../lib/payments/checkout/seats", () => ({
-  ...jest.requireActual("../../lib/payments/checkout/seats"),
+vi.mock("../../lib/payments/checkout/seats", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/checkout/seats")>(
+    "../../lib/payments/checkout/seats",
+  )),
   findPriorSeatPayment: async () => null,
   stampRecordedSeat: async () => undefined,
 }));
@@ -21,13 +26,13 @@ import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar"
 import type { CheckoutInput } from "@/schemas/checkout";
 
 /** A scheduled ₹500 webinar whose one session starts `startsInMs` from now. */
-function webinarStarting(startsInMs: number): Tx {
+function webinarStarting(startsInMs: number, status = "SCHEDULED"): Tx {
   const startsAt = new Date(Date.now() + startsInMs);
   return {
     webinar: {
       findUnique: async () => ({
         id: "web-1",
-        status: "SCHEDULED",
+        status,
         webinarPlan: {
           pricePaise: 50_000,
           maxParticipants: 50,
@@ -60,7 +65,9 @@ const input = {
   clientIdempotencyKey: "key-1",
 } as CheckoutInput;
 
-beforeEach(() => mockRecorded.mockClear());
+beforeEach(() => {
+  mockRecorded.mockClear();
+});
 
 it("sells a seat before the session starts", async () => {
   const result = await handleWebinarCheckout(
@@ -86,5 +93,17 @@ it("refuses one second after the session started, with a typed refusal and no se
     httpStatus: 409,
     message: "This webinar has started.",
   });
+  expect(mockRecorded).not.toHaveBeenCalled();
+});
+
+it("refuses a webinar set back to draft after its price was quoted", async () => {
+  await expect(
+    handleWebinarCheckout(
+      webinarStarting(60_000, "DRAFT"),
+      input,
+      "buyer-1",
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "PLAN_NOT_PUBLISHED" });
   expect(mockRecorded).not.toHaveBeenCalled();
 });

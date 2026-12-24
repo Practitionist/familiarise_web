@@ -15,17 +15,17 @@ import { WebinarRequestBody } from "../types";
 
 export class WebinarService {
   /**
-   * Check if a webinar title already exists for a consultant
+   * Check if a webinar title already exists for an expert
    */
   static async checkDuplicateTitle(
     title: string,
-    consultantId: string,
+    expertId: string,
     excludeId: string = "",
   ): Promise<boolean> {
     try {
       const params = new URLSearchParams({
         title,
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -50,17 +50,17 @@ export class WebinarService {
   }
 
   /**
-   * Fetch webinars for a consultant
+   * Fetch webinars for an expert
    * API returns topics as string[] - no transformation needed
    */
   static async fetchWebinars(
-    consultantId: string,
+    expertId: string,
     startDate?: Date,
     endDate?: Date,
   ): Promise<WebinarEvent[]> {
     try {
       const params = new URLSearchParams({
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
 
       if (startDate && endDate) {
@@ -96,7 +96,8 @@ export class WebinarService {
   static async saveWebinar(
     webinarData: Partial<WebinarEvent>,
     scheduledAt: string | Date | null | undefined,
-    consultantId: string,
+    expertId: string,
+    organizationId?: string,
   ): Promise<WebinarEvent> {
     try {
       const title = webinarData.webinarPlan?.title;
@@ -104,11 +105,11 @@ export class WebinarService {
       const isUpdate = !!planId;
       const webinarId = webinarData.id ?? "";
 
-      // Check for duplicate title
-      if (title) {
+      // Check for duplicate title; only the expert may ask about their own plans.
+      if (title && !organizationId) {
         const isDuplicate = await this.checkDuplicateTitle(
           title,
-          consultantId,
+          expertId,
           planId,
         );
         if (isDuplicate) {
@@ -125,7 +126,7 @@ export class WebinarService {
       const topicNames = webinarData.webinarPlan?.topics ?? [];
       const requestBody = this.buildRequestBody(
         webinarData,
-        consultantId,
+        expertId,
         topicNames,
         scheduledAtDate,
         isUpdate,
@@ -136,7 +137,7 @@ export class WebinarService {
       const response = await fetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
+        body: JSON.stringify({ ...requestBody, organizationId }),
       });
 
       if (!response.ok) {
@@ -196,7 +197,7 @@ export class WebinarService {
    */
   static buildRequestBody(
     webinarData: Partial<WebinarEvent>,
-    consultantId: string,
+    expertId: string,
     topicNames: string[],
     scheduledAtDate: Date | null,
     isUpdate: boolean,
@@ -230,7 +231,6 @@ export class WebinarService {
       // The form edits rupees; the API takes paise.
       pricePaise: priceToPaise(plan?.price),
       durationInHours: plan?.durationInHours ?? 1,
-      certificateProvided: plan?.certificateProvided,
       waitlistEnabled: plan?.waitlistEnabled,
       // A cleared size reaches here undefined, which JSON drops; null resets it.
       waitlistMax: plan?.waitlistMax ?? null,
@@ -242,7 +242,7 @@ export class WebinarService {
       learningOutcomes: plan?.learningOutcomes,
       ...positioningPayload(plan ?? {}),
       topics: topicNames,
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       scheduledAt: scheduledAtDate,
       // #1527 — Save draft must never publish: the route defaults to SCHEDULED.
       ...eventStatusPayload(webinarData.status),

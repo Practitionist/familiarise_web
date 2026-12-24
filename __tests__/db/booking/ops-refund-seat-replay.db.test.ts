@@ -4,6 +4,7 @@
  * decision, the REFUNDED stamp and the revocation intent commit with the settle or not at all.
  * An Ops full refund sends only the figure that was priced or approved, refused if the balance moved since.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -13,46 +14,69 @@ import { seedUser } from "../seed";
 import { opsAdmin, refundDoor } from "./harness-edges";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyBudgetMock(),
 );
-const mockCreateRefund = jest.fn(async (params: { amount: number }) => ({
-  refundId: `rfnd_dbtier_${randomUUID()}`,
-  amount: params.amount,
-  currency: "INR",
-  status: "SUCCEEDED" as "SUCCEEDED" | "PENDING",
-}));
-jest.mock("../../../lib/payments/index", () => ({
+const mockCreateRefund = await vi.hoisted(async () => {
+  const { randomUUID } = await import("node:crypto");
+  return vi.fn(async function (params: { amount: number }) {
+    return {
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      amount: params.amount,
+      currency: "INR",
+      status: "SUCCEEDED" as "SUCCEEDED" | "PENDING",
+    };
+  });
+});
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createRefund: (params: { amount: number }) => mockCreateRefund(params),
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-const mockRevokeSeat = jest.fn(async () => undefined);
-jest.mock("../../../lib/stream/access-revocation", () => ({
+const mockRevokeSeat = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../../lib/stream/access-revocation", () => ({
   revokeRefundedSeatAccess: () => mockRevokeSeat(),
 }));
 /** The real in-transaction intent writer, which a case can make fail once. */
-const mockIntentInTx = jest.fn();
-jest.mock("../../../lib/stream/revocation-intents", () => {
-  const actual = jest.requireActual("../../../lib/stream/revocation-intents");
+const mockIntentInTx = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/stream/revocation-intents", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/stream/revocation-intents")
+  >("../../../lib/stream/revocation-intents");
   return {
     ...actual,
     persistRefundRevocationInTx: (...a: unknown[]) => mockIntentInTx(...a),
@@ -60,22 +84,26 @@ jest.mock("../../../lib/stream/revocation-intents", () => {
 });
 
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
-import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
 
 beforeAll(async () => {
   opsAdmin.id = (await seedUser("ADMIN")).userId;
 });
-beforeEach(() => {
+beforeEach(async () => {
   mockCreateRefund.mockClear();
   mockRevokeSeat.mockClear();
   mockIntentInTx.mockReset();
   mockIntentInTx.mockImplementation(
-    jest.requireActual("../../../lib/stream/revocation-intents")
-      .persistRefundRevocationInTx,
+    (
+      await vi.importActual<
+        typeof import("../../../lib/stream/revocation-intents")
+      >("../../../lib/stream/revocation-intents")
+    ).persistRefundRevocationInTx,
   );
-  const writer = jest.requireActual(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: (...a: unknown[]) => unknown };
+  const writer = (await vi.importActual<
+    typeof import("../../../lib/payments/operations/booking-refund")
+  >("../../../lib/payments/operations/booking-refund")) as {
+    refundBookingPayment: (...a: unknown[]) => unknown;
+  };
   refundDoor.refundBookingPayment.mockReset();
   refundDoor.refundBookingPayment.mockImplementation(
     writer.refundBookingPayment,
@@ -96,7 +124,11 @@ const issue = (body: Record<string, unknown>) =>
   issueRefund(
     new NextRequest("https://x.test/api/admin/refunds/issue", {
       method: "POST",
-      body: JSON.stringify({ reason: "goodwill for a late start", ...body }),
+      body: JSON.stringify({
+        reason: "goodwill for a late start",
+        confirm: "REFUND",
+        ...body,
+      }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -192,12 +224,14 @@ it("keeps the seat when a concurrent ₹400 refund fails while this ₹100 one i
 
 /** The gateway accepts the refund and answers PENDING under this id. */
 const gatewayPending = (refundId: string) =>
-  mockCreateRefund.mockImplementationOnce(async (params) => ({
-    refundId,
-    amount: params.amount,
-    currency: "INR",
-    status: "PENDING" as const,
-  }));
+  mockCreateRefund.mockImplementationOnce(async function (params) {
+    return {
+      refundId,
+      amount: params.amount,
+      currency: "INR",
+      status: "PENDING" as const,
+    };
+  });
 const seatOf = (appointmentId: string, userId: string) =>
   prisma.appointmentParticipant.findFirstOrThrow({
     where: { appointmentId, userId },
@@ -381,9 +415,11 @@ it("a webhook row that settled before the live bind inherits the reservation's i
       status: "SUCCEEDED" as const,
     };
   });
-  const writer = jest.requireActual(
+  const writer = (await vi.importActual<
+    typeof import("../../../lib/payments/operations/booking-refund")
+  >(
     "../../../lib/payments/operations/booking-refund",
-  ) as typeof import("../../../lib/payments/operations/booking-refund");
+  )) as typeof import("../../../lib/payments/operations/booking-refund");
 
   // ₹250 of the ₹500, with no partial rule: the refund ends the seat. Both rows fit the payment until the bind.
   await writer.refundBookingPayment({
@@ -472,113 +508,18 @@ it("a full refund of a ₹30,000 seat priced at ₹20,000 while ₹10,000 is pen
   expect(await refundablePaymentPaise(payment.id)).toBe(1_000_000);
 });
 
-describe("a full refund held for a second admin runs only at the amount approved", () => {
-  let proposer = "";
-  let approver = "";
-  beforeAll(async () => {
-    proposer = opsAdmin.id;
-    approver = (await seedUser("ADMIN")).userId;
-  });
-  afterEach(() => {
-    opsAdmin.id = proposer;
+it("with two ADMIN rows, the full ₹30,000 left on a ₹40,000 seat with ₹10,000 pending is sent at once", async () => {
+  await seedUser("ADMIN");
+  const seat = await seatWithPendingRefund(4_000_000);
+
+  const res = await issue({
+    paymentId: seat.payment.id,
+    idempotencyKey: randomUUID(),
   });
 
-  /** A ₹40,000 seat with ₹10,000 pending: its full refund of ₹30,000 is held. */
-  async function proposed() {
-    const seat = await seatWithPendingRefund(4_000_000);
-    const res = await issue({
-      paymentId: seat.payment.id,
-      idempotencyKey: randomUUID(),
-    });
-    expect(res.status).toBe(202);
-    const { proposalId } = (await res.json()) as { proposalId: string };
-    expect(await proposalOf(proposalId)).toMatchObject({
-      status: "PROPOSED",
-      amountPaise: 3_000_000,
-    });
-    return { ...seat, proposalId };
-  }
-  const proposalOf = (id: string) =>
-    prisma.opsActionProposal.findUniqueOrThrow({
-      where: { id },
-      select: { status: true, amountPaise: true, decisionReason: true },
-    });
-  const approve = (proposalId: string) => {
-    opsAdmin.id = approver;
-    return approveProposal(
-      new NextRequest(
-        `https://x.test/api/admin/ops-proposals/${proposalId}/approve`,
-        {
-          method: "POST",
-          body: JSON.stringify({ reason: "checked the refund" }),
-        },
-      ),
-      { params: Promise.resolve({ id: proposalId }) },
-    );
-  };
-
-  it.each([
-    [
-      "grew, as the pending ₹10,000 failed",
-      (seat: Awaited<ReturnType<typeof seatWithPendingRefund>>) =>
-        failRefund(seat.pending.id),
-      1,
-    ],
-    [
-      "shrank, as ₹15,000 more was refunded",
-      (seat: Awaited<ReturnType<typeof seatWithPendingRefund>>) =>
-        prisma.refund.create({
-          data: {
-            paymentId: seat.payment.id,
-            amountPaise: BigInt(1_500_000),
-            status: "SUCCEEDED",
-            refundId: `rfnd_dbtier_${randomUUID()}`,
-            paymentGateway: "RAZORPAY",
-          },
-        }),
-      2,
-    ],
-  ])(
-    "is refused when the balance %s since approval, moving nothing",
-    async (_moved, move, refundRows) => {
-      const seat = await proposed();
-      await move(seat);
-
-      const res = await approve(seat.proposalId);
-
-      expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({
-        code: "REFUND_QUOTE_CHANGED",
-        clearedPaise: 3_000_000,
-      });
-      expect(mockCreateRefund).not.toHaveBeenCalled();
-      expect(
-        await prisma.refund.count({ where: { paymentId: seat.payment.id } }),
-      ).toBe(refundRows);
-      expect(
-        await seatOf(seat.webinar.appointmentId, seat.buyer.userId),
-      ).toEqual({ status: "CONFIRMED" });
-      expect(await proposalOf(seat.proposalId)).toMatchObject({
-        status: "APPROVED",
-        decisionReason: expect.stringContaining(
-          "execution failed: REFUND_QUOTE_CHANGED",
-        ),
-      });
-    },
+  expect(res.status).toBe(200);
+  expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+  expect(mockCreateRefund).toHaveBeenCalledWith(
+    expect.objectContaining({ amount: 3_000_000 }),
   );
-
-  it("sends the approved ₹30,000 when the balance is unchanged", async () => {
-    const seat = await proposed();
-
-    const res = await approve(seat.proposalId);
-
-    expect(res.status).toBe(200);
-    expect(mockCreateRefund).toHaveBeenCalledTimes(1);
-    expect(mockCreateRefund).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: 3_000_000 }),
-    );
-    expect(await proposalOf(seat.proposalId)).toMatchObject({
-      status: "EXECUTED",
-    });
-  });
 });

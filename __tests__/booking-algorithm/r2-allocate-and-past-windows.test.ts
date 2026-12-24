@@ -1,19 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #1780 R-2 — the allocate page's read answers null (so the page reaches its
- * notFound) for a request owned by another consultant or one that fails to
+ * notFound) for a request owned by another expert or one that fails to
  * read; an availability save that carries an old, unchanged past window plus
  * a valid new one is accepted, while a new past window is still refused.
  */
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: (...a: unknown[]) => findUnique(...a) },

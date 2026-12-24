@@ -3,9 +3,11 @@
 import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { format } from "date-fns";
 
+import { useDisplayZone, type DisplayZone } from "./use-display-zone";
 import { formatInViewerZone } from "./viewer-zone";
 
 const DisplayZoneContext = createContext<string | null>(null);
+const ZoneSwitchContext = createContext<DisplayZone | null>(null);
 
 /**
  * #1527 QA — pins every nested `useZonedFormat` to the zone the RSC page read
@@ -21,6 +23,27 @@ export function DisplayZoneProvider({
       {children}
     </DisplayZoneContext.Provider>
   );
+}
+
+/**
+ * A `DisplayZoneProvider` whose viewer may switch to the device's zone. It wraps
+ * the whole page, so the switch, wherever it is drawn, moves every time on it.
+ */
+export function SwitchableZoneProvider({
+  zone,
+  children,
+}: Readonly<{ zone: string; children: ReactNode }>) {
+  const display = useDisplayZone(zone);
+  return (
+    <ZoneSwitchContext.Provider value={display}>
+      <DisplayZoneProvider zone={display.zone}>{children}</DisplayZoneProvider>
+    </ZoneSwitchContext.Provider>
+  );
+}
+
+/** The page's zone switch, or null on a page without one. */
+export function useZoneSwitch(): DisplayZone | null {
+  return useContext(ZoneSwitchContext);
 }
 
 /**

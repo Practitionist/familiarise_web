@@ -17,6 +17,7 @@ import { attemptBellsAfterResponse } from "@/lib/verification/notify-admins";
 import { submitVerificationRequest as submitVerificationRequestCore } from "@/lib/verification/submit-request";
 import { recomputeProfileCompletion } from "@/lib/profiles/profile-completion";
 import { refuseBackofficePersona } from "@/lib/profiles/backoffice-persona";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
   assertCustomWindows,
@@ -25,17 +26,17 @@ import {
   weeklyZoneRefusal,
 } from "@/lib/scheduling/availability-contract";
 import type { ConsentProvenance } from "@/lib/newsletter/consent-link";
-import type { OnboardingData, ConsultantProfileCreateData } from "./onboarding";
+import type { OnboardingData, ExpertProfileCreateData } from "./onboarding";
 import type { VerificationDocumentRefSchema } from "./onboarding";
 import type { z } from "zod";
 import {
-  canAddConsultantIdentity,
+  canAddExpertIdentity,
   OnboardingRefusedError,
   refusalFromIssues,
   refusalResult,
   buildUserUpdateData,
-  buildConsultantScalarData,
-  buildConsulteeScalarData,
+  buildExpertScalarData,
+  buildLearnerScalarData,
   validateProfessionalBackground,
   shouldSubmitVerification,
   isPersistableVerificationDoc,
@@ -114,13 +115,13 @@ function phoneTakenRefusal(error: unknown): OnboardingRefusedError | null {
 // PROFILE UPSERT FUNCTIONS
 // ============================================================================
 
-async function upsertConsultantProfile(
+async function upsertExpertProfile(
   userId: string,
-  profileData: ConsultantProfileCreateData,
+  profileData: ExpertProfileCreateData,
   tx: Tx,
   timezone?: string,
 ) {
-  const scalarData = buildConsultantScalarData(profileData);
+  const scalarData = buildExpertScalarData(profileData);
   const domainId = profileData.domain.connect.id;
 
   // Validate domain/subdomain/tag consistency
@@ -191,13 +192,13 @@ async function upsertConsultantProfile(
 }
 
 async function syncAvailabilitySlots(
-  consultantProfileId: string,
+  expertProfileId: string,
   scheduleType: ScheduleType,
-  profileData: ConsultantProfileCreateData,
+  profileData: ExpertProfileCreateData,
   tx: Tx,
   timezone?: string,
 ) {
-  // #1326 — this path stored 0 for a consultant with no onboarding timezone,
+  // this path stored 0 for an expert with no onboarding timezone,
   // so their whole published week projected as if they lived in UTC. One
   // resolver now answers for every write path, and a conflicting caller value
   // throws into the failed transaction rather than being written.
@@ -207,13 +208,13 @@ async function syncAvailabilitySlots(
   const rowTimezone = resolveWeeklyTimezone(timezone);
   if (scheduleType === ScheduleType.WEEKLY) {
     await tx.availabilityWindowCustom.deleteMany({
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
     });
     await tx.availabilityWindowWeekly.deleteMany({
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
     });
 
-    // The contract refuses an empty set: a CONSULTANT with scheduleType WEEKLY
+    // The contract refuses an empty set: an EXPERT with scheduleType WEEKLY
     // and no windows is unbookable and no guard would ever notice (the wizard
     // enforced "at least one" client-side only).
     const zoneRefusal = weeklyZoneRefusal(rowTimezone);
@@ -243,7 +244,7 @@ async function syncAvailabilitySlots(
         startTimeUtc: slot.startTimeUtc,
         endDay: slot.endDay,
         endTimeUtc: slot.endTimeUtc,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         utcOffsetMinutes,
         timezone: slot.timezone,
         localStartMinutes: slot.localStartMinutes,
@@ -254,10 +255,10 @@ async function syncAvailabilitySlots(
     });
   } else if (scheduleType === ScheduleType.CUSTOM) {
     await tx.availabilityWindowWeekly.deleteMany({
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
     });
     await tx.availabilityWindowCustom.deleteMany({
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
     });
 
     const customSlotsToCreate =
@@ -274,19 +275,19 @@ async function syncAvailabilitySlots(
         customSlotsToCreate.map((slot) => ({
           startsAt: new Date(slot.startsAt),
           endsAt: new Date(slot.endsAt),
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         })),
       ),
     });
   }
 }
 
-async function upsertConsulteeProfile(
+async function upsertLearnerProfile(
   userId: string,
-  profileData: Parameters<typeof buildConsulteeScalarData>[0],
+  profileData: Parameters<typeof buildLearnerScalarData>[0],
   tx: Tx,
 ) {
-  const scalarData = buildConsulteeScalarData(profileData);
+  const scalarData = buildLearnerScalarData(profileData);
   const profile = await tx.learnerProfile.upsert({
     where: { userId },
     create: { userId, ...scalarData },
@@ -301,7 +302,7 @@ async function upsertConsulteeProfile(
  * professional background and verification path as first-time onboarding;
  * the role is never written, and the other profiles are untouched.
  */
-export async function addConsultantIdentity(
+export async function addExpertIdentity(
   userId: string,
   body: unknown,
   provenance: ConsentProvenance,
@@ -338,7 +339,7 @@ export async function addConsultantIdentity(
       throw new OnboardingRefusedError("USER_NOT_FOUND", "User not found");
     }
     if (
-      !canAddConsultantIdentity({
+      !canAddExpertIdentity({
         role: current.role,
         onboardingCompleted: current.onboardingCompleted,
         expertProfileId: current.expertProfile?.id ?? null,
@@ -357,7 +358,9 @@ export async function addConsultantIdentity(
       async (tx) => {
         // The user-row lock serialises two tabs adding at once; the loser then
         // sees the winner's committed profile and is refused.
-        await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+        if (!(await lockUnerasedUserTx(tx, userId, "write"))) {
+          throw new OnboardingRefusedError("USER_NOT_FOUND", "User not found");
+        }
         const already = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
@@ -401,7 +404,7 @@ export async function addConsultantIdentity(
     );
     await deleteRemovedCertificateFiles(removedCertificateFiles);
 
-    const verification = await maybeSubmitConsultantVerification(
+    const verification = await maybeSubmitExpertVerification(
       userId,
       updatedUser,
       body,
@@ -433,14 +436,14 @@ async function upsertProfileByPath(
   await refuseBackofficePersona(tx, userId);
   switch (validatedBody.path) {
     case OnboardingPath.EXPERT:
-      return upsertConsultantProfile(
+      return upsertExpertProfile(
         userId,
         validatedBody.expertProfile.create,
         tx,
         validatedBody.timezone,
       );
     case OnboardingPath.LEARNER:
-      return upsertConsulteeProfile(
+      return upsertLearnerProfile(
         userId,
         validatedBody.learnerProfile.create,
         tx,
@@ -460,7 +463,7 @@ async function upsertProfileByPath(
 
 export async function persistProfessionalBackground(
   userId: string,
-  consultantProfileId: string | undefined,
+  expertProfileId: string | undefined,
   body: Record<string, unknown>,
   tx: Tx,
 ): Promise<{ removedCertificateFiles: string[] }> {
@@ -517,14 +520,14 @@ export async function persistProfessionalBackground(
       ? []
       : await replaceCertifications(userId, certificationsList, tx);
 
-  if (consultantProfileId && achievements !== null) {
+  if (expertProfileId && achievements !== null) {
     await tx.achievement.deleteMany({
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
     });
     if (achievements.length > 0) {
       await tx.achievement.createMany({
         data: achievements.map((ach) => ({
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           title: ach.title,
           description: ach.description || null,
           url: ach.url || null,
@@ -610,18 +613,18 @@ async function replaceCertifications(
  * rows already (unlinked, owned by this user), so the core links them by id
  * with the ownership predicate — the arbitrary-id linking #1224 described is
  * gone. An id-less entry from an older draft is not persistable: the wizard
- * defers verification and the consultant re-uploads from Settings.
+ * defers verification and the expert re-uploads from Settings.
  */
 async function submitVerificationRequest(
   userId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   body: VerificationBody,
 ): Promise<{ staged: StagedTrigger[] }> {
   const { verificationLinkedinUrl, verificationNotes, verificationDocuments } =
     body;
 
   if (!verificationLinkedinUrl?.trim()) {
-    throw new Error("LinkedIn URL is required for consultant verification");
+    throw new Error("LinkedIn URL is required for expert verification");
   }
   if (!verificationDocuments || verificationDocuments.length === 0) {
     throw new Error("At least one verification document is required");
@@ -636,7 +639,7 @@ async function submitVerificationRequest(
 
   const outcome = await submitVerificationRequestCore({
     userId,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     notes: verificationNotes || null,
     linkedinUrl: verificationLinkedinUrl,
     documentIds,
@@ -685,7 +688,7 @@ type OnboardingResult = {
   };
   error?: string;
   verificationWarning?: string;
-  /// True when the consultant finished onboarding without completing the
+  /// True when the expert finished onboarding without completing the
   /// verification package (LinkedIn + ≥1 document). The profile exists with
   /// verificationStatus PENDING_VERIFICATION; the client uses this to show a
   /// "finish from Settings" message instead of "under review".
@@ -806,13 +809,13 @@ function reportUnexpected(error: unknown, op: string) {
 }
 
 /**
- * Post-transaction consultant verification. Returns a warning string when the
+ * Post-transaction expert verification. Returns a warning string when the
  * profile saved but the verification submission failed; `deferred: true` when
- * the consultant finished without a complete verification package. The policy
+ * the expert finished without a complete verification package. The policy
  * itself lives in `shouldSubmitVerification` (onboarding-shared) so it stays
  * unit-testable outside this server-only module.
  */
-async function maybeSubmitConsultantVerification(
+async function maybeSubmitExpertVerification(
   userId: string,
   updatedUser: OnboardingUser,
   body: unknown,
@@ -828,7 +831,7 @@ async function maybeSubmitConsultantVerification(
   // Deferred path (#onboarding-ux): the profile is real and saved with the
   // model default PENDING_VERIFICATION ("onboarding complete, awaiting
   // review"); marketplace visibility continues to gate on verification, so a
-  // deferred consultant is simply unlisted until they finish from Settings.
+  // deferred expert is simply unlisted until they finish from Settings.
   // Whatever LinkedIn they did enter still lands on the User row.
   if (!hasDocuments || !hasLinkedin) {
     if (hasLinkedin) {
@@ -852,7 +855,7 @@ async function maybeSubmitConsultantVerification(
     return undefined;
   } catch (verificationError) {
     // #698 OB-3 — never silent: the profile is committed and stays
-    // PENDING_VERIFICATION, so the consultant can finish from Settings; the
+    // PENDING_VERIFICATION, so the expert can finish from Settings; the
     // failure itself is paged so ops sees the rate, not just the user.
     Sentry.captureException(
       verificationError instanceof Error
@@ -860,7 +863,7 @@ async function maybeSubmitConsultantVerification(
         : new Error(String(verificationError)),
       {
         tags: { subsystem: "onboarding", op: "verification-submit" },
-        extra: { userId, consultantProfileId: expertProfileId },
+        extra: { userId, expertProfileId },
       },
     );
     return {
@@ -910,7 +913,7 @@ export async function processOnboardingData(
       throw error;
     }
 
-    const verification = await maybeSubmitConsultantVerification(
+    const verification = await maybeSubmitExpertVerification(
       userId,
       updatedUser,
       body,

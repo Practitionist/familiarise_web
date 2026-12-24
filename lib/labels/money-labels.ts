@@ -132,6 +132,7 @@ export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
   WALLET: "Organisation wallet",
   PLATFORM_FEE: "Platform fee",
   PLATFORM_PROMO: "Platform promotions",
+  PLATFORM_GOODWILL: "Goodwill refunds",
   REFERRAL_CREDIT_LIABILITY: "Referral credit owed",
   DISCOUNT: "Discounts",
   EXPERT_PAYABLE: "Owed to expert",
@@ -147,7 +148,7 @@ export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
   EXPERT_DEBT_WRITE_OFF: "Expert debt written off",
 };
 
-/** Subscription plan statuses come off the wire in lower case. */
+/** Mentorship plan statuses come off the wire in lower case. */
 export const SUBSCRIPTION_STATUS_LABEL: Record<string, string> = {
   active: "Active",
   expiring_soon: "Expiring soon",

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * ordered. Each case runs the real route against a recording Prisma stub.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { callsTo, resetRecording, rows } from "../fixtures/recording-prisma";
 import { calendarLinks } from "@/lib/appointments/calendar-links";
@@ -20,29 +21,35 @@ type Caller = {
 };
 let mockCaller: Caller;
 
-jest.mock(
+vi.mock(
   "@/lib/prisma",
-  () =>
-    jest.requireActual("../fixtures/recording-prisma").recordingPrismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/recording-prisma")>(
+        "../fixtures/recording-prisma",
+      )
+    ).recordingPrismaModule,
 );
-jest.mock("@/lib/auth-helpers", () => ({
-  ...jest
-    .requireActual("../fixtures/route-auth-mock")
-    .routeAuthMock(() => mockCaller),
+vi.mock("@/lib/auth-helpers", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/route-auth-mock")>(
+      "../fixtures/route-auth-mock",
+    )
+  ).routeAuthMock(() => mockCaller),
   authorizeEventAccess: async () => null,
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   __esModule: true,
   applyRateLimit: async () => null,
   calendarLimiter: {},
   eventMutationLimiter: {},
   getClientIp: () => "203.0.113.7",
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET as classDetail } from "@/app/api/bookings/classes/[classId]/route";
 import { GET as webinarDetail } from "@/app/api/bookings/webinars/[webinarId]/route";
-import { GET as subscriptionDetail } from "@/app/api/bookings/subscriptions/[subscriptionId]/route";
+import { GET as mentorshipDetail } from "@/app/api/bookings/mentorships/[mentorshipId]/route";
 import { GET as appointmentDetail } from "@/app/api/scheduling/appointments/[appointmentId]/route";
 import { GET as classList } from "@/app/api/bookings/classes/route";
 import { GET as webinarList } from "@/app/api/bookings/webinars/route";
@@ -57,12 +64,12 @@ const params = <K extends string>(key: K) => ({
 
 const learner: Caller = {
   id: "u1",
-  role: "CONSULTEE",
+  role: "LEARNER",
   learnerProfileId: "ce1",
 };
 const expert: Caller = {
   id: "u2",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp1",
 };
 const admin: Caller = { id: "u3", role: "ADMIN" };
@@ -106,11 +113,11 @@ const reads: Case[] = [
     () => webinarDetail(req("/x"), params("webinarId")),
   ],
   [
-    "subscription detail",
+    "mentorship detail",
     expert,
     "mentorship",
     "findUniqueOrThrow",
-    () => subscriptionDetail(req("/x"), params("subscriptionId")),
+    () => mentorshipDetail(req("/x"), params("mentorshipId")),
     () =>
       (rows["mentorship.findUniqueOrThrow"] = {
         requestedById: "ce9",

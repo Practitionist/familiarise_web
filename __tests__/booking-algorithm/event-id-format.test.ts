@@ -4,6 +4,7 @@
  * before the Zod 400 toast.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   EVENT_ID_INVALID_MESSAGE,
   eventIdSchema,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,10 +10,10 @@
  * own count statements, in the same transaction.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { GET } from "@/app/api/backoffice/nav-counts/route";
-import { proposalStatusWhere } from "@/lib/backoffice/ops-proposals";
 import {
   HELD_REFERRAL_WHERE,
   OPEN_BREACH_WHERE,
@@ -22,7 +22,7 @@ import {
   OPEN_PRODUCT_REPORT_WHERE,
   ORG_AWAITING_VERIFICATION_WHERE,
   PARKED_CAPTURE_WHERE,
-  PENDING_CONSULTANT_VERIFICATION_WHERE,
+  PENDING_EXPERT_VERIFICATION_WHERE,
   PENDING_REPORT_WHERE,
   REPORTED_PRODUCT_WHERE,
   STUCK_AUTO_REFUND_WHERE,
@@ -48,22 +48,22 @@ type Statement = {
   };
 };
 
-const mockViewer = { role: "ADMIN" };
-const mockStatements: Statement[] = [];
+const mockViewer = vi.hoisted(() => ({ role: "ADMIN" }));
+const mockStatements: Statement[] = vi.hoisted(() => []);
 const mockSize: Record<string, number> = {};
-const mockTransaction = jest.fn();
-const mockRefundItems: { createdAt: Date }[] = [];
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockRefundItems: { createdAt: Date }[] = vi.hoisted(() => []);
 
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   BACKOFFICE_FORBIDDEN_MESSAGE: "forbidden",
   requireApiAuth: async () => ({
     session: { user: { id: "op-1", role: mockViewer.role } },
   }),
 }));
-jest.mock("@/lib/backoffice/needs-human", () => ({
+vi.mock("@/lib/backoffice/needs-human", () => ({
   readRefundNeedsHuman: async () => mockRefundItems,
 }));
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const model = (name: string) => {
     const statement =
       (op: Statement["op"]) =>
@@ -154,9 +154,9 @@ const statementFor = (model: string) =>
 
 beforeEach(() => {
   // Only the clock is fixed; promises and timers run as usual.
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: NOW,
-    doNotFake: [
+    toNotFake: [
       "nextTick",
       "queueMicrotask",
       "setImmediate",
@@ -177,7 +177,7 @@ beforeEach(() => {
     reads.map(answer),
   );
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("the badge call", () => {
   it("counts only the badge queues, one count each, in one transaction", async () => {
@@ -196,6 +196,7 @@ describe("the badge call", () => {
       "digitalProduct",
       "expertProfileVerification",
       "organization",
+      "blogSubmission",
       "dispute",
       "expertPayout",
       "erasureRequest",
@@ -269,15 +270,13 @@ describe("the Home call (detail=1)", () => {
     expect(where("moderationReport")).toEqual(PENDING_REPORT_WHERE);
     expect(where("digitalProductReport")).toEqual(OPEN_PRODUCT_REPORT_WHERE);
     expect(where("expertProfileVerification")).toEqual(
-      PENDING_CONSULTANT_VERIFICATION_WHERE,
+      PENDING_EXPERT_VERIFICATION_WHERE,
     );
     expect(where("organization")).toEqual(ORG_AWAITING_VERIFICATION_WHERE);
+    expect(where("blogSubmission")).toEqual({ status: "SUBMITTED" });
     expect(where("appointmentOccurrence")).toEqual(needsHumanWhere(NOW));
     expect(where("dispute")).toEqual(OPEN_DISPUTE_WHERE);
     expect(where("expertPayout")).toEqual({ status: "PENDING" });
-    expect(where("opsActionProposal")).toEqual(
-      proposalStatusWhere("PROPOSED", NOW),
-    );
     expect(where("referral")).toEqual(HELD_REFERRAL_WHERE);
     expect(where("erasureRequest")).toEqual(OPEN_ERASURE_WHERE);
     expect(where("dataBreach")).toEqual(OPEN_BREACH_WHERE);
@@ -287,7 +286,6 @@ describe("the Home call (detail=1)", () => {
     mockSize.moderationReport = 2;
     mockSize.digitalProductReport = 3;
     mockSize.referral = 1;
-    mockSize.opsActionProposal = 1;
     mockSize.appointmentOccurrence = 6;
     mockRefundItems.push(
       { createdAt: new Date("2026-12-08T00:00:00.000Z") },
@@ -306,7 +304,6 @@ describe("the Home call (detail=1)", () => {
     });
     expect(body.queues?.sessions?.count).toBe(6);
     expect(body.queues?.heldReferrals?.count).toBe(1);
-    expect(body.queues?.approvals?.count).toBe(1);
     expect(body.queues?.erasures).toEqual({ count: 0, oldestAt: null });
     expect(body.queues?.refunds).toEqual({
       count: 2,
@@ -316,6 +313,7 @@ describe("the Home call (detail=1)", () => {
     expect(body.counts.refunds).toBe(2);
     // Queues with no badge add to none.
     expect(Object.keys(body.counts).sort()).toEqual([
+      "blogSubmissions",
       "compliance",
       "disputes",
       "moderation",
@@ -400,6 +398,7 @@ describe("the Home call (detail=1)", () => {
           "reports",
           "productReports",
           "expertVerification",
+          "blogSubmissions",
           "sessions",
           "disputes",
           "payouts",
@@ -409,7 +408,6 @@ describe("the Home call (detail=1)", () => {
     for (const model of [
       "organization",
       "referral",
-      "opsActionProposal",
       "erasureRequest",
       "dataBreach",
       // The system backlog is admin's.

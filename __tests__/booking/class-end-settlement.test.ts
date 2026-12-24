@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,15 +10,15 @@
  * refund or make-up already answers for it.
  */
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import {
-  classEndRefundPaise,
-  occurrenceRefundsPaise,
+  sessionsOwedPaiseFrom,
   seatLedger,
   seatLedgerFrom,
   type LedgerOccurrence,
@@ -51,7 +51,7 @@ function sessions(
 }
 
 describe("the seat ledger's unplaced count and the class-end amount", () => {
-  it("10 sold, 8 delivered: 2 unplaced, ₹100 seat gets floor(10,000 × 2 / 10) = 2,000 paise", () => {
+  it("10 sold, 8 delivered: 2 unplaced, a ₹100 seat gets 2,000 paise", () => {
     const ledger = seatLedgerFrom({
       N: 10,
       amountPaise: 10_000,
@@ -61,20 +61,20 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
       sessionsPurchased: 10,
     });
     expect(ledger.unplaced).toBe(2);
-    expect(classEndRefundPaise(ledger, 10_000)).toBe(BigInt(2_000));
+    expect(ledger.unplacedPaise).toBe(2_000);
   });
 
-  it("floors in the buyer's disfavour only by the sub-paisa remainder: 9,999 × 1 / 3 = 3,333", () => {
+  it("the last session sold carries the rounding remainder: 10,001 over 3, the third never placed, is 3,335", () => {
     const ledger = seatLedgerFrom({
       N: 3,
-      amountPaise: 9_999,
+      amountPaise: 10_001,
       joinedAt: JOINED,
       occurrences: sessions(2),
       now: NOW,
       sessionsPurchased: 3,
     });
     expect(ledger.unplaced).toBe(1);
-    expect(classEndRefundPaise(ledger, 9_999)).toBe(BigInt(3_333));
+    expect(ledger.unplacedPaise).toBe(3_335);
   });
 
   it("a host-cancelled session and its make-up share one ordinal and are never unplaced", () => {
@@ -96,7 +96,7 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
       sessionsPurchased: 10,
     });
     expect(ledger.unplaced).toBe(0);
-    expect(classEndRefundPaise(ledger, 10_000)).toBe(BigInt(0));
+    expect(ledger.unplacedPaise).toBe(0);
   });
 
   it("a released row that was never re-placed counts as unplaced", () => {
@@ -109,7 +109,7 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
       sessionsPurchased: 4,
     });
     expect(ledger.unplaced).toBe(1);
-    expect(classEndRefundPaise(ledger, 8_000)).toBe(BigInt(2_000));
+    expect(ledger.unplacedPaise).toBe(2_000);
   });
 
   it("a mid-series joiner is refunded against the sessions it bought, not N", () => {
@@ -125,32 +125,25 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
     });
     expect(ledger.heldCount).toBe(6);
     expect(ledger.unplaced).toBe(1);
-    expect(classEndRefundPaise(ledger, 6_000)).toBe(BigInt(1_000));
+    expect(ledger.unplacedPaise).toBe(1_000);
   });
 });
 
-describe("occurrenceRefundsPaise counts a class-end refund", () => {
-  it("counts a class-end refund as sessions already returned on the payment, from the payment's live refunds", async () => {
-    const findMany = jest.fn(async () => [
-      {
-        paymentId: "pay-a",
-        dedupeKey: "class-end:cls-1:pay:pay-a",
-        amountPaise: 2_000,
-        metadata: null,
-      },
-    ]);
-    const total = await occurrenceRefundsPaise(
-      { refund: { findMany } } as unknown as Pick<Tx, "refund">,
-      "pay-a",
-    );
-    expect(total).toBe(2_000);
-    const calls = findMany.mock.calls as unknown as [
-      { where: { paymentId: unknown; status: unknown } },
-    ][];
-    expect(calls[0][0].where).toMatchObject({
-      paymentId: { in: ["pay-a"] },
-      status: { in: ["SUCCEEDED", "PENDING"] },
-    });
+describe("a class-end refund", () => {
+  it("counts as sessions already returned on the payment", () => {
+    expect(
+      sessionsOwedPaiseFrom(
+        "pay-a",
+        [
+          {
+            dedupeKey: "class-end:cls-1:pay:pay-a",
+            amountPaise: 2_000,
+            metadata: null,
+          },
+        ],
+        null,
+      ),
+    ).toBe(2_000);
   });
 });
 
@@ -193,28 +186,28 @@ function classDb(count: number) {
     class: { classPlan: { totalSessions: 10 } },
   });
   const db = {
-    payment: { findMany: jest.fn(async () => payments) },
-    appointmentParticipant: { findMany: jest.fn(async () => seats) },
+    payment: { findMany: vi.fn(async () => payments) },
+    appointmentParticipant: { findMany: vi.fn(async () => seats) },
     appointment: {
-      findUnique: jest.fn(async ({ where }: Args) => plan(where.id)),
-      findMany: jest.fn(async ({ where }: Args) => ids(where.id).map(plan)),
+      findUnique: vi.fn(async ({ where }: Args) => plan(where.id)),
+      findMany: vi.fn(async ({ where }: Args) => ids(where.id).map(plan)),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async ({ where }: Args) =>
+      findMany: vi.fn(async ({ where }: Args) =>
         occurrences.filter((o) =>
           ids(where.appointmentId).includes(o.appointmentId),
         ),
       ),
     },
     refund: {
-      findMany: jest.fn(async ({ where }: Args) =>
+      findMany: vi.fn(async ({ where }: Args) =>
         refunds.filter((r) => ids(where.paymentId).includes(r.paymentId)),
       ),
     },
   };
   const reads = () =>
     Object.values(db)
-      .flatMap((table) => Object.values(table) as jest.Mock[])
+      .flatMap((table) => Object.values(table) as Mock[])
       .reduce((n, fn) => n + fn.mock.calls.length, 0);
   return { db: db as unknown as PrismaLike, payments, reads };
 }
@@ -256,14 +249,16 @@ function fakeTx(opts: {
   classEndRefunds?: { paymentId: string; amountPaise: number }[];
   stampedRows?: number;
 }) {
-  const executeRaw = jest.fn(async () => opts.stampedRows ?? opts.seats.length);
-  const systemEvent = jest.fn(async () => ({ id: "se" }));
+  const executeRaw = vi.fn(async () => opts.stampedRows ?? opts.seats.length);
+  const systemEvent = vi.fn(async function () {
+    return { id: "se" };
+  });
   const tx = {
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    expertEarnings: { findMany: jest.fn(async () => []) },
-    organizationEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: vi.fn(async () => []) },
+    organizationEarnings: { findMany: vi.fn(async () => []) },
     payment: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         opts.seats.map((s) => ({
           ...s,
           currency: "INR",
@@ -274,14 +269,16 @@ function fakeTx(opts: {
         })),
       ),
       // Another door's retrying marker, as the held-marker refusal reads it.
-      findUnique: jest.fn(async () => ({
-        refundOwedKey: "occ:occ-9:pay:pay-a",
-        refundOwedAttempts: 0,
-        disputes: [],
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          refundOwedKey: "occ:occ-9:pay:pay-a",
+          refundOwedAttempts: 0,
+          disputes: [],
+        };
+      }),
     },
     appointmentParticipant: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         opts.seats.map((s) => ({
           userId: s.userId,
           paymentId: s.id,
@@ -295,18 +292,18 @@ function fakeTx(opts: {
       ),
     },
     appointment: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { id: "appt-1", class: { classPlan: { totalSessions: 10 } } },
       ]),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         opts.occurrences.map((o) => ({ ...o, appointmentId: "appt-1" })),
       ),
     },
     refund: {
       // The class-end snapshot reads every refund of the seats' payments under the lock: its own, and a support remedy's.
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         ...(opts.classEndRefunds ?? []).map((r) => ({
           ...r,
           dedupeKey: `class-end:cls-1:pay:${r.paymentId}`,
@@ -324,20 +321,21 @@ function fakeTx(opts: {
       ]),
     },
     referralCreditUsage: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { paymentId: "pay-c", amountPaise: 10_000 },
       ]),
+      aggregate: vi.fn(async () => ({ _sum: { amountPaise: 10_000 } })),
     },
-    systemEvent: { create: systemEvent, findFirst: jest.fn(async () => null) },
+    systemEvent: { create: systemEvent, findFirst: vi.fn(async () => null) },
     $executeRaw: executeRaw,
     // Class end locks a payment row before it reads the refunds its guard asks about.
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: vi.fn(async () => []),
   };
   return { tx: tx as unknown as Tx, executeRaw, systemEvent };
 }
 
 /** The (ids, keys, amounts) the batch stamp wrote. */
-function stamped(executeRaw: jest.Mock) {
+function stamped(executeRaw: Mock) {
   const sql = executeRaw.mock.calls[0][0] as { values: unknown[] };
   return sql.values.slice(0, 3);
 }
@@ -362,10 +360,10 @@ describe("stampClassEndRefundsOwed on the completing transaction", () => {
     expect(stamped(executeRaw)).toEqual([
       ["pay-a", "pay-b"],
       ["class-end:cls-1:pay:pay-a", "class-end:cls-1:pay:pay-b"],
-      // floor(10,000 × 2 / 10) and floor(12,345 × 2 / 10)
-      [2_000, 2_469],
+      // Two of ten sessions; the last sold carries the 5 paise left of 12,345.
+      [2_000, 2_473],
     ]);
-    expect(settlement).toEqual({ owed: 2, owedPaise: 4_469, escalated: 0 });
+    expect(settlement).toEqual({ owed: 2, owedPaise: 4_473, escalated: 0 });
   });
 
   it("nets out a class-end refund already paid and clamps to the refundable balance", async () => {

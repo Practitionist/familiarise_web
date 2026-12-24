@@ -110,7 +110,7 @@ const fetchImagesFromSupabaseStorage = async (
 };
 
 // Plan material storage folders are keyed by kind.
-export type PlanType = "consultation" | "subscription" | "webinar" | "class";
+export type PlanType = "consultation" | "mentorship" | "webinar" | "class";
 
 /**
  * Delete plan material from Supabase storage

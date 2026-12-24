@@ -28,13 +28,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import {
   BookingRuleError,
@@ -46,7 +46,10 @@ import { assertRequestLeadFits } from "@/lib/booking/lead-time";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { assertWindowMatchesPlanDuration } from "@/lib/booking/slot-validation";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
-import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
+import {
+  assertExpertStandsInTx,
+  holdOrgPlanHostInTx,
+} from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
 import {
   capacityRefusal,
@@ -56,7 +59,7 @@ import { apiError } from "@/lib/errors/api-error";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   lockRequestCap,
   renewRequestCap,
   RequestCapBusyError,
@@ -77,9 +80,9 @@ import { SlotLockError } from "@/utils/errors/SlotLockError";
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("expertProfileId");
+  const expertProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
-  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
+  const mentorshipPlanId = searchParams.get("mentorshipPlanId");
   // An unknown or removed status is the caller's error, never a Prisma one.
   const statusParse = z
     .nativeEnum(TrialStatus)
@@ -110,9 +113,9 @@ export async function GET(request: NextRequest) {
     // #org-appts — profile ids are carried independently of the singular
     // platform role, so a dual-profile user (e.g. a host EXPERT whose
     // marketplace role is LEARNER) must see a trial whether they are its
-    // consultee OR its delivering consultant. Trials stay B2C: this is a pure
+    // learner OR its delivering expert. Trials stay B2C: this is a pure
     // ownership union, never org-scoped. When neither side is requested via an
-    // explicit `?consultant/learnerProfileId=`, we fall back to the union of
+    // explicit `?expert/learnerProfileId=`, we fall back to the union of
     // whichever profiles the caller holds (built below as an OR).
     let applyOwnershipOr = false;
     if (!isPrivileged) {
@@ -120,16 +123,13 @@ export async function GET(request: NextRequest) {
         return NextResponse.json(
           {
             error:
-              "No consultant or consultee profile configured. Please complete onboarding.",
+              "No expert or learner profile configured. Please complete onboarding.",
           },
           { status: 422 },
         );
       }
       // Explicit profile-id filters stay locked to the caller's own ids.
-      if (
-        consultantProfileId &&
-        consultantProfileId !== session.user.expertProfileId
-      ) {
+      if (expertProfileId && expertProfileId !== session.user.expertProfileId) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       if (
@@ -139,19 +139,19 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       // No explicit side requested → union both identities the caller holds.
-      applyOwnershipOr = !consultantProfileId && !learnerProfileId;
+      applyOwnershipOr = !expertProfileId && !learnerProfileId;
     }
 
     // #674 org-scope filter. Trial.organizationId is populated by
     // the backfill — keeps Acme-context views from leaking Zeta trial
-    // bookings into the consultant's "Trials" tab.
+    // bookings into the expert's "Trials" tab.
     const scopeResolution = await resolveCallerScope({
       rawOrgScope: searchParams.get("orgScope"),
       user: session.user,
     });
     if (!scopeResolution.ok) return scopeResolution.response;
 
-    // The delivering side splits on the subscription plan's host org, like
+    // The delivering side splits on the mentorship plan's host org, like
     // every request; the learner side on the trial's own org tag.
     const scope = scopeResolution.scope;
     const delivered = (cp: string): Prisma.TrialWhereInput => ({
@@ -177,15 +177,15 @@ export async function GET(request: NextRequest) {
       whereClause.AND = [{ OR: ownershipArms }];
     } else {
       const sides: Prisma.TrialWhereInput[] = [
-        ...(consultantProfileId ? [delivered(consultantProfileId)] : []),
+        ...(expertProfileId ? [delivered(expertProfileId)] : []),
         ...(learnerProfileId ? [booked(learnerProfileId)] : []),
       ];
       whereClause.AND =
         sides.length > 0 ? sides : [{ ...scopeToWhereOrgId(scope) }];
     }
 
-    if (subscriptionPlanId) {
-      whereClause.mentorshipPlanId = subscriptionPlanId;
+    if (mentorshipPlanId) {
+      whereClause.mentorshipPlanId = mentorshipPlanId;
     }
 
     if (status) {
@@ -237,7 +237,7 @@ export async function GET(request: NextRequest) {
           },
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               user: {
                 select: {
                   id: true,
@@ -370,8 +370,8 @@ export async function POST(request: NextRequest) {
     }
     const {
       learnerProfileId: namedLearnerProfileId,
-      expertProfileId: consultantProfileId,
-      mentorshipPlanId: subscriptionPlanId,
+      expertProfileId,
+      mentorshipPlanId,
       notes,
       organizationId,
       slot,
@@ -395,8 +395,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const subscriptionPlan = await prisma.mentorshipPlan.findUnique({
-      where: { id: subscriptionPlanId },
+    const mentorshipPlan = await prisma.mentorshipPlan.findUnique({
+      where: { id: mentorshipPlanId },
       include: {
         expertProfile: {
           select: {
@@ -412,28 +412,28 @@ export async function POST(request: NextRequest) {
     });
 
     // A soft-deleted expert's plan answers as missing, as checkout does.
-    if (!subscriptionPlan || subscriptionPlan.expertProfile.deletedAt) {
+    if (!mentorshipPlan || mentorshipPlan.expertProfile.deletedAt) {
       return NextResponse.json(
-        { error: "Subscription plan not found" },
+        { error: "Mentorship plan not found" },
         { status: 404 },
       );
     }
 
-    if (subscriptionPlan.expertProfileId !== consultantProfileId) {
+    if (mentorshipPlan.expertProfileId !== expertProfileId) {
       return NextResponse.json(
-        { error: "Subscription plan does not belong to this consultant" },
+        { error: "Mentorship plan does not belong to this expert" },
         { status: 400 },
       );
     }
 
     try {
-      assertNotSelfBooking(session.user.expertProfileId, subscriptionPlan);
+      assertNotSelfBooking(session.user.expertProfileId, mentorshipPlan);
     } catch (error) {
       return apiError({ tag: "[trials.POST]", error });
     }
 
     // #1527 Q4 — a DRAFT plan takes no new trial requests.
-    if (planSaleRefusal(subscriptionPlan)) {
+    if (planSaleRefusal(mentorshipPlan)) {
       return NextResponse.json(
         {
           error: "This plan isn't available to book right now.",
@@ -445,8 +445,8 @@ export async function POST(request: NextRequest) {
 
     // Checkout's sale gates: a verified expert, a plan on sale to this buyer.
     try {
-      assertExpertVerified(subscriptionPlan.expertProfile, "This trial");
-      assertPlanOnSale(subscriptionPlan, "This trial", organizationId);
+      assertExpertVerified(mentorshipPlan.expertProfile, "This trial");
+      assertPlanOnSale(mentorshipPlan, "This trial", organizationId);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
       if (isRefusal(error)) return apiError({ tag: "[trials.POST]", error });
@@ -454,11 +454,11 @@ export async function POST(request: NextRequest) {
     }
 
     // A paused expert takes no new booking, a trial included.
-    if (subscriptionPlan.expertProfile.isAcceptingRequests === false) {
+    if (mentorshipPlan.expertProfile.isAcceptingRequests === false) {
       return bookingRuleResponse(expertPausedError());
     }
 
-    if (!subscriptionPlan.trialEnabled) {
+    if (!mentorshipPlan.trialEnabled) {
       return NextResponse.json(
         { error: "A trial is not available for this plan" },
         { status: 400 },
@@ -467,16 +467,16 @@ export async function POST(request: NextRequest) {
 
     // A paid trial holds its time until the capture confirms it; a free one
     // is confirmed with this request.
-    const isPaidTrial = Number(subscriptionPlan.trialPricePaise ?? 0) > 0;
+    const isPaidTrial = Number(mentorshipPlan.trialPricePaise ?? 0) > 0;
     const startsAt = new Date(slot.startsAt);
     const endsAt = new Date(slot.endsAt);
     try {
       assertWindowMatchesPlanDuration(
-        { trialDurationMinutes: subscriptionPlan.trialDurationMinutes },
+        { trialDurationMinutes: mentorshipPlan.trialDurationMinutes },
         startsAt,
         endsAt,
       );
-      assertRequestLeadFits(subscriptionPlan.trialPricePaise ?? 0, startsAt);
+      assertRequestLeadFits(mentorshipPlan.trialPricePaise ?? 0, startsAt);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
       throw error;
@@ -514,13 +514,13 @@ export async function POST(request: NextRequest) {
     // Every plan gate has passed: a first booking creates the caller's learner profile.
     const learnerProfileId =
       namedLearnerProfileId ??
-      (await ensureConsulteeProfile(prisma, session.user.id));
+      (await ensureLearnerProfile(prisma, session.user.id));
 
     // An earlier ended trial stays as it is; only one that holds the pair refuses.
     const blockingTrial = await prisma.trial.findFirst({
       where: blockingTrialWhere({
         learnerProfileId,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       }),
       orderBy: { requestedAt: "desc" },
       select: { id: true },
@@ -528,14 +528,14 @@ export async function POST(request: NextRequest) {
     if (blockingTrial) {
       return NextResponse.json(
         {
-          error: "You have already requested a trial with this consultant",
+          error: "You have already requested a trial with this expert",
           code: "TRIAL_ALREADY_REQUESTED",
         },
         { status: 409 },
       );
     }
 
-    // Get consultee info for activity log
+    // Get learner info for activity log
     const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: learnerProfileId },
       include: {
@@ -551,32 +551,28 @@ export async function POST(request: NextRequest) {
 
     if (!learnerProfile) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
 
-    const consulteeUserId = learnerProfile.user.id;
-    const consultantUserId = subscriptionPlan.expertProfile.user.id;
+    const learnerUserId = learnerProfile.user.id;
+    const expertUserId = mentorshipPlan.expertProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
-    const buyerConsultantProfile = await prisma.expertProfile.findUnique({
-      where: { userId: consulteeUserId },
+    const buyerExpertProfile = await prisma.expertProfile.findUnique({
+      where: { userId: learnerUserId },
       select: { id: true },
     });
 
     // Lock order: the expert's request cap (its count and the insert run
-    // under it), then the consultee, then the slot atoms — checkout's order.
+    // under it), then the learner, then the slot atoms — checkout's order.
     // A rival request for the pair that passed the read above is refused by
     // the in-transaction recheck or the pair index, with the same 409.
     // One deadline for all three tiers: a wait on one is not available to the next.
     const lockBudget = requestLockBudget();
     let capLock: Awaited<ReturnType<typeof lockRequestCap>>;
     try {
-      capLock = await lockRequestCap(
-        consultantProfileId,
-        undefined,
-        lockBudget,
-      );
+      capLock = await lockRequestCap(expertProfileId, undefined, lockBudget);
     } catch (error) {
       if (error instanceof RequestCapBusyError) {
         return NextResponse.json(
@@ -600,9 +596,9 @@ export async function POST(request: NextRequest) {
     let staged: StagedScheduleNotices | null = null;
     try {
       const release = await lockTrialPick({
-        consulteeUserId,
-        expertProfileId: consultantProfileId,
-        buyerConsultantProfileId: buyerConsultantProfile?.id,
+        learnerUserId,
+        expertProfileId,
+        buyerExpertProfileId: buyerExpertProfile?.id,
         startsAt,
         endsAt,
         lockBudget,
@@ -612,12 +608,11 @@ export async function POST(request: NextRequest) {
         const prepared = isPaidTrial
           ? null
           : await prepareTrialScheduledNotices({
-              consulteeUserId,
-              consultantUserId,
-              consulteeName: learnerProfile.user.name || "User",
-              consultantName:
-                subscriptionPlan.expertProfile.user.name || "Consultant",
-              planTitle: subscriptionPlan.title,
+              learnerUserId,
+              expertUserId,
+              learnerName: learnerProfile.user.name || "User",
+              expertName: mentorshipPlan.expertProfile.user.name || "Expert",
+              planTitle: mentorshipPlan.title,
               startsAt,
             });
         // Re-armed for this one attempt; a lease that is no longer ours writes nothing.
@@ -626,30 +621,31 @@ export async function POST(request: NextRequest) {
           .$transaction(
             async (tx) => {
               await lockTrialPickInTx(tx, {
-                consulteeUserId,
-                expertProfileId: consultantProfileId,
-                buyerConsultantProfileId: buyerConsultantProfile?.id,
+                learnerUserId,
+                expertProfileId,
+                buyerExpertProfileId: buyerExpertProfile?.id,
                 startsAt,
                 endsAt,
               });
               // Waits for any other request to this expert to commit its count.
-              await lockRequestCapInTx(tx, consultantProfileId);
+              await lockRequestCapInTx(tx, expertProfileId);
               // The rows the inserts reference, so no foreign-key wait comes after the decision time.
               await lockRequestParentsInTx(tx, {
-                userIds: [consulteeUserId, consultantUserId],
+                userIds: [learnerUserId, expertUserId],
                 learnerProfileId,
                 organizationId: resolvedOrgId,
-                plan: { kind: "MENTORSHIP", id: subscriptionPlanId },
+                plan: { kind: "MENTORSHIP", id: mentorshipPlanId },
               });
+              await holdOrgPlanHostInTx(tx, mentorshipPlan, "This trial");
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
                 tx,
-                consultantProfileId,
+                expertProfileId,
                 "This trial",
               );
               // The pause and the cap are the locked row's: a change committed
               // while this request waited for its locks decides.
-              const settings = standing ?? subscriptionPlan.expertProfile;
+              const settings = standing ?? mentorshipPlan.expertProfile;
               if (settings.isAcceptingRequests === false) {
                 throw expertPausedError();
               }
@@ -667,14 +663,14 @@ export async function POST(request: NextRequest) {
               // The lead, the cap and the pay deadline are decided at one time, once every lock wait is over.
               const decidedAt = new Date();
               assertRequestLeadFits(
-                subscriptionPlan.trialPricePaise ?? 0,
+                mentorshipPlan.trialPricePaise ?? 0,
                 startsAt,
                 decidedAt,
               );
               const atCapacity = await capacityRefusal(
                 tx,
                 {
-                  id: consultantProfileId,
+                  id: expertProfileId,
                   maxOpenRequests: settings.maxOpenRequests,
                 },
                 decidedAt,
@@ -687,14 +683,14 @@ export async function POST(request: NextRequest) {
               }
               const created = await bookTrialInTx(tx, {
                 learnerProfileId,
-                expertProfileId: consultantProfileId,
-                mentorshipPlanId: subscriptionPlanId,
+                expertProfileId,
+                mentorshipPlanId,
                 notes,
                 organizationId: resolvedOrgId,
-                consulteeUserId,
-                consultantUserId,
+                learnerUserId,
+                expertUserId,
                 paid: isPaidTrial,
-                agreedPricePaise: subscriptionPlan.trialPricePaise,
+                agreedPricePaise: mentorshipPlan.trialPricePaise,
                 startsAt,
                 endsAt,
                 now: decidedAt,
@@ -763,7 +759,7 @@ export async function POST(request: NextRequest) {
       }
       // The buyer's own key is held or out of time, or the cap lease was lost.
       if (
-        error instanceof ConsulteeBookingBusyError ||
+        error instanceof LearnerBookingBusyError ||
         error instanceof RequestCapBusyError
       ) {
         return NextResponse.json(
@@ -799,7 +795,7 @@ export async function POST(request: NextRequest) {
     if (!trial) {
       return NextResponse.json(
         {
-          error: "You have already requested a trial with this consultant",
+          error: "You have already requested a trial with this expert",
           code: "TRIAL_ALREADY_REQUESTED",
         },
         { status: 409 },
@@ -823,8 +819,8 @@ export async function POST(request: NextRequest) {
     // re-mints while the pay window is open.
     const checkoutUrl = isPaidTrial
       ? await mintTrialRequestOrder(trial.id, trial.appointmentId, {
-          userId: consulteeUserId,
-          planId: subscriptionPlanId,
+          userId: learnerUserId,
+          planId: mentorshipPlanId,
         })
       : null;
 

@@ -6,6 +6,12 @@
  */
 
 import { SUPPORT_EMAIL } from "@/lib/company";
+import {
+  EMAIL_SENDING_STOPPED,
+  sendingStoppedMessage,
+  type SendingStopNotice,
+} from "@/lib/email/sending-stop-copy";
+import { z } from "zod";
 
 export type AuthErrorField =
   "name" | "email" | "password" | "newPassword" | "referral" | "code";
@@ -378,9 +384,14 @@ export const AUTH_ERROR_COPY = {
     "Your account is protected by your password and your verified email.",
   ),
   SELF_RESET_FORBIDDEN: entry(
-    "You can't reset your own two-factor",
-    "Ask another administrator to reset it for you.",
-    "contact-support",
+    "You can't reset your own two-factor here",
+    "Ask another administrator to reset it, or sign out, sign in again and choose 'Can't use your authenticator or backup codes?'. No recovery link is sent for 48 hours after a password change.",
+    "sign-in",
+  ),
+  RECOVERY_LINK_INVALID: entry(
+    "This link has expired or was already used",
+    "Sign in again to request a new one. Each link works once, for 15 minutes.",
+    "sign-in",
   ),
   ALREADY_ONBOARDED: entry(
     "You're already set up",
@@ -660,11 +671,41 @@ function extractError(error: unknown): AuthClientError {
   };
 }
 
+const sendingStopSchema = z.object({
+  code: z.literal(EMAIL_SENDING_STOPPED),
+  sendingStop: z.object({
+    reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]),
+    // The auth client turns every ISO string in an answer into a Date; a plain fetch keeps the string.
+    until: z.union([
+      z.date().transform((at) => at.toISOString()),
+      z.string().datetime(),
+    ]),
+  }),
+});
+
+/** The deadline in the reader's own locale and time zone. */
+const localTime = (at: Date) =>
+  new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(at);
+
+/** Built from the stop's reason and deadline, never from the server's text. */
+function sendingStoppedCopy(notice: SendingStopNotice): AuthErrorCopy {
+  return entry(
+    "We can't send email right now",
+    sendingStoppedMessage(notice, localTime),
+    "retry",
+  );
+}
+
 export function humanizeAuthError(
   flow: AuthFlowName,
   error: unknown,
   options?: HumanizeOptions,
 ): AuthErrorCopy {
+  const stopped = sendingStopSchema.safeParse(error);
+  if (stopped.success) return sendingStoppedCopy(stopped.data.sendingStop);
   const {
     code: rawCode,
     status,

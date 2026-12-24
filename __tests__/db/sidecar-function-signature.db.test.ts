@@ -1,4 +1,5 @@
 /** check-db-sidecars finds a sidecar function by its declared arguments and return type, not by name. */
+import { expect, it } from "vitest";
 import prisma from "../../lib/prisma";
 import { missingSidecarObjects } from "../../scripts/ci/check-db-sidecars";
 import type { SidecarObject } from "../../scripts/db/sidecar-objects";

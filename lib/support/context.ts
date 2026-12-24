@@ -4,6 +4,7 @@
  * them re-query or diverge, and a hand-off never loses context.
  */
 
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma from "@/lib/prisma";
 import { computeRefundPct } from "@/lib/payments/operations/cancellation-policy";
 import {
@@ -32,7 +33,7 @@ import type { SupportContext, SupportStage } from "./types";
  *
  * The context used to describe the current-or-next session regardless of what
  * was being asked, which is only right for the forward-looking intents. On a
- * subscription holding up to 24 meetings, a no-show reported for last week was
+ * mentorship holding up to 24 meetings, a no-show reported for last week was
  * answered with next week's session — its stage, its window, its recording
  * eligibility. Reporting a missed call and being told about a call that has not
  * happened yet is the same confusion #1061 caused elsewhere, one level up.
@@ -70,7 +71,7 @@ export async function buildSupportContext(
   /** The session the page or turn names; a retrospective intent is about it when it has ended. */
   occurrenceId?: string,
 ): Promise<SupportContext | null> {
-  const appt = await prisma.appointment.findUnique({
+  const read = await prisma.appointment.findUnique({
     relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
@@ -105,8 +106,9 @@ export async function buildSupportContext(
           completionStatus: true,
         },
       },
+      // The caller's own capture: on a group session every attendee has one.
       payments: {
-        where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
+        where: { userId, paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
         select: { id: true, amountPaise: true },
         orderBy: { createdAt: "asc" },
         take: 1,
@@ -161,9 +163,34 @@ export async function buildSupportContext(
           },
         },
       },
+      extraOf: {
+        select: {
+          mentorship: {
+            select: {
+              mentorshipPlan: {
+                select: { title: true, expertProfile: USER_ID },
+              },
+            },
+          },
+          class: {
+            select: {
+              classPlan: {
+                select: {
+                  title: true,
+                  expertProfile: USER_ID,
+                  collaborators: HOST_PERIODS,
+                },
+              },
+            },
+          },
+        },
+      },
     },
   });
-  if (!appt) return null;
+  if (!read) return null;
+  // An extra session is hosted and named by its class or mentorship.
+  const appt = withParentPlan(read);
+  const isExtra = appt.appointmentType === "EXTRA_SESSION";
 
   const nowMs = Date.now();
   const runs = liveOccurrencesOf(appt.occurrences).map((row) => ({
@@ -197,9 +224,11 @@ export async function buildSupportContext(
       }),
   );
   // A named session is reportable only once it has ended; otherwise every reportable one is.
-  const reportSessions = occurrenceId
+  // A free extra has no verdict, so there is nothing to report on one.
+  const named = occurrenceId
     ? reportable.filter((run) => run.id === occurrenceId)
     : reportable;
+  const reportSessions = isExtra ? [] : named;
 
   // A retrospective intent is ABOUT the finished call, so that is the session
   // the whole context describes. Everything else keeps the current-or-next
@@ -252,7 +281,7 @@ export async function buildSupportContext(
     select: { id: true },
   });
 
-  // Policy refund % if cancelled now (consultee-initiated). Only meaningful when
+  // Policy refund % if cancelled now (learner-initiated). Only meaningful when
   // there is a start time to measure notice against; the caller re-derives the real
   // amount at execution time (this is a preview for the flow). #1499 — the guard no
   // longer requires a stored policy: a booking with none is governed by the platform
@@ -263,7 +292,7 @@ export async function buildSupportContext(
   // thread must not price a refund off a session that already happened.
   const cancellableFrom = activeRun?.startsAt ?? null;
   let refundPctIfCancelledNow: number | null = null;
-  if (cancellableFrom) {
+  if (cancellableFrom && !isExtra) {
     const hoursUntilStart =
       (cancellableFrom.getTime() - Date.now()) / 3_600_000;
     refundPctIfCancelledNow = computeRefundPct(

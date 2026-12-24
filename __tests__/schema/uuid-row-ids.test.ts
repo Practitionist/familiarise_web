@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -32,7 +33,7 @@ const key = (f: Field) => `${f.model}.${f.name}`;
 const isString = (f: Field) => /^String(\?|\[\])?$/.test(f.type);
 const isUuid = (f: Field) => f.attrs.includes("@db.Uuid");
 
-/** Primary keys that are not row ids: a deterministic ledger key, the singleton rows, an address. */
+/** Primary keys that are not row ids: a deterministic ledger key, the singleton rows, an address, a provider account. */
 const TEXT_KEYS = new Set([
   "LedgerAccount.id",
   "ReferralProgramConfig.id",
@@ -40,6 +41,7 @@ const TEXT_KEYS = new Set([
   "PlatformVideoConfig.id",
   "PlatformPayoutConfig.id",
   "EmailSuppression.email",
+  "EmailSendingStop.provider",
 ]);
 
 const VENDOR = "an id another system mints";
@@ -125,7 +127,10 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "NotificationOutbox.transactionId": LABEL,
   "EmailEvent.svixId": VENDOR,
   "StreamRevocationOutbox.planId": LABEL,
+  "ChatChannel.streamChannelId": VENDOR,
+  "ChatChannel.purgeTaskId": VENDOR,
   "EmailEvent.resendId": VENDOR,
+  "CampaignRecipient.providerMessageId": VENDOR,
   "Passkey.credentialID": VENDOR,
   "LedgerEntry.accountId": "the deterministic LedgerAccount key",
 };

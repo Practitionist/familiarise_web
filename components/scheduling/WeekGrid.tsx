@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown, ChevronUp } from "lucide-react";
 import React, {
   memo,
   useCallback,
@@ -7,6 +8,7 @@ import React, {
   useId,
   useMemo,
   useRef,
+  useState,
 } from "react";
 
 import { SlotStatusIcon } from "@/components/scheduling/SlotStatusIcon";
@@ -17,19 +19,33 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  FIT_COUNT_TEXT_CLASS,
+  paintKeyFor,
   REQUESTED_OUTLINE,
   SLOT_STATUS_TOKENS,
   slotCellClassName,
+  type SlotAudience,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
 import type { GridBlock } from "@/lib/scheduling/grid-blocks";
 import { GRID_COLS } from "@/lib/scheduling/week-grid-geometry";
 import {
+  atomIsClosedStart,
+  draftEventLabel,
   fitLabel,
   type CellView,
   type OverlapDetail,
-  type RowWindow,
 } from "@/lib/scheduling/week-grid-model";
+import {
+  fittedRowPx,
+  HIDDEN_CONTROL_PX,
+  periodEdgesAt,
+  stretchLabels,
+  type GridTrack,
+  type HiddenPosition,
+  type HiddenRows,
+  type PeriodEdges,
+} from "@/lib/scheduling/week-grid-rows";
 import {
   formatDateTimeLabel,
   formatDayOfMonth,
@@ -46,32 +62,69 @@ import { cn } from "@/utils/tailwind";
  * re-renders a handful of cells rather than all of them.
  */
 
-/** One half-hour row: 24px, so an hour is 48px. Blocks are placed on this pitch. */
-export const GRID_ROW_PX = 24;
-
 /** The sticky header's height, and the matching offset that puts the block layer under it. */
 const HEADER_HEIGHT = "h-16";
 const HEADER_OFFSET = "top-16";
+const HEADER_PX = 64;
+
+/** One half-hour row's height: the frame's share, set on the scroll frame as `--grid-row`. */
+const ROW_HEIGHT = "h-[var(--grid-row)]";
 
 /** A cell fills its slot on the ruled canvas: no radius, no gap, 11px text. */
-const CELL_GEOMETRY = "h-6 rounded-none text-[11px]";
+const CELL_GEOMETRY = cn(ROW_HEIGHT, "rounded-none text-[11px]");
 
-/** The rule under a row: solid where the next hour starts, dashed at the half-hour. */
+/**
+ * The rule under a row: solid and stronger where the next hour starts, dashed
+ * at the half-hour. Semantic colours, so the canvas follows the theme.
+ */
 const HOUR_RULE =
-  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-slate-300";
+  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-foreground/20";
 const HALF_HOUR_RULE =
-  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed after:border-slate-200";
+  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed after:border-border";
 
-/** Closed time (nothing published) is a light hatch on the canvas, unlike past's fade or outside-period's stripe. */
+/** Closed time (nothing published) is a faint 135° hatch on the canvas, the opposite lean to the partly-taken hatch. */
 const CLOSED_CANVAS =
-  "bg-[repeating-linear-gradient(135deg,theme(colors.slate.100)_0_6px,theme(colors.slate.50)_6px_12px)]";
+  "bg-[repeating-linear-gradient(135deg,rgb(var(--slot-closed-hatch))_0_1.5px,transparent_1.5px_6px)]";
 
-/** The canvas classes of one gridcell: the day-column line, the row rule and, when closed, the hatch. */
-function canvasCellClass(endsHour: boolean, closed: boolean): string {
+/** The booking's boundary: a heavy line over the cell's fill and any block, on the sides where its dates start or end. */
+const PERIOD_EDGE =
+  "before:pointer-events-none before:absolute before:inset-0 before:z-20 before:border-foreground";
+const EDGE_SIDES = ["t", "r", "b", "l"] as const;
+type EdgeSide = (typeof EDGE_SIDES)[number];
+const EDGE_FIELD: Record<EdgeSide, keyof PeriodEdges> = {
+  t: "top",
+  r: "right",
+  b: "bottom",
+  l: "left",
+};
+const EDGE_CLASS: Record<EdgeSide, string> = {
+  t: "before:border-t-2",
+  r: "before:border-r-2",
+  b: "before:border-b-2",
+  l: "before:border-l-2",
+};
+
+/** The boundary's sides as letters ("tl"), so a memoised cell compares one string. */
+function edgeSidesOf(edges: PeriodEdges | null): string {
+  if (!edges) return "";
+  return EDGE_SIDES.filter((side) => edges[EDGE_FIELD[side]]).join("");
+}
+
+/** The canvas classes of one gridcell: the day-column line, the row rule, the booking's boundary and, when closed, the hatch. */
+function canvasCellClass(
+  endsHour: boolean,
+  closed: boolean,
+  edgeSides = "",
+): string {
   return cn(
-    "relative h-6 min-w-0 border-l border-slate-200",
+    "relative min-w-0 border-l border-border",
+    ROW_HEIGHT,
     endsHour ? HOUR_RULE : HALF_HOUR_RULE,
     closed && CLOSED_CANVAS,
+    edgeSides !== "" && PERIOD_EDGE,
+    EDGE_SIDES.filter((side) => edgeSides.includes(side)).map(
+      (side) => EDGE_CLASS[side],
+    ),
   );
 }
 
@@ -105,12 +158,16 @@ export interface CellTooltip {
 
 interface SlotCellProps {
   cell: CellView;
+  /** The state the cell paints as; the cell's own state still names it and decides a click. */
+  paintKey: SlotStatusKey;
   dayIndex: number;
   rowKey: string;
   zone: string;
   /** The row ends on the hour, so its rule is solid. */
   endsHour: boolean;
-  /** The cell above / below paints the same state: drop the shared border so the run reads as one. */
+  /** The sides where the booking's dates start or end ("tl"), empty away from the boundary. */
+  edgeSides: string;
+  /** The cell above / below paints the same look: drop the shared border, and the repeated glyph, so the run reads as one. */
   joinTop: boolean;
   joinBottom: boolean;
   isFocusTarget: boolean;
@@ -156,13 +213,16 @@ function sameCellProps(
   return (
     a.cell.startMs === b.cell.startMs &&
     a.cell.statusKey === b.cell.statusKey &&
+    a.paintKey === b.paintKey &&
     a.cell.stateLabel === b.cell.stateLabel &&
     a.cell.isStaying === b.cell.isStaying &&
+    atomIsClosedStart(a.cell) === atomIsClosedStart(b.cell) &&
     a.cell.isRequested === b.cell.isRequested &&
     a.dayIndex === b.dayIndex &&
     a.rowKey === b.rowKey &&
     a.zone === b.zone &&
     a.endsHour === b.endsHour &&
+    a.edgeSides === b.edgeSides &&
     a.joinTop === b.joinTop &&
     a.joinBottom === b.joinBottom &&
     a.isFocusTarget === b.isFocusTarget &&
@@ -178,10 +238,12 @@ function sameCellProps(
 
 const SlotCell = memo(function SlotCell({
   cell,
+  paintKey,
   dayIndex,
   rowKey,
   zone,
   endsHour,
+  edgeSides,
   joinTop,
   joinBottom,
   isFocusTarget,
@@ -194,7 +256,11 @@ const SlotCell = memo(function SlotCell({
   onPreview,
 }: Readonly<SlotCellProps>) {
   const token = SLOT_STATUS_TOKENS[cell.statusKey];
-  const interactive = !readOnly && token.interactive && !cell.isStaying;
+  const paint = SLOT_STATUS_TOKENS[paintKey];
+  // Closed time is a pick only while the expert places outside their hours.
+  const closedStart = atomIsClosedStart(cell);
+  const interactive =
+    !readOnly && (token.interactive || closedStart) && !cell.isStaying;
   const label = [
     cell.stateLabel,
     cell.isRequested ? REQUESTED_OUTLINE.label : null,
@@ -208,12 +274,17 @@ const SlotCell = memo(function SlotCell({
       tabIndex={isFocusTarget ? 0 : -1}
       aria-label={label}
       aria-disabled={interactive ? undefined : true}
-      title={tooltip ? undefined : `${label}. ${token.hint}`}
+      title={
+        tooltip
+          ? undefined
+          : `${label}. ${closedStart ? "Click to place a session here, for this booking only." : token.hint}`
+      }
       data-day-index={dayIndex}
       data-row-key={rowKey}
       data-slot-start={new Date(cell.startMs).toISOString()}
       data-slot-state={cell.statusKey}
-      className={slotCellClassName(cell.statusKey, {
+      data-slot-paint={paintKey}
+      className={slotCellClassName(paintKey, {
         className: cn(
           "flex items-center gap-0.5 overflow-hidden",
           CELL_GEOMETRY,
@@ -221,6 +292,8 @@ const SlotCell = memo(function SlotCell({
           joinBottom && "border-b-0",
           readOnly && "cursor-default",
           cell.isStaying && "cursor-not-allowed",
+          closedStart &&
+            "cursor-pointer outline-dotted outline-1 -outline-offset-[3px] outline-foreground/50",
           cell.isRequested && REQUESTED_OUTLINE.className,
         ),
       })}
@@ -232,14 +305,20 @@ const SlotCell = memo(function SlotCell({
       }}
       onMouseEnter={() => onPreview(cell.startMs)}
     >
-      <SlotStatusIcon name={token.icon} />
+      {/* One glyph per run: a cell joined to the one above repeats nothing. */}
+      <SlotStatusIcon name={joinTop ? undefined : paint.icon} />
     </button>
   );
   return (
     <div
       role="gridcell"
       aria-selected={interactive ? cell.statusKey === "selected" : undefined}
-      className={canvasCellClass(endsHour, cell.statusKey === "unavailable")}
+      data-period-edge={edgeSides === "" ? undefined : edgeSides}
+      className={canvasCellClass(
+        endsHour,
+        cell.statusKey === "unavailable",
+        edgeSides,
+      )}
     >
       {tooltip ? (
         <Tooltip>
@@ -296,7 +375,7 @@ const SkippedCell = memo(function SkippedCell({
         }
         data-day-index={dayIndex}
         data-row-key={rowKey}
-        className="h-6 w-full cursor-not-allowed"
+        className={cn(ROW_HEIGHT, "w-full cursor-not-allowed")}
         onKeyDown={(event) => onKeyDown(event, rowKey, dayIndex)}
         onFocus={() => onFocusCell(rowKey, dayIndex)}
       />
@@ -304,29 +383,48 @@ const SkippedCell = memo(function SkippedCell({
   );
 });
 
+/** The axis rows `[fromRow, toRow)` as drawn tracks: the first drawn row and the unbroken run after it. */
+function trackSpan(
+  trackOf: ReadonlyMap<number, number>,
+  fromRow: number,
+  toRow: number,
+): { first: number; span: number } | null {
+  let row = fromRow;
+  while (row < toRow && !trackOf.has(row)) row += 1;
+  const first = trackOf.get(row);
+  if (first === undefined) return null;
+  let span = 1;
+  while (row + span < toRow && trackOf.get(row + span) === first + span) {
+    span += 1;
+  }
+  return { first, span };
+}
+
 /**
- * The overlay of session blocks, laid on the same columns and 24px row pitch
- * as the cells beneath. Decorative: the cells keep focus, clicks and names.
+ * The overlay of session blocks, laid on the same columns and tracks as the
+ * cells beneath. Decorative: the cells keep focus, clicks and names.
  */
 function BlockLayer({
   blocks,
   ghost,
-  rows,
+  tracks,
 }: Readonly<{
   blocks: readonly GridBlock[];
   ghost: readonly GhostPiece[];
-  rows: RowWindow;
+  tracks: readonly GridTrack[];
 }>) {
-  const count = rows.to - rows.from;
+  const trackOf = new Map<number, number>();
+  tracks.forEach((track, index) => {
+    if (track.kind === "row") trackOf.set(track.axisIndex, index);
+  });
   const place = (dayIndex: number, fromRow: number, toRow: number) => {
-    const from = Math.max(fromRow, rows.from);
-    const to = Math.min(toRow, rows.to);
-    return to <= from
-      ? null
-      : {
+    const run = trackSpan(trackOf, fromRow, toRow);
+    return run
+      ? {
           gridColumn: dayIndex + 2,
-          gridRow: `${from - rows.from + 1} / span ${to - from}`,
-        };
+          gridRow: `${run.first + 1} / span ${run.span}`,
+        }
+      : null;
   };
   return (
     <div
@@ -337,7 +435,13 @@ function BlockLayer({
         "pointer-events-none absolute inset-x-0 z-10",
         HEADER_OFFSET,
       )}
-      style={{ gridTemplateRows: `repeat(${count}, ${GRID_ROW_PX}px)` }}
+      style={{
+        gridTemplateRows: tracks
+          .map((track) =>
+            track.kind === "row" ? "var(--grid-row)" : `${HIDDEN_CONTROL_PX}px`,
+          )
+          .join(" "),
+      }}
     >
       {blocks.map((block) => {
         const style = place(block.dayIndex, block.fromRow, block.toRow);
@@ -378,8 +482,8 @@ function BlockLayer({
             className={cn(
               "m-px overflow-hidden rounded-md border-2 border-dashed px-1.5 py-0.5 text-xs font-medium leading-tight",
               piece.fits
-                ? "border-emerald-700 bg-emerald-50/80 text-emerald-900"
-                : "border-rose-600 bg-rose-50/80 text-rose-900",
+                ? "border-slot-open-border bg-slot-open-fill/80 text-slot-open-text"
+                : "border-slot-alert-border bg-slot-alert-fill/80 text-slot-alert-text",
             )}
           >
             {piece.label}
@@ -390,12 +494,86 @@ function BlockLayer({
   );
 }
 
+/** The scroll frame's height in px; 0 until measured, and where ResizeObserver is absent. */
+function useFrameHeight(frame: HTMLElement | null): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!frame || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) =>
+      setHeight(Math.floor(entry.contentRect.height)),
+    );
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [frame]);
+  return height;
+}
+
+/**
+ * The control standing in for a hidden run: "Earlier" and "Later" on the
+ * grid's own edges, one labelled break when the run falls mid-day. A grid row
+ * of its own, so it is read in place and reached with Tab.
+ */
+function HiddenRowsControl({
+  stretch,
+  range,
+  onReveal,
+}: Readonly<{
+  stretch: HiddenRows;
+  range: { from: string; to: string };
+  onReveal: (stretch: HiddenRows) => void;
+}>) {
+  const hours = `${range.from} to ${range.to}`;
+  const edge =
+    stretch.position === "top"
+      ? "Earlier"
+      : stretch.position === "bottom"
+        ? "Later"
+        : null;
+  return (
+    <div role="row" className={GRID_COLS}>
+      <div role="gridcell" aria-colspan={8} className="col-span-full">
+        <button
+          type="button"
+          data-hidden-rows={stretch.position}
+          aria-label={`${edge ? `${edge}, ${hours}. Nothing` : `${hours}, nothing`} open this week. Show these hours.`}
+          onClick={() => onReveal(stretch)}
+          style={{ height: HIDDEN_CONTROL_PX }}
+          className="flex w-full items-center justify-center gap-1.5 border-y border-dashed border-foreground/30 bg-muted px-2 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {edge ? (
+            <>
+              {stretch.position === "top" ? (
+                <ChevronUp aria-hidden className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown aria-hidden className="h-3.5 w-3.5" />
+              )}
+              <span className="font-semibold">{edge}</span>
+              <span>·</span>
+              <span>{hours}</span>
+            </>
+          ) : (
+            <>
+              <span>{hours}, nothing open this week</span>
+              <span>·</span>
+              <span className="font-semibold underline underline-offset-2">
+                Show
+              </span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export interface WeekGridProps {
   days: Date[];
   axis: AxisRow[];
   matrix: (CellView | null)[][];
-  /** The axis rows drawn: the open-hours window or the full day. */
-  rows: RowWindow;
+  /** What is drawn top to bottom: a row of cells, or the control standing in for a hidden run. */
+  tracks: readonly GridTrack[];
+  /** Draws a hidden run's rows in place. */
+  onReveal: (position: HiddenPosition) => void;
   /** Busy and picked runs, drawn as one labelled overlay each. */
   blocks: readonly GridBlock[];
   /** Per day, the whole sessions its free time holds ("N fit"). Absent on a read-only grid. */
@@ -413,6 +591,8 @@ export interface WeekGridProps {
   focus: GridFocus;
   zone: string;
   readOnly: boolean;
+  /** Who the grid is drawn for; a learner's grid paints every not-pickable reason as one look. Defaults to a host's. */
+  audience?: SlotAudience;
   refreshing: boolean;
   tooltipOf: (cell: CellView) => CellTooltip | null;
   onActivate: (startMs: number) => void;
@@ -420,12 +600,12 @@ export interface WeekGridProps {
   onPageWeek: (direction: -1 | 1) => void;
   gridRef: (element: HTMLDivElement | null) => void;
   label: string;
+  /** The page scrolls instead of this grid; its header then pins to the page. */
+  pageScroll?: boolean;
 }
 
 /** Overlap detail as tooltip lines, without party identity beyond what the route allowed. */
-export function overlapTooltip(
-  overlapping: OverlapDetail[],
-): CellTooltip | null {
+function overlapTooltip(overlapping: OverlapDetail[]): CellTooltip | null {
   if (overlapping.length === 0) return null;
   return {
     title: overlapping[0].title,
@@ -439,11 +619,45 @@ export function overlapTooltip(
   };
 }
 
+/** What a host-only state adds ahead of the booking's detail. */
+const BUSY_NOTES: Partial<Record<SlotStatusKey, string>> = {
+  needsAttention: "This session is outside the published hours.",
+  onHold: "On hold: this booking is not confirmed yet.",
+};
+
+/** Why the host's own draft is on the grid, and the two ways to free its time. */
+function draftNote(overlapping: OverlapDetail[]): string | null {
+  const label = draftEventLabel(overlapping);
+  return label
+    ? `${label}: not published yet, and its sessions hold your time. Move them from its Timings page, or delete the draft under Group programs.`
+    : null;
+}
+
+/**
+ * A busy cell's tooltip: the booking's detail, led by the state's own note
+ * (outside the published hours, not confirmed yet) and the note of the host's own draft.
+ */
+export function busyTooltip(
+  cell: Pick<CellView, "statusKey" | "overlapping">,
+): CellTooltip | null {
+  const detail = overlapTooltip(cell.overlapping);
+  const notes = [
+    BUSY_NOTES[cell.statusKey],
+    draftNote(cell.overlapping),
+  ].filter((note): note is string => Boolean(note));
+  if (notes.length === 0) return detail;
+  return {
+    title: detail?.title ?? SLOT_STATUS_TOKENS[cell.statusKey].label,
+    lines: [...notes, ...(detail?.lines ?? [])],
+  };
+}
+
 export function WeekGrid({
   days,
   axis,
   matrix,
-  rows,
+  tracks,
+  onReveal,
   blocks,
   dayFits,
   ghost,
@@ -455,6 +669,7 @@ export function WeekGrid({
   focus,
   zone,
   readOnly,
+  audience = "host",
   refreshing,
   tooltipOf,
   onActivate,
@@ -462,19 +677,35 @@ export function WeekGrid({
   onPageWeek,
   gridRef,
   label,
+  pageScroll = false,
 }: Readonly<WeekGridProps>) {
   const helpId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRef = useRef<GridFocus | null>(null);
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  // At full height the frame follows the rows, so it cannot size them.
+  const frameHeight = useFrameHeight(pageScroll ? null : frame);
+  const [revealedNote, setRevealedNote] = useState("");
 
   // One keyboard stop per drawn row, top to bottom.
   const navRows = useMemo(
     () =>
-      axis.slice(rows.from, rows.to).map((axisRow, offset) => ({
-        key: rowKeyOf(axisRow),
-        axisIndex: rows.from + offset,
-      })),
-    [axis, rows.from, rows.to],
+      tracks.flatMap((track) =>
+        track.kind === "row"
+          ? [
+              {
+                key: rowKeyOf(axis[track.axisIndex]),
+                axisIndex: track.axisIndex,
+              },
+            ]
+          : [],
+      ),
+    [axis, tracks],
+  );
+  const rowPx = fittedRowPx(
+    frameHeight - HEADER_PX,
+    navRows.length,
+    tracks.length - navRows.length,
   );
   const navIndexOf = useMemo(() => {
     const map = new Map<string, number>();
@@ -482,11 +713,33 @@ export function WeekGrid({
     return map;
   }, [navRows]);
 
+  // A row that is not drawn stands in as the drawn row nearest it on the clock.
+  const drawnRowKey = useCallback(
+    (rowKey: string): string => {
+      if (navIndexOf.has(rowKey)) return rowKey;
+      const wanted = axis.findIndex((axisRow) => rowKeyOf(axisRow) === rowKey);
+      let nearest = navRows[0];
+      for (const row of navRows) {
+        if (
+          wanted >= 0 &&
+          Math.abs(row.axisIndex - wanted) <
+            Math.abs(nearest.axisIndex - wanted)
+        ) {
+          nearest = row;
+        }
+      }
+      return nearest?.key ?? "";
+    },
+    [axis, navIndexOf, navRows],
+  );
+
   // The roving stop must always land on a row that is drawn.
   const activeFocus = useMemo<GridFocus>(() => {
     if (navIndexOf.has(focus.rowKey)) return focus;
-    return { rowKey: navRows[0]?.key ?? "", dayIndex: focus.dayIndex };
-  }, [focus, navIndexOf, navRows]);
+    return { rowKey: drawnRowKey(focus.rowKey), dayIndex: focus.dayIndex };
+  }, [focus, navIndexOf, drawnRowKey]);
+  // True from the moment a cell takes focus until focus leaves the grid.
+  const holdsFocusRef = useRef(false);
 
   const focusElement = useCallback((target: GridFocus) => {
     const container = containerRef.current;
@@ -499,11 +752,22 @@ export function WeekGrid({
     return true;
   }, []);
 
-  // After a week or view change the target renders later; finish the move then.
+  // After a week or view change the target renders later; finish the move
+  // then, on the nearest drawn row when the new week hides the one asked for.
   useEffect(() => {
     const pending = pendingFocusRef.current;
-    if (pending && focusElement(pending)) pendingFocusRef.current = null;
-  }, [navRows, matrix, focusElement]);
+    if (!pending) return;
+    const target = { ...pending, rowKey: drawnRowKey(pending.rowKey) };
+    if (focusElement(target)) pendingFocusRef.current = null;
+  }, [navRows, matrix, focusElement, drawnRowKey]);
+
+  // A new week or hidden stretch can take away the row that held focus: focus
+  // then goes to the roving stop, the nearest drawn row in the same day.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!holdsFocusRef.current || pendingFocusRef.current || !container) return;
+    if (!container.contains(document.activeElement)) focusElement(activeFocus);
+  }, [navRows, activeFocus, focusElement]);
 
   // Handlers read the latest props through a ref so the memoised cells keep
   // stable callbacks across renders.
@@ -615,10 +879,30 @@ export function WeekGrid({
   const setContainer = useCallback(
     (element: HTMLDivElement | null) => {
       containerRef.current = element;
+      setFrame(element);
       gridRef(element);
     },
     [gridRef],
   );
+
+  // The revealed rows take the focus the control held: the row beside the
+  // rows already drawn, in the day the grid was last on.
+  const reveal = (stretch: HiddenRows) => {
+    const range = stretchLabels(axis, stretch);
+    const landing =
+      axis[stretch.position === "top" ? stretch.to - 1 : stretch.from];
+    const target = {
+      rowKey: rowKeyOf(landing),
+      dayIndex: activeFocus.dayIndex,
+    };
+    pendingFocusRef.current = target;
+    onFocusChange(target);
+    setRevealedNote(`Showing ${range.from} to ${range.to}.`);
+    onReveal(stretch.position);
+  };
+  const frameStyle: React.CSSProperties & Record<"--grid-row", string> = {
+    "--grid-row": `${rowPx}px`,
+  };
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -633,15 +917,29 @@ export function WeekGrid({
         first or last day, Enter to choose a time, and Page Up or Page Down to
         change week.
       </p>
+      <p role="status" className="sr-only">
+        {revealedNote}
+      </p>
       <div
         ref={setContainer}
-        className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin"
+        className={cn(
+          "relative",
+          pageScroll
+            ? // Arrow keys keep the focused cell clear of the pinned header and footer.
+              "[&_[data-day-index]]:scroll-my-24"
+            : "min-h-0 flex-1 overflow-y-auto scrollbar-thin",
+        )}
+        style={frameStyle}
         onMouseLeave={() => onPreview(null)}
+        onFocus={() => {
+          holdsFocusRef.current = true;
+        }}
         onBlur={(event) => {
           if (
             !(event.relatedTarget instanceof Node) ||
             !event.currentTarget.contains(event.relatedTarget)
           ) {
+            holdsFocusRef.current = false;
             onPreview(null);
           }
         }}
@@ -658,7 +956,7 @@ export function WeekGrid({
             role="row"
             className={cn(
               GRID_COLS,
-              "sticky top-0 z-30 border-b-2 border-slate-300 bg-background",
+              "sticky top-0 z-30 border-b-2 border-foreground/20 bg-background",
             )}
           >
             <div role="columnheader" className="min-w-0">
@@ -670,9 +968,9 @@ export function WeekGrid({
                 role="columnheader"
                 aria-current={index === todayIndex ? "date" : undefined}
                 className={cn(
-                  "flex min-w-0 flex-col items-center justify-center border-l border-slate-200 px-1 text-center",
+                  "flex min-w-0 flex-col items-center justify-center border-l border-border px-1 text-center",
                   HEADER_HEIGHT,
-                  inPeriodDays[index] && "bg-blue-50",
+                  inPeriodDays[index] && "bg-muted",
                   index === todayIndex && "bg-primary/10",
                 )}
               >
@@ -699,7 +997,7 @@ export function WeekGrid({
                     className={cn(
                       "text-[11px] leading-4",
                       dayFits[index] > 0
-                        ? "font-medium text-emerald-800"
+                        ? cn("font-medium", FIT_COUNT_TEXT_CLASS)
                         : "text-muted-foreground",
                     )}
                   >
@@ -709,18 +1007,33 @@ export function WeekGrid({
               </div>
             ))}
           </div>
-          {navRows.map((navRow) => {
+          {tracks.map((track, trackIndex) => {
+            if (track.kind === "hidden") {
+              return (
+                <HiddenRowsControl
+                  key={`hidden:${track.stretch.position}`}
+                  stretch={track.stretch}
+                  range={stretchLabels(axis, track.stretch)}
+                  onReveal={reveal}
+                />
+              );
+            }
+            const navRow = {
+              key: rowKeyOf(axis[track.axisIndex]),
+              axisIndex: track.axisIndex,
+            };
             const axisRow = axis[navRow.axisIndex];
             const line = matrix[navRow.axisIndex] ?? [];
-            // Neighbours outside the drawn rows never join: their border closes the run.
-            const above =
-              navRow.axisIndex > rows.from
-                ? matrix[navRow.axisIndex - 1]
+            // A neighbour that is not drawn never joins: its border closes the run.
+            const drawnBeside = (offset: -1 | 1) => {
+              const beside = tracks[trackIndex + offset];
+              return beside?.kind === "row" &&
+                beside.axisIndex === navRow.axisIndex + offset
+                ? matrix[beside.axisIndex]
                 : undefined;
-            const below =
-              navRow.axisIndex + 1 < rows.to
-                ? matrix[navRow.axisIndex + 1]
-                : undefined;
+            };
+            const above = drawnBeside(-1);
+            const below = drawnBeside(1);
             const minuteOfHour = axisRow.minuteOfDay % 60;
             const endsHour = minuteOfHour >= 30;
             return (
@@ -733,7 +1046,10 @@ export function WeekGrid({
               >
                 <div
                   role="rowheader"
-                  className="flex h-6 min-w-0 items-start justify-end whitespace-nowrap pr-1 text-[11px] leading-none tabular-nums text-muted-foreground md:pr-2"
+                  className={cn(
+                    ROW_HEIGHT,
+                    "flex min-w-0 items-start justify-end whitespace-nowrap pr-1 text-[11px] leading-none tabular-nums text-muted-foreground md:pr-2",
+                  )}
                 >
                   {/* The first row of each local hour prints the hour; every row keeps its full name for screen readers. */}
                   {minuteOfHour === 0 ? (
@@ -768,18 +1084,25 @@ export function WeekGrid({
                       />
                     );
                   }
+                  const paintKey = paintKeyFor(cell.statusKey, audience);
+                  const paintOf = (neighbour: CellView | null | undefined) =>
+                    neighbour
+                      ? paintKeyFor(neighbour.statusKey, audience)
+                      : null;
                   return (
                     <SlotCell
                       key={date.toISOString()}
                       cell={cell}
+                      paintKey={paintKey}
                       dayIndex={dayIndex}
                       rowKey={navRow.key}
                       zone={zone}
                       endsHour={endsHour}
-                      joinTop={above?.[dayIndex]?.statusKey === cell.statusKey}
-                      joinBottom={
-                        below?.[dayIndex]?.statusKey === cell.statusKey
-                      }
+                      edgeSides={edgeSidesOf(
+                        periodEdgesAt(matrix, navRow.axisIndex, dayIndex),
+                      )}
+                      joinTop={paintOf(above?.[dayIndex]) === paintKey}
+                      joinBottom={paintOf(below?.[dayIndex]) === paintKey}
                       isFocusTarget={isFocusTarget}
                       nowFraction={
                         dayIndex === todayIndex &&
@@ -800,7 +1123,7 @@ export function WeekGrid({
             );
           })}
         </div>
-        <BlockLayer blocks={blocks} ghost={ghost} rows={rows} />
+        <BlockLayer blocks={blocks} ghost={ghost} tracks={tracks} />
       </div>
     </TooltipProvider>
   );

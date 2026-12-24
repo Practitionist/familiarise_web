@@ -3,10 +3,11 @@
  * and slot, an invalid row points its inputs at the error text, and a time the
  * half-hour grid moved says so in one line.
  */
+import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
-import { AvailabilityGrid } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/AvailabilityGrid";
+import { AvailabilityGrid } from "@/components/schedule/AvailabilityGrid";
 import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { gridSnapNotice } from "@/utils/schedule/formatting";
 

@@ -1,7 +1,7 @@
 /**
  * Planner event types.
  *
- * Moved out of `app/dashboard/consultant/[consultantId]/(features)/planner/`
+ * Moved out of `app/dashboard/expert/[expertId]/(features)/planner/`
  * because `lib/dashboard-queries.ts` consumes them, and a non-route layer
  * importing through a dynamic route segment inverts the dependency direction:
  * `app/` is the routing layer and should depend on `lib`, `components` and
@@ -11,10 +11,10 @@ import {
   TWebinar,
   TClass,
   TConsultation,
-  TSubscription,
+  TMentorship,
 } from "@/types/appointment";
 import { PlanEmailSupport, PlanLevel } from "@prisma/client";
-import { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
+import { ConsultationPlan, MentorshipPlan } from "@/schemas/plans";
 
 // UI-focused event types with topics as string[] (transformed at service boundary)
 // Services convert Topic[] from Prisma to string[] before passing to components
@@ -52,8 +52,8 @@ export type ClassEvent = Omit<TClass, "classPlan"> & {
   firstSessionAt?: string | null;
 };
 
-// Consultant profile summary type for plan events
-type ConsultantProfileSummary = {
+// Expert profile summary type for plan events
+type ExpertProfileSummary = {
   id: string;
   userId: string;
   user: {
@@ -65,7 +65,7 @@ type ConsultantProfileSummary = {
   };
 };
 
-// Plan-level event types for consultation and subscription
+// Plan-level event types for consultation and mentorship
 export type ConsultationPlanEvent = {
   type: "consultation";
   id?: string;
@@ -74,7 +74,7 @@ export type ConsultationPlanEvent = {
     // From the API; `price` is the editor form's rupees.
     pricePaise: number;
     expertProfileId: string;
-    expertProfile?: ConsultantProfileSummary | null;
+    expertProfile?: ExpertProfileSummary | null;
     consultations?: TConsultation[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
@@ -83,21 +83,21 @@ export type ConsultationPlanEvent = {
   };
 };
 
-export type SubscriptionPlanEvent = {
-  type: "subscription";
+export type MentorshipPlanEvent = {
+  type: "mentorship";
   id?: string;
-  subscriptionPlan: SubscriptionPlan & {
+  mentorshipPlan: MentorshipPlan & {
     id?: string;
     // From the API; `price` and `trialPrice` are the editor form's rupees.
     pricePaise: number;
     trialPricePaise?: number;
     expertProfileId: string;
-    expertProfile?: ConsultantProfileSummary | null;
-    mentorships?: TSubscription[];
+    expertProfile?: ExpertProfileSummary | null;
+    mentorships?: TMentorship[];
     sessionDurationInHours?: number;
     // trialEnabled/trialDurationMinutes/trialPrice come from
-    // SubscriptionPlanSchema
-    mentorshipContents?: SubscriptionContentInput[];
+    // MentorshipPlanSchema
+    mentorshipContents?: MentorshipContentInput[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
     createdAt?: Date;
@@ -122,19 +122,19 @@ export type PlannerClassEvent = ClassEvent & {
 
 // Update base Event type to be a union
 export type Event =
-  WebinarEvent | ClassEvent | ConsultationPlanEvent | SubscriptionPlanEvent;
+  WebinarEvent | ClassEvent | ConsultationPlanEvent | MentorshipPlanEvent;
 
 export type EventPlannerProps = {
   isOpen: boolean;
   onClose: () => void;
-  eventType: "webinar" | "class" | "consultation" | "subscription";
+  eventType: "webinar" | "class" | "consultation" | "mentorship";
   initialData?: Event;
   onSave?: (
     event:
       | Partial<WebinarEvent>
       | Partial<ClassEvent>
       | Partial<ConsultationPlanEvent>
-      | Partial<SubscriptionPlanEvent>,
+      | Partial<MentorshipPlanEvent>,
   ) => void;
   isSaving?: boolean;
 };
@@ -159,7 +159,6 @@ export type FormData = {
   durationInMonths?: number;
   sessionsPerWeek?: number;
   emailSupport?: PlanEmailSupport;
-  certificateProvided?: boolean;
   recordingEnabled?: boolean;
   classContents?: ClassContentInput[];
   scheduledAt?: string | Date | null;
@@ -171,7 +170,6 @@ export type FormData = {
       durationInMonths: number;
       sessionsPerWeek: number;
       emailSupport: "GENERAL" | "PRIORITY" | "DEDICATED";
-      certificateProvided: boolean;
       classContents: ClassContentInput[];
     }
 );
@@ -187,18 +185,18 @@ interface BasePlannerProps {
   isOpen: boolean;
   onClose: () => void;
   /**
-   * The consultant profile that DELIVERS the session. On the personal planner
-   * this is the signed-in consultant; on the org catalog it is the EXPERT the
+   * The expert profile that DELIVERS the session. On the personal planner
+   * this is the signed-in expert; on the org catalog it is the EXPERT the
    * operator picked, which is why it stays a plain id rather than being read
    * from the session inside the form.
    */
-  consultantId: string;
+  expertId: string;
   isSaving?: boolean;
   /**
    * Org that OWNS the plan. Absent or null means a personal B2C plan, which is
-   * the default and what the consultant planner passes. Only Webinar and Class
-   * accept a non-null value — `ConsultationPlan`/`SubscriptionPlan` require a
-   * `consultantProfileId` in the schema and so can never be solely org-owned.
+   * the default and what the expert planner passes. Only Webinar and Class
+   * accept a non-null value — `ConsultationPlan`/`MentorshipPlan` require a
+   * `expertProfileId` in the schema and so can never be solely org-owned.
    */
   organizationId?: string | null;
 }
@@ -218,9 +216,9 @@ export interface ConsultationPlannerProps extends BasePlannerProps {
   onSave: (data: Partial<ConsultationPlanEvent>) => void | Promise<void>;
 }
 
-export interface SubscriptionPlannerProps extends BasePlannerProps {
-  initialData?: SubscriptionPlanEvent;
-  onSave: (data: Partial<SubscriptionPlanEvent>) => void | Promise<void>;
+export interface MentorshipPlannerProps extends BasePlannerProps {
+  initialData?: MentorshipPlanEvent;
+  onSave: (data: Partial<MentorshipPlanEvent>) => void | Promise<void>;
 }
 
 // Fields shared by both curriculum tables. They are separate models by
@@ -244,8 +242,8 @@ export type ClassContentInput = CurriculumItemInputBase & {
   classPlanId?: string;
 };
 
-// Define input type for SubscriptionContent (session roadmap)
-type SubscriptionContentInput = CurriculumItemInputBase & {
+// Define input type for MentorshipContent (session roadmap)
+type MentorshipContentInput = CurriculumItemInputBase & {
   mentorshipPlanId?: string;
 };
 
@@ -261,7 +259,6 @@ export type WebinarFormInput = {
     price: number;
     durationInHours: number;
     maxParticipants: number;
-    certificateProvided: boolean;
     language?: string | null;
     level?: string | null;
     prerequisites?: string | null;
@@ -282,7 +279,6 @@ export type ClassFormInput = {
     durationInMonths: number;
     sessionsPerWeek: number;
     maxParticipants: number;
-    certificateProvided: boolean;
     recordingEnabled: boolean;
     emailSupport: string;
     language?: string | null;

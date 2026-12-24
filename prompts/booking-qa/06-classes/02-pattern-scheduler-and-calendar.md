@@ -2,17 +2,17 @@
 
 **Needs:** `qa-CL-08` (DRAFT, no sessions) and a second unscheduled class `qa-CL-13` (2/week × 1 month × 60 min, created without a start date); F-AV2; one confirmed H2 session in the next 4 weeks for the Busy cases (B2's `qa-SU-14` sessions from 04, or a webinar from 05). Preview OK.
 **Personas:** H2 (IST); H3 (America/New_York) as co-host; H4 (Asia/Kathmandu); B2 (Europe/London) for the public view.
-**Docs under test:** decision 4 and 7 of the scheduling ADR; `components/scheduling/ClassPatternScheduler.tsx`; `lib/booking/class-pattern.ts`; `app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient.tsx`; `lib/booking/allocation/search/find-available-slots.ts` (class sweeps); `utils/scheduling-engine/sessionCaps.ts` (2 a day for a class).
+**Docs under test:** decision 4 and 7 of the scheduling ADR; `components/scheduling/ClassPatternScheduler.tsx`; `lib/booking/class-pattern.ts`; `app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient.tsx`; `lib/booking/allocation/search/find-available-slots.ts` (class sweeps); `utils/scheduling-engine/sessionCaps.ts` (2 a day for a class).
 
 **The scheduler (Manage timings, default view for a class):** **First possible day** (a date, `min` = today + 1 h in the host's zone, "Times are in <zone>."), **Meets every week on** rows (weekday + time on :00/:30, **Add a day**, remove buttons), a preview "<k> of <N> sessions" listing each start with a label from the picker rules (05's WE-02: Free / Outside your hours / Busy / Too soon), or "Checked when you save" beyond 28 days. Problems show instead of the count: "Add at least one weekday and time.", "Pick the date the class starts.", "Pick each time on the hour or half hour.", "Two rows have the same day and time.", "A class meets at most twice on one day." Busy rows show "<n> clash with your calendar — change those days or times". Too few sessions: "This pattern can't place all <N> sessions. Pick an earlier start or more days." **Schedule <k> sessions** is disabled while there is a problem, a clash, or a shortfall. **Use the calendar view instead** switches to the week grid; **Schedule from a weekly pattern instead** switches back.
 
 Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: false, slots: <atoms>, override: true, initialAllocation: true }` (no `initialAllocation` when the class already has sessions) and a fresh `Idempotency-Key`. After every save: R-03, R-05.
 
-## CL-13 — "Schedule now" opens the pattern scheduler with sensible defaults
+## CL-13 — "Set times" opens the pattern scheduler with sensible defaults
 
 **Steps:**
 
-1. As H2, Offerings → `qa-CL-13` → **Schedule now**.
+1. As H2, Offerings → `qa-CL-13` → **Set times**.
 2. Read the page title, the First possible day, the rows and the preview.
 
 **Expect:**
@@ -151,20 +151,24 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Steps:**
 
-1. Calendar view → **Auto-schedule**. Read the dialog.
-2. Click **Schedule <k> now**.
+1. Calendar view → **Auto-schedule**. Read the dialog and its buttons.
+2. Click **Schedule <k> now**. Note the booking's URL and the saved session dates.
 3. As B2, open the public page and try to enrol.
+4. As H2, publish more evening hours, reopen the calendar view and click **Auto-schedule** again.
 
 **Expect:**
 
-- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> sessions…".
-- After: k sessions; the class can't sell: checkout refuses "This class is not fully scheduled yet (<k> of 12 sessions). Enrollment opens once all sessions are scheduled." Record the HTTP status (a 500 here is **ERROR-HANDLING**).
+- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Only <k> of 12 sessions fit in the free times. Open up more availability, or schedule the ones that fit now. Schedule <k> now and add the other <12 − k> later from Timings. The class cannot be sold until every session is scheduled." With an accepted co-host the first sentence says the time the host and every co-host have open and free.
+- Buttons: **Not now** and **Schedule <k> now**. A class dialog with no partial-save button, or one that says nothing was saved, is a **BUG** (P1).
+- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled · <12 − k> left". The row's action reads **Plan remaining <12 − k>**; on a wide screen it opens on the calendar with the same line. Opening on an empty weekly pattern with no count is a **BUG** (P2).
+- Step 3: the class can't sell. Checkout answers 409 `CLASS_NOT_SCHEDULED`, "This class has not been fully scheduled yet. Enrolment opens once every session is scheduled. You have not been charged." (a 500 here is **ERROR-HANDLING**).
+- Step 4: the second save adds. The booking URL is the same, every session saved in step 2 keeps its date and time, the new sessions fill the rest, and the sessions are numbered 1–12 in date order. A new booking id, a moved or dropped saved session, or a count that restarts at 12 to go is a **BUG** (P1). Nothing can be placed before the first saved session; the tray says so.
 
 **Probe further:** the pattern scheduler for the same class can place all 12 by allowing outside hours. Does the partial dialog mention that option? **MISSED-OPPORTUNITY** if not.
 
 ## CL-23 — A co-host's calendar is checked when the pattern saves
 
-**Setup:** H3 accepted as Co-Instructor on `qa-CL-08` (invite from the editor's Collaborators section; accept as H3 at `/dashboard/consultant/[H3 cid]/collaborations`). H3 holds a confirmed session at time T that a default row would hit (H3 publishes a free webinar at Monday 18:00 IST = 07:30 New York).
+**Setup:** H3 accepted as Co-Instructor on `qa-CL-08` (invite from the editor's Collaborators section; accept as H3 at `/dashboard/expert/[H3 cid]/collaborations`). H3 holds a confirmed session at time T that a default row would hit (H3 publishes a free webinar at Monday 18:00 IST = 07:30 New York).
 
 **Steps:**
 
@@ -176,7 +180,50 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 - Preview: the scheduler sends the class, so H3's busy time is folded in and that Monday reads Busy (record the label); a Monday that reads Free is a **BUG** (P2).
 - Save: 409 `errorCode: "COLLABORATOR_UNAVAILABLE"` (toast "Co-host unavailable") or the conflict copy "A co-host already has a session at one of these times. Pick another time." Nothing written.
 
-**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: does `override: true` skip "One of these times is outside a co-host's available hours…"? Record.
+**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: the preview row must read "Outside a co-host's hours" and keep the button disabled, and a save sent by hand with `override: true` must still answer 409 `COHOST_OUTSIDE_HOURS`, "James Anderson's published hours don't cover …" with the session's date and time. A save that goes through is a **BUG** (P1).
+
+## CL-23a — Auto-schedule uses time shared with the co-host
+
+**Setup:** two draft four-session classes of H2's, each once a week over the same dates, with H3 an accepted Co-Instructor on both. H2 publishes an early day H3 does not (host-only time), and each of four later weeks has exactly two free hours both publish.
+
+**Steps:**
+
+1. As H2, open the first draft's Manage timings → calendar view and click **Auto-schedule**.
+2. As H3, remove the second shared hour, still free, in two of the weeks. On the second draft, click **Auto-schedule**, read the offer and dismiss it.
+3. As H3, publish those two hours again. On the second draft, pick the four free shared hours by hand and leave the page open. As H3, remove one of them, then Save as H2.
+
+**Expect:**
+
+- Step 1: all four sessions land in shared time, at the earliest shared hour of each week. Host-only time is never used, and a 400 about a co-host's hours is a **BUG** (P1).
+- Step 2: "Only 2 of 4 sessions fit" with **Schedule 2 now** (`SLOT_SHORTAGE`, `placeableSessions: 2`, `requiredSessions: 4`). Nothing is written until it is accepted.
+- Step 3: 409 `COHOST_OUTSIDE_HOURS`, toast "Outside a co-host's hours" naming H3 and the time. Only that pick leaves the tray, and nothing is written. A toast saying the time "was just taken" is **FALSE-INFO** (P2). The time reads as the grid shows it: with the grid switched to the device's zone, or from the weekly pattern in the class's zone, it carries that zone's label.
+
+## CL-23b — A draft class's scheduled sessions hold the host's time
+
+**Why it matters:** a draft's sessions are confirmed rows the database protects, so every screen must show them busy before a save, not refuse the save afterwards.
+
+**Setup:** `qa-CL-13` still DRAFT with its sessions scheduled (CL-14, not published); a second unscheduled draft class of H2's; an approved mentorship of B2's with H2 that still has a session to place; H3 an accepted co-host of `qa-CL-13`.
+
+**Steps:**
+
+1. As H2, open the second class's Manage timings → calendar view, on a week `qa-CL-13` has a session in. Hover the session's block.
+2. Click **Auto-schedule**, twice.
+3. As H2, open the mentorship's allocate grid for the same week; try to pick the session's time, then Auto-schedule.
+4. As B2, open that mentorship's reschedule picker for the same week.
+5. As H3, open any allocate grid of their own for that week. As B2 signed out, open H2's public booking dialog for that day.
+6. As H2, back on `qa-CL-13`'s own Manage timings: add one more session by hand beside the saved ones, then re-plan the whole class.
+
+**Expect:**
+
+- 1 → the block is drawn in the Booked colours and reads **Draft class · \<time range\>**; the tooltip's title is `qa-CL-13` and its first line reads "Draft class: not published yet, and its sessions hold your time. Move them from its Timings page, or delete the draft under Group programs."; the cells cannot be picked.
+- 2 → 200 both times; no session lands on a `qa-CL-13` time; never "One of these times was just booked."
+- 3 → the time is Booked and not pickable; Auto-schedule places the session elsewhere. A hand-crafted request for that time answers 400 naming the picked time ("One of these times is already booked. Pick another time."), before any write.
+- 4 → the time is not offered ("Not available").
+- 5 → H3 sees the time **Booked** with the class's title and no "Draft class"; the public dialog lists it among the taken times with no name. Neither response contains the word "draft" (check the network body).
+- 6 → the add succeeds on a free time and is refused on a saved session's time; the re-plan may reuse the class's own times.
+- DB: no overlapping confirmed occurrences for H2.
+
+**Probe further:** publish `qa-CL-13`: the block's label becomes the class title, nothing else moves. Delete the draft from Group programs (card menu → Delete): its times read Open again on the next poll. A draft created in the editor with a start date and never opened in Manage timings (its sessions are tentative) does **not** hold time, and publishing it is refused when something now sits on a session: record what the host is told.
 
 ## CL-24 — The pattern scheduler on a phone
 

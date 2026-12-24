@@ -4,13 +4,14 @@
  * the panel and focuses its chosen plan on Book, and is absent without a plan.
  */
 
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({ formatBuyerPrice: (paise: number) => `₹${paise}` }),
 }));
 
-import { BookingBottomBar } from "@/app/explore/experts/[consultantId]/components/BookingBottomBar";
+import { BookingBottomBar } from "@/app/explore/experts/[expertId]/components/BookingBottomBar";
 
 type Entry = { target: Element; isIntersecting: boolean };
 let fire: (entries: Entry[]) => void;
@@ -39,7 +40,7 @@ beforeEach(() => {
   observed.length = 0;
   panel = document.createElement("div");
   panel.id = "sessions";
-  panel.scrollIntoView = jest.fn();
+  panel.scrollIntoView = vi.fn();
   panel.innerHTML = `
     <h3 id="booking-panel-heading" tabindex="-1">Book a Session</h3>
     <button role="radio" aria-checked="false">Quick call</button>

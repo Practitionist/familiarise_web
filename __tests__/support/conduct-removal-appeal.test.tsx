@@ -1,7 +1,8 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /** An overturned removal went the learner's way: no appeal link, deadline or anchor anywhere on the case page. */
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -45,10 +46,12 @@ const resolution = (outcome: "OVERTURNED" | "UPHELD") => ({
 });
 
 function renderPage(outcome: "OVERTURNED" | "UPHELD") {
-  globalThis.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => resolution(outcome),
-  })) as unknown as typeof fetch;
+  globalThis.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => resolution(outcome),
+    };
+  }) as unknown as typeof fetch;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });

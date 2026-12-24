@@ -2,13 +2,13 @@ import { PaymentsPage } from "@/components/dashboard/shared/PaymentsPage";
 import { RefundsPage } from "@/components/dashboard/shared/RefundsPage";
 import { DisputesPage } from "@/components/dashboard/shared/DisputesPage";
 import { PayoutsPage } from "@/components/dashboard/backoffice/payouts/PayoutsPage";
+import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import type { BackofficeCapability } from "@/lib/backoffice/capability";
 import type { MoneyTabKey } from "@/lib/backoffice/money-tabs";
 import {
   readOpsLog,
   readOpsLogFilterOptions,
 } from "@/lib/backoffice/ops-log-read";
-import { approvalsShownTo } from "@/lib/backoffice/ops-proposals";
 import { readAssignableOperators } from "@/lib/support/case-read";
 import { opsLogFiltersFromSearchParams } from "@/schemas/ops-log";
 
@@ -44,7 +44,7 @@ async function AuditLogBody({
 }
 
 /** One money section's body. Detail links read the tree from the capability context. */
-export async function MoneyTabBody({
+export function MoneyTabBody({
   tabKey,
   cap,
   viewerId,
@@ -64,12 +64,7 @@ export async function MoneyTabBody({
     case "disputes":
       return <DisputesPage />;
     case "payouts":
-      return (
-        <PayoutsPage
-          viewerId={viewerId}
-          showApprovals={await approvalsShownTo(cap, new Date())}
-        />
-      );
+      return <PayoutsPage livePayoutsEnabled={ENABLE_LIVE_PAYOUTS} />;
     case "audit":
       return (
         <AuditLogBody

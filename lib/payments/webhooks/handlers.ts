@@ -11,9 +11,11 @@ import {
   reportSentryMessage,
 } from "@/lib/observability/report";
 import {
+  linkParticipantsToPayment,
   transitionParticipant,
   RELEASED_PARTICIPANT_STATUSES,
 } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { markAppointmentWindowsBooked } from "@/lib/booking/backup-interest";
 import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -43,7 +45,7 @@ import {
   transitionClassEvent,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
@@ -62,6 +64,17 @@ import {
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import {
+  oweStartedSessions,
+  seatSessionsStartedBeforePayment,
+  sessionsAtCapture,
+  startedBeforePayment,
+  type StartedBeforePayment,
+} from "@/lib/payments/webhooks/late-class-sessions";
+import {
+  driveRefundOwed,
+  type RefundOwedMarker,
+} from "@/lib/payments/operations/refund-owed";
+import {
   isDeadOccurrence,
   liveOccurrenceWhere,
 } from "@/lib/appointments/occurrences";
@@ -70,7 +83,7 @@ import {
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
 import { isLiveSession, missedAt } from "@/lib/booking/misses";
-import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
+import { findLearnerOverlaps } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
   recordSystemErrorSafe,
@@ -149,12 +162,12 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
-import { isPrismaConnectionOrPoolError } from "@/lib/cron/with-cron-lock";
-import { ensureChannelsForAppointment } from "@/lib/payments/webhooks/ensure-channels";
-import { streamLogger } from "@/lib/stream-logger";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
+import { isStreamConfigured } from "@/lib/stream-client";
 import { getAppUrl } from "@/lib/url";
 import {
   createAppointmentFromWebhook,
+  LegacyHostTimeHeldError,
   RecoveryAlreadyDoneError,
   RecoveryRefusedError,
 } from "./legacy-appointment-creation";
@@ -173,8 +186,8 @@ import {
 } from "./staged-emails";
 import {
   attemptStagedRequestExpired,
-  notifyConsulteeRequestExpired,
-  stageConsulteeRequestExpired,
+  notifyLearnerRequestExpired,
+  stageLearnerRequestExpired,
   type RequestExpiredNotice,
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
@@ -183,6 +196,7 @@ import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
 
 export {
   createAppointmentFromWebhook,
+  LegacyHostTimeHeldError,
   RecoveryAlreadyDoneError,
   RecoveryRefusedError,
 };
@@ -218,7 +232,7 @@ type PaymentSuccessTxResult =
       seatReleased: boolean;
       // The money landed after the first session had started; refunded in full.
       sessionStarted: boolean;
-      // That consultee notice, staged in this transaction; null if staging failed.
+      // That learner notice, staged in this transaction; null if staging failed.
       startedNotice: StagedRequestExpiredNotice | null;
       earningsCreatedInPhase1: boolean;
       appointmentForEmails: AppointmentForEmails | null;
@@ -227,9 +241,18 @@ type PaymentSuccessTxResult =
       stagedBells: StagedTrigger[];
       stageBellsRan: boolean;
       creditNotices: StagedNotificationBundle;
+      // The refund a late class payment owes for a session that had started, driven after commit.
+      startedSessionOwed: RefundOwedMarker | null;
     };
 
 const PHASE_2_DEADLINE_MS = 5_000;
+
+/** Bookings whose every participant row is funded by the one payment on the appointment. */
+const ONE_TO_ONE_TYPES: ReadonlySet<AppointmentsType> = new Set([
+  AppointmentsType.CONSULTATION,
+  AppointmentsType.MENTORSHIP,
+  AppointmentsType.TRIAL,
+]);
 
 /** Resolves to `undefined` when `work` exceeds the Phase 2 deadline so a slow external call cannot hold the DB pool. */
 async function withPhase2Deadline<T>(
@@ -1174,6 +1197,7 @@ export async function handlePaymentSuccess(
             confirmResult.doubleBookingBlocked;
           let earningsCreatedInPhase1 = false;
           let startedNotice: StagedRequestExpiredNotice | null = null;
+          let startedSessionOwed: RefundOwedMarker | null = null;
           if (blocked) {
             await tx.payment.update({
               where: { id: payment.id },
@@ -1206,6 +1230,11 @@ export async function handlePaymentSuccess(
             if (recoverable) {
               await releaseUnappliedReceipt(tx, payment.id);
             }
+            // A 1:1 booking's seats carry the payment that funds them, so a
+            // settled refund of it ends them REFUNDED; an event seat links at checkout.
+            if (ONE_TO_ONE_TYPES.has(appointment.appointmentType)) {
+              await linkParticipantsToPayment(tx, appointment.id, payment.id);
+            }
             await tx.$executeRaw`SAVEPOINT sp_phase1_earnings`;
             try {
               const resolvedInTx =
@@ -1225,7 +1254,7 @@ export async function handlePaymentSuccess(
                 });
                 earningsCreatedInPhase1 = true;
                 console.log(
-                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, consultant ${resolvedInTx.expertProfileId}`,
+                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, expert ${resolvedInTx.expertProfileId}`,
                 );
               }
               await tx.$executeRaw`RELEASE SAVEPOINT sp_phase1_earnings`;
@@ -1262,6 +1291,14 @@ export async function handlePaymentSuccess(
                   )
                 )?.expertProfileId,
             });
+          }
+          // After the earnings, so an owed session holds them until it is returned.
+          if (!blocked && confirmResult.startedBeforePayment) {
+            startedSessionOwed = await oweStartedSessions(
+              tx,
+              payment,
+              confirmResult.startedBeforePayment,
+            );
           }
           const appointmentForEmails = blocked
             ? null
@@ -1311,6 +1348,10 @@ export async function handlePaymentSuccess(
             ? await stageCreditsApplied(tx, credits, preCreditsEmail)
             : {};
 
+          // A held seat becomes paid by the payment row alone, which writes no history row.
+          await markChatDirty(tx, [
+            { scope: "APPOINTMENT", scopeId: appointment.id },
+          ]);
           return {
             outcome: "confirmed",
             paymentId: payment.id,
@@ -1332,6 +1373,7 @@ export async function handlePaymentSuccess(
             stagedBells,
             stageBellsRan,
             creditNotices,
+            startedSessionOwed,
           };
         },
         {
@@ -1342,8 +1384,13 @@ export async function handlePaymentSuccess(
       ),
     );
   } catch (err) {
-    // Legacy capture overlapping a confirmed booking trips the GiST exclusion constraint; convert to SUCCEEDED + auto-refund.
-    if (!isExclusionViolation(err)) throw err;
+    // Legacy capture overlapping a confirmed booking (GiST) or one being written now (time lock); convert to SUCCEEDED + auto-refund.
+    if (
+      !isExclusionViolation(err) &&
+      !(err instanceof LegacyHostTimeHeldError)
+    ) {
+      throw err;
+    }
     const loser = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
       select: { id: true, paymentStatus: true, amountPaise: true },
@@ -1618,7 +1665,7 @@ export async function handlePaymentSuccess(
         });
 
         console.log(
-          `💰 Earnings record created for payment ${paymentId}, consultant ${resolved.expertProfileId}`,
+          `💰 Earnings record created for payment ${paymentId}, expert ${resolved.expertProfileId}`,
         );
       }
     } catch (earningsError) {
@@ -1642,6 +1689,11 @@ export async function handlePaymentSuccess(
 
   await mintConsumerInvoiceBestEffort({ paymentId });
 
+  // Never throws: a refund that fails here is left to the owed-refund sweep.
+  if (txResult.startedSessionOwed) {
+    await driveRefundOwed(txResult.startedSessionOwed);
+  }
+
   await flushNotificationsAfter(
     txResult.creditNotices,
     "referral.credits_applied",
@@ -1654,29 +1706,25 @@ export async function handlePaymentSuccess(
         txResult.appointmentForEmails,
       );
 
-      const consultantProfileData =
+      const expertProfileData =
         appointmentForNotif?.consultation?.consultationPlan?.expertProfile ||
         appointmentForNotif?.mentorship?.mentorshipPlan?.expertProfile ||
         appointmentForNotif?.webinar?.webinarPlan?.expertProfile ||
         appointmentForNotif?.class?.classPlan?.expertProfile ||
         appointmentForNotif?.trial?.mentorshipPlan?.expertProfile;
 
-      const consultantNameForNotif =
-        consultantProfileData?.user?.name || "Consultant";
-      const consultantUserId = consultantProfileData?.user?.id;
+      const expertNameForNotif = expertProfileData?.user?.name || "Expert";
+      const expertUserId = expertProfileData?.user?.id;
 
-      const resolvedPlanTitle =
-        metadata.appointmentType === AppointmentsType.TRIAL
-          ? "Trial session"
-          : planTitleOrSessionLabel(
-              appointmentForNotif?.consultation?.consultationPlan?.title ??
-                appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
-                appointmentForNotif?.webinar?.webinarPlan?.title ??
-                appointmentForNotif?.class?.classPlan?.title ??
-                appointmentForNotif?.trial?.mentorshipPlan?.title ??
-                null,
-              metadata.appointmentType,
-            );
+      const resolvedPlanTitle = planTitleOrSessionLabel(
+        appointmentForNotif?.consultation?.consultationPlan?.title ??
+          appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
+          appointmentForNotif?.webinar?.webinarPlan?.title ??
+          appointmentForNotif?.class?.classPlan?.title ??
+          appointmentForNotif?.trial?.mentorshipPlan?.title ??
+          null,
+        metadata.appointmentType,
+      );
 
       const orgId = appointmentForNotif?.organizationId ?? null;
       const scope = notificationScope(
@@ -1693,7 +1741,7 @@ export async function handlePaymentSuccess(
             ...scope,
             amount,
             currency,
-            consultantName: consultantNameForNotif,
+            expertName: expertNameForNotif,
             appointmentType: metadata.appointmentType,
             planTitle: resolvedPlanTitle,
             dashboardUrl,
@@ -1702,8 +1750,8 @@ export async function handlePaymentSuccess(
       );
 
       const notifUserIds = [userId];
-      if (consultantUserId && consultantUserId !== userId) {
-        notifUserIds.push(consultantUserId);
+      if (expertUserId && expertUserId !== userId) {
+        notifUserIds.push(expertUserId);
       }
       const webinarPlanId = appointmentForNotif?.webinar?.webinarPlan?.id;
       const classPlanId = appointmentForNotif?.class?.classPlan?.id;
@@ -1738,8 +1786,8 @@ export async function handlePaymentSuccess(
               appointmentId,
               dateTime: firstSlot.startsAt.toISOString(),
               appointmentType: metadata.appointmentType,
-              consultantName: consultantNameForNotif,
-              consulteeName: userName || "User",
+              expertName: expertNameForNotif,
+              learnerName: userName || "User",
               planTitle: resolvedPlanTitle,
               dashboardUrl,
             }),
@@ -1761,44 +1809,25 @@ export async function handlePaymentSuccess(
     }
   }
 
+  // The mark committed with the payment; chat is best effort now and the chat job's otherwise.
   void (async () => {
     try {
-      const result = await withPhase2Deadline(
-        ensureChannelsForAppointment(appointmentId),
-        `ensureChannelsForAppointment(${appointmentId})`,
-      );
-      if (!result) {
-        streamLogger.warn(
-          "Stream channel step hit its deadline — stamp left NULL for the reconcile sweep",
-          { appointmentId, userId, deadlineMs: PHASE_2_DEADLINE_MS },
-        );
-        return;
-      }
-      if (!result.ensured) {
-        streamLogger.warn(
-          "Stream channels not ensured on payment success — left for the reconcile sweep",
-          { appointmentId, userId, reason: result.reason },
-        );
-      }
-    } catch (channelError) {
-      // A pool/connection timeout leaves the stamp NULL; the orphan sweep heals it.
-      if (isPrismaConnectionOrPoolError(channelError)) {
-        streamLogger.warn(
-          "Stream channel step hit a database timeout — left for the reconcile sweep",
-          { appointmentId, userId },
-        );
-        return;
-      }
-      reportSentryError(channelError, {
+      // Without Stream's keys the chat job folds the mark; nothing here would reach Stream.
+      if (!isStreamConfigured()) return;
+      const { reconcileChatScopeNow } =
+        await import("@/lib/stream/chat-channel/reconcile");
+      await reconcileChatScopeNow("APPOINTMENT", appointmentId);
+      const { addPaidSeatsToOpenCalls } =
+        await import("@/lib/meetings/seat-call-members");
+      await addPaidSeatsToOpenCalls(appointmentId);
+    } catch (error) {
+      // Detached from the response: a rejection here would be unhandled.
+      reportSentryError(error, {
         subsystem: "stream",
-        op: "handlePaymentSuccess.createChannels",
-        extra: { appointmentId, userId },
+        op: "handlePaymentSuccess.seatCallMembers",
+        level: "warning",
+        extra: { appointmentId },
       });
-      streamLogger.error(
-        "Auto-channel creation failed on payment success — buyer has no chat",
-        channelError,
-        { appointmentId, userId },
-      );
     }
   })();
   return txResult.outcome;
@@ -1838,7 +1867,7 @@ export async function handlePaymentFailure(
   }
 
   const staged = await prisma.$transaction(async (tx) => {
-    const consultantUserSelect = {
+    const expertUserSelect = {
       select: {
         expertProfile: {
           select: { user: { select: { id: true, name: true } } },
@@ -1860,10 +1889,10 @@ export async function handlePaymentFailure(
             id: true,
             appointmentType: true,
             consultation: {
-              select: { consultationPlan: consultantUserSelect },
+              select: { consultationPlan: expertUserSelect },
             },
             mentorship: {
-              select: { mentorshipPlan: consultantUserSelect },
+              select: { mentorshipPlan: expertUserSelect },
             },
           },
         },
@@ -1973,12 +2002,12 @@ export async function handlePaymentFailure(
       preRenderedFailedEmail,
     );
 
-    const consultantUser =
+    const expertUser =
       payment.appointment?.consultation?.consultationPlan?.expertProfile
         ?.user ||
       payment.appointment?.mentorship?.mentorshipPlan?.expertProfile?.user;
 
-    const consultantName = consultantUser?.name || "Consultant";
+    const expertName = expertUser?.name || "Expert";
     const appointmentType =
       payment.appointment?.appointmentType || "CONSULTATION";
 
@@ -1987,12 +2016,16 @@ export async function handlePaymentFailure(
       {
         amount: payment.amountPaise,
         currency: SETTLEMENT_CURRENCY,
-        consultantName,
+        expertName,
         appointmentType,
         failureReason: failureReason ?? "",
         retryUrl: `${getAppUrl()}${goHref("client", "payments")}`,
       },
-      { tx, entityRef: `payment:${payment.id}` },
+      {
+        tx,
+        entityRef: `payment:${payment.id}`,
+        dedupeKey: `payment:${payment.id}:failed`,
+      },
     );
 
     console.log(
@@ -2103,6 +2136,9 @@ async function confirmSeatAfterCapture(
       args.userId,
       new Date(),
     );
+    if (args.kind === "class") {
+      await syncExtraSeats(tx, args.appointmentId, args.now);
+    }
     return { kind: "confirmed" };
   }
   const fresh = await tx.appointmentParticipant.findFirst({
@@ -2147,13 +2183,22 @@ async function confirmSeatAfterCapture(
   return { kind: "released" };
 }
 
+/** The capture clock of a payment taken after its hold lapsed; undefined for one inside it, or with no clock to judge by. */
+function paidAfterHold(args: {
+  holdExpired?: boolean;
+  paidInsideHold?: boolean;
+  paidAt?: (closesAt: Date) => Date;
+}): ((closesAt: Date) => Date) | undefined {
+  return args.holdExpired && !args.paidInsideHold ? args.paidAt : undefined;
+}
+
 /**
  * Why checkout would not sell this seat to this buyer now, or null: a buyer
  * whose account is erased, then the sale rule of the webinar and class checkout
  * handlers (a session ahead, enrolment open), room for a seat whose hold
  * lapsed, then the buyer's own calendar. A seat paid for inside its hold skips
  * the enrolment rule: it is refused only when the buyer is erased, the event is
- * over, it has no place left, or the buyer is busy.
+ * over, it has no place left, or the buyer is busy during a session it bought.
  */
 async function heldSeatRefusal(
   tx: Tx,
@@ -2193,6 +2238,10 @@ async function heldSeatRefusal(
       outcomeConfirmedAt: true,
     },
   });
+  // The session numbers a class seat was sold; null for a webinar, sold whole.
+  let sold: readonly number[] | null = null;
+  // Sold sessions a late payment gives back: the buyer's calendar is not asked about them.
+  let returned: readonly (typeof sessions)[number][] = [];
   if (kind === "webinar") {
     const webinar = await tx.webinar.findUnique({
       where: { id: eventId },
@@ -2240,6 +2289,7 @@ async function heldSeatRefusal(
     if (seat?.sessionsSold.some((n) => settledWithoutRun(sessions, n))) {
       return "a session the seat was sold was settled before the capture";
     }
+    sold = seat?.sessionsSold ?? null;
     const last = sessions.findLast((s) => s.completionStatus !== "CANCELLED");
     if (last && last.endsAt < now) return "the class has ended";
     if (args.paidInsideHold) {
@@ -2249,9 +2299,9 @@ async function heldSeatRefusal(
         pricePaise: batch.classPlan.pricePaise,
         N: batch.classPlan.totalSessions,
         lateJoinUntilSession: batch.classPlan.lateJoinUntilSession,
-        sessions,
+        sessions: sessionsAtCapture(sessions, { now, paidAt: args.paidAt }),
       };
-      // Checkout's own enrolment rule, judged when the gateway took the money.
+      // Checkout's own enrolment rule, judged when the gateway took the money and on the sessions as they stood then.
       const closesAt = classEnrolmentClosesAt(plan);
       const enrolment = classEnrolmentFrom({
         ...plan,
@@ -2259,6 +2309,13 @@ async function heldSeatRefusal(
       });
       if (enrolment.state !== "open") {
         return `enrolment for the class is ${enrolment.state}`;
+      }
+      const paidAt = paidAfterHold(args);
+      if (paidAt && sold) {
+        returned = startedBeforePayment(sessions, sold, { now, paidAt });
+        if (returned.length === sold.length) {
+          return "every session the seat was sold had started before the payment";
+        }
       }
     }
   }
@@ -2270,17 +2327,20 @@ async function heldSeatRefusal(
   ) {
     return "the hold lapsed and the event has no place left";
   }
-  for (const s of sessions) {
-    if (isDeadOccurrence(s) || s.endsAt <= now) continue;
-    const busy = await consulteeHasOverlappingSession(tx, {
-      userId: args.userId,
-      startsAt: s.startsAt,
-      endsAt: s.endsAt,
-      selfHoldAppointmentIds: [args.appointmentId],
-    });
-    if (busy) return "the buyer has another live booking at that time";
-  }
-  return null;
+  const clashes = await findLearnerOverlaps(tx, {
+    userId: args.userId,
+    windows: sessions.filter(
+      (s) =>
+        !isDeadOccurrence(s) &&
+        s.endsAt > now &&
+        !returned.includes(s) &&
+        (!sold || sold.includes(s.ordinal)),
+    ),
+    selfHoldAppointmentIds: [args.appointmentId],
+  });
+  return clashes.length > 0
+    ? "the buyer has another live booking at that time"
+    : null;
 }
 
 /** A missed session number whose settlement finished: a miss row settled, and no live row or miss still owed for it. */
@@ -2418,7 +2478,7 @@ async function reportUnseatedCapture(
 
 async function confirmApprovalStatus(
   tx: Tx,
-  entityType: "consultation" | "subscription",
+  entityType: "consultation" | "mentorship",
   entityId: string,
   appointmentId?: string,
 ): Promise<{ capturedAfterTerminal: boolean }> {
@@ -2470,13 +2530,13 @@ async function confirmApprovalStatus(
       }
     }
   } else {
-    const subscription = await tx.mentorship.findUnique({
+    const mentorship = await tx.mentorship.findUnique({
       where: { id: entityId },
       select: { status: true },
     });
 
-    if (!subscription) {
-      throw new Error(`Subscription ${entityId} not found`);
+    if (!mentorship) {
+      throw new Error(`Mentorship ${entityId} not found`);
     }
 
     const flagTerminal = async (status: AppointmentStatus) => {
@@ -2484,19 +2544,19 @@ async function confirmApprovalStatus(
       await recordSystemErrorSafe({
         organizationId: null,
         category: "PAYMENT",
-        summary: `Payment captured for subscription ${entityId} in terminal state ${status} — refund needed`,
+        summary: `Payment captured for mentorship ${entityId} in terminal state ${status} — refund needed`,
         err: new Error("CAPTURE_AFTER_TERMINAL_STATE"),
-        context: { entityType: "subscription", entityId },
+        context: { entityType: "mentorship", entityId },
         db: tx,
       });
     };
 
     // A plan is paid at checkout: the capture moves no status, and allocation approves it.
-    if (!LIVE_REQUEST_STATUSES.has(subscription.status)) {
-      await flagTerminal(subscription.status);
+    if (!LIVE_REQUEST_STATUSES.has(mentorship.status)) {
+      await flagTerminal(mentorship.status);
     } else {
       console.log(
-        `ℹ️ Subscription ${entityId} payment received - keeping status as ${subscription.status} (consultant will allocate slots)`,
+        `ℹ️ Mentorship ${entityId} payment received - keeping status as ${mentorship.status} (expert will allocate slots)`,
       );
     }
     // A trial converts only once the plan is paid for.
@@ -2524,6 +2584,8 @@ export async function confirmExistingAppointment(
   seatReleased?: boolean;
   /** The first session had started before the money landed: closed, refunded. */
   sessionStarted?: boolean;
+  /** Sold class sessions that had started before a payment taken after the hold; the seat stays. */
+  startedBeforePayment?: StartedBeforePayment;
 }> {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
@@ -2571,7 +2633,7 @@ export async function confirmExistingAppointment(
         select: { userId: true },
       })
     ).map((p) => p.userId);
-    const consultantProfileId =
+    const expertProfileId =
       appointment.consultation?.consultationPlan?.expertProfileId ??
       appointment.mentorship?.mentorshipPlan?.expertProfileId ??
       appointment.webinar?.webinarPlan?.expertProfileId ??
@@ -2584,9 +2646,7 @@ export async function confirmExistingAppointment(
         })
       : null;
     const cohostCommitments = [
-      ...(consultantProfileId
-        ? buildCohostCommitmentFilter(consultantProfileId)
-        : []),
+      ...(expertProfileId ? buildCohostCommitmentFilter(expertProfileId) : []),
       ...(payerProfile ? buildCohostCommitmentFilter(payerProfile.id) : []),
     ];
     const holdExpired = opts?.holdExpired === true;
@@ -2718,6 +2778,7 @@ export async function confirmExistingAppointment(
   }
 
   const BENIGN_EVENT_STATUSES = ["SCHEDULED", "COMPLETED"];
+  let startedBeforePayment: StartedBeforePayment | undefined;
 
   if (appointment.class && userId) {
     const classId = appointment.class.id;
@@ -2739,6 +2800,8 @@ export async function confirmExistingAppointment(
       }
     }
 
+    const now = opts?.now ?? new Date();
+    const paidAt = paidAfterHold(opts ?? {});
     // A zero-row CAS is read back: a released or missing seat means the
     // capture bought nothing, so it is refunded rather than reported confirmed.
     const seat = await confirmSeatAfterCapture(tx, {
@@ -2752,13 +2815,21 @@ export async function confirmExistingAppointment(
       eventId: classId,
       appointmentId,
       userId,
-      now: opts?.now ?? new Date(),
+      now,
       holdExpired: opts?.holdExpired === true,
       paidInsideHold: opts?.paidInsideHold === true,
       paidAt: opts?.paidAt,
     });
     if (seat.kind === "released" || seat.kind === "missing") {
       return { capturedAfterTerminal: true, seatReleased: true };
+    }
+
+    if (seat.kind === "confirmed" && paidAt) {
+      startedBeforePayment = await seatSessionsStartedBeforePayment(
+        tx,
+        { appointmentId, userId },
+        { now, paidAt },
+      );
     }
 
     console.log(
@@ -2839,14 +2910,17 @@ export async function confirmExistingAppointment(
   if (appointment.mentorship) {
     const r = await confirmApprovalStatus(
       tx,
-      "subscription",
+      "mentorship",
       appointment.mentorship.id,
       appointmentId,
     );
     capturedAfterTerminal = capturedAfterTerminal || r.capturedAfterTerminal;
   }
 
-  return { capturedAfterTerminal };
+  return {
+    capturedAfterTerminal,
+    ...(startedBeforePayment ? { startedBeforePayment } : {}),
+  };
 }
 
 /**
@@ -2987,13 +3061,13 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
         }
         if (appointment.mentorship) {
           try {
-            await transitionSubscriptionRequest(tx, {
+            await transitionMentorshipRequest(tx, {
               where: { id: appointment.mentorship.id },
               ...expireArgs,
             });
           } catch (err) {
             if (!(err instanceof IllegalTransitionError)) throw err;
-            alreadyMovedOn("Subscription", appointment.mentorship.id);
+            alreadyMovedOn("Mentorship", appointment.mentorship.id);
           }
         }
       }
@@ -3035,7 +3109,7 @@ async function closeStartedBeforePayment(
         where: { id: appointment.consultation.id },
       });
     } else if (appointment.mentorship) {
-      await transitionSubscriptionRequest(tx, {
+      await transitionMentorshipRequest(tx, {
         ...meta,
         where: { id: appointment.mentorship.id },
       });
@@ -3058,7 +3132,7 @@ async function closeStartedBeforePayment(
   });
 }
 
-/** The consultee notice for a capture that landed after the session started. */
+/** The learner notice for a capture that landed after the session started. */
 async function loadStartedBeforePaymentNotice(
   db: Pick<Tx, "appointment">,
   appointmentId: string,
@@ -3106,8 +3180,8 @@ async function loadStartedBeforePaymentNotice(
     },
   });
   const request = row?.consultation ?? row?.mentorship;
-  const consultee = request?.requestedBy?.user;
-  if (!row || !request || !consultee) return null;
+  const learner = request?.requestedBy?.user;
+  if (!row || !request || !learner) return null;
   const plan =
     "consultationPlan" in request
       ? request.consultationPlan
@@ -3115,11 +3189,11 @@ async function loadStartedBeforePaymentNotice(
   return {
     appointmentId,
     organizationId: row.organizationId,
-    consulteeUserId: consultee.id,
-    consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
+    learnerUserId: learner.id,
+    learnerName: learner.name ?? "Learner",
+    expertName: plan?.expertProfile?.user?.name ?? "Expert",
     planTitle:
-      plan?.title ?? (row.consultation ? "Consultation" : "Subscription"),
+      plan?.title ?? (row.consultation ? "Consultation" : "Mentorship"),
     appointmentType: row.consultation ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.occurrences[0]?.startsAt ?? null,
     reason: STARTED_BEFORE_PAYMENT_REASON,
@@ -3139,9 +3213,7 @@ async function stageStartedBeforePaymentNotice(
   await tx.$executeRaw`SAVEPOINT sp_started_notice`;
   try {
     const notice = await loadStartedBeforePaymentNotice(tx, appointmentId);
-    const staged = notice
-      ? await stageConsulteeRequestExpired(tx, notice)
-      : null;
+    const staged = notice ? await stageLearnerRequestExpired(tx, notice) : null;
     await tx.$executeRaw`RELEASE SAVEPOINT sp_started_notice`;
     return staged;
   } catch (error) {
@@ -3182,17 +3254,17 @@ async function stageTrialPaidAfterStartNotice(
       await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
       return null;
     }
-    const consultant = trial.expertProfile.user;
-    const consultee = trial.learnerProfile.user;
-    const userIds = [consultant.id, consultee.id];
-    const consultantName = consultant.name || "Consultant";
-    const consulteeName = consultee.name || "User";
+    const expert = trial.expertProfile.user;
+    const learner = trial.learnerProfile.user;
+    const userIds = [expert.id, learner.id];
+    const expertName = expert.name || "Expert";
+    const learnerName = learner.name || "User";
     const dashboardUrl = goHref("auto", "appointments");
     const bells = await notifyTrialCancelled(
       userIds,
       {
-        consultantName,
-        consulteeName,
+        expertName,
+        learnerName,
         planTitle: trial.mentorshipPlan.title,
         status: TrialStatus.CANCELLED,
         dashboardUrl,
@@ -3203,12 +3275,13 @@ async function stageTrialPaidAfterStartNotice(
     const emails = await stageTrialLifecycleEmail(tx, {
       trialId,
       userIds,
+      attendeeUserIds: [learner.id],
       kind: "TRIAL_CANCELLED",
       planTitle: trial.mentorshipPlan.title,
-      consultantUserId: consultant.id,
-      consulteeUserId: consultee.id,
-      consultantName,
-      consulteeName,
+      expertUserId: expert.id,
+      learnerUserId: learner.id,
+      expertName,
+      learnerName,
       dashboardUrl,
     });
     await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
@@ -3234,7 +3307,7 @@ async function notifyStartedBeforePayment(
 ): Promise<void> {
   try {
     const notice = await loadStartedBeforePaymentNotice(prisma, appointmentId);
-    if (notice) await notifyConsulteeRequestExpired(notice);
+    if (notice) await notifyLearnerRequestExpired(notice);
   } catch (error) {
     reportSentryError(error, {
       subsystem: "payments",

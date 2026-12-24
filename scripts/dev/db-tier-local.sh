@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The database tier (jest.db.config.ts) on a disposable Postgres 17 container
-# for the current worktree, behind the heavy lock. Never touches a shared
-# database: the URL it builds must be @localhost:<port>/ci.
-# Usage: scripts/dev/db-tier-local.sh [--log-statements] <log-file> [jest args...]
+# The database tier (vitest.db.config.mts) on a disposable
+# Postgres 17 container for the current worktree. Each heavy step queues in heavy.sh.
+# Never touches a shared database: the URL it builds must be @localhost:<port>/ci.
+# Usage: scripts/dev/db-tier-local.sh [--log-statements] <log-file> [vitest args...]
+# Arguments go to Vitest; with no file it runs the whole tier.
 # --log-statements runs Postgres with log_statement=all and writes the
-# statements jest issued to <log-file>.statements; exit 3 when jest passed but
+# statements the tests issued to <log-file>.statements; exit 3 when they passed but
 # the count is unavailable (no log, no marker, no statements).
 # Exit 4: the shared Prisma client was rewritten during the run, even with the
 # same content, so the results are void.
@@ -16,12 +17,13 @@ if [[ "${1:-}" == "--log-statements" ]]; then
   shift
 fi
 if [[ "$#" -lt 1 ]]; then
-  echo "usage: $0 [--log-statements] <log-file> [jest args...]" >&2
+  echo "usage: $0 [--log-statements] <log-file> [vitest args...]" >&2
   exit 2
 fi
 LOG_ARG="$1"
 shift
 
+HEAVY="$(cd "$(dirname "$0")" && pwd)/heavy.sh"
 ROOT="$(git rev-parse --show-toplevel)" || exit 2
 mkdir -p "$(dirname "$LOG_ARG")" || exit 2
 LOG_FILE="$(cd "$(dirname "$LOG_ARG")" && pwd)/$(basename "$LOG_ARG")"
@@ -39,7 +41,7 @@ die() {
 
 # The installed binaries only: npx could fetch and run a package on demand.
 BIN=node_modules/.bin
-for tool in prisma jest tsx; do
+for tool in prisma vitest tsx; do
   [[ -x "$BIN/$tool" ]] || die "missing $BIN/$tool: install or link node_modules in $ROOT first"
 done
 command -v docker >/dev/null || die "docker is not installed"
@@ -47,19 +49,16 @@ docker info >/dev/null 2>&1 || die "docker is not running"
 
 NAME="fw-dbtier-$$-$(date +%s)"
 WORK="$(mktemp -d)"
-LOCK="${FW_HEAVY_LOCK:-/tmp/fw-heavy.lock}"
-HAVE_LOCK=false
 
-# The container with its data volume, the scratch directory and the lock go on every exit.
-trap 'docker rm -fv "$NAME" >/dev/null 2>&1; rm -rf "$WORK"; if [[ "$HAVE_LOCK" == true ]]; then rmdir "$LOCK"; fi' EXIT
+# The container with its data volume and the scratch directory go on every exit.
+trap 'docker rm -fv "$NAME" >/dev/null 2>&1; rm -rf "$WORK"' EXIT
 trap 'exit 130' INT TERM HUP
 
-# The heavy lock, as model-orchestration.md section 6b defines it.
-if ! mkdir "$LOCK" 2>/dev/null; then
-  echo "waiting for $LOCK"
-  until mkdir "$LOCK" 2>/dev/null; do sleep 15; done
-fi
-HAVE_LOCK=true
+heavy() { # heavy <label> <MB> <command...>
+  local label="$1" mem="$2"
+  shift 2
+  "$HEAVY" --label "$label" --mem "$mem" -- "$@"
+}
 
 HEAD_START="$(git rev-parse --short HEAD)"
 echo "head start: $HEAD_START"
@@ -90,11 +89,11 @@ for _ in $(seq 1 60); do
 done
 [[ "$READY" == true ]] || die "Postgres did not become ready in 60 s"
 
-# Blank every key the worktree's .env files name, so next/jest and
+# Blank every key the worktree's .env files name, so Vite and
 # prisma.config.ts cannot load a live credential, then point at the container.
-# Keys come from dotenv's own parser, the grammar next/jest loads; values are
+# Keys come from dotenv's own parser, the grammar Next.js loads; values are
 # never read out. Templates are never loaded, and a blank would defeat
-# jest.setup.ts's `??=`.
+# vitest.setup.ts's `??=`.
 ENV_FILES=()
 for f in .env*; do
   [[ -f "$f" ]] || continue
@@ -136,8 +135,8 @@ for url in "$DATABASE_URL" "$DIRECT_URL"; do
 done
 echo "target: host=localhost port=$PORT database=ci container=$NAME"
 
-# Every worktree shares one generated client, so it is generated inside the
-# lock. File identity and times show a rewrite that a content hash would miss.
+# A worktree with a symlinked node_modules shares its client, so a generate elsewhere can rewrite it
+# mid-run. File identity and times show a rewrite that a content hash would miss.
 CLIENT=node_modules/.prisma/client
 client_fingerprint() {
   node -e '
@@ -149,7 +148,7 @@ client_fingerprint() {
   ' "$CLIENT/index.js" "$CLIENT/schema.prisma"
 }
 
-# Compares the schema inside the index.js that jest loads with the given file,
+# Compares the schema inside the index.js that the tests load with the given file,
 # without whitespace: generate formats the schema and writes LF.
 client_schema_check() {
   local schema="$1"
@@ -165,7 +164,7 @@ client_schema_check() {
   ' "$CLIENT/index.js" "$schema"
 }
 
-"$BIN/prisma" generate || die "prisma generate failed"
+heavy generate 1024 "$BIN/prisma" generate || die "prisma generate failed"
 # The fingerprint comes first, so a swap after it still changes the last one.
 CLIENT_START="$(client_fingerprint)" || die "no generated client in $CLIENT"
 CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
@@ -173,7 +172,7 @@ CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
 [[ "$CLIENT_SCHEMA" == same ]] ||
   die "the generated client does not match prisma/schema.prisma: another generate replaced it; rerun"
 
-"$BIN/prisma" migrate deploy || die "prisma migrate deploy failed"
+heavy migrate 1024 "$BIN/prisma" migrate deploy || die "prisma migrate deploy failed"
 docker exec "$NAME" psql -U postgres -d ci -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ci SET timezone TO 'UTC'" ||
   die "could not set the database time zone"
 echo "migration history applied"
@@ -181,17 +180,17 @@ echo "migration history applied"
 # The diff wipes its shadow database. Without CI set, no base ref is needed here: CI compares with one.
 docker exec "$NAME" createdb -U postgres migrations_shadow ||
   die "could not create the shadow database"
-env -u CI SHADOW_DATABASE_URL="${DATABASE_URL%/ci}/migrations_shadow" \
+heavy migration-gate 1024 env -u CI SHADOW_DATABASE_URL="${DATABASE_URL%/ci}/migrations_shadow" \
   "$BIN/tsx" scripts/ci/check-migrations.ts || die "the migration gate failed"
 
-MARKER=fw-dbtier-jest-start
+MARKER=fw-dbtier-tests-start
 if [[ "$LOG_STATEMENTS" == true ]]; then
   docker exec "$NAME" psql -U postgres -d ci -q -c "SELECT '$MARKER'" >/dev/null ||
     die "could not write the statement-log marker"
 fi
 
-"$BIN/jest" -c jest.db.config.ts --maxWorkers=1 --coverage=false "$@"
-JEST_RC=$?
+heavy db-vitest 3072 env NO_COLOR=1 "$BIN/vitest" run -c vitest.db.config.mts "$@"
+TEST_RC=$?
 CLIENT_SWAPPED=false
 CLIENT_END="$(client_fingerprint)" || CLIENT_END=""
 if [[ "$CLIENT_END" != "$CLIENT_START" ]]; then
@@ -225,14 +224,14 @@ if [[ "$LOG_STATEMENTS" == true ]]; then
 fi
 
 HEAD_END="$(git rev-parse --short HEAD)"
-echo "jest rc: $JEST_RC"
+echo "vitest rc: $TEST_RC"
 echo "wall seconds: $((SECONDS - START))"
 echo "head end: $HEAD_END"
 
 {
   echo "head start: $HEAD_START"
-  grep -E '^(Test Suites|Tests):' "$LOG_FILE"
-  echo "jest rc: $JEST_RC"
+  grep -E '^ +(Test Files|Tests) ' "$LOG_FILE"
+  echo "vitest rc: $TEST_RC"
   if [[ "$LOG_STATEMENTS" == true ]]; then echo "statements: $STATEMENTS_NOTE"; fi
   echo "head end: $HEAD_END"
   if [[ "$CLIENT_SWAPPED" == true ]]; then
@@ -241,6 +240,6 @@ echo "head end: $HEAD_END"
   echo "log: $LOG_FILE"
 } >&3
 if [[ "$CLIENT_SWAPPED" == true ]]; then exit 4; fi
-# Exit 3: jest passed but the statement measurement is unavailable.
-if [[ "$JEST_RC" -eq 0 && "$STATEMENTS_NOTE" == UNAVAILABLE* ]]; then exit 3; fi
-exit "$JEST_RC"
+# Exit 3: the tests passed but the statement measurement is unavailable.
+if [[ "$TEST_RC" -eq 0 && "$STATEMENTS_NOTE" == UNAVAILABLE* ]]; then exit 3; fi
+exit "$TEST_RC"

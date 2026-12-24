@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /** Paging the disputes list keeps the old rows on screen, dimmed, until the next page lands. */
 
+import { expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -35,7 +36,7 @@ function body(rows: ReturnType<typeof dispute>[], offset: number) {
 
 it("keeps page one's rows visible and busy while page two loads", async () => {
   let releasePageTwo: () => void = () => {};
-  global.fetch = jest.fn((url: string) => {
+  global.fetch = vi.fn((url: string) => {
     if (url.includes("offset=25")) {
       return new Promise((resolve) => {
         releasePageTwo = () =>

@@ -91,6 +91,7 @@ export function BookingOpsPanel({
   // A booking with no session yet may still be awaiting its times.
   const canCancel =
     can("appointments.cancelForPlatform") &&
+    v.cancellable &&
     (v.sessions.length === 0 || v.sessions.some(isLive));
 
   return (
@@ -262,6 +263,7 @@ export function BookingOpsPanel({
         <SetOutcomeDialog
           key={target.id}
           occurrenceId={target.id}
+          isGroupSession={v.type === "CLASS" || v.type === "WEBINAR"}
           initial={target.outcome ?? "INCONCLUSIVE"}
           invalidate={[["booking-ops"], ["sessions-needs-human"]]}
           onClose={() => setTarget(null)}

@@ -30,6 +30,8 @@ import {
   type AccountSecurityNoticePayload,
   type AccountSuspendedInput,
   type AccountSuspendedPayload,
+  type AppointmentBookedInput,
+  type AppointmentBookedPayload,
   type AppointmentCancelledInput,
   type AppointmentCancelledPayload,
   type AppointmentPartiallyScheduledInput,
@@ -41,7 +43,7 @@ import {
   type BookingRequestInput,
   type BookingRequestPayload,
   type ComplianceAlertPayload,
-  type ConsultantApplicationPayload,
+  type ExpertApplicationPayload,
   type DisputeInput,
   type DisputePayload,
   type DocumentReviewedPayload,
@@ -72,7 +74,7 @@ import {
   type RefundPayload,
   type ReviewPayload,
   type RescheduleOutcomeFields,
-  type SubscriptionPayload,
+  type MentorshipPayload,
   type SupportTicketPayload,
   type TrialInput,
   type TrialPayload,
@@ -296,6 +298,22 @@ function defineSingleNotifier<TInput>(
   };
 }
 
+/** A refund's bell to its payer, keyed on the refund row: the payload alone cannot tell two equal refunds apart. */
+function defineRefundNotifier(workflowId: NovuWorkflowId) {
+  return (
+    subscriberId: string,
+    { refundRowId, ...payload }: RefundInput & { refundRowId: string },
+    opts?: TriggerOptions,
+  ): Promise<TriggerResult> =>
+    triggerWorkflow(
+      workflowId,
+      subscriberId,
+      refundWire(payload),
+      `refund:${refundRowId}`,
+      opts,
+    );
+}
+
 function defineMultiNotifier<TInput>(
   workflowId: NovuWorkflowId,
   mapPayload: (input: TInput) => NovuPayload = (p) => p as NovuPayload,
@@ -373,6 +391,18 @@ function appointmentWire(
   };
 }
 
+function bookedWire(
+  input: AppointmentBookedInput,
+  timezone: string,
+): AppointmentBookedPayload {
+  const { paidBy, subscribed, ...appointment } = input;
+  return {
+    ...appointmentWire(appointment, timezone),
+    ...(paidBy ? { paidBy } : {}),
+    ...(subscribed ? { subscribed } : {}),
+  };
+}
+
 function partiallyScheduledWire(
   input: AppointmentPartiallyScheduledInput,
   timezone: string,
@@ -401,9 +431,9 @@ const RESCHEDULE_AWAITING_TIME: Record<
   RescheduleOutcomeFields["outcome"],
   string
 > = {
-  MOVED: "a new time your consultant will confirm",
-  PROPOSED: "a new time your consultant will confirm",
-  RELEASED: "a new time your consultant will confirm",
+  MOVED: "a new time your expert will confirm",
+  PROPOSED: "a new time your expert will confirm",
+  RELEASED: "a new time your expert will confirm",
   DECLINED: "the time it was already booked for",
   WITHDRAWN: "the time it was already booked for",
   EXPIRED: "the time it was already booked for",
@@ -621,7 +651,7 @@ const W = NOVU_WORKFLOWS;
 // Appointments
 export const notifyAppointmentBooked = defineZonedMultiNotifier(
   W.APPOINTMENT_BOOKED,
-  appointmentWire,
+  bookedWire,
 );
 export const notifyAppointmentPartiallyScheduled = defineZonedMultiNotifier(
   W.APPOINTMENT_PARTIALLY_SCHEDULED,
@@ -657,14 +687,8 @@ export const notifyPaymentFailed = defineSingleNotifier(
   W.PAYMENT_FAILED,
   paymentFailedWire,
 );
-export const notifyRefundProcessed = defineSingleNotifier(
-  W.REFUND_PROCESSED,
-  refundWire,
-);
-export const notifyRefundFailed = defineSingleNotifier(
-  W.REFUND_FAILED,
-  refundWire,
-);
+export const notifyRefundProcessed = defineRefundNotifier(W.REFUND_PROCESSED);
+export const notifyRefundFailed = defineRefundNotifier(W.REFUND_FAILED);
 export const notifyRefundRequested = defineMultiNotifier(
   W.REFUND_REQUESTED,
   refundWire,
@@ -810,14 +834,16 @@ export const notifyTrialCancelled = defineZonedMultiNotifier(
   trialWire,
 );
 
-// Subscriptions
-export const notifySubscriptionStarted =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_STARTED);
-export const notifySubscriptionRenewed =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_RENEWED);
+// Mentorships
+export const notifyMentorshipStarted = defineSingleNotifier<MentorshipPayload>(
+  W.MENTORSHIP_STARTED,
+);
+export const notifyMentorshipRenewed = defineSingleNotifier<MentorshipPayload>(
+  W.MENTORSHIP_RENEWED,
+);
 
-// Consultant-Specific
-export const notifyUnscheduledSubscriptionNudge = defineZonedSingleNotifier<
+// Expert-Specific
+export const notifyUnscheduledMentorshipNudge = defineZonedSingleNotifier<
   BookingRequestInput & { nudgeHours: number }
 >(W.NEW_BOOKING_REQUEST, bookingRequestWire);
 export const notifyRequestExpiringSoon = defineZonedSingleNotifier<
@@ -860,10 +886,8 @@ export const notifyOrgExpertRemoved =
   }));
 
 // Admin / System
-export const notifyNewConsultantApplication =
-  defineMultiNotifier<ConsultantApplicationPayload>(
-    W.NEW_CONSULTANT_APPLICATION,
-  );
+export const notifyNewExpertApplication =
+  defineMultiNotifier<ExpertApplicationPayload>(W.NEW_EXPERT_APPLICATION);
 
 // Disputes
 export const notifyDisputeCreated = defineMultiNotifier(

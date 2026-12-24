@@ -70,18 +70,15 @@ Inbound (practitionist.com):
 
 ### Novu (In-App Feed Orchestration)
 
-| Feature                     | Free                                     | Pro (~\$25–30/mo) |
-| --------------------------- | ---------------------------------------- | ----------------- |
-| Workflow runs/month         | 10,000, one run per bell recipient       | Higher            |
-| In-app feed + WebSocket     | Yes (HMAC subscriber hash secured)       | Yes               |
-| Email channel               | Unused — all 16 families are in-app only | Unused            |
-| Activity feed retention     | 24 hours                                 | Longer            |
-| Subscribers                 | Unlimited                                | Unlimited         |
-| Active workflows per tenant | 20 (16 families deployed)                | 20 (100 on Team)  |
+The plan, its run allowance, overage price, workflow cap and activity retention are stated once, in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); confirm them in the Novu dashboard before relying on one. What the repo relies on:
+
+- One workflow run per bell recipient. The ops digest's "Novu runs" line counts the month's runs from this environment's `SENT` outbox rows and stands as an item from 80 percent of `NOVU_MONTHLY_RUN_ALLOWANCE`. It is a lower bound: a recipient an earlier generation of a row accepted has left the row, and Novu also bills the other environment's runs, so real usage can pass 80 percent while the line reads less. Use Novu's own usage meter (dashboard, Billing and Usage) for usage and upgrade decisions.
+- In-app feed and WebSocket, secured by the HMAC subscriber hash. The email channel is unused: all 16 families are in-app only.
+- Subscribers are unlimited.
 
 **Development vs. Production Tenants:**
 
-- Novu's Development and Production environments are separate tenants with distinct workflows, subscribers, and secret keys, but the monthly workflow-run quota is counted across both, so Development testing spends the same 10,000 runs. Keep it small. The plan limits are recorded in `.claude/skills/billing-guardrails/references/novu.md`.
+- Novu's Development and Production environments are separate tenants with distinct workflows, subscribers, and secret keys, but the monthly workflow-run allowance is counted across both, so Development testing spends the same runs. Keep it small.
 - `lib/novu/secret-key.ts` selects `NOVU_PRODUCTION_KEY` when `NEXT_PUBLIC_SENTRY_ENVIRONMENT=production` (Netlify production deploys, including the ticker-run crons) and `NOVU_DEVELOPMENT_KEY` everywhere else.
 - `/api/novu/subscriber` authenticates subscribers via deterministic HMAC-SHA256 hashes (`computeSubscriberHash(subscriberId)` in `lib/novu/subscriber.ts`).
 
@@ -122,7 +119,7 @@ Done on 2026-11-08 for Production, in the window of the production release promo
 ### Step 5: Environment Variables & Pre-Launch Delivery Guard Cutover
 
 - [ ] Confirm all required environment variables are configured in Netlify Dashboard and GitHub Actions secrets
-- [ ] Move Resend from Free to Pro on the first purchase trigger (the first marketing batch, daily volume approaching the Free cap, or go-live with more than a handful of active experts; the triggers are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): Free stops sending at 100 emails a day (see [Resend billing guardrails](../../.claude/skills/billing-guardrails/references/resend.md#5-when-to-move-to-pro))
+- [ ] Move Resend from Free to Pro before launch, and earlier on any other purchase trigger (the first marketing batch or daily volume approaching the Free cap; the triggers are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): Free stops sending at 100 emails a day, sign-in codes included, then set the plan's monthly limit on System health (see [Resend billing guardrails](../../.claude/skills/billing-guardrails/references/resend.md#5-when-to-move-to-pro))
 - [ ] **Launch Cutover Gate**: Flip `EMAIL_DELIVERY_MODE=live` in the production env vars of the active application host and of the standby Netlify site (every scheduled job that sends mail runs on the Netlify ticker, so no Actions variable is read by a cron job) when opening public traffic (while unset or `allowlist`, external recipients are held safely as `DEAD_LETTER` `held:pre-launch` in `EmailOutbox`)
 
 ### Step 6: Smoke Test Verification
@@ -176,8 +173,8 @@ The apex carries SPF `v=spf1 -all`, a null MX `0 .`, and `_dmarc` is `v=DMARC1; 
 1. **In-App Only Topology**: All 16 Novu workflow families contain only an in-app step (`lib/novu/templates/`). Do not configure an email integration inside Novu.
 2. **Declarative Sync & Drift Guard**:
    - `npm run novu:sync -- --dry-run`: Previews workflow updates.
-   - `npm run novu:sync`: Syncs `lib/novu/templates/` to Development (`--env production` writes Production, at the release promotion).
-   - `npm run novu:check`: Verifies live Novu workflows match code manifests in CI.
+   - `npm run novu:sync`: Syncs `lib/novu/templates/` to Development (CI does this: a push to `dev` writes Development, an approved release push to `prod` writes Production; [07-template-sync.md](./07-template-sync.md)).
+   - `npm run novu:check`: Verifies live Novu workflows match code manifests; the Novu Sync workflow runs it after every write.
 3. **Server-Side Preference Gating (Postgres is the only owner)**:
    - **Stage and attempt gates (`stageBell`, `currentBellRecipients`)**: Filter out `allNotifications: false`, `inAppEnabled: false`, erased users and muted category columns before inserting into `NotificationOutbox`, and again at the first attempt, which freezes the allowed set.
    - **Novu holds no preference state**: families sync always-on and read-only with no step conditions. The sync makes the families read-only. Native mutes saved on Novu's old preference page were reset once per environment before that (see Deprecated & Superseded Approaches); Production had none.
@@ -193,7 +190,7 @@ Sub-hourly latency-sensitive relays run on the phase-staggered Netlify scheduled
 | `drain-notification-outbox`   | `cron-tick.mts` | Every **10m** at offset **`:05`**                     | `limit=100`, `24s` cap | Replays due `NotificationOutbox` rows (`notBeforeAt` null or `<= now`) |
 | `drain-email-outbox`          | `cron-tick.mts` | Every **15m** at offset **`:05`**                     | `limit=20`, `20s` cap  | Replays due `EmailOutbox` & `EmailBatchOutbox` with RFC 8058 hdrs      |
 | `novu-step-failure-probe`     | `cron-tick.mts` | Every **2h** at offset **`:10`**, 4 h window          | 10 pages, `20s` cap    | Dead-letters in-app steps that failed inside Novu after acceptance     |
-| `appointment-reminders`       | `cron-tick.mts` | Every **15m** at offset **`:10`**                     | `limit=25`, `20s` cap  | Dispatches pre-session email & in-app appointment reminders            |
+| `appointment-reminders`       | `cron-tick.mts` | Every **15m** at offset **`:10`**                     | `limit=25`, `24s` cap  | Dispatches pre-session email & in-app appointment reminders            |
 | `auto-complete-appointments`  | `cron-tick.mts` | Every **30m** at offset **`:15`**                     | `limit=25`, `24s` cap  | Auto-completes past sessions and triggers post-session flows           |
 | `prune-system-job-executions` | `cron-tick.mts` | Every **30m** at offset **`:25`**, 20:00 to 23:30 UTC | `limit=500`, `24s` cap | Scrubs `SENT` email HTML/text after 7d; prunes terminal rows           |
 
@@ -237,20 +234,22 @@ Rotate `RESEND_API_KEY` across all four locations in lockstep so no environment 
 ## When You'll Need to Upgrade
 
 - **Resend Free → Pro (\$20/mo)**: On the owner's purchase triggers (kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): typically daily volume approaching the Free cap of 100 emails a day, a newsletter broadcast larger than the Free plan allows, or a need for native Resend open/click analytics.
-- **Novu Free → Pro (~\$25–30/mo)**: When monthly workflow runs (one per bell recipient, Development and Production together) pass the upgrade trigger kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend), or when activity history beyond the Free plan's 24 hours is required.
-- **Kit / Directus CMS**: Remain deferred post-launch (`lib/newsletter/convertkit.ts`; the Directus webhook route was deleted) until automated drip sequences or managed CMS publishing are prioritized.
+- **Novu Pro → Team**: When the ops digest's "Novu runs" line stands at 80 percent month after month and the overage costs more than the step up, or when more workflows or a longer activity history are required (numbers in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); the purchase trigger is kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend).
+- **Kit**: Remains deferred post-launch until automated drip sequences are needed. There is no CMS: the blog is files in this repository.
 
 ---
 
 ## Cost Projection Timeline
 
-| Phase                               | Resend  | Novu    | Kit  | Directus | Total            |
-| ----------------------------------- | ------- | ------- | ---- | -------- | ---------------- |
-| **Launch (Month 1)**                | \$0     | \$0     | \$0  | \$0      | **\$0/mo**       |
-| **Early Growth (Month 2–3)**        | \$20    | \$0     | \$0  | \$0      | **\$20/mo**      |
-| **Active Users (Month 3–6)**        | \$20    | \$25    | \$0  | \$0      | **\$45/mo**      |
-| **Content + Newsletter (Month 6+)** | \$20    | \$25    | \$0  | \$25     | **\$70/mo**      |
-| **Full Scale (Month 12+)**          | \$20–90 | \$25–50 | \$39 | \$25     | **\$109–204/mo** |
+| Phase                               | Resend  | Novu | Kit  | Total, Novu apart |
+| ----------------------------------- | ------- | ---- | ---- | ----------------- |
+| **Launch (Month 1)**                | \$0     | Pro  | \$0  | **\$0/mo**        |
+| **Early Growth (Month 2–3)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Active Users (Month 3–6)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Content + Newsletter (Month 6+)** | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Full Scale (Month 12+)**          | \$20–90 | Pro  | \$39 | **\$59–129/mo**   |
+
+_Novu is on Pro from launch; its price and overage are in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md), so the totals leave it out._
 
 _Kit free tier covers 10K subscribers. Creator (\$39/mo) is only needed for automated drip sequences._
 

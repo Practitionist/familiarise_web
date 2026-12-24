@@ -59,23 +59,84 @@ export function isLiveConfirmedOccurrence(
 }
 
 /**
- * #1766 — a subscription with held (confirmed, live) sessions and no
+ * a mentorship with held (confirmed, live) sessions and no
  * reschedule in flight is placing its NEXT CYCLE: additive, never a replan.
  */
-export function isSubscriptionTopUp(
+export function isMentorshipTopUp(
   eventType: EventType,
   existingConfirmedSessionCount: number,
   isReschedule: boolean,
 ): boolean {
   return (
-    eventType === "subscription" &&
+    eventType === "mentorship" &&
     existingConfirmedSessionCount > 0 &&
     !isReschedule
   );
 }
 
+/** A save on a class, as the mode read it. */
+export interface ClassSave {
+  config: EventConfig;
+  slotsPerCall: number;
+  /** The 30-minute atoms picked by hand; null when the server picks them. */
+  pickedAtoms: number | null;
+}
+
 /**
- * The session count a top-up reports against. A subscription owes
+ * Whether a save adds to a class holding confirmed sessions: the server's picks and a hand pick of at
+ * most what is missing add, a pick of the whole re-plan size re-plans, any other count is refused.
+ */
+export function classSaveAdds(args: {
+  savedSessions: number;
+  planAtoms: number;
+  replanAtoms: number;
+  slotsPerCall: number;
+  pickedAtoms: number | null;
+}): boolean {
+  const planSessions = Math.ceil(args.planAtoms / args.slotsPerCall);
+  const toPlace = Math.max(0, planSessions - args.savedSessions);
+  if (args.pickedAtoms === null) return true;
+  if (args.pickedAtoms <= toPlace * args.slotsPerCall) return true;
+  if (args.pickedAtoms === args.replanAtoms) return false;
+  throw new AllocationValidationError(
+    classSaveRefusal({ ...args, planSessions, toPlace }),
+    "VALIDATION_ERROR",
+    {
+      atoms: args.pickedAtoms,
+      addAtoms: toPlace * args.slotsPerCall,
+      replanAtoms: args.replanAtoms,
+    },
+  );
+}
+
+/** What a refused class save is told: what the class holds, and the count that would re-plan it, if any. */
+function classSaveRefusal(args: {
+  savedSessions: number;
+  planSessions: number;
+  toPlace: number;
+  planAtoms: number;
+  replanAtoms: number;
+  slotsPerCall: number;
+}): string {
+  const replanSessions = Math.ceil(args.replanAtoms / args.slotsPerCall);
+  const replan =
+    args.replanAtoms < args.planAtoms
+      ? `pick the ${replanSessions} still to come to plan them again`
+      : `pick all ${replanSessions} to plan the class again`;
+  if (args.toPlace > 0) {
+    return `This class has ${args.savedSessions} of its ${sessionsLabel(args.planSessions)} scheduled. Pick up to ${args.toPlace} more to add to them, or ${replan}.`;
+  }
+  const held =
+    args.savedSessions > args.planSessions
+      ? `This class has ${sessionsLabel(args.savedSessions)} scheduled, more than the ${args.planSessions} its plan takes.`
+      : `All ${sessionsLabel(args.planSessions)} of this class are scheduled.`;
+  return replanSessions > 0
+    ? `${held} To change them, ${replan}.`
+    : `${held} The sessions delivered or starting within a day fill the plan, so none can be planned again.`;
+}
+
+/**
+ * The session count a top-up reports against. A mentorship owes
  * held + `nextBatch` (#1766, one cycle at a time); a class still owes the
  * plan's whole total (#1206).
  */
@@ -85,10 +146,7 @@ export function topUpTargetSessions(
   existingConfirmedSessionCount: number,
   slotsPerCall: number,
 ): number {
-  if (
-    eventType === "subscription" &&
-    config.cycleTargetSessions !== undefined
-  ) {
+  if (eventType === "mentorship" && config.cycleTargetSessions !== undefined) {
     return existingConfirmedSessionCount + config.cycleTargetSessions;
   }
   return Math.ceil(
@@ -141,8 +199,8 @@ export function assertPickedSessionCount(args: {
  *
  * These are the identity of the reschedule, and the only safe key for finding
  * what the initiator asked for. `RescheduleRequest.appointmentId` is NOT: the
- * consultee's reschedule URL resolves to the booking's next actionable
- * session (map-consultee's nextActionableChild) while the picker deliberately
+ * learner's reschedule URL resolves to the booking's next actionable
+ * session (map-learner's nextActionableChild) while the picker deliberately
  * offers every session of the program, so on a multi-session booking the row
  * is written against one appointment and the released slots land on another.
  * Keying on the appointment made the preference apply only when the released
@@ -181,6 +239,8 @@ export function resolveAllocationModeAndPastSlots(
   existingNonTentativeSlotCount: number,
   isReschedule: boolean,
   topUp: boolean,
+  /** Lets a save on a class add to the sessions it already holds. */
+  classSave: ClassSave,
 ): {
   existingConfirmedSessionCount: number;
   isTopUp: boolean;
@@ -190,7 +250,7 @@ export function resolveAllocationModeAndPastSlots(
   if (topUp === true) {
     if (!isRecurringEventType(eventType)) {
       throw new AllocationValidationError(
-        "topUp applies to subscriptions and classes only; a single-session event has nothing to top up.",
+        "topUp applies to mentorships and classes only; a single-session event has nothing to top up.",
       );
     }
     if (isReschedule) {
@@ -208,25 +268,18 @@ export function resolveAllocationModeAndPastSlots(
   const existingConfirmedSessionCount = existingAppointments
     .flatMap((a) => a.occurrences)
     .filter((row) => isLiveConfirmedOccurrence(row)).length;
-  const isTopUp =
-    !isReschedule &&
-    (topUp === true ||
-      isSubscriptionTopUp(
-        eventType,
-        existingConfirmedSessionCount,
-        isReschedule,
-      ));
 
+  // What a re-plan leaves in place: every delivered or imminent confirmed
+  // session, once at least one has been delivered.
   const now = new Date();
   const imminentCutoff = new Date(now.getTime() + TWENTY_FOUR_HOURS_IN_MS);
   const hasPastConfirmedSlots =
     !isReschedule &&
-    !isTopUp &&
     confirmedIntervalsOf(
       existingAppointments,
       (slot) => new Date(slot.endsAt) <= now,
     ) > 0;
-  const pastConfirmedSlotCount = hasPastConfirmedSlots
+  const keptByReplan = hasPastConfirmedSlots
     ? confirmedIntervalsOf(
         existingAppointments,
         (slot) =>
@@ -234,6 +287,41 @@ export function resolveAllocationModeAndPastSlots(
           new Date(slot.startsAt) < imminentCutoff,
       )
     : 0;
+
+  // A class sized by its plan total or its period, holding confirmed sessions.
+  const classPlanAtoms =
+    eventType === "class" &&
+    !isReschedule &&
+    !topUp &&
+    existingConfirmedSessionCount > 0 &&
+    ((classSave.config.totalSessions ?? 0) > 0 ||
+      (classSave.config.schedulingPeriodStartsAt !== undefined &&
+        classSave.config.schedulingPeriodEndsAt !== undefined))
+      ? ScheduleCalculationService.calculateRequiredSlots(
+          "class",
+          classSave.config,
+        )
+      : null;
+  const classAdds =
+    classPlanAtoms !== null &&
+    classSaveAdds({
+      savedSessions: existingConfirmedSessionCount,
+      planAtoms: classPlanAtoms,
+      replanAtoms: classPlanAtoms - keptByReplan,
+      slotsPerCall: classSave.slotsPerCall,
+      pickedAtoms: classSave.pickedAtoms,
+    });
+  const isTopUp =
+    !isReschedule &&
+    (topUp === true ||
+      classAdds ||
+      isMentorshipTopUp(
+        eventType,
+        existingConfirmedSessionCount,
+        isReschedule,
+      ));
+
+  const pastConfirmedSlotCount = isTopUp ? 0 : keptByReplan;
   const isInProgressReallocation =
     !isReschedule &&
     !isTopUp &&

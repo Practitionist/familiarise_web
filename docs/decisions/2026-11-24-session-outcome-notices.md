@@ -46,7 +46,7 @@ A notice that knows the date gives it: "We'll refund ₹1,500.00 automatically a
 
 - the learner's "The expert never showed up" terminal in `lib/support/flows.ts`;
 - `CONSULTATION_HOST_NO_SHOW_ANSWER` and `SUBSCRIPTION_HOST_NO_SHOW_ANSWER` in `lib/support/session-outcome-copy.ts`, and the use-case pages that show them;
-- the refund policy's section 3.5 (`app/(pages)/refund/page.tsx`) and the no-shows help article (`app/support/_data/support-content.ts`);
+- the refund policy's section 3.5 (`app/(pages)/refund/page.tsx`) and the no-shows help article (`content/help/booking/cancel-and-no-show.md`);
 - the host's "your fee for this session stays with you" (`attendee_no_show`), which now waits for the window.
 
 The strike stays private. The expert's notice of a consultation host absence says the miss is added to a reliability record "which only you and our team see". A learner's notice never mentions a strike.

@@ -7,6 +7,7 @@
  * Every case here was verified against the running code before the fix.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -17,7 +18,7 @@ describe("PUT /api/user/[id] cannot escalate privilege", () => {
 
   it("never writes role or email", () => {
     // The auth check admits a user editing THEMSELVES, and `role` used to flow
-    // from the body straight into the update — so any consultee could PUT
+    // from the body straight into the update — so any learner could PUT
     // their own id with {"role":"ADMIN"}. An email rewrite skipped
     // verification. Neither is read from the body any more.
     const put = src
@@ -45,7 +46,7 @@ describe("POST /api/user is gone", () => {
   });
 });
 
-describe("consultant statutory PII is never returned by a bare include", () => {
+describe("expert statutory PII is never returned by a bare include", () => {
   // ExpertProfile carries udyamNumber, MSME status and residency. A Prisma
   // `include:` returns all of them; only a
   // `select:` allowlist keeps them out. This is the #946 bug class.
@@ -64,14 +65,14 @@ describe("consultant statutory PII is never returned by a bare include", () => {
 
     // Either the scalar allowlist itself or `publicReviewSelect`, which is
     // built on it (asserted below) and is the whole-review allowlist.
-    expect(src).toMatch(/consultantPublicScalars|publicReviewSelect/);
+    expect(src).toMatch(/expertPublicScalars|publicReviewSelect/);
     expect(src).not.toMatch(/expertProfile: true/);
     expect(src).not.toMatch(/expertProfile: \{\s*\n\s*include:/);
   });
 
   it("publicReviewSelect is built on the scalar allowlist", () => {
     expect(read("lib/data/review-public.ts")).toContain(
-      "...consultantPublicScalars",
+      "...expertPublicScalars",
     );
   });
 
@@ -83,12 +84,12 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     "app/api/plans/classes/route.ts",
     "app/api/plans/webinars/route.ts",
     "app/api/plans/consultations/route.ts",
-    "app/api/plans/subscriptions/route.ts",
+    "app/api/plans/mentorships/route.ts",
     "app/api/plans/consultations/[consultationPlanId]/route.ts",
-    "app/api/plans/subscriptions/[subscriptionPlanId]/route.ts",
+    "app/api/plans/mentorships/[mentorshipPlanId]/route.ts",
   ];
 
-  it.each(PLAN_READS)("%s GET projects the consultant", (rel) => {
+  it.each(PLAN_READS)("%s GET projects the expert", (rel) => {
     const src = read(rel)
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
@@ -96,14 +97,14 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     expect(start).toBeGreaterThan(-1);
     const next = src.indexOf("export async function", start + 1);
     const get = src.slice(start, next === -1 ? undefined : next);
-    expect(get).toContain("planConsultantSelect");
+    expect(get).toContain("planExpertSelect");
     expect(get).not.toMatch(/expertProfile: true/);
     expect(get).not.toMatch(/expertProfile\s*:\s*\{\s*include\s*:/);
   });
 
   it("the plan projection is built on the public allowlist", () => {
-    const src = read("lib/api/plans/consultant-projection.ts");
-    expect(src).toContain("...consultantPublicScalars");
+    const src = read("lib/api/plans/expert-projection.ts");
+    expect(src).toContain("...expertPublicScalars");
     expect(src).not.toMatch(/panNumber|ibanOrAccount|swiftBic|email: true/);
   });
 
@@ -112,10 +113,14 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     const src = read("app/api/user/reviews/route.ts")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
-    // middleware.ts marks this route public and the response is CDN-cached,
-    // so a leak here is world-readable and persisted at the edge.
-    expect(src).toContain("publicCacheHeaders(");
-    expect(src).toContain("select: publicReviewSelect");
+    // middleware.ts marks this route public, so a leak here is world-readable;
+    // no shared cache may keep a copy of it.
+    expect(src).not.toContain("publicCacheHeaders(");
+    // The list reads through the shared page reader, which projects the allowlist.
+    expect(src).toContain("readPublicReviewsPage(");
+    expect(read("lib/data/expert-reviews.ts")).toContain(
+      "select: publicReviewSelect",
+    );
     // The write paths too: `include` returns every scalar on the row.
     expect(src).not.toMatch(/\binclude\s*(?::|,)/);
   });
@@ -134,11 +139,11 @@ describe("the plan detail reads do not serve the host's email", () => {
   it("lib/data/plan-details.ts selects the owner without an email", () => {
     const src = strip("lib/data/plan-details.ts");
     expect(src).not.toMatch(/email\s*:\s*true/);
-    expect(src).toContain("planConsultantUserSelect");
+    expect(src).toContain("planExpertUserSelect");
   });
 
   it("the shared owner select carries no email", () => {
-    expect(strip("lib/api/plans/consultant-projection.ts")).not.toMatch(
+    expect(strip("lib/api/plans/expert-projection.ts")).not.toMatch(
       /email\s*:\s*true/,
     );
   });
@@ -196,7 +201,7 @@ describe("public plan payloads do not say who holds a seat", () => {
   });
 
   it("chat membership is seeded from paid seats only", () => {
-    const src = strip("lib/stream/event-channel-service.ts");
+    const src = strip("lib/stream/chat-channel/desired-state.ts");
     expect(src).not.toContain("liveParticipant");
     expect(src.match(/paidParticipant\(\)/g)?.length).toBe(2);
   });

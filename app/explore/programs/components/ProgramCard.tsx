@@ -7,9 +7,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { CompanyLogo } from "@/components/ui/company-logo";
-import { isClassProgram, Program } from "@/lib/explore/programs";
+import { isClassProgram, Program, programScore } from "@/lib/explore/programs";
 import { programFacts } from "@/lib/explore/program-facts";
-import { displayedScore, displayedScoreCount } from "@/lib/reviews-display";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 
 type ProgramCardVariant = "grid" | "list" | "carousel";
 export type ProgramBadge = "trending" | "new";
@@ -63,31 +63,27 @@ function ExtraBadge({ badge }: { badge: ProgramBadge }) {
   );
 }
 
-function getProgramRating(program: Program): number | null {
-  const profile = program.expertProfile;
-  if (!profile) return null;
-  return displayedScore(
-    {
-      publishedRatingOneToOne: profile.publishedRatingOneToOne ?? null,
-      publishedRatingGroup: profile.publishedRatingGroup ?? null,
-    },
-    "GROUP",
-  ).score;
-}
-
-function getProgramRatingCount(program: Program): number {
-  const profile = program.expertProfile;
-  if (!profile) return 0;
-  return displayedScoreCount(
-    {
-      ratedClientsOneToOne: profile.ratedClientsOneToOne ?? 0,
-      ratedEventsGroup: profile.ratedEventsGroup ?? 0,
-    },
-    "GROUP",
+/** The plan's score, or below the gate the host's score labelled "Instructor". */
+function ProgramScoreLine({
+  program,
+  className,
+}: Readonly<{ program: Program; className: string }>) {
+  const star = programScore(program);
+  if (!star) return null;
+  return (
+    <div className={className}>
+      {star.instructor && (
+        <span className="mr-1 text-xs text-muted-foreground">Instructor</span>
+      )}
+      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+      <span className="text-xs font-medium text-muted-foreground">
+        {star.score.toFixed(1)} ({reviewerCountLabel(star.reviewers)})
+      </span>
+    </div>
   );
 }
 
-/** Extract consultant headline from plan data if available. */
+/** Extract expert headline from plan data if available. */
 function getProgramInstructor(program: Program): { headline: string } | null {
   const headline = program.expertProfile?.headline;
   if (headline) return { headline };
@@ -160,8 +156,6 @@ function GridCard({
   program: Program;
   badge?: ProgramBadge;
 }) {
-  const rating = getProgramRating(program);
-  const ratingCount = getProgramRatingCount(program);
   const instructor = getProgramInstructor(program);
   const workExperiences = getInstructorWorkExperiences(program);
 
@@ -232,14 +226,10 @@ function GridCard({
             <div className="whitespace-nowrap text-xl font-bold text-foreground">
               <BuyerPrice paise={program.pricePaise} />
             </div>
-            {rating !== null && (
-              <div className="flex items-center gap-0.5">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                <span className="text-xs font-medium text-muted-foreground">
-                  {rating.toFixed(1)} ({ratingCount})
-                </span>
-              </div>
-            )}
+            <ProgramScoreLine
+              program={program}
+              className="flex items-center gap-0.5"
+            />
           </div>
           <div className="flex items-center gap-1 whitespace-nowrap text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors">
             <span>View Details</span>
@@ -258,8 +248,6 @@ function ListCard({
   program: Program;
   badge?: ProgramBadge;
 }) {
-  const rating = getProgramRating(program);
-  const ratingCount = getProgramRatingCount(program);
   const instructor = getProgramInstructor(program);
   const workExperiences = getInstructorWorkExperiences(program);
 
@@ -330,14 +318,10 @@ function ListCard({
             <div className="whitespace-nowrap text-xl font-bold text-foreground">
               <BuyerPrice paise={program.pricePaise} />
             </div>
-            {rating !== null && (
-              <div className="flex items-center gap-0.5 ml-1">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                <span className="text-xs font-medium text-muted-foreground">
-                  {rating.toFixed(1)} ({ratingCount})
-                </span>
-              </div>
-            )}
+            <ProgramScoreLine
+              program={program}
+              className="flex items-center gap-0.5 ml-1"
+            />
           </div>
           {/* Not a <Button>: this sits inside the card <Link>, and a
               <button> inside an <a> is invalid HTML. Same outline look. */}

@@ -6,10 +6,11 @@
  * a settled earning split by its reversal rows only when they cover its refunded
  * share, in two statements.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../lib/prisma";
-import { readEarningsSchedule } from "../../lib/data/consultant-earnings-schedule";
+import { readEarningsSchedule } from "../../lib/data/expert-earnings-schedule";
 import { deriveEarningsSchedule } from "../../lib/dashboard/earnings-schedule";
 import {
   payOut,
@@ -18,9 +19,9 @@ import {
 } from "./booking/harness-earning-reversal";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./booking/harness";
 import { seedUser } from "./seed";
 
@@ -137,8 +138,8 @@ it("groups a class and a mentorship by booking, part and state in one statement"
     );
   }
 
-  const buyer = await seedConsultee();
-  const plan = await seedPaidSubscription(host, buyer, now, {
+  const buyer = await seedLearner();
+  const plan = await seedPaidMentorship(host, buyer, now, {
     sessionsPerWeek: 1,
     totalSessions: 4,
   });
@@ -206,7 +207,7 @@ it("groups a class and a mentorship by booking, part and state in one statement"
   );
 
   const weeks = rows
-    .filter((r) => r.planType === "subscription")
+    .filter((r) => r.planType === "mentorship")
     .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
   expect(
     weeks.map((r) => [r.ordinal, r.status, r.holdUntilAt, r.sharePaise]),
@@ -237,8 +238,8 @@ it("groups a class and a mentorship by booking, part and state in one statement"
 it("keeps an earning paid long ago while its refund is recent", async () => {
   const now = new Date();
   const host = await seedHost();
-  const buyer = await seedConsultee();
-  const plan = await seedPaidSubscription(host, buyer, now, {
+  const buyer = await seedLearner();
+  const plan = await seedPaidMentorship(host, buyer, now, {
     sessionsPerWeek: 1,
     totalSessions: 3,
   });

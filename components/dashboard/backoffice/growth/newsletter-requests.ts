@@ -99,3 +99,46 @@ export function subscriberLine(stats: {
 /** "1 person" or "1,240 people". */
 export const people = (n: number): string =>
   n === 1 ? "1 person" : `${count(n)} people`;
+
+/** Why the email job skipped a recipient, in the screen's words; an unknown code shows as it is. */
+export function skipReasonLabel(reason: string): string {
+  if (reason.startsWith("suppressed:")) return "suppressed";
+  const labels: Record<string, string> = {
+    "not_subscribed:UNSUBSCRIBED": "unsubscribed",
+    "not_subscribed:BOUNCED": "bounced",
+    "not_subscribed:PENDING": "not confirmed",
+    no_marketing_consent: "no marketing consent",
+    "held:pre-launch": "held before launch",
+    "policy:newsletter_consent_withdrawn": "left the list",
+    "policy:recipient_erased": "account erased",
+  };
+  return labels[reason] ?? reason;
+}
+
+/** "3 queued · 120 sent · 4 skipped (3 unsubscribed, 1 suppressed) · 1 failed", and "· 1 unconfirmed" when any. */
+export function campaignCountsLine(campaign: {
+  queued: number;
+  sent: number;
+  failed: number;
+  unconfirmed: number;
+  skipped: { reason: string; count: number }[];
+}): string {
+  const byLabel = new Map<string, number>();
+  for (const { reason, count: n } of campaign.skipped) {
+    const label = skipReasonLabel(reason);
+    byLabel.set(label, (byLabel.get(label) ?? 0) + n);
+  }
+  const skipped = [...byLabel.values()].reduce((sum, n) => sum + n, 0);
+  const reasons = [...byLabel]
+    .map(([label, n]) => `${count(n)} ${label}`)
+    .join(", ");
+  return [
+    `${count(campaign.queued)} queued`,
+    `${count(campaign.sent)} sent`,
+    skipped > 0 ? `${count(skipped)} skipped (${reasons})` : "0 skipped",
+    `${count(campaign.failed)} failed`,
+    ...(campaign.unconfirmed
+      ? [`${count(campaign.unconfirmed)} unconfirmed`]
+      : []),
+  ].join(" · ");
+}

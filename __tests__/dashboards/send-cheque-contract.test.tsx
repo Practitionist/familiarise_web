@@ -1,26 +1,27 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /**
  * "Send a cancelled cheque" asks the account's evidence-case route to open, or return, the case
  * linked to that account, and lands on its request page, which takes the upload. When the default
  * refused account changes, the request names the new one.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { SendChequeButton } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/SendChequeButton";
-import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
-import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
+import { SendChequeButton } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/SendChequeButton";
+import { GetPaidView } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/GetPaidClient";
+import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
 import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
@@ -33,7 +34,7 @@ const CASE_ID = "01a26b24-394c-728c-ba28-7c9d32e27bd4";
 
 let container: HTMLDivElement;
 let root: Root;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -73,9 +74,7 @@ it("asks the account's evidence-case route for its case, then opens that case's 
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-  expect(url).toBe(
-    `/api/consultant/payout-accounts/${ACCOUNT_ID}/evidence-case`,
-  );
+  expect(url).toBe(`/api/expert/payout-accounts/${ACCOUNT_ID}/evidence-case`);
   expect(init.method).toBe("POST");
   expect(mockPush).toHaveBeenCalledWith(`/dashboard/support/c_${CASE_ID}`);
 });
@@ -141,7 +140,7 @@ it("a new default refused account gets a case naming it, not the one shown befor
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <GetPaidView consultantId="cp-1" setup={s} />
+          <GetPaidView expertId="cp-1" setup={s} />
         </QueryClientProvider>,
       ),
     );
@@ -151,6 +150,6 @@ it("a new default refused account gets a case naming it, not the one shown befor
 
   const urls = fetchMock.mock.calls.map(([u]) => u as string);
   expect(urls.filter((u) => u.endsWith("/evidence-case"))).toEqual([
-    `/api/consultant/payout-accounts/${ACCOUNT_ID}/evidence-case`,
+    `/api/expert/payout-accounts/${ACCOUNT_ID}/evidence-case`,
   ]);
 });

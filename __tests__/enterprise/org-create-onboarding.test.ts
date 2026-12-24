@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,56 +8,72 @@
  * first, and a lost claim creates no organization.
  */
 
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: () => mockRequireApiAuth(),
 }));
-jest.mock("../../lib/data/org-workspace", () => ({
-  getOperatorOrganizations: jest.fn(),
+vi.mock("../../lib/data/org-workspace", () => ({
+  getOperatorOrganizations: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
-  attemptOnboardingEmail: jest.fn(),
-  stageOrgCreatedEmail: jest.fn(async () => null),
+vi.mock("../../lib/email", () => ({
+  attemptOnboardingEmail: vi.fn(),
+  stageOrgCreatedEmail: vi.fn(async () => null),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/enterprise/feature-flag", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/enterprise/feature-flag", () => ({
   isHostOrgsEnabled: () => false,
 }));
-jest.mock("../../lib/compliance/dpdp", () => ({
-  ensureConsentPurposes: jest.fn(),
+vi.mock("../../lib/compliance/dpdp", () => ({
+  ensureConsentPurposes: vi.fn(),
 }));
 
 const calls: string[] = [];
 const tx = {
+  // The account lock at the top of the transaction: one row while the account is live.
+  $queryRaw: vi.fn(async () => [{ id: "user-1" }]),
   user: {
-    updateMany: jest.fn(async (args: { data: Record<string, unknown> }) => {
+    updateMany: vi.fn(async (args: { data: Record<string, unknown> }) => {
       calls.push("orgWorkspaceProfileId" in args.data ? "link" : "claim");
       return { count: 1 };
     }),
-    findUniqueOrThrow: jest.fn(async () => ({ email: "owner@example.com" })),
+    findUnique: vi.fn(async function () {
+      return { erasedAt: null };
+    }),
+    findUniqueOrThrow: vi.fn(async function () {
+      return { email: "owner@example.com" };
+    }),
   },
-  newsletterMailingListMember: { upsert: jest.fn() },
+  newsletterMailingListMember: { upsert: vi.fn() },
   organization: {
-    findUnique: jest.fn(async () => null),
-    create: jest.fn(async (args: { data: { id: string; name: string } }) => {
+    findUnique: vi.fn(async () => null),
+    create: vi.fn(async (args: { data: { id: string; name: string } }) => {
       calls.push("org");
       return { ...args.data, slug: "acme", canSponsor: false, canHost: false };
     }),
-    update: jest.fn(),
+    update: vi.fn(),
   },
-  billingAccount: { create: jest.fn(async () => ({ id: "ba_1" })) },
+  billingAccount: {
+    create: vi.fn(async function () {
+      return { id: "ba_1" };
+    }),
+  },
   orgMembership: {
-    create: jest.fn(async () => {
+    create: vi.fn(async () => {
       calls.push("membership");
       return { id: "m_1" };
     }),
   },
-  orgWorkspaceProfile: { upsert: jest.fn(async () => ({ id: "owp_1" })) },
-  orgAuditLog: { create: jest.fn() },
+  orgWorkspaceProfile: {
+    upsert: vi.fn(async function () {
+      return { id: "owp_1" };
+    }),
+  },
+  orgAuditLog: { create: vi.fn() },
 };
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { $transaction: jest.fn() },
+  default: { $transaction: vi.fn() },
 }));
 
 import { NextRequest } from "next/server";
@@ -65,8 +81,8 @@ import prisma from "../../lib/prisma";
 import { ensureConsentPurposes } from "../../lib/compliance/dpdp";
 import { POST } from "../../app/api/organizations/route";
 
-const mockTransaction = prisma.$transaction as unknown as jest.Mock;
-const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
+const mockTransaction = prisma.$transaction as unknown as Mock;
+const mockEnsureConsent = ensureConsentPurposes as unknown as Mock;
 
 const newUser = {
   id: "user-1",
@@ -93,7 +109,7 @@ function createRequest(body: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   calls.length = 0;
   mockRequireApiAuth.mockResolvedValue({ session: { user: newUser } });
   mockTransaction.mockImplementation(async (fn: (t: typeof tx) => unknown) =>
@@ -122,6 +138,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(claim.where).toEqual({
       id: "user-1",
       onboardingCompleted: { not: true },
+      erasedAt: null,
     });
     expect(claim.data).toMatchObject({
       role: "ORG_OPERATOR",
@@ -190,7 +207,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(res.status).toBe(403);
   });
 
-  it("an onboarded CONSULTANT cannot turn into an org owner", async () => {
+  it("an onboarded EXPERT cannot turn into an org owner", async () => {
     mockRequireApiAuth.mockResolvedValue({
       session: {
         user: { id: "user-2", role: "USER", onboardingCompleted: true },

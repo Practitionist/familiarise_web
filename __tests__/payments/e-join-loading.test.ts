@@ -1,55 +1,87 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * Batch E of #3215: payments and admin request-path reads load their
+ * Payments and admin request-path reads load their
  * relation trees in one statement. Each case runs the real reader or route
  * against a recording Prisma stub; handlers that need richer rows than the
  * stub seeds may error after the target read, so only recorded calls assert.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { callsTo, resetRecording, settled } from "../fixtures/recording-prisma";
 import { mockAuthState } from "../fixtures/auth-mocks";
 
-jest.mock(
+vi.mock(
   "@/lib/prisma",
-  () =>
-    jest.requireActual("../fixtures/recording-prisma").recordingPrismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/recording-prisma")>(
+        "../fixtures/recording-prisma",
+      )
+    ).recordingPrismaModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-helpers",
-  () => jest.requireActual("../fixtures/auth-mocks").routeAuthModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).routeAuthModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-server",
-  () => jest.requireActual("../fixtures/auth-mocks").authServerModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).authServerModule,
 );
-jest.mock("@/lib/feature-flags", () => ({
-  ...jest.requireActual("@/lib/feature-flags"),
+vi.mock("@/lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/feature-flags")>(
+    "@/lib/feature-flags",
+  )),
   ENABLE_TDS_ADMIN_VIEW: true,
 }));
-jest.mock("@/lib/pdf/supplier", () => ({
+vi.mock("@/lib/pdf/supplier", () => ({
   getPlatformSupplier: () => ({ legalName: "Test Supplier" }),
 }));
-jest.mock("@/lib/pdf/invoice-renderer", () => ({
-  renderConsumerInvoicePdf: jest.fn(async () => Buffer.from("pdf")),
+vi.mock("@/lib/pdf/invoice-renderer", () => ({
+  renderConsumerInvoicePdf: vi.fn(async () => Buffer.from("pdf")),
 }));
-jest.mock("@/lib/pdf/credit-note-renderer", () => ({
-  renderOrgCreditNotePdf: jest.fn(async () => Buffer.from("pdf")),
+vi.mock("@/lib/pdf/credit-note-renderer", () => ({
+  renderOrgCreditNotePdf: vi.fn(async () => Buffer.from("pdf")),
 }));
-jest.mock(
+vi.mock(
   "@/lib/rate-limit",
-  () => jest.requireActual("../fixtures/auth-mocks").rateLimitModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).rateLimitModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/report",
-  () => jest.requireActual("../fixtures/auth-mocks").reportModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).reportModule,
 );
-jest.mock(
+vi.mock(
   "@sentry/nextjs",
-  () => jest.requireActual("../fixtures/auth-mocks").sentryModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).sentryModule,
 );
 
 import { GET as invoicePdf } from "@/app/api/payments/[paymentId]/invoice/pdf/route";

@@ -1,32 +1,33 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  flush: jest.fn().mockResolvedValue(true),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-  getIsolationScope: () => ({ setTag: jest.fn() }),
+/** @vitest-environment node */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  getIsolationScope: () => ({ setTag: vi.fn() }),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import { NextRequest, NextResponse } from "next/server";
 
-const dispatch = jest.fn();
-const audit = jest.fn().mockResolvedValue({ id: "audit" });
-const authorize = jest.fn();
-const maintenance = jest.fn();
-const windowPhase = jest.fn();
-const guard = jest.fn();
-const after = jest.fn();
-const create = jest.fn();
-const findOpen = jest.fn();
-const findByKey = jest.fn();
-const statusWrite = jest.fn();
-const runRequest = jest.fn();
+const dispatch = vi.fn();
+const audit = vi.fn().mockResolvedValue({ id: "audit" });
+const authorize = vi.fn();
+const maintenance = vi.fn();
+const windowPhase = vi.fn();
+const guard = vi.fn();
+const after = vi.fn();
+const create = vi.fn();
+const findOpen = vi.fn();
+const findByKey = vi.fn();
+const statusWrite = vi.fn();
+const runRequest = vi.fn();
 const tx = { adminRunRequest: { create } };
 const db = {
-  $transaction: jest.fn<Promise<unknown>, [(client: typeof tx) => unknown]>(
-    async (fn) => fn(tx),
-  ),
+  $transaction: vi.fn<
+    (...args: [(client: typeof tx) => unknown]) => Promise<unknown>
+  >(async (fn) => fn(tx)),
   adminRunRequest: {
     findFirst: findOpen,
     findUnique: findByKey,
@@ -38,7 +39,7 @@ let registry: typeof import("../../lib/cron/cleanup-registry");
 let schedule: typeof import("../../lib/cron/schedule");
 
 beforeAll(async () => {
-  const dependencies = new Map<string, unknown>([
+  const dependencies = new Map<string, object>([
     ["@/lib/prisma", { __esModule: true, default: db }],
     ["@/lib/auth-helpers", { requireBackofficeSurface: authorize }],
     ["@/lib/backoffice/ops-action-log", { recordOpsAction: audit }],
@@ -55,26 +56,36 @@ beforeAll(async () => {
     [
       "@/lib/cron/dispatch-background",
       {
-        ...jest.requireActual("@/lib/cron/dispatch-background"),
+        ...(await vi.importActual<
+          typeof import("@/lib/cron/dispatch-background")
+        >("@/lib/cron/dispatch-background")),
         dispatchBackgroundJob: dispatch,
       },
     ],
-    ["@/lib/observability/report", { reportSentryError: jest.fn() }],
+    ["@/lib/observability/report", { reportSentryError: vi.fn() }],
     ["@/lib/api/after-safe", { scheduleAfter: after }],
     [
       "@/lib/cron/schedule",
       {
-        ...jest.requireActual("@/lib/cron/schedule"),
-        latestWindowStart: jest.fn(
-          jest.requireActual("@/lib/cron/schedule").latestWindowStart,
+        ...(await vi.importActual<typeof import("@/lib/cron/schedule")>(
+          "@/lib/cron/schedule",
+        )),
+        latestWindowStart: vi.fn(
+          (
+            await vi.importActual<typeof import("@/lib/cron/schedule")>(
+              "@/lib/cron/schedule",
+            )
+          ).latestWindowStart,
         ),
       },
     ],
   ]);
-  for (const [name, mock] of dependencies) jest.doMock(name, () => mock);
+  for (const [name, mock] of dependencies) vi.doMock(name, () => mock);
   // Lazy, so the actual module loads behind the mocks above.
-  jest.doMock("@/lib/cron/admin-run-requests", () => ({
-    ...jest.requireActual("@/lib/cron/admin-run-requests"),
+  vi.doMock("@/lib/cron/admin-run-requests", async () => ({
+    ...(await vi.importActual<typeof import("@/lib/cron/admin-run-requests")>(
+      "@/lib/cron/admin-run-requests",
+    )),
     runAdminRunRequest: runRequest,
   }));
   post = (await import("../../app/api/admin/system-jobs/run/route")).POST;
@@ -83,9 +94,12 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   authorize.mockResolvedValue({
-    session: { user: { id: "admin", role: "ADMIN", name: "Admin" } },
+    session: {
+      user: { id: "admin", role: "ADMIN", name: "Admin" },
+      session: { createdAt: new Date() },
+    },
   });
   maintenance.mockResolvedValue({ phase: "OFF" });
   windowPhase.mockResolvedValue("OFF");
@@ -93,7 +107,11 @@ beforeEach(() => {
   dispatch.mockResolvedValue({ accepted: true, job: "transfer-recordings" });
 });
 
-function request(jobId = "transfer-recordings", idempotencyKey?: string) {
+function request(
+  jobId = "transfer-recordings",
+  idempotencyKey?: string,
+  confirm?: string,
+) {
   return new NextRequest(
     "https://untrusted-request-host.test/api/admin/system-jobs/run",
     {
@@ -102,6 +120,7 @@ function request(jobId = "transfer-recordings", idempotencyKey?: string) {
         jobId,
         reason: "Recover verified recording",
         idempotencyKey,
+        confirm,
       }),
     },
   );
@@ -154,7 +173,7 @@ it("records FAILED with the route's stable message when worker admission fails",
 
 it("commits the payout request and its audit row before the 202, then dispatches after it", async () => {
   create.mockImplementationOnce(created);
-  const response = await post(request("process-payouts"));
+  const response = await post(request("process-payouts", undefined, "PAY"));
   expect(response.status).toBe(202);
   const body = await response.json();
   expect(body).toMatchObject({ status: "REQUESTED", existing: false });
@@ -191,12 +210,63 @@ it("commits the payout request and its audit row before the 202, then dispatches
   }
 });
 
+it.each([
+  ["process-payouts", "PAY", "REFUND"],
+  ["settle-platform-incidents", "REFUND", "PAY"],
+  ["maintenance-booking-remediation", "CANCEL", "REFUND"],
+])(
+  "refuses a hand run of %s before anything is queued or started unless %s is typed",
+  async (jobId, word, otherWord) => {
+    const handlers = registry.getCleanupJobHandlers(jobId);
+    if (!handlers) throw new Error(`${jobId} is not registered`);
+    const invoke = vi
+      .spyOn(handlers, "invoke")
+      .mockResolvedValue(NextResponse.json({}));
+    create.mockImplementation(created);
+
+    for (const typed of [undefined, otherWord, word.toLowerCase()]) {
+      const refused = await post(request(jobId, KEY_A, typed));
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toEqual({
+        error: `Type ${word} to confirm.`,
+        code: "CONFIRM_WORD_REQUIRED",
+      });
+    }
+    expect(windowPhase).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+    expect(after).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+
+    expect((await post(request(jobId, KEY_A, word))).ok).toBe(true);
+    expect(create.mock.calls.length + invoke.mock.calls.length).toBe(1);
+  },
+);
+
+it("needs a sign-in from the last 15 minutes for a job with a word, and for no other", async () => {
+  const stale = {
+    session: {
+      user: { id: "admin", role: "ADMIN", name: "Admin" },
+      session: { createdAt: new Date(Date.now() - 16 * 60_000) },
+    },
+  };
+  authorize.mockResolvedValue(stale);
+  const refused = await post(request("process-payouts", KEY_A, "PAY"));
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ code: "REAUTH_REQUIRED" });
+  expect(create).not.toHaveBeenCalled();
+  expect(audit).not.toHaveBeenCalled();
+  expect(after).not.toHaveBeenCalled();
+
+  expect((await post(request())).status).toBe(202);
+});
+
 it("returns the job's open request on a unique conflict and dispatches nothing", async () => {
   db.$transaction.mockRejectedValueOnce(
     Object.assign(new Error("unique"), { code: "P2002" }),
   );
   findOpen.mockResolvedValueOnce({ id: "open-1", status: "CLAIMED" });
-  const response = await post(request("process-payouts"));
+  const response = await post(request("process-payouts", undefined, "PAY"));
   expect(response.status).toBe(202);
   expect(await response.json()).toMatchObject({
     requestId: "open-1",
@@ -211,7 +281,7 @@ it("returns a retried click's request in any status without scheduling it again"
     Object.assign(new Error("unique"), { code: "P2002" }),
   );
   findByKey.mockResolvedValueOnce({ id: "req-a", status: "DONE" });
-  const retry = await post(request("process-payouts", KEY_A));
+  const retry = await post(request("process-payouts", KEY_A, "PAY"));
   expect(await retry.json()).toMatchObject({
     requestId: "req-a",
     status: "DONE",
@@ -225,7 +295,7 @@ it("returns a retried click's request in any status without scheduling it again"
   expect(after).not.toHaveBeenCalled();
 
   create.mockImplementationOnce(created);
-  const fresh = await post(request("process-payouts", KEY_B));
+  const fresh = await post(request("process-payouts", KEY_B, "PAY"));
   expect(await fresh.json()).toMatchObject({ existing: false });
   expect(create).toHaveBeenLastCalledWith({
     data: expect.objectContaining({ idempotencyKey: KEY_B }),
@@ -247,7 +317,7 @@ it("does not dispatch when authentication or maintenance refuses the request", a
 it("repeats a windowed job's latest due window and refuses when none has come due", async () => {
   const handlers = registry.getCleanupJobHandlers("settle-invoice-accruals");
   if (!handlers) throw new Error("settle-invoice-accruals is not registered");
-  const invoke = jest
+  const invoke = vi
     .spyOn(handlers, "invoke")
     .mockResolvedValue(
       NextResponse.json({}, { headers: { "X-Job-Outcome": "success" } }),
@@ -261,7 +331,9 @@ it("repeats a windowed job's latest due window and refuses when none has come du
   );
   expect(sent.get("limit")).toBe("10");
 
-  jest.mocked(schedule.latestWindowStart).mockReturnValueOnce(null);
+  vi.mocked(schedule.latestWindowStart, { deep: true }).mockReturnValueOnce(
+    null,
+  );
   const refused = await post(request("settle-invoice-accruals"));
   expect(refused.status).toBe(409);
   expect(await refused.json()).toMatchObject({ code: "NO_DUE_WINDOW" });
@@ -275,7 +347,7 @@ it.each([
 ])("audits a %s run as %s", async (runOutcome, httpStatus, auditStatus) => {
   const handlers = registry.getCleanupJobHandlers("reconcile-refunds");
   if (!handlers) throw new Error("reconcile-refunds is not registered");
-  jest.spyOn(handlers, "invoke").mockResolvedValueOnce(
+  vi.spyOn(handlers, "invoke").mockResolvedValueOnce(
     NextResponse.json(
       {},
       {
@@ -287,7 +359,7 @@ it.each([
       },
     ),
   );
-  await post(request("reconcile-refunds"));
+  await post(request("reconcile-refunds", undefined, "REFUND"));
   expect(audit).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
@@ -308,7 +380,7 @@ describe("the maintenance pre-check reads the Postgres-backed phase before persi
   it("refuses a deferred financial run during OFFLINE without creating the request", async () => {
     windowPhase.mockResolvedValue("OFFLINE");
 
-    const response = await post(request("process-payouts", KEY_A));
+    const response = await post(request("process-payouts", KEY_A, "PAY"));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ phase: "OFFLINE" });
     expect(create).not.toHaveBeenCalled();
@@ -317,7 +389,7 @@ describe("the maintenance pre-check reads the Postgres-backed phase before persi
   it("refuses when the phase cannot be read at all", async () => {
     windowPhase.mockResolvedValue(null);
 
-    const response = await post(request("process-payouts", KEY_B));
+    const response = await post(request("process-payouts", KEY_B, "PAY"));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
       code: "MAINTENANCE_STATE_UNREADABLE",

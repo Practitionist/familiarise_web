@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,50 +9,67 @@
  * the move, and both sides are told.
  */
 
-const mockTransitionConsultation = jest.fn(async (..._a: unknown[]) => {});
-const mockTransitionOccurrence = jest.fn(async (..._a: unknown[]) => 1);
-const mockStamp = jest.fn(async (_tx: unknown, m: unknown[]) => m.length);
-const mockDrive = jest.fn(async (..._a: unknown[]) => ({
-  kind: "refunded",
-  refund: { refundId: "rf", amountRefundedPaise: 150_000 },
-}));
-const mockStrike = jest.fn(async (..._a: unknown[]) => true);
-const mockStageNotice = jest.fn(async (..._a: unknown[]) => ({
-  bells: [],
-  emails: [],
-}));
-const mockFindMany = jest.fn();
-const mockPayments = jest.fn();
-const mockTransitionParticipant = jest.fn(async (..._a: unknown[]) => 1);
-const mockTx = {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockTransitionConsultation = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {}),
+);
+const mockTransitionOccurrence = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 1),
+);
+const mockStamp = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, m: unknown[]) => m.length),
+);
+const mockDrive = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      kind: "refunded",
+      refund: { refundId: "rf", amountRefundedPaise: 150_000 },
+    };
+  }),
+);
+const mockStrike = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => true));
+const mockStageNotice = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
+);
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockPayments = vi.hoisted(() => vi.fn());
+const mockTransitionParticipant = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 1),
+);
+const mockTx = vi.hoisted(() => ({
   payment: { findMany: (...a: unknown[]) => mockPayments(...a) },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     $transaction: (fn: (tx: unknown) => unknown) => fn(mockTx),
   },
 }));
-jest.mock("../../lib/booking/participants", () => ({
+vi.mock("../../lib/booking/participants", () => ({
   transitionParticipant: (...a: unknown[]) => mockTransitionParticipant(...a),
 }));
-jest.mock("../../lib/stream/access-revocation", () => ({
-  persistSeatRevocation: jest.fn(async () => null),
+vi.mock("../../lib/stream/access-revocation", () => ({
+  persistSeatRevocation: vi.fn(async () => null),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
+vi.mock("../../lib/booking/transitions", () => ({
   RESCHEDULE_OPEN_STATUSES: ["PENDING_REVIEW"],
   transitionConsultationRequest: (...a: unknown[]) =>
     mockTransitionConsultation(...a),
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     mockTransitionOccurrence(...a),
 }));
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
+vi.mock("../../lib/payments/operations/refund-owed", () => ({
   stampRefundsOwed: (tx: unknown, m: unknown[]) => mockStamp(tx, m),
   driveRefundOwed: (...a: unknown[]) => mockDrive(...a),
 }));
-jest.mock("../../utils/appointmentlock", () => {
+vi.mock("../../utils/appointmentlock", () => {
   class AppointmentBusyError extends Error {}
   class BookingLockUnavailableError extends Error {}
   return {
@@ -61,19 +78,19 @@ jest.mock("../../utils/appointmentlock", () => {
     withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
   };
 });
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/booking/expert-reliability", () => ({
+vi.mock("../../lib/booking/expert-reliability", () => ({
   recordExpertStrike: (...a: unknown[]) => mockStrike(...a),
 }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
+vi.mock("../../lib/booking/expiry-notices", () => ({
   stageRequestEndedNotice: (...a: unknown[]) => mockStageNotice(...a),
-  attemptStagedRequestExpired: jest.fn(async () => undefined),
+  attemptStagedRequestExpired: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email", () => ({ EMAIL_BUDGET_MS: { JOB: 5_000 } }));
-jest.mock("../../lib/observability/run-failures", () => ({
-  createRunFailureReporter: () => ({ add: jest.fn(), flush: jest.fn() }),
+vi.mock("../../lib/email", () => ({ EMAIL_BUDGET_MS: { JOB: 5_000 } }));
+vi.mock("../../lib/observability/run-failures", () => ({
+  createRunFailureReporter: () => ({ add: vi.fn(), flush: vi.fn() }),
 }));
 
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -86,11 +103,12 @@ import { persistSeatRevocation } from "@/lib/stream/access-revocation";
 const NOW = new Date("2026-11-09T12:00:00Z");
 const HOUR = 3_600_000;
 
-function parkedRow(initiatorRole: "LEARNER" | "EXPERT") {
+function parkedRow(initiatorRole: "LEARNER" | "EXPERT", n = 1) {
   return {
-    id: "c1",
+    id: `c${n}`,
+    updatedAt: new Date(NOW.getTime() - 8 * 24 * HOUR + n),
     appointment: {
-      id: "appt-1",
+      id: `appt-${n}`,
       organizationId: null,
       occurrences: [
         { id: "occ-1", startsAt: new Date(NOW.getTime() - 50 * HOUR) },
@@ -107,7 +125,9 @@ function parkedRow(initiatorRole: "LEARNER" | "EXPERT") {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
+  // Pages a test queued but the sweep never read do not leak into the next test.
+  mockFindMany.mockReset();
   mockPayments.mockResolvedValue([
     { id: "pay-1", refundOwedKey: null, refundOwedPaise: null },
   ]);
@@ -132,7 +152,7 @@ describe("the aged-park predicate", () => {
 });
 
 describe("cancelAgedParkedConsultations", () => {
-  it("cancels with the predicate in the CAS, owes the full balance, and strikes a consultant-started move", async () => {
+  it("cancels with the predicate in the CAS, owes the full balance, and strikes an expert-started move", async () => {
     mockFindMany.mockResolvedValue([parkedRow("EXPERT")]);
 
     const result = await cancelAgedParkedConsultations({ now: NOW });
@@ -185,6 +205,7 @@ describe("cancelAgedParkedConsultations", () => {
       expect.objectContaining({ appointmentId: "appt-1" }),
       {
         recipients: ["u-buyer", "u-expert"],
+        attendeeUserIds: ["u-buyer"],
         refundText: expect.any(String),
         refundUserIds: ["u-buyer"],
       },
@@ -196,7 +217,7 @@ describe("cancelAgedParkedConsultations", () => {
     expect(persistSeatRevocation).toHaveBeenCalledWith("appt-1", ["u-buyer"]);
   });
 
-  it("records no strike when the consultee started the move", async () => {
+  it("records no strike when the learner started the move", async () => {
     mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     await cancelAgedParkedConsultations({ now: NOW });
     expect(mockStrike).not.toHaveBeenCalled();
@@ -226,6 +247,74 @@ describe("cancelAgedParkedConsultations", () => {
       expect.stringContaining("Parked consultation c1 waits"),
     ]);
     expect(mockDrive).not.toHaveBeenCalled();
+  });
+
+  it("pages past rows that wait or fail, so a newer park is still cancelled", async () => {
+    const stuck = Array.from({ length: 25 }, (_, i) =>
+      parkedRow("LEARNER", i + 1),
+    );
+    mockFindMany
+      .mockResolvedValueOnce(stuck)
+      .mockResolvedValueOnce([parkedRow("LEARNER", 26)]);
+    // Odd rows throw inside the commit; even rows wait on another door's partial refund.
+    mockPayments.mockImplementation(
+      async (args: { where: { appointmentId: string } }) => {
+        const n = Number(args.where.appointmentId.slice("appt-".length));
+        if (n === 26) {
+          return [{ id: "pay-1", refundOwedKey: null, refundOwedPaise: null }];
+        }
+        if (n % 2 === 1) throw new Error("serialization failure");
+        return [{ id: "pay-1", refundOwedKey: "occ:x", refundOwedPaise: 500 }];
+      },
+    );
+
+    const result = await cancelAgedParkedConsultations({ now: NOW });
+
+    expect(result.cancelled).toBe(1);
+    expect(mockFindMany).toHaveBeenCalledTimes(2);
+    const last = stuck[24];
+    expect(mockFindMany.mock.calls[1][0]).toMatchObject({
+      where: {
+        AND: [
+          agedParkedConsultationWhere(NOW),
+          {
+            OR: [
+              { updatedAt: { gt: last.updatedAt } },
+              { updatedAt: last.updatedAt, id: { gt: "c25" } },
+            ],
+          },
+        ],
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: 25,
+    });
+    expect(mockDrive).toHaveBeenCalledTimes(1);
+    expect(mockDrive).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "parked-consultation:c26:pay-1" }),
+    );
+  });
+
+  it("stops at the cap's cancellations, not counting a row that waits", async () => {
+    mockFindMany.mockResolvedValueOnce(
+      [1, 2, 3, 4].map((n) => parkedRow("LEARNER", n)),
+    );
+    mockPayments.mockImplementation(
+      async (args: { where: { appointmentId: string } }) =>
+        args.where.appointmentId === "appt-1"
+          ? [{ id: "pay-1", refundOwedKey: "occ:x", refundOwedPaise: 500 }]
+          : [{ id: "pay-1", refundOwedKey: null, refundOwedPaise: null }],
+    );
+
+    const result = await cancelAgedParkedConsultations({
+      now: NOW,
+      maxRows: 2,
+    });
+
+    expect(result.cancelled).toBe(2);
+    expect(mockTransitionConsultation).toHaveBeenCalledTimes(3);
+    expect(
+      mockDrive.mock.calls.map(([m]) => (m as { key: string }).key),
+    ).toEqual(["parked-consultation:c2:pay-1", "parked-consultation:c3:pay-1"]);
   });
 
   it("is covered by a full-balance marker another door already holds", async () => {

@@ -22,7 +22,7 @@ import type { PlanFaqInput } from "@/types/planner-events";
  * Question/answer editor for a plan's buyer-facing FAQ.
  *
  * `order` is derived from array position on every mutation rather than being
- * an editable field, so the list a consultant sees is the list a buyer gets.
+ * an editable field, so the list an expert sees is the list a buyer gets.
  */
 interface FaqEditorProps<T extends FieldValues = FieldValues> {
   control: Control<T>;

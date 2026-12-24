@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: re-buying a webinar seat after an EXPIRED payment never 500s; the dead row is re-minted in place and its old order is tombstoned.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -16,15 +17,21 @@ import {
 } from "./checkout-harness/mocks/setup";
 import { Prisma } from "@prisma/client";
 
-jest.mock("../../../lib/payments/operations/cancellation-policy-store", () => ({
+vi.mock("../../../lib/payments/operations/cancellation-policy-store", () => ({
   __esModule: true,
-  ensurePlatformCancellationPolicy: jest.fn(async () => undefined),
-  resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
+  ensurePlatformCancellationPolicy: vi.fn(async () => undefined),
+  resolveCheckoutCancellationPolicyId: vi.fn(async () => "policy-1"),
 }));
 
-const mockSeatNotice = jest.fn(async (_tx: unknown, _args: unknown) => ({}));
-jest.mock("../../../lib/payments/checkout/booked-notice", () => ({
-  ...jest.requireActual("../../../lib/payments/checkout/booked-notice"),
+const mockSeatNotice = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, _args: unknown) {
+    return {};
+  }),
+);
+vi.mock("../../../lib/payments/checkout/booked-notice", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/checkout/booked-notice")
+  >("../../../lib/payments/checkout/booked-notice")),
   stageSeatNoticeTx: (tx: unknown, args: unknown) => mockSeatNotice(tx, args),
 }));
 
@@ -120,7 +127,7 @@ beforeEach(() => {
   });
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const run = () =>
   handleCheckout(input, BUYER).then(

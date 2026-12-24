@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A refund a door owes is a marker on the payment: stamped in the door's
@@ -7,6 +7,15 @@
 // The fake keeps payments and refunds in memory so the drive, the whole-event
 // bite and the sweep all read the same state.
 
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  type Mock,
+  vi,
+} from "vitest";
 type Row = {
   id: string;
   amountPaise: number;
@@ -22,6 +31,8 @@ type Row = {
   awaitsFigure: boolean;
   /** What the bank took on a lost dispute with its figure recorded. */
   bankReturnedPaise: number;
+  /** The mentorship the payment bought. */
+  appointment?: { mentorship: { status: string } };
 };
 type RefundRow = {
   id: string;
@@ -34,14 +45,14 @@ type RefundRow = {
   refundId?: string | null;
 };
 
-const mockRows = new Map<string, Row>();
-const mockRefunds: RefundRow[] = [];
-const mockRefundBookingPayment = jest.fn();
-const mockRecordSystemError = jest.fn(async () => undefined);
-const mockRecordSystemEvent = jest.fn(async () => undefined);
-const mockFindings: Array<Record<string, unknown>> = [];
+const mockRows = vi.hoisted(() => new Map<string, Row>());
+const mockRefunds: RefundRow[] = vi.hoisted(() => []);
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn(async () => undefined));
+const mockRecordSystemEvent = vi.hoisted(() => vi.fn(async () => undefined));
+const mockFindings: Array<Record<string, unknown>> = vi.hoisted(() => []);
 
-const longAgo = () => new Date(Date.now() - 7 * 60 * 60_000);
+const longAgo = vi.hoisted(() => () => new Date(Date.now() - 7 * 60 * 60_000));
 /** The marker's backoff ran out. */
 const elapse = (id: string) => {
   mockRows.get(id)!.refundOwedNextAt = new Date(Date.now() - 1);
@@ -131,7 +142,7 @@ function matches(row: Row, where: Where): boolean {
   return true;
 }
 
-const view = (row: Row) => ({
+const view = vi.hoisted(() => (row: Row) => ({
   ...row,
   refunds: mockRefunds
     .filter((r) => r.paymentId === row.id)
@@ -146,136 +157,166 @@ const view = (row: Row) => ({
           },
         ]
       : [],
-});
+}));
 
-const mockDb = {
-  payment: {
-    // A snapshot, as Prisma returns: a later write does not change what was read.
-    findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
-      const row = mockRows.get(where.id);
-      return row ? view(row) : null;
-    }),
-    findMany: jest.fn(
-      async ({ where, take }: { where: Where; take?: number }) =>
+const mockDb = await vi.hoisted(async () => {
+  const { memTable } = await import("../fixtures/mem-db");
+  return {
+    payment: {
+      // A snapshot, as Prisma returns: a later write does not change what was read.
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const row = mockRows.get(where.id);
+        return row ? view(row) : null;
+      }),
+      findMany: vi.fn(
+        async ({ where, take }: { where: Where; take?: number }) =>
+          [...mockRows.values()]
+            .filter((r) => matches(r, where))
+            .slice(0, take)
+            .map(view),
+      ),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: Where; data: Partial<Row> }) => {
+          const hit = [...mockRows.values()].filter((r) => matches(r, where));
+          for (const r of hit) Object.assign(r, data);
+          return { count: hit.length };
+        },
+      ),
+    },
+    dispute: {
+      findMany: vi.fn(async () =>
         [...mockRows.values()]
-          .filter((r) => matches(r, where))
-          .slice(0, take)
-          .map(view),
-    ),
-    updateMany: jest.fn(
-      async ({ where, data }: { where: Where; data: Partial<Row> }) => {
-        const hit = [...mockRows.values()].filter((r) => matches(r, where));
-        for (const r of hit) Object.assign(r, data);
-        return { count: hit.length };
+          .filter((r) => r.disputed)
+          .map((r) => ({ paymentId: r.id, status: "UNDER_REVIEW" })),
+      ),
+      findFirst: vi.fn(async ({ where }: { where: { paymentId: string } }) =>
+        mockRows.get(where.paymentId)?.awaitsFigure
+          ? { id: "dsp_row_1" }
+          : null,
+      ),
+    },
+    refund: {
+      // Credit-seat claims read nothing; the failed-refund notifier reads FAILED rows.
+      findMany: vi.fn(async ({ where }: { where: { status?: unknown } }) =>
+        where.status === "FAILED"
+          ? mockRefunds
+              .filter((r) => r.status === "FAILED" && !r.failedNotifiedAt)
+              .map((r) => ({
+                createdAt: new Date(),
+                ...r,
+                currency: "INR",
+                metadata: null,
+                failureReason: null,
+                failedAt: null,
+                payment: {
+                  userId: "payer",
+                  organizationId: null,
+                  refundOwedKey:
+                    mockRows.get(r.paymentId)?.refundOwedKey ?? null,
+                  refundOwedAt: mockRows.get(r.paymentId)?.refundOwedAt ?? null,
+                },
+              }))
+          : [],
+      ),
+      findUnique: vi.fn(
+        async ({ where }: { where: { dedupeKey?: string; id?: string } }) =>
+          mockRefunds.find((x) =>
+            where.id ? x.id === where.id : x.dedupeKey === where.dedupeKey,
+          ) ?? null,
+      ),
+      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const r = mockRefunds.find((x) => x.id === where.id);
+        if (r) r.failedNotifiedAt = new Date();
+        return { count: r ? 1 : 0 };
+      }),
+    },
+    // One tenured payee waiting on the stamp (no new-expert days).
+    expertEarnings: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findMany: vi.fn(async () => [{ expertProfileId: "cp-1" }]),
+      findFirst: vi.fn(async function () {
+        return { createdAt: new Date(0) };
+      }),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
+        };
+      }),
+    },
+    // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
+    organizationEarnings: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    referralCreditUsage: {
+      findMany: vi.fn(async () => []),
+      aggregate: vi.fn(async () => ({ _sum: { amountPaise: null } })),
+    },
+    // Every seated payment still holds a live seat.
+    appointmentParticipant: {
+      findMany: vi.fn(async () =>
+        [...mockRows.values()].map((r) => ({ userId: "u", paymentId: r.id })),
+      ),
+    },
+    // No top-up was recorded behind another door's refund; the row-failure findings land here.
+    systemEvent: memTable(mockFindings, "event"),
+    // The payment row lock.
+    $queryRaw: vi.fn(async () => []),
+    // The batched stamp: one statement whose values are [ids, keys, owed, reasons].
+    $executeRaw: vi.fn(async (sql: { values?: unknown[] }) => {
+      // The row-failure claim's advisory lock is a bare template, with no values list.
+      if (!Array.isArray(sql.values)) return 1;
+      const [ids, keys, owed, reasons] = sql.values as [
+        string[],
+        string[],
+        (number | null)[],
+        string[],
+      ];
+      let count = 0;
+      ids.forEach((id, i) => {
+        const r = mockRows.get(id);
+        if (!r || r.refundOwedKey) return;
+        Object.assign(r, {
+          refundOwedKey: keys[i],
+          refundOwedPaise: owed[i],
+          refundOwedReason: reasons[i],
+          refundOwedAt: longAgo(),
+        });
+        count += 1;
+      });
+      return count;
+    }),
+    // A throw puts every payment row back, as a rolled-back transaction does.
+    $transaction: vi.fn(
+      async (fn: (tx: unknown) => unknown): Promise<unknown> => {
+        const before = [...mockRows].map(
+          ([id, row]) => [id, { ...row }] as const,
+        );
+        try {
+          return await fn(mockDb);
+        } catch (error) {
+          for (const [id, row] of before) Object.assign(mockRows.get(id)!, row);
+          throw error;
+        }
       },
     ),
-  },
-  dispute: {
-    findMany: jest.fn(async () =>
-      [...mockRows.values()]
-        .filter((r) => r.disputed)
-        .map((r) => ({ paymentId: r.id, status: "UNDER_REVIEW" })),
-    ),
-    findFirst: jest.fn(async ({ where }: { where: { paymentId: string } }) =>
-      mockRows.get(where.paymentId)?.awaitsFigure ? { id: "dsp_row_1" } : null,
-    ),
-  },
-  refund: {
-    // Credit-seat claims read nothing; the failed-refund notifier reads FAILED rows.
-    findMany: jest.fn(async ({ where }: { where: { status?: unknown } }) =>
-      where.status === "FAILED"
-        ? mockRefunds
-            .filter((r) => r.status === "FAILED" && !r.failedNotifiedAt)
-            .map((r) => ({
-              createdAt: new Date(),
-              ...r,
-              currency: "INR",
-              metadata: null,
-              failureReason: null,
-              failedAt: null,
-              payment: {
-                userId: "payer",
-                organizationId: null,
-                refundOwedKey: mockRows.get(r.paymentId)?.refundOwedKey ?? null,
-                refundOwedAt: mockRows.get(r.paymentId)?.refundOwedAt ?? null,
-              },
-            }))
-        : [],
-    ),
-    findUnique: jest.fn(
-      async ({ where }: { where: { dedupeKey?: string; id?: string } }) =>
-        mockRefunds.find((x) =>
-          where.id ? x.id === where.id : x.dedupeKey === where.dedupeKey,
-        ) ?? null,
-    ),
-    updateMany: jest.fn(async ({ where }: { where: { id: string } }) => {
-      const r = mockRefunds.find((x) => x.id === where.id);
-      if (r) r.failedNotifiedAt = new Date();
-      return { count: r ? 1 : 0 };
-    }),
-  },
-  // One tenured payee waiting on the stamp (no new-expert days).
-  expertEarnings: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findMany: jest.fn(async () => [{ expertProfileId: "cp-1" }]),
-    findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
-    aggregate: jest.fn(async () => ({
-      _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
-    })),
-  },
-  // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  organizationEarnings: {
-    findMany: jest.fn(async () => []),
-    updateMany: jest.fn(async () => ({ count: 0 })),
-  },
-  referralCreditUsage: { findMany: jest.fn(async () => []) },
-  // Every seated payment still holds a live seat.
-  appointmentParticipant: {
-    findMany: jest.fn(async () =>
-      [...mockRows.values()].map((r) => ({ userId: "u", paymentId: r.id })),
-    ),
-  },
-  // No top-up was recorded behind another door's refund; the row-failure findings land here.
-  systemEvent: memTable(mockFindings, "event"),
-  // The batched stamp: one statement whose values are [ids, keys, owed, reasons].
-  $executeRaw: jest.fn(async (sql: { values?: unknown[] }) => {
-    // The row-failure claim's advisory lock is a bare template, with no values list.
-    if (!Array.isArray(sql.values)) return 1;
-    const [ids, keys, owed, reasons] = sql.values as [
-      string[],
-      string[],
-      (number | null)[],
-      string[],
-    ];
-    let count = 0;
-    ids.forEach((id, i) => {
-      const r = mockRows.get(id);
-      if (!r || r.refundOwedKey) return;
-      Object.assign(r, {
-        refundOwedKey: keys[i],
-        refundOwedPaise: owed[i],
-        refundOwedReason: reasons[i],
-        refundOwedAt: longAgo(),
-      });
-      count += 1;
-    });
-    return count;
-  }),
-  $transaction: jest.fn(
-    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
-  ),
-};
+  };
+});
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (input: unknown) => mockRefundBookingPayment(input),
 }));
-jest.mock("../../lib/payments/operations/refund", () => {
+vi.mock("../../lib/payments/operations/refund", () => {
   class RefundValidationError extends Error {
     constructor(
       message: string,
@@ -309,7 +350,7 @@ jest.mock("../../lib/payments/operations/refund", () => {
     },
   };
 });
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemError: (...a: unknown[]) => mockRecordSystemError(...(a as [])),
   recordSystemErrorSafe: (...a: unknown[]) =>
     mockRecordSystemError(...(a as [])),
@@ -320,38 +361,47 @@ jest.mock("../../lib/enterprise/system-events", () => ({
   ) => tx.systemEvent.createMany({ data: events }),
   emitSystemEventsTelemetry: () => {},
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
-  reportSentryMessageDelivered: jest.fn(async () => "accepted"),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
+  reportSentryMessageDelivered: vi.fn(async () => "accepted"),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  LONG_JOB_TTL_MS: undefined,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-const mockSendRefundFailedEmail = jest.fn(async () => []);
-jest.mock("../../lib/payments", () => ({
-  getRefund: jest.fn(),
-  listRefunds: jest.fn(),
+const mockSendRefundFailedEmail = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("../../lib/payments", () => ({
+  getRefund: vi.fn(),
+  listRefunds: vi.fn(),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyRefundFailed: jest.fn(async () => undefined),
-  notifyRefundProcessed: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/service", () => ({
+  notifyRefundFailed: vi.fn(async () => undefined),
+  notifyRefundProcessed: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   stageRefundFailedEmail: (...a: unknown[]) =>
     mockSendRefundFailedEmail(...(a as [])),
-  stageRefundProcessedEmail: jest.fn(async () => []),
-  prepareRefundFailedEmail: jest.fn(async () => null),
-  prepareRefundProcessedEmail: jest.fn(async () => null),
+  stageRefundProcessedEmail: vi.fn(async () => []),
+  prepareRefundFailedEmail: vi.fn(async () => null),
+  prepareRefundProcessedEmail: vi.fn(async () => null),
   EMAIL_BUDGET_MS: { JOB: 1, REQUEST: 1 },
   MONEY_EMAIL_TYPES: { REFUND_FAILED: "REFUND_FAILED" },
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
-  releaseBlockedBookingHold: jest.fn(),
-  settleAutoRefundMarker: jest.fn(),
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
+  releaseBlockedBookingHold: vi.fn(),
+  settleAutoRefundMarker: vi.fn(),
 }));
 
-import { refundWholeEventPayments } from "../../lib/payments/operations/event-refunds";
+import {
+  refundWholeEventPayments,
+  stampWholeEventRefundsOwed,
+} from "../../lib/payments/operations/event-refunds";
+import type { Tx } from "../../lib/prisma";
 import {
   claimOwedMarker,
   driveRefundOwed,
@@ -366,7 +416,9 @@ import {
   applyErrorBudget,
   resetSentryBudgetState,
 } from "../../sentry.shared.config";
-import { memTable } from "../fixtures/mem-db";
+// The mocked modules, read as synchronously as the tests read them.
+import * as reportModule from "../../lib/observability/report";
+import * as refundModule from "../../lib/payments/operations/refund";
 import { notifyFailedRefunds } from "../../scripts/refunds/reconcile-pending-refunds";
 
 /** The front door: one Refund per key, and a drive only while its marker holds. */
@@ -381,9 +433,9 @@ function settles() {
       const row = mockRows.get(input.paymentId)!;
       const held = input.owedMarker;
       if (held) {
-        const { RefundValidationError } = jest.requireMock<{
+        const { RefundValidationError } = refundModule as unknown as {
           RefundValidationError: new (message: string, code: string) => Error;
-        }>("../../lib/payments/operations/refund");
+        };
         if (row.refundOwedKey !== held.key)
           throw new RefundValidationError("gone", "OWED_MARKER_SETTLED");
         if (row.refundOwedPaise !== held.amountPaise)
@@ -475,13 +527,13 @@ describe("driveRefundOwed", () => {
     seat("p1", 10_000);
     const owed = marker("p1", 5_000);
     mockRows.get("p1")!.refundOwedAttempts = 2;
-    const { RefundGatewayError } = jest.requireMock<{
+    const { RefundGatewayError } = refundModule as unknown as {
       RefundGatewayError: new (
         message: string,
         gatewayCode?: string,
         refundRowId?: string,
       ) => Error;
-    }>("../../lib/payments/operations/refund");
+    };
     mockRefundBookingPayment.mockImplementationOnce(
       async (input: { paymentId: string; dedupeKey: string }) => {
         mockRefunds.push({
@@ -563,9 +615,9 @@ describe("a drive whose own refund is still PENDING", () => {
 describe("a drive's own refund confirmed FAILED", () => {
   /** The front door reserves under the key; `failNow` fails it in-flight, as a refusal does. */
   function reservesThenThrows(failNow: boolean) {
-    const { RefundGatewayError } = jest.requireMock<{
+    const { RefundGatewayError } = refundModule as unknown as {
       RefundGatewayError: new (message: string, gatewayCode?: string) => Error;
-    }>("../../lib/payments/operations/refund");
+    };
     mockRefundBookingPayment.mockImplementationOnce(
       async (input: { paymentId: string; dedupeKey: string }) => {
         const row: RefundRow = {
@@ -712,6 +764,105 @@ describe("whole-event refunds", () => {
     expect((await retryAutoRefunds({ limit: 10 })).owed.scanned).toBe(0);
   });
 
+  it("commits every seat it stamps, sent now or left to the sweep, and a repeat commits none of them again", async () => {
+    for (let i = 1; i <= 25; i += 1) seat(`s${i}`, 1_000);
+    const run = () =>
+      refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
+      });
+
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      deferred: 15,
+      committedPaise: 25_000,
+      committedPendingPaise: 15_000,
+    });
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      committedPaise: 0,
+      committedPendingPaise: 0,
+    });
+  });
+
+  it.each([
+    ["every seat pending", ["PENDING", "PENDING", "PENDING"], 3_000],
+    ["one seat pending", ["PENDING", "SUCCEEDED", "SUCCEEDED"], 1_000],
+    ["every seat settled", ["SUCCEEDED", "SUCCEEDED", "SUCCEEDED"], 0],
+    ["one seat failed and still owed", ["SUCCEEDED", "FAIL"], 1_000],
+  ])(
+    "records what is still to reach the payers: %s",
+    async (_label, answers, pendingPaise) => {
+      answers.forEach((answer, i) => {
+        seat(`s${i}`, 1_000);
+        mockRefundBookingPayment.mockImplementationOnce(async () => {
+          if (answer === "FAIL") throw new Error("gateway down");
+          return {
+            refundId: `rf_s${i}`,
+            amountRefundedPaise: 1_000,
+            rail: "GATEWAY",
+            status: answer,
+          };
+        });
+      });
+
+      expect(
+        await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+          releasedAt: new Date(),
+        }),
+      ).toMatchObject({
+        committedPaise: answers.length * 1_000,
+        committedPendingPaise: pendingPaise,
+      });
+    },
+  );
+
+  it("commits nothing when an overlapping run stamped every seat after this one planned them", async () => {
+    seat("s1", 1_000);
+    seat("s2", 1_000);
+    const stamp = mockDb.$executeRaw.getMockImplementation()!;
+    // The other run's stamp lands first; this run's then finds no unmarked row.
+    mockDb.$executeRaw.mockImplementationOnce(async (sql) => {
+      await stamp(sql);
+      return stamp(sql);
+    });
+
+    expect(
+      await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
+      }),
+    ).toMatchObject({ plannedPaise: 2_000, committedPaise: 0 });
+  });
+
+  it("a caller out of its request budget drives no seat inline: every stamped seat is deferred and the sweep pays each once", async () => {
+    for (let i = 1; i <= 3; i += 1) seat(`s${i}`, 1_000);
+    const plans = await mockDb.$transaction((tx) =>
+      stampWholeEventRefundsOwed(tx as Tx, {
+        kind: "webinar",
+        eventId: "web1",
+        reason: "cancelled",
+        releasedAt: new Date(),
+      }),
+    );
+
+    const summary = await refundWholeEventPayments(
+      "webinar",
+      "web1",
+      "cancelled",
+      "u1",
+      {
+        plans: plans as Awaited<ReturnType<typeof stampWholeEventRefundsOwed>>,
+        until: Date.now(),
+      },
+    );
+    expect(summary.refundsIssued).toBe(0);
+    expect(summary.deferred).toBe(3);
+    expect(summary.failures).toEqual([]);
+    expect(mockRefunds).toHaveLength(0);
+
+    expect((await retryAutoRefunds({ limit: 10 })).owed.refunded).toBe(3);
+    expect(mockRefunds).toHaveLength(3);
+  });
+
   it("escalates a credit seat delivered part of a series instead of stamping it", async () => {
     seat("f1", 0, "free_abc");
     const ledgers = new Map([
@@ -753,9 +904,9 @@ describe("whole-event refunds", () => {
 
   it("a seat whose owed refund changed mid-drive is not reported as waiting for a dispute", async () => {
     seat("c1", 1_000);
-    const { RefundValidationError } = jest.requireMock<{
+    const { RefundValidationError } = refundModule as unknown as {
       RefundValidationError: new (message: string, code: string) => Error;
-    }>("../../lib/payments/operations/refund");
+    };
     mockRefundBookingPayment.mockImplementationOnce(async () => {
       throw new RefundValidationError("changed", "OWED_MARKER_CHANGED");
     });
@@ -895,9 +1046,9 @@ describe("whole-event refunds", () => {
       disputed: false,
       bankReturnedPaise: 8_000,
     });
-    const { RefundValidationError } = jest.requireMock<{
+    const { RefundValidationError } = refundModule as unknown as {
       RefundValidationError: new (message: string, code: string) => Error;
-    }>("../../lib/payments/operations/refund");
+    };
     mockRefundBookingPayment.mockRejectedValue(
       new RefundValidationError("charged back", "ALREADY_FULLY_REFUNDED"),
     );
@@ -930,9 +1081,9 @@ function failsOnce(status: "FAILED" | "PENDING") {
 
 /** Each drive writes one FAILED refund row, as the front door does on a definitive refusal. */
 function gatewayFails(gatewayCode: string | undefined) {
-  const { RefundGatewayError } = jest.requireMock<{
+  const { RefundGatewayError } = refundModule as unknown as {
     RefundGatewayError: new (message: string, gatewayCode?: string) => Error;
-  }>("../../lib/payments/operations/refund");
+  };
   mockRefundBookingPayment.mockImplementation(
     async (input: { paymentId: string; dedupeKey: string }) => {
       mockRefunds.push({
@@ -1169,10 +1320,10 @@ describe("a hand refund during the backoff", () => {
 
 describe("retry-auto-refunds: the owed cohort", () => {
   const report = () =>
-    jest.requireMock("../../lib/observability/report") as {
-      reportSentryError: jest.Mock;
-      reportSentryMessage: jest.Mock;
-      reportSentryMessageDelivered: jest.Mock;
+    reportModule as unknown as {
+      reportSentryError: Mock;
+      reportSentryMessage: Mock;
+      reportSentryMessageDelivered: Mock;
     };
   /** Pages the sweep sent: confirmed, or unremembered after a failed claim. */
   const pages = () =>
@@ -1234,10 +1385,73 @@ describe("retry-auto-refunds: the owed cohort", () => {
     expect(pages()).toBe(0);
 
     // An hour on, the breaker has closed; the row no longer fails, and its pending page goes.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60 * 60 * 1000 });
+    onTestFinished(() => void vi.useRealTimers());
     resetSentryBudgetState();
     const later = await retryAutoRefunds();
     expect(later.newFailures).toBe(1);
     expect(pages()).toBe(1);
+  });
+
+  describe("a cancelled plan's marker that finds nothing left to refund", () => {
+    /** The bank already returned the whole price, so the drive only clears the marker. */
+    const emptied = (status: string) => {
+      Object.assign(seat("m1", 8_000), {
+        refundOwedKey: "cancel:appt-1:m1",
+        refundOwedReason: "mentorship cancelled",
+        refundOwedAt: longAgo(),
+        bankReturnedPaise: 8_000,
+        appointment: { mentorship: { status } },
+      });
+      const { RefundValidationError } = refundModule as unknown as {
+        RefundValidationError: new (message: string, code: string) => Error;
+      };
+      mockRefundBookingPayment.mockRejectedValueOnce(
+        new RefundValidationError("nothing left", "ALREADY_FULLY_REFUNDED"),
+      );
+    };
+    const keptTranches = expect.objectContaining({
+      where: expect.objectContaining({
+        paymentId: "m1",
+        cycleOrdinal: { not: null },
+        holdUntilAt: null,
+      }),
+      data: { holdUntilAt: expect.any(Date) },
+    });
+
+    it("starts the kept tranches' payout hold as it clears", async () => {
+      emptied("CANCELLED");
+      await retryAutoRefunds();
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).toHaveBeenCalledWith(
+        keptTranches,
+      );
+    });
+
+    it("still owes when the hold cannot be written, and the next run starts it", async () => {
+      emptied("CANCELLED");
+      mockDb.expertEarnings.updateMany.mockRejectedValueOnce(
+        new Error("connection reset"),
+      );
+      const result = await retryAutoRefunds();
+      expect(result.owed.settled).toBe(0);
+      expect(mockRows.get("m1")!.refundOwedKey).toBe("cancel:appt-1:m1");
+
+      emptied("CANCELLED");
+      const retried = await retryAutoRefunds();
+      expect(retried.owed.settled).toBe(1);
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).toHaveBeenLastCalledWith(
+        keptTranches,
+      );
+    });
+
+    it("leaves a live plan's tranches to their sessions", async () => {
+      emptied("APPROVED");
+      await retryAutoRefunds();
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it("starts a settled trial refund's earnings hold", async () => {
@@ -1292,9 +1506,9 @@ async function settleFigure(paymentId: string, figurePaise: number) {
 
 describe("an owed refund on a payment whose dispute closed with no figure: 800,000 seat, 600,000 owed", () => {
   const HOUR = 60 * 60_000;
-  const { RefundValidationError } = jest.requireMock<{
+  const { RefundValidationError } = refundModule as unknown as {
     RefundValidationError: new (message: string, code: string) => Error;
-  }>("../../lib/payments/operations/refund");
+  };
   const waiting = () => {
     seat("d1", 800_000).awaitsFigure = true;
     return marker("d1", 600_000);

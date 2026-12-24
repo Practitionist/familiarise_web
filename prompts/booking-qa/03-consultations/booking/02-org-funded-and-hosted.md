@@ -35,7 +35,7 @@ If Wipro's `fundingSource` is `PERSONAL` or B4 has no active `ProgramAssignment`
 **Expect:**
 
 - DB: confirmed occurrence (non-tentative) in the same transaction; `Payment` `SUCCEEDED`, `paymentIntent` starts `org_wallet_` / `org_invoice_` / `org_license_`, `paymentMethod` WALLET/INVOICE/LICENSE, `organizationId` = Wipro, no `expiresAt`; `Appointment.organizationId` = Wipro; `Appointment.cancellationPolicyId` = Wipro's policy or the platform row (record).
-- Money: WALLET balance down by the amount (re-read `walletBalance`); a `BookingUtilization` row (1 engagement); `ConsultantEarnings` created inline.
+- Money: WALLET balance down by the amount (re-read `walletBalance`); a `BookingUtilization` row (1 engagement); `ExpertEarnings` created inline.
 - No webhook, no gateway order.
 
 **Cross-check:**
@@ -126,7 +126,7 @@ If Wipro's `fundingSource` is `PERSONAL` or B4 has no active `ProgramAssignment`
 
 **Expect:**
 
-- DB: ordinary consultation graph; `Payment` gateway/mock; earnings: `ConsultantEarnings` for OX and `OrganizationEarnings` for LearnPro per its rate card (record the split; payout SELF for OX).
+- DB: ordinary consultation graph; `Payment` gateway/mock; earnings: `ExpertEarnings` for OX and `OrganizationEarnings` for LearnPro per its rate card (record the split; payout SELF for OX).
 - OH: `/dashboard/organization/[LearnPro]/appointments` lists it (plan hosted by LearnPro), metadata only; `…/compensation` or earnings shows LearnPro's share.
 - OX: the booking appears under the LearnPro org scope, not on OX's personal tabs (delivery side splits on the plan's host org). Record where OX actually sees it.
 - B1: an ordinary booking with OX's name; does it mention LearnPro?

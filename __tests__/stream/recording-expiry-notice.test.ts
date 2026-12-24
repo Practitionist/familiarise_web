@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,11 @@
  * each email per recipient, so a later sweep pass stages nothing new.
  */
 
-const claims = new Set<string>();
-const mockTx = {
+import { beforeEach, expect, it, vi } from "vitest";
+const claims = vi.hoisted(() => new Set<string>());
+const mockTx = vi.hoisted(() => ({
   idempotencyRecord: {
-    createMany: jest.fn(
+    createMany: vi.fn(
       async ({ data }: { data: { scope: string; key: string }[] }) => {
         const id = `${data[0].scope}|${data[0].key}`;
         if (claims.has(id)) return { count: 0 };
@@ -20,9 +21,11 @@ const mockTx = {
       },
     ),
   },
-};
-const mockHostRows = jest.fn(async (_args: unknown) => [{ userId: "host_1" }]);
-jest.mock("@/lib/prisma", () => ({
+}));
+const mockHostRows = vi.hoisted(() =>
+  vi.fn(async (_args: unknown) => [{ userId: "host_1" }]),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
@@ -31,29 +34,33 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
-const mockBell = jest.fn(async (..._a: unknown[]) => []);
-jest.mock("@/lib/novu/service", () => ({
+const mockBell = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => []));
+vi.mock("@/lib/novu/service", () => ({
   notifyRecordingExpiring: (...a: unknown[]) => mockBell(...a),
 }));
-const mockEmailOnce = jest.fn(async (..._a: unknown[]) => []);
-jest.mock("@/lib/email/senders/booking", () => ({
+const mockEmailOnce = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => []));
+vi.mock("@/lib/email/senders/booking", () => ({
   stageDocumentAndRecordingEmailOnce: (...a: unknown[]) => mockEmailOnce(...a),
 }));
-const mockAttendees = jest.fn(async (_a: unknown) => ["host_1", "learner_1"]);
-jest.mock("@/lib/stream/recording-utils", () => ({
+const mockAttendees = vi.hoisted(() =>
+  vi.fn(async (_a: unknown) => ["host_1", "learner_1"]),
+);
+vi.mock("@/lib/stream/recording-utils", () => ({
   getEventAttendeeIds: (a: unknown) => mockAttendees(a),
 }));
 /** The playback route's rule; every attendee may play unless a test says otherwise. */
-const mockPlayback = jest.fn(
-  async (_userId: string, _target: unknown) =>
-    ({ allowed: true }) as { allowed: boolean; code?: string },
+const mockPlayback = vi.hoisted(() =>
+  vi.fn(
+    async (_userId: string, _target: unknown) =>
+      ({ allowed: true }) as { allowed: boolean; code?: string },
+  ),
 );
-jest.mock("@/lib/stream/recording-slots", () => ({
+vi.mock("@/lib/stream/recording-slots", () => ({
   viewerPlaybackAccess: (userId: string, target: unknown) =>
     mockPlayback(userId, target),
 }));
-jest.mock("@/lib/novu/resolve-href", () => ({
-  appointmentRecordingsHref: (_org: string | null, id: string) =>
+vi.mock("@/lib/novu/resolve-href", () => ({
+  appointmentRecordingsHref: (id: string) =>
     `https://app.test/dashboard/go/auto/appointments/${id}/recordings`,
 }));
 

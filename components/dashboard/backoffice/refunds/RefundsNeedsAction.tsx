@@ -6,11 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import {
-  callOpsDoor,
-  isProposed,
-  PROPOSED_TOAST,
-} from "@/components/dashboard/backoffice/money/ops-door";
+import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { TargetCell } from "@/components/dashboard/backoffice/money/TargetCell";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { AllCaughtUp } from "@/components/dashboard/EmptyState";
@@ -23,9 +19,13 @@ import {
 } from "@/components/ui/responsive-table";
 import { useToast } from "@/hooks/use-toast";
 import { recordDeductionBody } from "@/lib/backoffice/dispute-deduction";
+import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
+  answersUnrecordedShare,
   fetchRefundNeeds,
   REFUND_NEEDS_QUERY_KEY,
   refundActionLabel,
@@ -92,6 +92,8 @@ interface NeedActions {
   onRecordDeduction: (disputeRowId: string) => void;
   onReleaseHold: (holdRef: string) => void;
   onNoCreditOwed: (paymentId: string) => void;
+  onRefundShare: (item: RefundNeed) => void;
+  onNothingOwed: (item: RefundNeed) => void;
 }
 
 /** Every action an item takes, as outline buttons: its case, a refund, a figure, a hold, or its payment. */
@@ -137,6 +139,26 @@ function NeedRowActions({
           Release hold
         </Button>
       )}
+      {answersUnrecordedShare(item) && (
+        <>
+          {(item.share?.capPaise ?? 0) > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => actions.onRefundShare(item)}
+            >
+              Refund the share
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => actions.onNothingOwed(item)}
+          >
+            Nothing owed
+          </Button>
+        </>
+      )}
       {item.creditPlan && paymentId && (
         <Button
           size="sm"
@@ -157,6 +179,17 @@ function NeedRowActions({
   );
 }
 
+/** What the share refund dialog tells the operator before they size it, from the payment as it stands. */
+export function shareRefundCopy({ sharePaise, share }: RefundNeed): string {
+  const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
+  const since = share?.refundedSincePaise ?? 0;
+  const sinceLine =
+    since > 0
+      ? ` ${inr(since)} of it went out after this row was written.`
+      : "";
+  return `Refunded on the payment so far: ${inr(share?.refundedPaise ?? 0)}.${sinceLine} Left on the payment: ${inr(share?.balancePaise ?? 0)}. Enter the row's figure of ${inr(sharePaise ?? 0)} less each refund, made before or after the row, that already paid for this share, and never more than the limit of ${inr(share?.capPaise ?? 0)}. A second click sends nothing more.`;
+}
+
 /** The table's renderer for an item's actions. */
 function needRowActions(actions: NeedActions) {
   return (item: RefundNeed) => <NeedRowActions item={item} actions={actions} />;
@@ -167,7 +200,7 @@ export function RefundsNeedsAction({
   onRefund,
 }: Readonly<{ onRefund: (request: RefundDialogRequest) => void }>) {
   const { basePath } = useBackofficeCapability();
-  // The credit plan an operator is answering "no credit owed" for.
+  // The credit payment an operator is answering "no credit owed" for.
   const [closing, setClosing] = useState<string | null>(null);
   // The paid top-up whose hold an operator is releasing.
   const [releasing, setReleasing] = useState<string | null>(null);
@@ -175,6 +208,11 @@ export function RefundsNeedsAction({
   const [recording, setRecording] = useState<string | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
+  // The row left to a person an operator is refunding, as it was clicked, and the rupees typed.
+  const [sharingRow, setSharing] = useState<RefundNeed | null>(null);
+  const [shareRupees, setShareRupees] = useState("");
+  // The row left to a person an operator is answering "nothing owed".
+  const [nothingOwed, setNothingOwed] = useState<RefundNeed | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const needs = useQuery({
@@ -182,6 +220,9 @@ export function RefundsNeedsAction({
     queryFn: fetchRefundNeeds,
     staleTime: 30_000,
   });
+  // The dialog follows the list, so its figures are the last ones read.
+  const sharing =
+    needs.data?.items.find((item) => item.id === sharingRow?.id) ?? sharingRow;
   const refresh = () =>
     void queryClient.invalidateQueries({ queryKey: REFUND_NEEDS_QUERY_KEY });
 
@@ -195,7 +236,15 @@ export function RefundsNeedsAction({
     },
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
+    // Nothing is preset: the row's figure does not net the refunds it lists, which a person sizes.
+    onRefundShare: (item) => {
+      setShareRupees("");
+      setSharing(item);
+      refresh();
+    },
+    onNothingOwed: setNothingOwed,
   };
+  const sharePaise = rupeesToPaise(shareRupees);
 
   return (
     <>
@@ -243,13 +292,11 @@ export function RefundsNeedsAction({
               reason: reason ?? "",
             });
             if ("error" in body) throw new Error(body.error);
-            const res = await callOpsDoor(
+            await callOpsDoor(
               `/api/admin/disputes/${recording}/deduction`,
               body,
             );
-            toast({
-              title: isProposed(res) ? PROPOSED_TOAST : "Amount recorded",
-            });
+            toast({ title: "Amount recorded" });
             refresh();
             setRecording(null);
           }}
@@ -276,12 +323,76 @@ export function RefundsNeedsAction({
           </div>
         </ConfirmDialog>
       )}
+      {sharing !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setSharing(null)}
+          title="Refund the share left to you"
+          description={shareRefundCopy(sharing)}
+          confirmLabel="Refund"
+          requireReason={{}}
+          requireTyped={
+            sharePaise !== null && needsTypedConfirm(sharePaise)
+              ? TYPED_CONFIRM_WORDS.refund
+              : undefined
+          }
+          confirmFor={`${sharing.id}:${sharePaise}`}
+          warning="The money goes back to the payer. This cannot be undone."
+          onConfirm={async ({ reason, typed }) => {
+            if (sharePaise === null || sharePaise <= 0) {
+              throw new Error(
+                "Enter the amount in rupees, like 3000 or 3000.50.",
+              );
+            }
+            // A refusal can mean the payment moved on, so the list is read again either way.
+            await callOpsDoor("/api/admin/refunds/unrecorded-share", {
+              rowId: sharing.id,
+              paymentId: sharing.paymentId,
+              amountPaise: sharePaise,
+              reason,
+              confirm: typed,
+            }).finally(refresh);
+            toast({ title: "Refund sent" });
+            setSharing(null);
+          }}
+        >
+          <div className="space-y-1">
+            <Label htmlFor="share-rupees">Amount still owed (₹)</Label>
+            <Input
+              id="share-rupees"
+              inputMode="decimal"
+              value={shareRupees}
+              onChange={(e) => setShareRupees(e.target.value)}
+            />
+          </div>
+        </ConfirmDialog>
+      )}
+      {nothingOwed !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setNothingOwed(null)}
+          title="Nothing more is owed"
+          description="No money moves. The row closes with your reason, which stays on the payment's trace. Use this only when the refunds already on the payment cover what this row asks."
+          confirmLabel="Close, nothing owed"
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            await callOpsDoor("/api/admin/refunds/unrecorded-share/close", {
+              rowId: nothingOwed.id,
+              paymentId: nothingOwed.paymentId,
+              reason,
+            });
+            toast({ title: "Closed, nothing owed" });
+            refresh();
+            setNothingOwed(null);
+          }}
+        />
+      )}
       {closing !== null && (
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setClosing(null)}
           title="No credit owed"
-          description="Nothing goes back to the payer. The expert's earnings for this plan are released on the usual hold."
+          description="This closes every open credit return on the payment, not only this row. Nothing goes back to the payer. The expert's earnings held for this return are released on the usual hold."
           confirmLabel="Close without credit"
           requireReason={{}}
           onConfirm={async ({ reason }) => {

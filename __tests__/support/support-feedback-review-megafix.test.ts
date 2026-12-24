@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { describe, expect, it } from "vitest";
 import {
   buildEngineeringEscalationHref,
   extractCallbackInfo,
@@ -16,7 +17,7 @@ import {
   PlatformFeedbackStatusSchema,
   RatingCauseSchema,
 } from "@/schemas/enums";
-import { CreateReviewSchema, UpdateReviewSchema } from "@/schemas/feedbacks";
+import { CreateReviewSchema } from "@/schemas/feedbacks";
 
 describe("Support, Feedback & Review Megafix invariants", () => {
   describe("extractCallbackInfo & phone validation", () => {
@@ -134,7 +135,7 @@ describe("Support, Feedback & Review Megafix invariants", () => {
       expect(() => RatingCauseSchema.parse("INVALID_CAUSE")).toThrow();
     });
 
-    it("accepts optional ratingCause on CreateReviewSchema and UpdateReviewSchema", () => {
+    it("accepts optional ratingCause on CreateReviewSchema", () => {
       const parsedCreate = CreateReviewSchema.parse({
         rating: 2,
         reviewDescription: "Audio dropped repeatedly during the call.",
@@ -143,12 +144,6 @@ describe("Support, Feedback & Review Megafix invariants", () => {
         ratingCause: "PLATFORM_TECHNICAL",
       });
       expect(parsedCreate.ratingCause).toBe("PLATFORM_TECHNICAL");
-
-      const parsedUpdate = UpdateReviewSchema.parse({
-        rating: 3,
-        ratingCause: "SCHEDULING",
-      });
-      expect(parsedUpdate.ratingCause).toBe("SCHEDULING");
     });
 
     it("validates ACKNOWLEDGED and all PlatformFeedbackStatus enum values", () => {

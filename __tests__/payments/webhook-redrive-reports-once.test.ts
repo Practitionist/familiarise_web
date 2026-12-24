@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,16 +10,17 @@
  * from tick to tick as it does across instances.
  */
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  setTag: jest.fn(),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  getCurrentScope: () => ({ setTag: jest.fn() }),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  setTag: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  getCurrentScope: () => ({ setTag: vi.fn() }),
   logger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
     fmt: (strings: TemplateStringsArray, ...values: unknown[]) =>
       strings.reduce((acc, s, i) => acc + s + String(values[i] ?? ""), ""),
   },
@@ -36,7 +37,7 @@ type Row = {
   deferCount: number;
   error: string | null;
 };
-const store: { row: Row | null } = { row: null };
+const store: { row: Row | null } = vi.hoisted(() => ({ row: null }));
 
 function matches(where: Record<string, unknown>, row: Row): boolean {
   if (where.eventId !== undefined && where.eventId !== row.eventId)
@@ -63,14 +64,14 @@ function apply(data: Record<string, unknown>, row: Row): void {
   }
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     webhookEvent: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         store.row && !store.row.isProcessed ? [{ ...store.row }] : [],
       ),
-      findUnique: jest.fn(async () =>
+      findUnique: vi.fn(async () =>
         store.row
           ? {
               error: store.row.error,
@@ -79,7 +80,7 @@ jest.mock("../../lib/prisma", () => ({
             }
           : null,
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async (args: {
           where: Record<string, unknown>;
           data: Record<string, unknown>;
@@ -93,63 +94,71 @@ jest.mock("../../lib/prisma", () => ({
       ),
     },
     payment: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
-    digitalProductPurchase: { findUnique: jest.fn().mockResolvedValue(null) },
-    organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    walletTopUp: { findUnique: jest.fn().mockResolvedValue(null) },
+    digitalProductPurchase: { findUnique: vi.fn().mockResolvedValue(null) },
+    organizationInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
+    walletTopUp: { findUnique: vi.fn().mockResolvedValue(null) },
   },
 }));
 
-const handlePaymentSuccess = jest.fn();
-const razorpayClient: { current: unknown } = { current: null };
-jest.mock("../../app/api/webhooks/utils", () => {
-  const eventLog = jest.requireActual("../../lib/webhooks/event-log");
+const handlePaymentSuccess = vi.hoisted(() => vi.fn());
+const razorpayClient: { current: unknown } = vi.hoisted(() => ({
+  current: null,
+}));
+vi.mock("../../app/api/webhooks/utils", async () => {
+  const eventLog = await vi.importActual<
+    typeof import("../../lib/webhooks/event-log")
+  >("../../lib/webhooks/event-log");
   return {
     __esModule: true,
     handlePaymentSuccess: (...a: unknown[]) => handlePaymentSuccess(...a),
-    handlePaymentFailure: jest.fn(),
-    handleOrgPaymentSuccess: jest.fn(),
-    handleOrgPaymentFailure: jest.fn(),
-    handleRefundCreated: jest.fn(),
-    handleDisputeCreated: jest.fn(),
-    handleDisputeUpdated: jest.fn(),
-    handleRazorpayPayoutWebhook: jest.fn(),
+    handlePaymentFailure: vi.fn(),
+    handleOrgPaymentSuccess: vi.fn(),
+    handleOrgPaymentFailure: vi.fn(),
+    handleRefundCreated: vi.fn(),
+    handleDisputeCreated: vi.fn(),
+    handleDisputeUpdated: vi.fn(),
+    handleRazorpayPayoutWebhook: vi.fn(),
     markWebhookEventProcessed: eventLog.markWebhookEventProcessed,
     DeferSignal: class DeferSignal {},
   };
 });
-jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
-  handleOverageMemberSuccess: jest.fn(),
-  handleOverageMemberFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/overage-handlers", () => ({
+  handleOverageMemberSuccess: vi.fn(),
+  handleOverageMemberFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
-  handleDigitalProductPurchaseSuccess: jest.fn(),
-  handleDigitalProductPurchaseFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
+  handleDigitalProductPurchaseSuccess: vi.fn(),
+  handleDigitalProductPurchaseFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
-  handleFundAccountValidationWebhook: jest.fn(),
+vi.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
+  handleFundAccountValidationWebhook: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => razorpayClient.current,
   withRazorpaySdkTimeout: (_op: string, call: () => unknown) => call(),
 }));
-jest.mock("../../lib/payments/ledger/gateway-fee", () => ({
-  postGatewayFee: jest.fn(),
+vi.mock("../../lib/payments/ledger/gateway-fee", () => ({
+  postGatewayFee: vi.fn(),
 }));
-jest.mock("../../lib/payments/payer-instruments", () => ({
-  recordPayerInstruments: jest.fn(),
+vi.mock("../../lib/payments/payer-instruments", () => ({
+  recordPayerInstruments: vi.fn(),
 }));
-jest.mock("../../lib/stream/webhook-dispatch", () => ({
-  processStreamEvent: jest.fn(),
+vi.mock("../../lib/stream/webhook-dispatch", () => ({
+  processStreamEvent: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 // The console row keeps its real once-per-id-set rule; it never pages here.
-const knownStandingIds = new Set<string>();
-jest.mock("../../lib/observability/standing-finding", () => ({
+const knownStandingIds = vi.hoisted(() => new Set<string>());
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: async (
     args: { ids: string[] },
     report?: () => void,
@@ -190,8 +199,8 @@ const orderPaid = {
 
 function sentryEvents(): number {
   return (
-    (Sentry.captureException as jest.Mock).mock.calls.length +
-    (Sentry.captureMessage as jest.Mock).mock.calls.length
+    (Sentry.captureException as Mock).mock.calls.length +
+    (Sentry.captureMessage as Mock).mock.calls.length
   );
 }
 
@@ -219,7 +228,7 @@ async function tick() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   razorpayClient.current = null;
   knownStandingIds.clear();
   handlePaymentSuccess.mockRejectedValue(
@@ -282,7 +291,7 @@ describe("re-driving an unmatched capture", () => {
 
   it("a refund event's failed payment lookup on a sweeper re-drive is left to the run", async () => {
     razorpayClient.current = {
-      payments: { fetch: jest.fn().mockRejectedValue(new Error("502")) },
+      payments: { fetch: vi.fn().mockRejectedValue(new Error("502")) },
     };
     const refundEvent = {
       entity: "event",

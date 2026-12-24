@@ -1,14 +1,17 @@
+import { describe, expect, it, vi, type Mock } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { CancelConfirmationDialog } from "../../components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "../../components/appointments/learner/CancelConfirmationDialog";
 import {
   applyRefundRequote,
+  cancelPreviewQueryKey,
   cancelPreviewUrl,
   readRefundQuoteChanged,
   refundChangedToast,
 } from "../../lib/appointments/cancel-requote";
+import type { CancelRefundPreview } from "../../schemas/appointments";
 
 const QUOTE = {
   refundPct: 100,
@@ -21,9 +24,9 @@ const QUOTE = {
   expectedPaid: true,
 };
 
-function renderDialog(queryClient: QueryClient, onConfirm: jest.Mock) {
-  const onCancel = jest.fn();
-  globalThis.fetch = jest.fn().mockResolvedValue({
+function renderDialog(queryClient: QueryClient, onConfirm: Mock) {
+  const onCancel = vi.fn();
+  globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
     json: async () => QUOTE,
@@ -35,7 +38,7 @@ function renderDialog(queryClient: QueryClient, onConfirm: jest.Mock) {
         onConfirm={onConfirm}
         onCancel={onCancel}
         title="Intro call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Consultation"
         appointmentId="apt-1"
       />
@@ -46,7 +49,7 @@ function renderDialog(queryClient: QueryClient, onConfirm: jest.Mock) {
 
 describe("a re-quoted cancel keeps the dialog open on the new amount", () => {
   it("confirming does not close the dialog before the answer returns", async () => {
-    const onConfirm = jest.fn();
+    const onConfirm = vi.fn();
     const { onCancel } = renderDialog(new QueryClient(), onConfirm);
     const confirm = await screen.findByRole("button", {
       name: "Cancel booking",
@@ -61,7 +64,7 @@ describe("a re-quoted cancel keeps the dialog open on the new amount", () => {
 
   it("names the new refund once the server re-quotes it", async () => {
     const queryClient = new QueryClient();
-    renderDialog(queryClient, jest.fn());
+    renderDialog(queryClient, vi.fn());
     await screen.findByText(/₹1,500/);
     act(() => {
       applyRefundRequote(queryClient, cancelPreviewUrl("apt-1"), {
@@ -76,6 +79,37 @@ describe("a re-quoted cancel keeps the dialog open on the new amount", () => {
         /The refund changed while this was open\. It is now ₹750\.00\./,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("says earlier refunds were taken off, with no percentage, once the server re-quotes it so", async () => {
+    const queryClient = new QueryClient();
+    renderDialog(queryClient, vi.fn());
+    await screen.findByText(/₹1,500/);
+    // A trial's preview names what was paid, too.
+    queryClient.setQueryData<CancelRefundPreview>(
+      cancelPreviewQueryKey(cancelPreviewUrl("apt-1")),
+      (prior) =>
+        prior && prior.paid !== false
+          ? { ...prior, grossPaise: 150_000 }
+          : prior,
+    );
+    expect(await screen.findByText(/policy returns 100% of it/)).toBeVisible();
+    act(() => {
+      applyRefundRequote(queryClient, cancelPreviewUrl("apt-1"), {
+        code: "REFUND_QUOTE_CHANGED",
+        refundPaise: 75_000,
+        refundPct: 100,
+        lessEarlierRefunds: true,
+        creditRestoresInFull: false,
+      });
+    });
+    const line = await screen.findByText(
+      /~₹750\.00 after taking off earlier refunds and disputes on this payment\./,
+    );
+    expect(line.textContent).not.toContain("%");
+    expect(screen.getByText(/^You paid/).textContent).toBe(
+      "You paid ₹1,500.00.",
+    );
   });
 });
 
@@ -134,8 +168,8 @@ describe("leaving a seat binds the click to the seat quote", () => {
   };
 
   it("confirms with the amount, credit answer and paid state it showed", async () => {
-    const onConfirm = jest.fn();
-    globalThis.fetch = jest.fn().mockResolvedValue({
+    const onConfirm = vi.fn();
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => SEAT_QUOTE,
@@ -145,9 +179,9 @@ describe("leaving a seat binds the click to the seat quote", () => {
         <CancelConfirmationDialog
           isOpen
           onConfirm={onConfirm}
-          onCancel={jest.fn()}
+          onCancel={vi.fn()}
           title="Spanish B1"
-          consultant="Priya"
+          expert="Priya"
           appointmentType="Class"
           appointmentId="apt-1"
           mode="leave"
@@ -168,20 +202,20 @@ describe("leaving a seat binds the click to the seat quote", () => {
 
 describe("a leave with no quote loaded confirms nothing", () => {
   it("keeps the confirm disabled and offers to load the quote again", async () => {
-    globalThis.fetch = jest.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 503,
       json: async () => ({}),
     }) as unknown as typeof fetch;
-    const onConfirm = jest.fn();
+    const onConfirm = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
         <CancelConfirmationDialog
           isOpen
           onConfirm={onConfirm}
-          onCancel={jest.fn()}
+          onCancel={vi.fn()}
           title="Spanish B1"
-          consultant="Priya"
+          expert="Priya"
           appointmentType="Class"
           appointmentId="apt-1"
           mode="leave"
@@ -195,5 +229,94 @@ describe("a leave with no quote loaded confirms nothing", () => {
     expect(confirm).toBeDisabled();
     fireEvent.click(confirm);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("a cancel with no quote loaded", () => {
+  const answers = (...bodies: { status: number; body: unknown }[]) => {
+    const fetchMock = vi.fn();
+    for (const { status, body } of bodies) {
+      fetchMock.mockResolvedValueOnce({
+        ok: status < 400,
+        status,
+        json: async () => body,
+      });
+    }
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  };
+  const open = (
+    onConfirm: Mock,
+    props: Partial<React.ComponentProps<typeof CancelConfirmationDialog>> = {},
+  ) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CancelConfirmationDialog
+          isOpen
+          onConfirm={onConfirm}
+          onCancel={vi.fn()}
+          title="Intro call"
+          expert="Priya"
+          appointmentType="Consultation"
+          appointmentId="apt-1"
+          {...props}
+        />
+      </QueryClientProvider>,
+    );
+
+  it.each([
+    ["the learner", "learner"],
+    ["the expert", "expert"],
+  ] as const)(
+    "gives %s nothing to confirm until Try again loads the figure",
+    async (_who, viewerRole) => {
+      answers({ status: 503, body: {} }, { status: 200, body: QUOTE });
+      const onConfirm = vi.fn();
+      open(onConfirm, { viewerRole });
+
+      const again = await screen.findByRole("button", { name: "Try again" });
+      const blocked = screen.getByRole("button", { name: /^Cancel / });
+      expect(blocked).toBeDisabled();
+      fireEvent.click(blocked);
+      expect(onConfirm).not.toHaveBeenCalled();
+
+      fireEvent.click(again);
+      await screen.findByText(/₹1,500/);
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel / }));
+      expect(onConfirm).toHaveBeenCalledWith(
+        expect.objectContaining({ estimatedRefundPaise: 150_000 }),
+      );
+    },
+  );
+
+  it.each(["Webinar", "Class"])(
+    "still lets a host cancel a %s, which binds no figure",
+    async (appointmentType) => {
+      answers({ status: 503, body: {} });
+      const onConfirm = vi.fn();
+      open(onConfirm, {
+        appointmentType,
+        expert: null,
+        viewerRole: "expert",
+      });
+      await screen.findByText(/Everyone who paid is refunded/);
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel / }));
+      expect(onConfirm).toHaveBeenCalledWith(undefined);
+    },
+  );
+
+  it("reads the server's demand for a figure as a re-quote that asks to check it", () => {
+    const requote = readRefundQuoteChanged({
+      error: "Check the refund for this booking, then confirm again.",
+      code: "REFUND_QUOTE_REQUIRED",
+      refundPaise: 75_000,
+      refundPct: 50,
+      creditRestoresInFull: false,
+    });
+    expect(requote).toMatchObject({ refundPaise: 75_000 });
+    expect(refundChangedToast(requote!, "INR")).toEqual({
+      title: "Check the refund first",
+      description:
+        "It is now ₹750.00. Check it in the dialog and confirm again.",
+    });
   });
 });

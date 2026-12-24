@@ -1,35 +1,34 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockCalls: string[] = [];
-const mockChannel = {
-  addMembers: jest.fn(async () => {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockCalls: string[] = vi.hoisted(() => []);
+const mockChannel = vi.hoisted(() => ({
+  addMembers: vi.fn(async () => {
     mockCalls.push("addMembers");
     return {};
   }),
-  removeMembers: jest.fn(async () => {
+  removeMembers: vi.fn(async () => {
     mockCalls.push("removeMembers");
     return {};
   }),
-  sendMessage: jest.fn(async (message: { type?: string }) => {
+  sendMessage: vi.fn(async (message: { type?: string }) => {
     mockCalls.push(`sendMessage:${message.type ?? "regular"}`);
     return { message };
   }),
-  watch: jest.fn(),
-};
-const mockChat = {
-  channel: jest.fn(() => mockChannel),
-  upsertUser: jest.fn(async () => {
+  watch: vi.fn(),
+}));
+const mockChat = vi.hoisted(() => ({
+  channel: vi.fn(() => mockChannel),
+  upsertUser: vi.fn(async () => {
     mockCalls.push("upsertUser");
     return {};
   }),
-  queryChannels: jest.fn(
-    async (): Promise<{ data: { frozen?: boolean } }[]> => [
-      { data: { frozen: false } },
-    ],
-  ),
-};
+  queryChannels: vi.fn(async (): Promise<{ data: { frozen?: boolean } }[]> => [
+    { data: { frozen: false } },
+  ]),
+}));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
   getStreamChatClient: () => mockChat,
   withStreamCircuitBreaker: (op: () => Promise<unknown>) => op(),
@@ -41,9 +40,11 @@ jest.mock("../../lib/stream-client", () => ({
       : null,
 }));
 
-const mockGrant: { current: Record<string, unknown> | null } = {
-  current: null,
-};
+const mockGrant: { current: Record<string, unknown> | null } = vi.hoisted(
+  () => ({
+    current: null,
+  }),
+);
 type MockSibling = {
   id: string;
   kind: string;
@@ -60,51 +61,55 @@ type SuccessorWhere = {
   id: { not: string };
 };
 /** Other grants on the channel; the fake applies the successor filter to them. */
-const mockSiblings: { current: MockSibling[] } = { current: [] };
-const mockSuccessorOf = (where: SuccessorWhere) =>
-  mockSiblings.current
-    .filter(
-      (g) =>
-        g.kind === where.kind &&
-        g.channelId === where.channelId &&
-        g.id !== where.id.not &&
-        g.streamJoinedAt !== null &&
-        g.endedAt === null &&
-        g.expiresAt > where.expiresAt.gt,
-    )
-    .map((g) => ({ id: g.id }))[0] ?? null;
-const mockTx = {
+const mockSiblings: { current: MockSibling[] } = vi.hoisted(() => ({
+  current: [],
+}));
+const mockSuccessorOf = vi.hoisted(
+  () => (where: SuccessorWhere) =>
+    mockSiblings.current
+      .filter(
+        (g) =>
+          g.kind === where.kind &&
+          g.channelId === where.channelId &&
+          g.id !== where.id.not &&
+          g.streamJoinedAt !== null &&
+          g.endedAt === null &&
+          g.expiresAt > where.expiresAt.gt,
+      )
+      .map((g) => ({ id: g.id }))[0] ?? null,
+);
+const mockTx = vi.hoisted(() => ({
   supportCaseEvent: {
-    findFirst: jest.fn(async (): Promise<{ actorId: string } | null> => null),
-    create: jest.fn(async () => {
+    findFirst: vi.fn(async (): Promise<{ actorId: string } | null> => null),
+    create: vi.fn(async () => {
       mockCalls.push("event");
       return {};
     }),
   },
   opsActionLog: {
-    create: jest.fn(async () => {
+    create: vi.fn(async () => {
       mockCalls.push("opsAction");
       return { id: "ops-1" };
     }),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCaseChatAccess: {
-      findUnique: jest.fn(async () => mockGrant.current),
-      findFirst: jest.fn(async (args: { where: SuccessorWhere }) =>
+      findUnique: vi.fn(async () => mockGrant.current),
+      findFirst: vi.fn(async (args: { where: SuccessorWhere }) =>
         args.where.endedAt === null
           ? mockSuccessorOf(args.where)
           : mockGrant.current,
       ),
-      findMany: jest.fn(async () => []),
-      updateMany: jest.fn(async (args: { data: Record<string, unknown> }) => {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async (args: { data: Record<string, unknown> }) => {
         mockCalls.push(`stamp:${Object.keys(args.data).join(",")}`);
         return { count: 1 };
       }),
     },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(mockTx)),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(mockTx)),
   },
 }));
 
@@ -128,7 +133,7 @@ const liveIntervention = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCalls.length = 0;
   mockGrant.current = { ...liveIntervention };
   mockSiblings.current = [];

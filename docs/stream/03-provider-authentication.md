@@ -193,7 +193,6 @@ sequenceDiagram
     participant ChatSDK as StreamChat Client
     participant VideoSDK as StreamVideoClient
     participant StreamAPI as Stream Cloud API
-    participant Sync as syncUserEventChannels
 
     User->>Provider: Component mounts with userId
     Provider->>Provider: Check isConnecting flag
@@ -241,20 +240,7 @@ sequenceDiagram
         ChatSDK-->>Provider: Connected
         Provider->>Provider: setChatConnected(true)
 
-        alt Initial sync not completed
-            Provider->>Provider: mark sync as kicked (before the call)
-            Provider->>Sync: syncUserEventChannels(userId)
-            Note over Provider,Sync: Not awaited. Chat is usable<br/>as soon as the socket is up.
-            Sync->>DB: Fetch user's events
-            Sync->>ChatSDK: Create/update channels
-            alt result.success
-                Sync-->>Provider: { success: true }
-                Provider->>Provider: persist the marker to sessionStorage
-            else result.success is false, or the promise rejects
-                Sync-->>Provider: { success: false, error }
-                Provider->>Provider: clear both markers, so a later render retries
-            end
-        end
+        Note over Provider: No channel sync on connect: the chat reconciler owns membership.
     and Video Client Connection
         Provider->>VideoSDK: new StreamVideoClient(config)
         VideoSDK->>StreamAPI: Initialize video client
@@ -408,37 +394,6 @@ const connectChat = useCallback(async () => {
 
     setChatClient(client);
     setChatConnected(true);
-
-    // Initial channel sync, once per user per browser session.
-    //
-    // Deliberately NOT awaited. The sync costs roughly 1 + W + C + D + ceil(N/100)
-    // Stream round trips, so a consultant with two hundred clients waited eight
-    // to twenty seconds with chat apparently dead before it was ever marked
-    // connected. Chat is usable the moment the socket is up, and channels stream
-    // into the sidebar as they land.
-    if (!alreadySynced) {
-      // Marked BEFORE the call, not after. This flag means "we have kicked the
-      // sync for this user"; marking on completion let a re-render start a
-      // second one while the first was still in flight.
-      clientSyncCompletedUsers.add(userDetails.id);
-
-      void syncUserEventChannels(userDetails.id)
-        .then((result) => {
-          // syncUserEventChannels reports failure by RESOLVING with
-          // { success: false }, not by rejecting. A `.then` that ignores its
-          // argument therefore treats a failed sync as a completed one, and the
-          // sessionStorage marker then suppresses the retry for the rest of the
-          // tab's life. The `.catch` below only ever sees the thrown case.
-          if (!result?.success) {
-            markSyncIncomplete(userDetails.id, syncKey);
-            return;
-          }
-          sessionStorage.setItem(syncKey, "1");
-        })
-        .catch(() => {
-          markSyncIncomplete(userDetails.id, syncKey);
-        });
-    }
 
     console.log(`Chat connection successful for user ${userDetails.id}`);
   } catch (error) {
@@ -645,7 +600,7 @@ Four rules keep a flaky network or an overlapping render from tearing the chat s
 
 A successful connect clears the failure. When a `connectServices` run settles with no rejected client, the provider resets the attempt counter and calls `setFailure(null)` and `setError(null)`, so a failure left by an earlier attempt cannot hide a live socket. A consent refusal from `upsertUserToStream` makes `connectChat` reject rather than resolve `null`, so a chat-only mount (`enableVideo={false}`) still ends the run with the `consent` failure instead of clearing it. When the SDK reconnects on its own and emits `connection.changed` with `online: true`, a `retryable` failure is cleared the same way; an account or consent failure is left alone because a socket event cannot resolve it. A retryable failure on a chat client that had already connected is treated as a reconnect and is not shown until the five-attempt budget is spent, so a blip never swaps the layout for "Chat unavailable".
 
-A dropped socket is a grace window, not an immediate disconnect. On `connection.changed` with `online: false` the provider sets `chatConnected` to `false` (it stays truthful) and `chatReconnecting` to `true`. After `RECONNECT_GRACE_MS` (8 s) it starts its own reconnect, and after `DISCONNECT_GRACE_MS` (15 s) it clears `chatReconnecting`. Surfaces render the chat layout while `chatConnected || chatReconnecting`, show a small non-blocking "Reconnecting…" banner while only the second holds, and fall back to the skeleton only after the window closes (`components/chat/ChatSurface.tsx`, shared by the consultant, consultee and organisation Messages pages). The layout therefore keeps the draft, scroll position and active channel across a Wi-Fi blip. An outage longer than the window unmounts the layout, so `ComposerDraftPersistence` (`components/chat/ComposerDraftPersistence.tsx`) also keeps the unsent composer text in `sessionStorage` under `chat-draft:<userId>:<cid>` and restores it when the composer mounts. An emptied composer, including after a send, clears it, and a storage error is ignored. Sign-out (`disconnectStreamClients` in `lib/stream/disconnect.ts`) removes every `chat-draft:` key, so the next person to sign in on the same tab never sees another user's draft.
+A dropped socket is a grace window, not an immediate disconnect. On `connection.changed` with `online: false` the provider sets `chatConnected` to `false` (it stays truthful) and `chatReconnecting` to `true`. After `RECONNECT_GRACE_MS` (8 s) it starts its own reconnect, and after `DISCONNECT_GRACE_MS` (15 s) it clears `chatReconnecting`. Surfaces render the chat layout while `chatConnected || chatReconnecting`, show a small non-blocking "Reconnecting…" banner while only the second holds, and fall back to the skeleton only after the window closes (`components/chat/ChatSurface.tsx`, shared by the expert, learner and organisation Messages pages). The layout therefore keeps the draft, scroll position and active channel across a Wi-Fi blip. An outage longer than the window unmounts the layout, so `ComposerDraftPersistence` (`components/chat/ComposerDraftPersistence.tsx`) also keeps the unsent composer text in `sessionStorage` under `chat-draft:<userId>:<cid>` and restores it when the composer mounts. An emptied composer, including after a send, clears it, and a storage error is ignored. Sign-out (`disconnectStreamClients` in `lib/stream/disconnect.ts`) removes every `chat-draft:` key, so the next person to sign in on the same tab never sees another user's draft.
 
 Overlapping connects share one attempt. `connectChat` and `connectVideo` go through `joinInFlight`, which hands a second caller for the same user the first caller's promise instead of a second `connectUser` or a `null` client. Every `connectServices` run takes a generation number and only the newest commits; `mergeSettledClients` additionally never replaces a client that is still the registered singleton with `null`. `retryConnection` clears the pending retry timer and does nothing while a run is in flight, and a video client that finished connecting after the user changed is disconnected rather than registered.
 

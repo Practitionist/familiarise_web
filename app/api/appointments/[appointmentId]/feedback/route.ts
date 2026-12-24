@@ -1,9 +1,9 @@
 /**
  * #appt-support — private per-participant CSAT (1–5 + note), distinct from the
- * public ConsultantReview. Re-submitting edits.
+ * public ExpertReview. Re-submitting edits.
  *
  * #1554 — a rating is about ONE CALL (`occurrenceId` names it) or about the
- * WHOLE BOOKING (no `occurrenceId`; the row's occurrence is NULL). A subscription
+ * WHOLE BOOKING (no `occurrenceId`; the row's occurrence is NULL). A mentorship
  * holds up to 24 calls, so one rating per appointment alone meant a single score
  * for a three-month package; both levels now coexist, one row per person per
  * level, guarded by the `appointment_feedback_level_key` sidecar unique.
@@ -65,7 +65,7 @@ export async function GET(
         appointmentId,
       });
     }
-    // #705 — the CONSULTANT sees the individual ratings their calls received.
+    // #705 — the EXPERT sees the individual ratings their calls received.
     // A deliberate product call: at this volume an aggregate over two ratings
     // tells nobody anything, so the detail is what makes it actionable. The
     // copy the rater sees says so plainly — nothing here is promised private.
@@ -187,7 +187,7 @@ export async function POST(
     // CSAT is a PARTICIPANT's private rating: staff/admin read access must
     // not become write access — a privileged non-participant's row would
     // pollute the org quality aggregate with a rating they never earned.
-    // #705 — and WHICH side they are on. A consultant rating their own session
+    // #705 — and WHICH side they are on. An expert rating their own session
     // used to be indistinguishable from an attendee's rating and landed in the
     // org quality average; the aggregate now filters on LEARNER, so an
     // unattributable row fails closed instead of counting.
@@ -225,7 +225,7 @@ export async function POST(
         appointmentId,
         // You may rate a call you ATTENDED, or one nobody could have recorded
         // (an offline session). A COMPLETED slot the caller never joined does
-        // not qualify: a no-show rating would otherwise feed the consultant's
+        // not qualify: a no-show rating would otherwise feed the expert's
         // quality signal. `heldOccurrence` also excludes cancelled and rescheduled
         // calls, which never happened at all.
         ...heldOccurrence(auth.userId),
@@ -254,28 +254,6 @@ export async function POST(
     // #1554 — the rating belongs to the MEETING, and the occurrence IS the
     // meeting: one row per held call; NULL is the whole-booking level.
     const ratedOccurrenceId = body.data.occurrenceId ? slot.id : null;
-
-    // #1580 — the one live PRESENTER on the rated call's plan, if the booking
-    // is a group event: one read through the wrapper's event.
-    const presenter = await prisma.collaborator.findFirst({
-      where: {
-        tier: "PRESENTER",
-        status: "ACCEPTED",
-        OR: [
-          {
-            webinarPlan: {
-              webinars: { some: { appointment: { id: appointmentId } } },
-            },
-          },
-          {
-            classPlan: {
-              classes: { some: { appointment: { id: appointmentId } } },
-            },
-          },
-        ],
-      },
-      select: { expertProfileId: true },
-    });
 
     // `updatedAt` is stamped HERE, not by `@updatedAt`. Prisma populates that
     // attribute on create as well as on update, so the column could never be NULL
@@ -336,7 +314,6 @@ export async function POST(
               userId: auth.userId,
               organizationId: auth.organizationId,
               expertProfileId: slot.expertProfileId,
-              coPresenterProfileId: presenter?.expertProfileId ?? null,
               rating: body.data.rating,
               comment: body.data.comment,
               ...resolveRatingCausePatch(

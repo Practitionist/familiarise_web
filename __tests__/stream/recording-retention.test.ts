@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockRecording = {
-  updateMany: jest.fn(),
-  findMany: jest.fn(),
-  findUnique: jest.fn(),
-  updateManyAndReturn: jest.fn(),
-};
-const mockAuditCreate = jest.fn();
-const mockOrgFindMany = jest.fn().mockResolvedValue([]);
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockRecording = vi.hoisted(() => ({
+  updateMany: vi.fn(),
+  findMany: vi.fn(),
+  findUnique: vi.fn(),
+  updateManyAndReturn: vi.fn(),
+}));
+const mockAuditCreate = vi.hoisted(() => vi.fn());
+const mockOrgFindMany = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+vi.mock("../../lib/prisma", () => {
   const client = {
     organization: {
       findMany: (...args: unknown[]) => mockOrgFindMany(...args),
@@ -27,28 +28,34 @@ jest.mock("../../lib/prisma", () => {
   };
   return { __esModule: true, default: client };
 });
-jest.mock("../../lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn(),
+vi.mock("../../lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn(),
 }));
 // Retention alone: the upload and bucket arms have their own suite.
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
+vi.mock("../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/storage/r2-client")>(
+    "../../lib/storage/r2-client",
+  )),
   isR2Configured: () => false,
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  readJobCheckpoint: jest.fn().mockResolvedValue(null),
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  readJobCheckpoint: vi.fn().mockResolvedValue(null),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
 }));
-const mockExpiringNotice = jest.fn(async (..._a: unknown[]) => 2);
-jest.mock("../../lib/stream/recording-expiry-notice", () => ({
-  ...jest.requireActual("../../lib/stream/recording-expiry-notice"),
+const mockExpiringNotice = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 2),
+);
+vi.mock("../../lib/stream/recording-expiry-notice", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/stream/recording-expiry-notice")
+  >("../../lib/stream/recording-expiry-notice")),
   stageRecordingExpiringNotice: (...a: unknown[]) => mockExpiringNotice(...a),
 }));
-const mockDeleteCopy = jest.fn();
-jest.mock("../../lib/stream/recording-stream-delete", () => ({
+const mockDeleteCopy = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: (...args: unknown[]) => mockDeleteCopy(...args),
 }));
 
@@ -91,26 +98,26 @@ describe("recordingRetentionDeadline", () => {
     ).toEqual(plusDays("2027-01-10", 90));
   });
 
-  it("keeps subscription recordings until 90 days after the subscription ends", () => {
+  it("keeps mentorship recordings until 90 days after the mentorship ends", () => {
     expect(
       recordingRetentionDeadline(
         input({
           session: {
             kind: "MENTORSHIP",
-            subscriptionEndsAt: day("2027-03-01"),
+            mentorshipEndsAt: day("2027-03-01"),
           },
         }),
       ),
     ).toEqual(plusDays("2027-03-01", 90));
   });
 
-  it("has no deadline while the subscription is still active", () => {
+  it("has no deadline while the mentorship is still active", () => {
     expect(
       recordingRetentionDeadline(
         input({
           session: {
             kind: "MENTORSHIP",
-            subscriptionEndsAt: day("2027-09-01"),
+            mentorshipEndsAt: day("2027-09-01"),
           },
         }),
       ),
@@ -159,7 +166,7 @@ describe("recordingRetentionDeadline", () => {
         input({
           session: {
             kind: "MENTORSHIP",
-            subscriptionEndsAt: day("2027-09-01"),
+            mentorshipEndsAt: day("2027-09-01"),
           },
           orgRetentionDays: 60,
         }),
@@ -193,11 +200,11 @@ describe("recordingRetentionDeadline", () => {
 
 describe("expireRecordings", () => {
   beforeEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     mockRecording.findMany.mockReset().mockResolvedValue([]);
     mockRecording.updateMany.mockReset().mockResolvedValue({ count: 0 });
     mockDeleteCopy.mockReset().mockResolvedValue({ success: true });
-    (reportSentryMessage as jest.Mock).mockClear();
+    (reportSentryMessage as Mock).mockClear();
   });
 
   it("scans live rows with no exemption, audits only CAS-expired ids and requeues a failed asset delete", async () => {
@@ -230,7 +237,7 @@ describe("expireRecordings", () => {
       .mockResolvedValueOnce([orgRow("r1"), orgRow("r2")])
       .mockResolvedValueOnce([{ id: "x", storagePath: "p" }]);
     mockRecording.updateManyAndReturn.mockResolvedValue([{ id: "r1" }]);
-    (deleteRecordingAssets as jest.Mock).mockResolvedValue({
+    (deleteRecordingAssets as Mock).mockResolvedValue({
       success: false,
       error: "boom",
     });
@@ -425,10 +432,9 @@ describe("expireRecordings", () => {
 
     expect(result.scanned).toBe(25);
     expect(JSON.parse(result.checkpoint ?? "{}").due).toBe("p1-24");
-    const scanCapWarnings = (
-      reportSentryMessage as jest.Mock
-    ).mock.calls.filter(([, ctx]) =>
-      (ctx as { fingerprint: string[] }).fingerprint.includes("scan-cap"),
+    const scanCapWarnings = (reportSentryMessage as Mock).mock.calls.filter(
+      ([, ctx]) =>
+        (ctx as { fingerprint: string[] }).fingerprint.includes("scan-cap"),
     );
     expect(scanCapWarnings).toHaveLength(warnings);
   });
@@ -458,8 +464,7 @@ describe("expireRecordings", () => {
       .find((args) => args.data.removalReason === "COPY_LAPSED");
 
   it("refreshes a listed copy, and expires one whose filename Stream no longer lists", async () => {
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
+    vi.spyOn(RecordingService, "getCallRecordingsFromStream")
       .mockResolvedValueOnce(listed("live.mp4"))
       .mockResolvedValueOnce(listed("different-segment.mp4"));
     mockRecording.findMany.mockResolvedValueOnce([
@@ -481,9 +486,9 @@ describe("expireRecordings", () => {
   });
 
   it("keeps a row READY when its listing fails, counts it, and reports once per run", async () => {
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockResolvedValue({ status: "unavailable", error: "HTTP 429" });
+    vi.spyOn(RecordingService, "getCallRecordingsFromStream").mockResolvedValue(
+      { status: "unavailable", error: "HTTP 429" },
+    );
     mockRecording.findMany.mockResolvedValueOnce([
       lapsedRow("a"),
       lapsedRow("b"),
@@ -495,7 +500,7 @@ describe("expireRecordings", () => {
     // Only the age and no-call-id arms remain: no failed row is named.
     expect(lapsedWrite().where.id).toEqual({ in: [] });
     expect(result).toMatchObject({ failed: 3, success: false });
-    const failureReports = (reportSentryMessage as jest.Mock).mock.calls.filter(
+    const failureReports = (reportSentryMessage as Mock).mock.calls.filter(
       ([, ctx]) =>
         (ctx as { fingerprint: string[] }).fingerprint.includes("failures"),
     );
@@ -504,9 +509,9 @@ describe("expireRecordings", () => {
   });
 
   it("expires a lapsed row when Stream no longer knows the call (404)", async () => {
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockResolvedValue({ status: "call-not-found" });
+    vi.spyOn(RecordingService, "getCallRecordingsFromStream").mockResolvedValue(
+      { status: "call-not-found" },
+    );
     mockRecording.findMany.mockResolvedValueOnce([lapsedRow("unknown-call")]);
 
     const result = await expireRecordings();
@@ -518,15 +523,16 @@ describe("expireRecordings", () => {
   it("asks Stream at most ten calls at a time", async () => {
     let inFlight = 0;
     let peak = 0;
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockImplementation(async () => {
-        inFlight += 1;
-        peak = Math.max(peak, inFlight);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        inFlight -= 1;
-        return { status: "call-not-found" };
-      });
+    vi.spyOn(
+      RecordingService,
+      "getCallRecordingsFromStream",
+    ).mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight -= 1;
+      return { status: "call-not-found" };
+    });
     mockRecording.findMany.mockResolvedValueOnce(
       Array.from({ length: 25 }, (_, i) => lapsedRow(`r${i}`)),
     );
@@ -553,7 +559,7 @@ describe("expireRecordings", () => {
 
     const armWhere = mockRecording.findMany.mock.calls.find(
       ([args]) => args.where.status === "AVAILABLE",
-    )[0].where;
+    )?.[0].where;
     expect(armWhere).toMatchObject({
       storageType: "PLATFORM",
       storagePath: { not: null },

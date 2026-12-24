@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * answers with its typed code rather than an empty 500.
  */
 
-const refundPayment = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const refundPayment = vi.hoisted(() => vi.fn());
 
 // The error classes live in the factory so the route and refusalResponse
 // compare identical constructors without booting the real money graph.
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn().mockResolvedValue(null),
-  moneyOpsLimiter: { limit: jest.fn() },
+  applyRateLimit: vi.fn().mockResolvedValue(null),
+  moneyOpsLimiter: { limit: vi.fn() },
 }));
-jest.mock("../../lib/payments/operations/refund", () => {
+vi.mock("../../lib/payments/operations/refund", () => {
   class RefundValidationError extends Error {
     constructor(
       message: string,
@@ -48,27 +49,31 @@ jest.mock("../../lib/payments/operations/refund", () => {
   };
 });
 /** Today's refundable balance: the default card payment's whole ₹2,500. */
-const mockRefundable = jest.fn(async (_paymentId: string) => 250_000);
-jest.mock("../../lib/backoffice/refund-doors", () => ({
-  ...jest.requireActual("../../lib/backoffice/refund-doors"),
+const mockRefundable = vi.hoisted(() =>
+  vi.fn(async (_paymentId: string) => 250_000),
+);
+vi.mock("../../lib/backoffice/refund-doors", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/backoffice/refund-doors")>(
+    "../../lib/backoffice/refund-doors",
+  )),
   refundInFlightOr: async (err: unknown) => {
     throw err;
   },
   refundablePaymentPaise: (paymentId: string) => mockRefundable(paymentId),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...args: unknown[]) => refundPayment(...args),
 }));
 
-const refundWholeEventPayments = jest.fn();
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
+const refundWholeEventPayments = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
   classSeriesLedgers: async () => new Map(),
   quoteWholeEventRefunds: async () => ({ owedPaise: 0 }),
   refundWholeEventPayments: (...args: unknown[]) =>
     refundWholeEventPayments(...args),
 }));
 
-jest.mock("../../lib/auth-helpers", () => {
+vi.mock("../../lib/auth-helpers", () => {
   const auth = async () => ({
     session: {
       user: { id: "admin_1", role: "ADMIN" },
@@ -78,24 +83,32 @@ jest.mock("../../lib/auth-helpers", () => {
   return { requireBackofficeSurface: auth };
 });
 
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
-const opsLog = jest.fn(async (_a: unknown) => ({ id: "ops_1" }));
+const opsLog = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "ops_1" };
+  }),
+);
 /** The payment the door's real eligibility reads: a refundable card payment unless a test says otherwise. */
-const doorPayment = jest.fn(async (_a: unknown): Promise<unknown> => ({
-  paymentStatus: "SUCCEEDED",
-  paymentIntent: "order_card_1",
-  amountPaise: 250_000,
-  originalAmountPaise: 250_000,
-  refunds: [],
-  disputes: [],
-  creditUsages: [],
-}));
-jest.mock("../../lib/prisma", () => ({
+const doorPayment = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return {
+      paymentStatus: "SUCCEEDED",
+      paymentIntent: "order_card_1",
+      amountPaise: 250_000,
+      originalAmountPaise: 250_000,
+      refunds: [],
+      disputes: [],
+      creditUsages: [],
+    };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: { create: (a: unknown) => opsLog(a) },
@@ -108,16 +121,17 @@ import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/refunds/route";
 import { refundDoorRefusal } from "../../lib/backoffice/refund-eligibility";
 
-const { RefundValidationError, RefundGatewayError } = jest.requireMock(
-  "../../lib/payments/operations/refund",
-) as {
-  RefundValidationError: new (
-    m: string,
-    c: string,
-    detail?: Record<string, unknown>,
-  ) => Error;
-  RefundGatewayError: new (m: string, c: string) => Error;
-};
+const { RefundValidationError, RefundGatewayError } = await vi.hoisted(
+  async () =>
+    (await import("../../lib/payments/operations/refund")) as unknown as {
+      RefundValidationError: new (
+        m: string,
+        c: string,
+        detail?: Record<string, unknown>,
+      ) => Error;
+      RefundGatewayError: new (m: string, c: string) => Error;
+    },
+);
 
 const KEY = "admin-refund-key-0001";
 const ROUTE = { params: Promise.resolve({}) };
@@ -136,7 +150,7 @@ function refundRequest(body: unknown, key: string | null = KEY) {
 const SINGLE = { paymentId: "pay_row_1", reason: "customer asked" };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("the door's own guards", () => {
@@ -355,7 +369,11 @@ describe("the success paths", () => {
     });
 
     const res = await POST(
-      refundRequest({ classId: "class_1", reason: "cancelled again" }),
+      refundRequest({
+        classId: "class_1",
+        reason: "cancelled again",
+        confirm: "REFUND",
+      }),
       ROUTE,
     );
 
@@ -368,9 +386,41 @@ describe("the success paths", () => {
   });
 });
 
+describe("the whole-event refund's audit row", () => {
+  it("records the money the refunds moved, for the large-action digest", async () => {
+    refundWholeEventPayments.mockResolvedValue({
+      refundsIssued: 2,
+      refundedPaise: 1_500_000,
+      childRefundIds: ["r1", "r2"],
+      failures: [],
+      skippedAlreadyRefunded: 0,
+      alreadyRefunded: false,
+    });
+
+    const res = await POST(
+      refundRequest({
+        classId: "class_1",
+        reason: "class cancelled",
+        confirm: "REFUND",
+      }),
+      ROUTE,
+    );
+
+    expect(res.status).toBe(200);
+    expect(opsLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "refund.event",
+          after: expect.objectContaining({ refundedPaise: 1_500_000 }),
+        }),
+      }),
+    );
+  });
+});
+
 describe("a whole-event refund a held refund marker refuses", () => {
   it("answers 409 with the operator copy naming the seat payment and the next step", async () => {
-    const { Refusal } = jest.requireActual<
+    const { Refusal } = await vi.importActual<
       typeof import("@/lib/errors/refusal")
     >("@/lib/errors/refusal");
     refundWholeEventPayments.mockRejectedValue(
@@ -387,7 +437,11 @@ describe("a whole-event refund a held refund marker refuses", () => {
     );
 
     const res = await POST(
-      refundRequest({ classId: "cls_1", reason: "class cancelled" }),
+      refundRequest({
+        classId: "cls_1",
+        reason: "class cancelled",
+        confirm: "REFUND",
+      }),
       ROUTE,
     );
 

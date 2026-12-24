@@ -6,12 +6,12 @@
 
 Familiarise is a marketplace where people book time with experts. An expert publishes offerings and opens availability, a learner pays and books, and the platform runs the session, takes a platform fee (20% by default) and pays the expert out. It also sells recordings and digital files, and it lets an organisation sponsor its members' learning. Learners can book from anywhere; experts are paid in INR to an Indian bank account.
 
-An expert can publish five kinds of offering: a one-off consultation, a subscription (a fixed number of sessions over a term), a webinar (a seat at one broadcast), a class (a seat in a series of sessions) and a free trial session that can convert into a purchase. The architecture is described in [Platform Architecture](docs/start-here/04-platform-architecture.md).
+An expert can publish five kinds of offering: a one-off consultation, a mentorship (a fixed number of sessions over a term), a webinar (a seat at one broadcast), a class (a seat in a series of sessions) and a free trial session that can convert into a purchase. The architecture is described in [Platform Architecture](docs/start-here/04-platform-architecture.md).
 
 ### Who is it for?
 
-- **Experts (consultants)** are mentors, coaches, instructors and industry professionals who want to sell their time, courses and files. They set availability, receive requests, run sessions over video and chat, and track earnings and payouts.
-- **Learners (consultees)** are career changers, students and working professionals who book sessions, join webinars and classes, buy recordings and digital products, and review what they bought.
+- **Experts** are mentors, coaches, instructors and industry professionals who want to sell their time, courses and files. They set availability, receive requests, run sessions over video and chat, and track earnings and payouts.
+- **Learners** are career changers, students and working professionals who book sessions, join webinars and classes, buy recordings and digital products, and review what they bought.
 - **Organisations** sponsor members' bookings through licensed seats or a credit pool, a prepaid wallet and consolidated invoices, and can sign members in through their own single sign-on. See the [enterprise docs](docs/enterprise/README.md).
 - **Staff and admins** run the back office: support cases, moderation, refunds, disputes, payouts, compliance filings and system jobs.
 
@@ -20,7 +20,7 @@ An expert can publish five kinds of offering: a one-off consultation, a subscrip
 | Feature                             | Description                                                                                                                                        |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Consultations and trials**        | One-off sessions, and free trial sessions that can convert into a paid plan.                                                                       |
-| **Subscriptions**                   | A fixed number of sessions over a term, booked against the expert's availability.                                                                  |
+| **Mentorships**                     | A fixed number of sessions over a term, booked against the expert's availability.                                                                  |
 | **Classes and webinars**            | Seats in scheduled group sessions; a full webinar or class is simply sold out.                                                                     |
 | **Scheduling**                      | Timezone-aware booking from the expert's weekly or custom availability, with reschedules and cancellations.                                        |
 | **Video and chat**                  | Live meetings and direct messages through Stream, with optional recording ([chat and video HLD](docs/start-here/06-chat-and-video-system-hld.md)). |
@@ -96,7 +96,6 @@ Tags:
 | Digital-product bundles, and digital products inside a package                                           | OPTIONAL      | After packages                                                                  | [#3082](https://github.com/Practitionist/familiarise_web/issues/3082) |
 | Curated kits that combine items from several experts                                                     | OPTIONAL (P3) | After Membership                                                                | [#3507](https://github.com/Practitionist/familiarise_web/issues/3507) |
 | Hide the "Async Review" offering label, which no product sells                                           | OPTIONAL      | Any time                                                                        | [#3508](https://github.com/Practitionist/familiarise_web/issues/3508) |
-| Rename the old meaning of "subscription" to "mentorship" across code and docs                            | TODO (P3)     | In pull requests of 150 files or fewer                                          | [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) |
 
 The words have fixed meanings:
 
@@ -105,7 +104,6 @@ The words have fixed meanings:
 - **Membership:** the learner's paid plan.
 - **Expert Pro:** the expert's paid plan.
 - **Subscription:** only the billing word in copy and on invoices. `BillingSubscription`, the organisation licence, keeps its name.
-- **Subscriptions** in the Key Features table is the old meaning, a fixed number of sessions over a term, which [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) renames to mentorship.
 
 ## Repo versus Notion
 
@@ -178,13 +176,13 @@ npm run dev
 
 Create a `.env` file from [`.env.sample`](.env.sample) and never commit `.env` or any secret. `.env.sample` is the single place where every variable is described. It is split into groups that match the subsections below (database, authentication, payments, tax and compliance, video and chat, email and notifications, storage, observability, infrastructure and jobs, feature flags, seed, build and platform-provided), and each variable has a one-line comment saying what it is, which subsystem reads it, whether it is required or optional, and whether it is a secret. Every value in it is a placeholder. The test `__tests__/maintenance/env-sample-coverage.test.ts` fails when code reads a key that `.env.sample` does not list, so add a new key there in the same change. Fixed values such as the support mailbox, the sending domains and the invoice prefix are constants in `lib/company.ts`, not environment variables.
 
-Every deploy context shares one database, so a deploy preview is new code pointed at live data; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
+Production has its own database; deploy previews, the `dev` branch deploy, local checkouts and CI share a second one, `familiarise-dev`; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
 
 ### Database and Supabase
 
 - **`DATABASE_URL` and `DIRECT_URL`** (secret): both come from the Supabase dashboard's connection settings. `DATABASE_URL` is the pooled Supavisor string the app uses at runtime; `DIRECT_URL` is the direct connection used for schema work. The pool size needs no setting on Netlify (it is always 1, because each function instance serves one request) or on Vercel, Cloud Run and Fly (5 by default); any other production host must set `PG_POOL_MAX`.
 - **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row security, so it must never get a `NEXT_PUBLIC_` prefix.
-- **Production, preview and local** all point at the same Supabase project today, so a local `.env` reads and writes the shared data. See the [environment split](docs/start-here/10-environment-split.md).
+- **There are two Supabase projects.** Production uses `familiarise-prod`; previews, the `dev` branch deploy, local checkouts and CI share `familiarise-dev`, so a local `.env` reads and writes data other people use. See the [environment split](docs/start-here/10-environment-split.md).
 
 ### Authentication (Better Auth, OAuth and Turnstile)
 
@@ -207,7 +205,7 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 - **`PLATFORM_GSTIN`:** the platform's GSTIN, issued after GST registration. Leave it empty at launch and until then: the platform launches unregistered with individual buyers, and organisations buy only after registration. The GST jobs record a config skip meanwhile, which the health check treats as expected. Set it only after registration.
 - **`PLATFORM_LUT_NUMBER` and `PLATFORM_LUT_VALID_TILL`:** the Letter of Undertaking for zero-rated exports, with the date as `YYYY-MM-DD`. Without both, exports are taxed at 18% IGST. Launch needs neither: the owner decided on 11 December 2026 to launch in India with every buyer taxed as a buyer in India, so no sale is an export (planned; today's code still reads them).
 - **`CLEARTAX_API_KEY`, `CLEARTAX_GSP_TOKEN` and `CLEARTAX_ENV`:** from ClearTax. The e-invoice uploader stays dormant until all of them and `PLATFORM_GSTIN` are set.
-- **`PAN_ENCRYPTION_KEY` and `ERASURE_SALT`** (secrets): generate each with `openssl rand -hex 32`. The PAN key has no previous slot and no re-encrypt script, so changing it leaves every stored consultant PAN unreadable. The salt only changes future pseudonyms when rotated.
+- **`PAN_ENCRYPTION_KEY` and `ERASURE_SALT`** (secrets): generate each with `openssl rand -hex 32`. The PAN key has no previous slot and no re-encrypt script, so changing it leaves every stored expert PAN unreadable. The salt only changes future pseudonyms when rotated.
 
 ### Video and chat (Stream)
 
@@ -239,7 +237,7 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 
 - **`CRON_SECRET`** (secret): generate it with `openssl rand -hex 32`. It gates every `/api/cleanup/*` route and the Netlify ticker, and the same value is also stored in the Better Stack and Sentry monitor headers, so a rotation touches all three places. See the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md).
 - **`CRON_TICK_BASE_URL`:** optional. Where the ticker posts; it defaults to the deploy URL Netlify provides.
-- **`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`:** from the Upstash console, REST API section. The platform reaches Redis over REST only. Do not set `REDIS_URL` on Netlify. Local, previews and production share one Redis database today.
+- **`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`:** from the Upstash console, REST API section. The platform reaches Redis over REST only. Do not set `REDIS_URL` on Netlify. Production has its own Redis database; previews, the branch deploy and local checkouts share a second one.
 - **`UPSTASH_MANAGEMENT_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_DATABASE_ID` and `UPSTASH_MONTHLY_COMMAND_CAP`:** optional, for the usage line in the daily digest. They are Upstash account credentials, not the database REST token.
 - **`MAINTENANCE_BYPASS_SECRET`:** optional secret that lets an operator through maintenance mode when none is stored in Redis.
 - **The scheduled fleet switch** is not an environment variable but the Upstash key `ops:active_cron_platform`; see the [pause decision](docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md).
@@ -264,7 +262,7 @@ When deploying to production (Netlify), ensure:
 
 ## Go-live checklist highlights
 
-Taking the platform from sandbox to real money is a short ordered list of owner steps. This is the highlights version; the full checklist, with the proof for every step, is [the money go-live checklist](docs/finance/70-operations/07-go-live-checklist.md), and the agent-facing index is the [go-live skill](.claude/skills/go-live/SKILL.md). Do these in order, because some steps only make sense after an earlier one.
+Taking the platform from sandbox to real money is a short ordered list of owner steps. This is the highlights version; the full checklist, with the proof for every step, is [the money go-live checklist](docs/finance/70-operations/07-go-live-checklist.md), and the agent-facing index is the [go-live skill](.claude/skills/go-live/SKILL.md). Do these in order, because some steps only make sense after an earlier one. Step 12 is the exception: its date is a legal one and applies whatever the launch progress.
 
 1. **Resume the paused job fleet.** The scheduled jobs are deliberately paused until launch, and nothing runs on schedule until the Upstash key `ops:active_cron_platform` is deleted or set to `netlify`. The resume steps are in [the pause decision](docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md#how-to-resume-go-live-or-any-time).
 2. **Run the pre-launch secret rotation.** Several credentials were exposed before launch, and Netlify secrets are write-only, so follow the ordered procedures in the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md).
@@ -276,15 +274,16 @@ Taking the platform from sandbox to real money is a short ordered list of owner 
 8. **Unpause the eight Better Stack Telemetry alerts after the go-live data reset and once every money gauge reads zero.** They were created paused because seeded and QA money rows would fire them, and the digest cannot see them, so tick each one off. See [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks) and the [Better Stack setup guide](docs/maintenance/00-betterstack-setup.md).
 9. **Buy the Better Stack responder seat** (phone and SMS paging) and the Telemetry bundle, then add phone and SMS to the four money backlog alerts. Also in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
 10. **Buy static egress for RazorpayX (QuotaGuard) at the first live payout.** Live RazorpayX APIs answer only allowlisted IPs and Netlify has none, so every payout call refuses without `RAZORPAYX_EGRESS_PROXY_URL`. See the "Static egress" item in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
-11. **Flip RazorpayX payouts with a canary.** The canary is one consultant payout of at least ₹250; the platform creates no smaller one. Freeze or hold first: leave no other consultant payout approved, keep every organisation payout unapproved or on hold, and have every other admin agree not to create or approve a payout batch until the window closes. Keep the automatic-approval limit at its starting ₹0, so every batch and instant payout waits for an admin, and confirm RazorpayX's own approval workflow is off for API payouts. Then turn live payouts on: set `ENABLE_LIVE_PAYOUTS=true` and redeploy. Watch the canary reach `COMPLETED`, then close the window on a list of every payout created or changed in it, on both rails, whatever its status; only the canary may have moved. After that, release the rest; the owner raises the limit later, with no redeploy. See [2.3 Flip, canary, rollback](docs/finance/70-operations/07-go-live-checklist.md#23-flip-canary-rollback) and [Part 2](docs/finance/70-operations/07-go-live-checklist.md#part-2-paying-out-real-money-razorpayx).
-12. **Optional: show the company details in the footer again.** The footer shows only the copyright line with the operating company's name; the CIN, registered office and contact email are on `/grievance` and the terms, privacy and refund pages. To add them back under the copyright line, revert the commit "copy(footer): drop the CIN and registered-office line from the footer" (`git log --grep 'drop the CIN'`). See step 16 of the [go-live skill](.claude/skills/go-live/SKILL.md).
+11. **Flip RazorpayX payouts with a canary.** The canary is one expert payout of at least ₹250; the platform creates no smaller one. Freeze or hold first: leave no other expert payout approved, keep every organisation payout unapproved or on hold, and have every other admin agree not to create or approve a payout batch until the window closes. Keep the automatic-approval limit at its starting ₹0, so every batch and instant payout waits for an admin, and confirm RazorpayX's own approval workflow is off for API payouts. Then turn live payouts on: set `ENABLE_LIVE_PAYOUTS=true` and redeploy. Watch the canary reach `COMPLETED`, then close the window on a list of every payout created or changed in it, on both rails, whatever its status; only the canary may have moved. After that, release the rest; the owner raises the limit later, with no redeploy. See [2.3 Flip, canary, rollback](docs/finance/70-operations/07-go-live-checklist.md#23-flip-canary-rollback) and [Part 2](docs/finance/70-operations/07-go-live-checklist.md#part-2-paying-out-real-money-razorpayx).
+12. **Publish the grievance officer and customer-care contacts before 1 January 2027.** The amended E-Commerce Rules need the officer's name and an email, landline and mobile for both contacts, whatever the launch date. The values and the pages to check are in step 16 of the [go-live skill](.claude/skills/go-live/SKILL.md).
+13. **Optional: show the company details in the footer again.** The footer shows only the copyright line with the operating company's name; the CIN, registered office and contact email are on `/grievance` and the terms, privacy and refund pages. To add them back under the copyright line, revert the commit "copy(footer): drop the CIN and registered-office line from the footer" (`git log --grep 'drop the CIN'`). See step 17 of the [go-live skill](.claude/skills/go-live/SKILL.md).
 
 ### Payment and tax prerequisites
 
 These constraints explain why the product statement says experts are paid in INR to an Indian bank account. They are deliberate, and removing a refusal would create a statutory failure rather than a feature.
 
 - **Learners can pay from anywhere.** International cards are accepted, Razorpay converts at the buyer's bank, and the platform settles in INR only. Enforcement is described in [the gateway page](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
-- **Experts must be able to receive INR in India.** TDS is withheld under Section 194-O, which applies only to residents. Paying a non-resident would need Section 195 withholding, treaty relief and a Form 15CA/15CB filing per remittance, none of which exists, and RazorpayX cannot pay a foreign bank account. `processSinglePayout` therefore refuses a non-resident payee, and consultant onboarding says so. See [TDS withholding](docs/finance/40-payouts/06-tds-withholding.md).
+- **Experts must be able to receive INR in India.** TDS is withheld under Section 194-O, which applies only to residents. Paying a non-resident would need Section 195 withholding, treaty relief and a Form 15CA/15CB filing per remittance, none of which exists, and RazorpayX cannot pay a foreign bank account. `processSinglePayout` therefore refuses a non-resident payee, and expert onboarding says so. See [TDS withholding](docs/finance/40-payouts/06-tds-withholding.md).
 - **Tax invoices need `PLATFORM_GSTIN`** (step 3), and zero-rated exports need a valid Letter of Undertaking, otherwise they are taxed at 18% IGST (launch sells only to buyers taxed as buyers in India, so no export is planned at launch).
 
 ## Docker Commands
@@ -322,6 +321,8 @@ docker compose -f docker-compose.prod.yml down
 ```
 
 ## Development
+
+New here? [From a push to production](docs/start-here/13-from-a-push-to-production.md) follows one change from your branch to the live site: what runs, what blocks a merge, who approves what, and the steps nobody would guess.
 
 ### Available Scripts
 

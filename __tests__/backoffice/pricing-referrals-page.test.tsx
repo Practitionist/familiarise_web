@@ -4,63 +4,58 @@
  * a tab the viewer holds.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-let mockRole: "ADMIN" | "STAFF" = "ADMIN";
-let mockSearch = "";
+let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
+let mockSearch = vi.hoisted(() => "");
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/referral-credits",
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      basePath: "/dashboard/admin",
-      can: (surface: BackofficeSurface) =>
-        jest
-          .requireActual<typeof import("@/lib/auth/backoffice-permissions")>(
-            "@/lib/auth/backoffice-permissions",
-          )
-          .hasBackofficePermission(mockRole, surface),
-    }),
-  }),
+  async () => {
+    const { hasBackofficePermission } = await vi.importActual<
+      typeof import("@/lib/auth/backoffice-permissions")
+    >("@/lib/auth/backoffice-permissions");
+    return {
+      useBackofficeCapability: () => ({
+        basePath: "/dashboard/admin",
+        can: (surface: BackofficeSurface) =>
+          hasBackofficePermission(mockRole, surface),
+      }),
+    };
+  },
 );
-jest.mock("@/components/dashboard/backoffice/pricing/FeeScheduleTab", () => ({
-  FeeScheduleTab: ({ secondAdminActive }: { secondAdminActive: boolean }) => (
-    <p>fee schedule body, second admin {String(secondAdminActive)}</p>
-  ),
+vi.mock("@/components/dashboard/backoffice/pricing/FeeScheduleTab", () => ({
+  FeeScheduleTab: () => <p>fee schedule body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/pricing/TrialPricingTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/TrialPricingTab", () => ({
   TrialPricingTab: () => <p>trial pricing body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/pricing/DiscountCodesTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/DiscountCodesTab", () => ({
   DiscountCodesTab: () => <p>discount codes body</p>,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/referrals/ProgramEconomicsTab",
   () => ({ ProgramEconomicsTab: () => <p>programme economics body</p> }),
 );
-jest.mock("@/components/dashboard/backoffice/referrals/FeeWaiversTab", () => ({
+vi.mock("@/components/dashboard/backoffice/referrals/FeeWaiversTab", () => ({
   FeeWaiversTab: () => <p>fee waivers body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/referrals/CreditsTab", () => ({
+vi.mock("@/components/dashboard/backoffice/referrals/CreditsTab", () => ({
   CreditsTab: () => <p>credits body</p>,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/referrals/HeldReferralsPanel",
   () => ({ HeldReferralsPanel: () => <p>held referrals body</p> }),
 );
 
-const mockPageGate = jest.fn();
-jest.mock("@/lib/auth-guard", () => ({
+const mockPageGate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-guard", () => ({
   requireBackofficePage: (...args: unknown[]) => mockPageGate(...args),
-}));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-const mockCountActiveAdmins = jest.fn();
-jest.mock("@/lib/backoffice/ops-proposals", () => ({
-  countActiveAdmins: () => mockCountActiveAdmins(),
 }));
 
 import BackofficePricingReferralsPage from "@/app/dashboard/(backoffice)/[tree]/referral-credits/page";
@@ -84,7 +79,6 @@ beforeEach(() => {
   mockRole = "ADMIN";
   mockSearch = "";
   mockPageGate.mockReset();
-  mockCountActiveAdmins.mockReset();
 });
 
 describe("who is shown each tab", () => {
@@ -128,29 +122,11 @@ describe("the page guard and the sidebar item", () => {
     mockPageGate.mockResolvedValue({
       cap: resolveBackofficeCapability("STAFF", "staff"),
     });
-    mockCountActiveAdmins.mockResolvedValue(1);
     await BackofficePricingReferralsPage({
       params: Promise.resolve({ tree: "staff" }),
     });
     expect(mockPageGate).toHaveBeenCalledWith(opensPricingReferrals, "staff");
   });
-
-  it.each([
-    [2, true],
-    [1, false],
-  ])(
-    "with %i active admins tells the fee schedule a second admin is active: %s",
-    async (admins, expected) => {
-      mockPageGate.mockResolvedValue({
-        cap: resolveBackofficeCapability("ADMIN", "admin"),
-      });
-      mockCountActiveAdmins.mockResolvedValue(admins);
-      const page = await BackofficePricingReferralsPage({
-        params: Promise.resolve({ tree: "admin" }),
-      });
-      expect(page.props.secondAdminActive).toBe(expected);
-    },
-  );
 
   it.each(["admin", "staff"] as const)(
     "lists one Pricing & referrals item in the %s tree, because that role is shown a tab",
@@ -171,7 +147,7 @@ describe("the page guard and the sidebar item", () => {
 
 describe("the rendered tabs", () => {
   it("shows an admin the seven tabs and opens Fee schedule first", () => {
-    render(<PricingReferralsPage secondAdminActive={false} />);
+    render(<PricingReferralsPage />);
     expect(
       screen.getByRole("heading", { name: "Pricing & referrals" }),
     ).toBeInTheDocument();
@@ -184,14 +160,12 @@ describe("the rendered tabs", () => {
       "Credits",
       "Held referrals",
     ]);
-    expect(
-      screen.getByText("fee schedule body, second admin false"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("fee schedule body")).toBeInTheDocument();
   });
 
   it("shows staff no Trial pricing, Discount codes or Held referrals tab", () => {
     mockRole = "STAFF";
-    render(<PricingReferralsPage secondAdminActive={false} />);
+    render(<PricingReferralsPage />);
     expect(tabNames()).toEqual([
       "Fee schedule",
       "Programme economics",
@@ -202,7 +176,7 @@ describe("the rendered tabs", () => {
 
   it("opens Held referrals from ?tab=held, the link the held-referrals queue uses", () => {
     mockSearch = "tab=held";
-    render(<PricingReferralsPage secondAdminActive={false} />);
+    render(<PricingReferralsPage />);
     expect(screen.getByText("held referrals body")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Held referrals" })).toHaveAttribute(
       "aria-selected",
@@ -218,17 +192,15 @@ describe("the rendered tabs", () => {
     ["tab=trial-pricing", "trial pricing body"],
   ])("opens %s", (search, body) => {
     mockSearch = search;
-    render(<PricingReferralsPage secondAdminActive={false} />);
+    render(<PricingReferralsPage />);
     expect(screen.getByText(body)).toBeInTheDocument();
   });
 
   it("opens the viewer's first tab for a tab they are not shown", () => {
     mockRole = "STAFF";
     mockSearch = "tab=held";
-    render(<PricingReferralsPage secondAdminActive={true} />);
+    render(<PricingReferralsPage />);
     expect(screen.queryByText("held referrals body")).toBeNull();
-    expect(
-      screen.getByText("fee schedule body, second admin true"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("fee schedule body")).toBeInTheDocument();
   });
 });

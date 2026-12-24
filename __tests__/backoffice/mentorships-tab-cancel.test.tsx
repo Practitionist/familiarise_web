@@ -1,8 +1,17 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -11,16 +20,16 @@ jest.mock(
     }),
   }),
 );
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/money/payments",
   useSearchParams: () => new URLSearchParams("tab=mentorships"),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockFetchWithReauth(...args),
 }));
 
@@ -38,8 +47,8 @@ function row(appointmentId: string | null) {
     userId: "user-1",
     userName: "Asha Rao",
     userEmail: "learner@example.com",
-    consultantUserId: "user-2",
-    consultantName: "Vikram Shah",
+    expertUserId: "user-2",
+    expertName: "Vikram Shah",
     planTitle: "Career coaching, monthly",
     startDate: null,
     endDate: null,
@@ -61,17 +70,19 @@ const QUOTE = {
 
 const originalFetch = global.fetch;
 function serve(appointmentId: string | null) {
-  global.fetch = jest.fn().mockImplementation(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      url.endsWith("/cancel/preview")
-        ? QUOTE
-        : {
-            subscriptions: [row(appointmentId)],
-            stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
-            pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
-          },
-  }));
+  global.fetch = vi.fn().mockImplementation(async function (url: string) {
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith("/cancel/preview")
+          ? QUOTE
+          : {
+              mentorships: [row(appointmentId)],
+              stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
+              pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
+            },
+    };
+  });
 }
 
 async function cancelWithReason(confirm: string) {
@@ -91,6 +102,9 @@ async function cancelWithReason(confirm: string) {
     await screen.findByLabelText("Reason (kept in the audit log)"),
     { target: { value: "Learner asked for it" } },
   );
+  // The platform cancel asks for CANCEL; the no-booking cancel asks for no word.
+  const word = screen.queryByLabelText(/to confirm/);
+  if (word) fireEvent.change(word, { target: { value: "CANCEL" } });
   const button = await screen.findByRole("button", { name: confirm });
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
@@ -103,7 +117,7 @@ async function cancelWithReason(confirm: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFetchWithReauth.mockResolvedValue({ ok: true, json: async () => ({}) });
 });
 afterEach(() => {
@@ -118,9 +132,10 @@ describe("Mentorships tab operator cancel", () => {
     expect(body).toEqual({
       cancellationReason: "OTHER",
       expectedRefundPaise: 400_000,
+      confirm: "CANCEL",
       reason: "Learner asked for it",
     });
-    const plainCalls = (global.fetch as jest.Mock).mock.calls.map(
+    const plainCalls = (global.fetch as Mock).mock.calls.map(
       ([u]) => u as string,
     );
     expect(plainCalls).not.toContain(`/api/appointments/${APPT}/cancel`);
@@ -129,7 +144,7 @@ describe("Mentorships tab operator cancel", () => {
   it("marks a mentorship with no booking cancelled through the audited admin door", async () => {
     serve(null);
     const { url, body } = await cancelWithReason("Cancel mentorship");
-    expect(url).toBe("/api/admin/subscriptions");
+    expect(url).toBe("/api/admin/mentorships");
     expect(body).toEqual({
       mentorshipId: "sub-1",
       action: "CANCEL",

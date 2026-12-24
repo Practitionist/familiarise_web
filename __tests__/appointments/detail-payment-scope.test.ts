@@ -4,7 +4,8 @@
  * rows. Pins the scoping and the per-seat ranking the roster relies on.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   scopeAppointmentDetail,
@@ -96,7 +97,7 @@ describe("scopeAppointmentDetail", () => {
 
   it("leaves a 1:1 booking whole for its attendee, whoever paid", () => {
     // A sponsored consultation: the Payment's userId is the org admin's, and
-    // the attending consultee must still see the booking's payment.
+    // the attending learner must still see the booking's payment.
     const consultation = {
       appointment: {
         id: "appt-1to1",
@@ -468,10 +469,19 @@ describe("refundRailLine — one sentence per rail (#1675 X6)", () => {
       refundRailLine("GATEWAY", { ...amounts, estimatedRefundPaise: 0 }),
     ).toMatch(/^No refund at this notice/);
   });
+
+  it("names the sessions our own problem took, on the rail that pays them back", () => {
+    const line =
+      "₹1,000.00 of it is for 1 session lost to a problem on our side";
+    const quote = { ...amounts, outageSessions: 1, outageRefundPaise: 100_000 };
+    expect(refundRailLine("GATEWAY", quote)).toContain(line);
+    expect(refundRailLine("INTERNAL", quote)).toContain(line);
+    expect(refundRailLine("GATEWAY", amounts)).not.toContain("our side");
+  });
 });
 
 describe("managesGroupPlanAsNamedExpert", () => {
-  const count = jest.fn();
+  const count = vi.fn();
   const db = { orgMembership: { count } } as unknown as PrismaLike;
   const booking = (organizationId: string | null) => ({
     webinar: {

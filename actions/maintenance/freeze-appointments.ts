@@ -1,13 +1,13 @@
 /** Explicitly confirmed whole-booking cancellation with durable refund and notice obligations. */
 
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
-import { Prisma } from "@prisma/client";
+import { ParticipantRole, Prisma } from "@prisma/client";
 
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { bookingNoticeLink, notificationHref } from "@/lib/novu/resolve-href";
 import {
   heldInsteadOf,
   stampRefundsOwed,
@@ -15,13 +15,17 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
   transitionClassEvent,
   transitionOccurrenceCompletion,
   transitionTrial,
   SLOT_RESCHEDULABLE_FROM,
 } from "@/lib/booking/transitions";
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+} from "@/lib/booking/extra-session-seats";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { softCancelTrialAppointmentInTx } from "@/lib/trials/cancellation";
@@ -41,46 +45,93 @@ import {
 
 type NotificationPayload = {
   userIds: string[];
+  /** The booking's own participants, for whom the cancellation is service mail. */
+  attendeeIds: string[];
   /** The plan's team: told by a bell their switches govern, with no email. */
   teamIds?: string[];
   data: Parameters<typeof notifyAppointmentCancelled>[1];
 };
 
 function buildCancellationNotification(params: {
-  appointmentId: string;
+  /** The booking every recipient can still open; null for an event, whose refunded seats cannot. */
+  openAppointmentId: string | null;
   appointmentType: string;
   /** ADR 23 — routes the notification to the dashboard owning the session. */
   organizationId: string | null;
-  consultantUser: { id: string; name: string | null } | null | undefined;
+  expertUser: { id: string; name: string | null } | null | undefined;
   participantIds: string[];
+  /** The learners among them: the cancellation email is required only for these. */
+  learnerIds: string[];
   planTitle: string;
   dateTime: string;
-  consulteeName?: string;
+  learnerName?: string;
+  /** The class's extra sessions end with it. */
+  hadExtras?: boolean;
 }): NotificationPayload | null {
   const userIds = [...params.participantIds];
-  if (
-    params.consultantUser?.id &&
-    !userIds.includes(params.consultantUser.id)
-  ) {
-    userIds.push(params.consultantUser.id);
+  if (params.expertUser?.id && !userIds.includes(params.expertUser.id)) {
+    userIds.push(params.expertUser.id);
   }
   if (userIds.length === 0) return null;
   return {
     userIds,
+    attendeeIds: params.learnerIds,
     data: {
-      appointmentId: params.appointmentId,
+      ...bookingNoticeLink(
+        params.openAppointmentId,
+        notificationHref(params.organizationId, "appointments"),
+      ),
       appointmentType: params.appointmentType,
-      consultantName: params.consultantUser?.name || "Consultant",
-      consulteeName: params.consulteeName || "Participants",
+      expertName: params.expertUser?.name || "Expert",
+      learnerName: params.learnerName || "Participants",
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
-      dashboardUrl: notificationHref(params.organizationId, "appointments"),
-      reason: "Scheduled platform maintenance",
+      reason: reasonWithExtras(
+        "Scheduled platform maintenance",
+        !!params.hadExtras,
+      ),
       cancelledBy: "system",
     },
   };
 }
+
+const SEATS_INCLUDE = {
+  where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+  take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
+  select: { userId: true, role: true },
+} satisfies Prisma.Appointment$participantsArgs;
+
+/** The plan of the two kinds of booking that may have extra sessions. */
+const SOLD_PLAN_INCLUDE = {
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+      requestedBy: {
+        select: { user: { select: { id: true, name: true } } },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
 
 /** The slot graph the freeze works from — one query, typed once for the helpers. */
 function findAffectedSlots(tx: Tx, appointmentId: string) {
@@ -97,29 +148,10 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
         include: {
           // The roster is the appointment's live participants; a collaborator's
           // old row is not one.
-          participants: {
-            where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-            take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
-            select: { userId: true },
-          },
+          participants: SEATS_INCLUDE,
           consultation: {
             include: {
               consultationPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { user: { select: { id: true, name: true } } },
-                  },
-                },
-              },
-              requestedBy: {
-                select: { user: { select: { id: true, name: true } } },
-              },
-            },
-          },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
                 select: {
                   title: true,
                   expertProfile: {
@@ -144,17 +176,9 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               },
             },
           },
-          class: {
-            include: {
-              classPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { user: { select: { id: true, name: true } } },
-                  },
-                },
-              },
-            },
+          ...SOLD_PLAN_INCLUDE,
+          extraOf: {
+            include: { participants: SEATS_INCLUDE, ...SOLD_PLAN_INCLUDE },
           },
           trial: {
             include: {
@@ -283,31 +307,34 @@ async function freezeConsultation(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CONSULTATION",
-      consultantUser: consultation.consultationPlan?.expertProfile?.user,
+      expertUser: consultation.consultationPlan?.expertProfile?.user,
       participantIds: consultation.requestedBy?.user?.id
+        ? [consultation.requestedBy.user.id]
+        : [],
+      learnerIds: consultation.requestedBy?.user?.id
         ? [consultation.requestedBy.user.id]
         : [],
       planTitle: consultation.consultationPlan?.title || "Consultation",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: consultation.requestedBy?.user?.name || "User",
+      learnerName: consultation.requestedBy?.user?.name || "User",
     }),
   );
 }
 
-// Cancel subscription appointment if applicable — CAS-guarded.
-async function freezeSubscription(
+// Cancel mentorship appointment if applicable — CAS-guarded.
+async function freezeMentorship(
   tx: Tx,
   ctx: FreezeContext,
 ): Promise<FreezeStepResult> {
-  const subscription = ctx.appointment.mentorship;
-  if (!subscription) return noEffects();
+  const mentorship = ctx.appointment.mentorship;
+  if (!mentorship) return noEffects();
 
   try {
-    await transitionSubscriptionRequest(tx, {
-      where: { id: subscription.id },
+    await transitionMentorshipRequest(tx, {
+      where: { id: mentorship.id },
       to: "CANCELLED",
       data: {
         cancellationReason: "TECHNICAL_ISSUE",
@@ -321,26 +348,33 @@ async function freezeSubscription(
 
   const effects = withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "MENTORSHIP",
-      consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
-      participantIds: subscription.requestedBy?.user?.id
-        ? [subscription.requestedBy.user.id]
+      expertUser: mentorship.mentorshipPlan?.expertProfile?.user,
+      participantIds: mentorship.requestedBy?.user?.id
+        ? [mentorship.requestedBy.user.id]
         : [],
-      planTitle: subscription.mentorshipPlan?.title || "Subscription",
+      learnerIds: mentorship.requestedBy?.user?.id
+        ? [mentorship.requestedBy.user.id]
+        : [],
+      planTitle: mentorship.mentorshipPlan?.title || "Mentorship",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: subscription.requestedBy?.user?.name || "User",
+      learnerName: mentorship.requestedBy?.user?.name || "User",
     }),
   );
   return effects;
 }
 
 /** Every seat holder on the frozen bookings — group events notify all attendees. */
-function attendeeIds(slots: AffectedSlot[]): string[] {
+function attendeeIds(slots: AffectedSlot[], role?: ParticipantRole): string[] {
   return Array.from(
     new Set(
-      slots.flatMap((s) => s.appointment.participants.map((p) => p.userId)),
+      slots.flatMap((s) =>
+        s.appointment.participants
+          .filter((p) => role === undefined || p.role === role)
+          .map((p) => p.userId),
+      ),
     ),
   );
 }
@@ -364,11 +398,12 @@ async function freezeWebinar(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "WEBINAR",
-      consultantUser: webinar.webinarPlan?.expertProfile?.user,
+      expertUser: webinar.webinarPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
+      learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: webinar.webinarPlan?.title || "Webinar",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
     }),
@@ -383,6 +418,7 @@ async function freezeClass(
 ): Promise<FreezeStepResult> {
   const classEvent = ctx.appointment.class;
   if (!classEvent) return noEffects();
+  const hadExtras = await hasExtrasAhead(tx, ctx.appointment.id);
 
   try {
     await transitionClassEvent(tx, {
@@ -395,13 +431,15 @@ async function freezeClass(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CLASS",
-      consultantUser: classEvent.classPlan?.expertProfile?.user,
+      expertUser: classEvent.classPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
+      learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: classEvent.classPlan?.title || "Class",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
+      hadExtras,
     }),
     await collaboratorUserIds("class", classEvent.classPlanId, tx),
   );
@@ -430,22 +468,54 @@ async function freezeTrial(
 
   const effects = withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
-      consultantUser: trial.expertProfile?.user,
+      expertUser: trial.expertProfile?.user,
       participantIds: trial.learnerProfile?.user?.id
+        ? [trial.learnerProfile.user.id]
+        : [],
+      learnerIds: trial.learnerProfile?.user?.id
         ? [trial.learnerProfile.user.id]
         : [],
       planTitle: trial.mentorshipPlan?.title || "Trial Session",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: trial.learnerProfile?.user?.name || "User",
+      learnerName: trial.learnerProfile?.user?.name || "User",
     }),
   );
   // #1074 — tombstone via the trials-domain helper AFTER the tx; it owns the
   // appointment/slot shape for trials.
   effects.trialsToTombstone.push(ctx.appointment.id);
   return effects;
+}
+
+// Tell the seats of an extra session's class or mentorship; only the extra itself is cancelled.
+async function freezeExtra(
+  tx: Tx,
+  ctx: FreezeContext,
+): Promise<FreezeStepResult> {
+  const parent = ctx.appointment.extraOf;
+  const plan = parent?.class?.classPlan ?? parent?.mentorship?.mentorshipPlan;
+  if (!parent || !plan) return noEffects();
+  const idsOf = (seats: typeof parent.participants) =>
+    seats.map((seat) => seat.userId);
+  return withNotification(
+    buildCancellationNotification({
+      openAppointmentId: null,
+      organizationId: ctx.appointment.organizationId,
+      appointmentType: "EXTRA_SESSION",
+      expertUser: plan.expertProfile?.user,
+      participantIds: idsOf(parent.participants),
+      learnerIds: idsOf(
+        parent.participants.filter((p) => p.role === ParticipantRole.LEARNER),
+      ),
+      planTitle: plan.title,
+      dateTime: ctx.earliestSlot.startsAt.toISOString(),
+    }),
+    parent.class
+      ? await collaboratorUserIds("class", parent.class.classPlanId, tx)
+      : [],
+  );
 }
 
 /**
@@ -455,10 +525,11 @@ async function freezeTrial(
  */
 const FREEZE_STEPS = [
   freezeConsultation,
-  freezeSubscription,
+  freezeMentorship,
   freezeWebinar,
   freezeClass,
   freezeTrial,
+  freezeExtra,
 ];
 
 /**
@@ -512,7 +583,7 @@ async function closeFrozenSlots(tx: Tx, ctx: FreezeContext): Promise<void> {
   // #1846 SM-B13 — through the helper, so each slot writes its history row.
   // The tombstone is half of the soft-cancel, as on every other cancel path:
   // since #1694 the overlap constraint exempts only `deletedAt IS NOT NULL`, so
-  // a CANCELLED row without it kept blocking the consultant's time.
+  // a CANCELLED row without it kept blocking the expert's time.
   await transitionOccurrenceCompletion(tx, {
     reason: MAINTENANCE_REASON,
     where: { id: { in: ctx.slots.map((s) => s.id) } },
@@ -551,11 +622,18 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
   await closeFrozenSlots(tx, ctx);
   for (const trialId of effects.trialsToTombstone)
     await softCancelTrialAppointmentInTx(tx, trialId);
-  for (const { userIds, teamIds = [], data } of effects.notifications) {
+  const entityRef = `appointment:${ctx.appointment.id}`;
+  for (const {
+    userIds,
+    attendeeIds,
+    teamIds = [],
+    data,
+  } of effects.notifications) {
     // A maintenance freeze is staff ending the booking: every party is told whatever their switches say.
     await notifyAppointmentCancelled(userIds, data, {
       tx,
       deferAttempt: true,
+      entityRef,
       dedupeKey: `maintenance-cancel:${ctx.appointment.id}`,
       required: { kind: "CANCELLED_BY_STAFF", recipients: userIds },
     });
@@ -563,17 +641,20 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
       await notifyAppointmentCancelled(teamIds, data, {
         tx,
         deferAttempt: true,
+        entityRef,
         dedupeKey: `maintenance-cancel:${ctx.appointment.id}:team`,
       });
     }
     await stageAppointmentCancelledEmail(tx, {
       appointmentId: ctx.appointment.id,
       userIds,
-      requiredFor: userIds,
+      attendeeUserIds: attendeeIds,
+      // The bell above is required for every party; the email only for the participants.
+      requiredFor: attendeeIds,
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",
       reason: data.reason,
-      dashboardUrl: data.dashboardUrl ?? notificationHref(null, "appointments"),
+      dashboardUrl: data.dashboardUrl,
     });
   }
   // Leaving a proposal open reserves openForAppointmentId forever and lets

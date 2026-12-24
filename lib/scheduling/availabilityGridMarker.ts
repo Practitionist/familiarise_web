@@ -9,7 +9,7 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  * #1319 PR 9 — the change marker behind the availability grid's conditional GET.
  *
  * ADR 16 settled that slot freshness is polled, not pushed, so every open
- * calendar re-asks `/api/scheduling/availability-with-allocation/[consultantId]`
+ * calendar re-asks `/api/scheduling/availability-with-allocation/[expertId]`
  * once a minute and almost always gets back the answer it already has. This
  * module answers "has anything the response depends on changed?" in ONE
  * indexed read, so the unchanged case can be a 304 instead of the 8–18
@@ -28,14 +28,14 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  * Bump when the response SHAPE changes (new field, different bucketing). Every
  * previously issued ETag then misses and the next poll repaints.
  */
-const MARKER_VERSION = "av5";
+const MARKER_VERSION = "av7";
 
 export interface AvailabilityGridMarker {
-  /** Null when no such consultant — the caller must fall through to its 404. */
+  /** Null when no such expert — the caller must fall through to its 404. */
   profileUpdatedAt: Date | null;
-  /** Set when the consultant is soft-deleted: the caller answers 404, never 304. */
-  consultantDeletedAt: Date | null;
-  /** Weekly + custom availability rows for this consultant. */
+  /** Set when the expert is soft-deleted: the caller answers 404, never 304. */
+  expertDeletedAt: Date | null;
+  /** Weekly + custom availability rows for this expert. */
   availabilityUpdatedAt: Date | null;
   /**
    * Weekly + custom row COUNT. A delete of an older row leaves max(updatedAt)
@@ -49,7 +49,7 @@ export interface AvailabilityGridMarker {
    * keeps the marker honest when only the payment does.
    */
   paymentsUpdatedAt: Date | null;
-  /** Booked slot rows in the window reaching this consultant (and the consultee, if given). */
+  /** Booked slot rows in the window reaching this expert (and the learner, if given). */
   slotsUpdatedAt: Date | null;
   /**
    * COUNT of those in-window slot rows. A reschedule that moves a run out of
@@ -58,14 +58,14 @@ export interface AvailabilityGridMarker {
    */
   slotRowCount: number;
   /**
-   * Co-host seats held by this consultant. Accepting (or losing) a co-host
+   * Co-host seats held by this expert. Accepting (or losing) a co-host
    * seat changes which appointments the grid counts as busy without touching
    * any appointment row, so membership needs its own arm — otherwise the grid
    * could 304 across the very change that added busy times to it.
    */
   collaboratorsUpdatedAt: Date | null;
   /**
-   * Seat rows of this consultant (and the consultee, if given) on the window's
+   * Seat rows of this expert (and the learner, if given) on the window's
    * appointments. A free seat given up or taken back writes no other row.
    */
   participantsUpdatedAt?: Date | null;
@@ -79,12 +79,12 @@ export interface AvailabilityGridMarker {
    */
   nextHoldExpiry: Date | null;
   /**
-   * #1691 Item 2 — the primary consultant's active scheduleType and userId,
+   * Item 2 — the primary expert's active scheduleType and userId,
    * returned alongside the ETag probe so the availability route only loads the
    * active availability window relation (weekly OR custom) on a cache miss.
    */
   scheduleType?: "WEEKLY" | "CUSTOM" | null;
-  consultantUserId?: string | null;
+  expertUserId?: string | null;
 }
 
 /** The half-open window the grid was asked for; the marker is scoped to it. */
@@ -94,20 +94,20 @@ export interface AvailabilityGridWindow {
 }
 
 /**
- * One statement, one round trip. Every consultant-scoped arm is an index probe
- * (`AppointmentOccurrence_consultantProfileId_startsAt_endsAt_idx`,
+ * One statement, one round trip. Every expert-scoped arm is an index probe
+ * (`AppointmentOccurrence_expertProfileId_startsAt_endsAt_idx`,
  * `AppointmentOccurrence_appointmentId_idx`, `AppointmentParticipant_userId_status_idx`,
- * the four `*Plan_consultantProfileId_idx`, `Payment_expiresAt_paymentStatus_idx`).
+ * the four `*Plan_expertProfileId_idx`, `Payment_expiresAt_paymentStatus_idx`).
  *
  * `reach` is the set of appointments that can paint a cell on THIS window:
- * the ones the occupancy query reaches — the denormalized consultantProfileId
- * (#440), the consultant's own seat (#1554), the consultee's seat when given,
- * the consultant's plan ownership (the same five arms as
+ * the ones the occupancy query reaches — the denormalized expertProfileId,
+ * the expert's own seat, the learner's seat when given,
+ * the expert's plan ownership (the same five arms as
  * `buildOccupiedAppointmentFilter`) and ACCEPTED co-host seats (AE-2 #784) —
  * intersected with "has an occurrence overlapping [startsAt, endsAt)".
  *
- * Window-scoped as of #1697 item 1: scoped to the consultant alone, one
- * booking flipped the ETag of every open calendar for that consultant and
+ * Window-scoped as of item 1: scoped to the expert alone, one
+ * booking flipped the ETag of every open calendar for that expert and
  * they all re-demanded full grids at once, serialised on a pool of one. Now
  * a booking six months out leaves this week's tag alone.
  *
@@ -121,12 +121,12 @@ export interface AvailabilityGridMarkerOptions {
 
 export async function readAvailabilityGridMarker(
   db: Db,
-  consultantId: string,
-  consulteeUserId: string | null,
+  expertId: string,
+  learnerUserId: string | null,
   window: AvailabilityGridWindow,
   options?: AvailabilityGridMarkerOptions,
 ): Promise<AvailabilityGridMarker | null> {
-  const consulteeKey = consulteeUserId ?? NO_ROW_ID;
+  const learnerKey = learnerUserId ?? NO_ROW_ID;
   const webinarKey = options?.webinarId ?? NO_ROW_ID;
   const classKey = options?.classId ?? NO_ROW_ID;
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
@@ -143,10 +143,10 @@ export async function readAvailabilityGridMarker(
        WHERE cl.id = ${classKey}
          AND cb.status::text = 'ACCEPTED'
     ),
-    consultant AS (
+    expert AS (
       SELECT id, "userId", "updatedAt"
         FROM "ExpertProfile"
-       WHERE id = ${consultantId}
+       WHERE id = ${expertId}
       UNION
       SELECT cp.id, cp."userId", cp."updatedAt"
         FROM "ExpertProfile" cp
@@ -155,63 +155,63 @@ export async function readAvailabilityGridMarker(
     candidates AS (
       SELECT s."appointmentId" AS id
         FROM "AppointmentOccurrence" s
-        JOIN consultant c ON c.id = s."expertProfileId"
+        JOIN expert c ON c.id = s."expertProfileId"
        WHERE s."startsAt" < ${window.endsAt}
          AND s."endsAt" > ${window.startsAt}
       UNION
       SELECT p."appointmentId"
         FROM "AppointmentParticipant" p
-        JOIN consultant c ON c."userId" = p."userId"
+        JOIN expert c ON c."userId" = p."userId"
       UNION
       SELECT p."appointmentId"
         FROM "AppointmentParticipant" p
-       WHERE p."userId" = ${consulteeKey}
+       WHERE p."userId" = ${learnerKey}
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Consultation" c ON c.id = a."consultationId"
         JOIN "ConsultationPlan" cp ON cp.id = c."consultationPlanId"
-        JOIN consultant co ON co.id = cp."expertProfileId"
+        JOIN expert co ON co.id = cp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Mentorship" sb ON sb.id = a."mentorshipId"
         JOIN "MentorshipPlan" sp ON sp.id = sb."mentorshipPlanId"
-        JOIN consultant co ON co.id = sp."expertProfileId"
+        JOIN expert co ON co.id = sp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "WebinarPlan" wp ON wp.id = w."webinarPlanId"
-        JOIN consultant co ON co.id = wp."expertProfileId"
+        JOIN expert co ON co.id = wp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" cl ON cl.id = a."classId"
         JOIN "ClassPlan" clp ON clp.id = cl."classPlanId"
-        JOIN consultant co ON co.id = clp."expertProfileId"
+        JOIN expert co ON co.id = clp."expertProfileId"
       UNION
       SELECT ts."appointmentId"
         FROM "Trial" ts
-        JOIN consultant co ON co.id = ts."expertProfileId"
+        JOIN expert co ON co.id = ts."expertProfileId"
        WHERE ts."appointmentId" IS NOT NULL
       UNION
       -- Co-host commitments: webinar/class appointments on plans where this
-      -- consultant (or an event co-host) holds an ACCEPTED seat. Co-hosts are
+      -- expert (or an event co-host) holds an ACCEPTED seat. Co-hosts are
       -- not slot participants (AE-2 #784), so none of the arms above reach them.
       -- Enum compared as text: Prisma raw SQL has no enum literal binding for this type.
       SELECT a.id
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "Collaborator" cb ON cb."webinarPlanId" = w."webinarPlanId"
-        JOIN consultant co ON co.id = cb."expertProfileId"
+        JOIN expert co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" c ON c.id = a."classId"
         JOIN "Collaborator" cb ON cb."classPlanId" = c."classPlanId"
-        JOIN consultant co ON co.id = cb."expertProfileId"
+        JOIN expert co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
     ),
     reach AS (
@@ -234,26 +234,26 @@ export async function readAvailabilityGridMarker(
     )
     SELECT
       CASE
-        WHEN EXISTS (SELECT 1 FROM consultant c WHERE c.id = ${consultantId})
-        THEN (SELECT max(c."updatedAt") FROM consultant c)
+        WHEN EXISTS (SELECT 1 FROM expert c WHERE c.id = ${expertId})
+        THEN (SELECT max(c."updatedAt") FROM expert c)
         ELSE NULL
       END AS "profileUpdatedAt",
-      (SELECT cp."deletedAt" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantDeletedAt",
-      (SELECT cp."scheduleType"::text FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "scheduleType",
-      (SELECT cp."userId" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantUserId",
+      (SELECT cp."deletedAt" FROM "ExpertProfile" cp WHERE cp.id = ${expertId}) AS "expertDeletedAt",
+      (SELECT cp."scheduleType"::text FROM "ExpertProfile" cp WHERE cp.id = ${expertId}) AS "scheduleType",
+      (SELECT cp."userId" FROM "ExpertProfile" cp WHERE cp.id = ${expertId}) AS "expertUserId",
       (SELECT max(t) FROM (
           SELECT max(w."updatedAt") AS t
             FROM "AvailabilityWindowWeekly" w
-            JOIN consultant co ON co.id = w."expertProfileId"
+            JOIN expert co ON co.id = w."expertProfileId"
           UNION ALL
           SELECT max(cu."updatedAt")
             FROM "AvailabilityWindowCustom" cu
-            JOIN consultant co ON co.id = cu."expertProfileId"
+            JOIN expert co ON co.id = cu."expertProfileId"
        ) a) AS "availabilityUpdatedAt",
       (SELECT (SELECT count(*) FROM "AvailabilityWindowWeekly" w
-                 JOIN consultant co ON co.id = w."expertProfileId")
+                 JOIN expert co ON co.id = w."expertProfileId")
             + (SELECT count(*) FROM "AvailabilityWindowCustom" cu
-                 JOIN consultant co ON co.id = cu."expertProfileId"))::int
+                 JOIN expert co ON co.id = cu."expertProfileId"))::int
         AS "availabilityRowCount",
       (SELECT max(p."updatedAt")
          FROM "Payment" p
@@ -262,12 +262,12 @@ export async function readAvailabilityGridMarker(
       (SELECT count(*) FROM window_slots ws)::int AS "slotRowCount",
       (SELECT max(cb."updatedAt")
          FROM "Collaborator" cb
-         JOIN consultant co ON co.id = cb."expertProfileId") AS "collaboratorsUpdatedAt",
+         JOIN expert co ON co.id = cb."expertProfileId") AS "collaboratorsUpdatedAt",
       (SELECT max(p."updatedAt")
          FROM "AppointmentParticipant" p
          JOIN reach r ON r.id = p."appointmentId"
-        WHERE p."userId" = ${consulteeKey}
-           OR p."userId" IN (SELECT c."userId" FROM consultant c)) AS "participantsUpdatedAt",
+        WHERE p."userId" = ${learnerKey}
+           OR p."userId" IN (SELECT c."userId" FROM expert c)) AS "participantsUpdatedAt",
       (SELECT max(t) FROM (
           SELECT max(c."updatedAt") AS t
             FROM "Consultation" c
@@ -301,33 +301,35 @@ export async function readAvailabilityGridMarker(
   `;
 
   const row = rows[0];
-  // A consultant that does not exist has no profile timestamp. Returning null
+  // An expert that does not exist has no profile timestamp. Returning null
   // keeps the route's 404 reachable instead of 304ing a body that never was.
   return row?.profileUpdatedAt ? row : null;
 }
 
 /** Everything about the REQUEST that changes the body for the same marker. */
 export interface AvailabilityGridEtagKey {
-  consultantId: string;
+  expertId: string;
   /** Parsed, so `startDate` and `startDateInUtc` hash identically. */
   startIso: string;
   endIso: string;
   timezone: string;
   /** Resolved, not requested — this is what actually shapes the payload. */
   includeAppointmentDetails: boolean;
-  consulteeUserId: string | null;
+  learnerUserId: string | null;
   webinarId?: string | null;
   classId?: string | null;
   /** {@link leadTimeBucket} at request time: moves when a cell enters the lead time. */
   leadBucket: number;
   /** The purpose's lead time (`leadMsFor`): a different lead paints different cells. */
   leadMs: number;
-  /** {@link subscriptionQuotaFold} when the quota overlay was asked for. */
+  /** {@link mentorshipQuotaFold} when the quota overlay was asked for. */
   quotaFold?: string | null;
   /** The moving event's own appointment, left out of the busy time. */
   excludedAppointmentId?: string | null;
   /** {@link horizonBucket} when the window reaches past the booking horizon. */
   horizonBucket?: number | null;
+  /** The answer also carries co-hosts' closed time beyond the host's hours. */
+  coHostClosed?: boolean;
 }
 
 const THIRTY_MIN_MS = 30 * 60 * 1000;
@@ -352,14 +354,14 @@ export function horizonBucket(nowMs: number): number {
 }
 
 /**
- * The quota overlay depends on every occurrence of the subscription, not only
+ * The quota overlay depends on every occurrence of the mentorship, not only
  * the window's, on the scheduling-zone day its cycle window ends on, and on
  * the sessions a reschedule is releasing. Those inputs, folded into one tag
  * component from an aggregate so a 304 never loads the occurrence list.
  */
-export function subscriptionQuotaFold(input: {
+export function mentorshipQuotaFold(input: {
   mentorshipId: string;
-  subscriptionUpdatedAt: Date;
+  mentorshipUpdatedAt: Date;
   occurrenceCount: number;
   occurrencesUpdatedAt: Date | null;
   todayKey: string;
@@ -367,7 +369,7 @@ export function subscriptionQuotaFold(input: {
 }): string {
   return [
     input.mentorshipId,
-    input.subscriptionUpdatedAt.toISOString(),
+    input.mentorshipUpdatedAt.toISOString(),
     String(input.occurrenceCount),
     String(input.occurrencesUpdatedAt?.getTime() ?? 0),
     input.todayKey,
@@ -378,7 +380,7 @@ export function subscriptionQuotaFold(input: {
 /**
  * A strong ETag (no `W/`): the bytes really are identical, not just equivalent.
  * Hashed rather than concatenated so the header stays short and leaks no
- * timestamps about a consultant's booking activity to an anonymous caller —
+ * timestamps about an expert's booking activity to an anonymous caller —
  * this route is public.
  */
 export function availabilityGridEtag(
@@ -388,19 +390,19 @@ export function availabilityGridEtag(
   const iso = (d: Date | null) => (d ? d.toISOString() : "-");
   const material = [
     MARKER_VERSION,
-    key.consultantId,
+    key.expertId,
     key.startIso,
     key.endIso,
     key.timezone,
     key.includeAppointmentDetails ? "d1" : "d0",
-    key.consulteeUserId ?? "",
+    key.learnerUserId ?? "",
     key.webinarId ?? "",
     key.classId ?? "",
     String(key.leadBucket),
     String(key.leadMs),
     key.quotaFold ?? "",
     iso(marker.profileUpdatedAt),
-    iso(marker.consultantDeletedAt ?? null),
+    iso(marker.expertDeletedAt ?? null),
     iso(marker.availabilityUpdatedAt),
     String(marker.availabilityRowCount ?? 0),
     iso(marker.slotsUpdatedAt),
@@ -412,6 +414,7 @@ export function availabilityGridEtag(
     iso(marker.participantsUpdatedAt ?? null),
     // Appended only when set, so every other request keeps its tag.
     ...(key.excludedAppointmentId ? [`x:${key.excludedAppointmentId}`] : []),
+    ...(key.coHostClosed ? ["c:1"] : []),
     ...(typeof key.horizonBucket === "number"
       ? [`h:${key.horizonBucket}`]
       : []),

@@ -2,21 +2,23 @@
  * A settings save made from an older copy of the expert's hours cannot replace
  * newer ones: two tabs on one weekly or custom schedule, a Profile save after
  * an Availability change, a confirm that follows a preview, and a stale weekly
- * zone after a conversion each leave the newer hours standing.
+ * zone after a conversion each leave the newer hours standing. A stored custom
+ * date that has ended is left off the page and never makes the page stale.
  */
+import { expect, it } from "vitest";
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
 } from "./harness";
 import { nextTransactionHook, sessionUser } from "./harness-edges";
-import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
+import { GET, PUT } from "../../../app/api/user/experts/[id]/route";
 import { POST as convertZone } from "../../../app/api/scheduling/availability/weekly/zone/route";
 
 /** Tuesday in Asia/Kolkata on the wire: the local day, the UTC clock time. */
@@ -60,7 +62,7 @@ async function seedExpert(): Promise<SeededHost & { domainId: string }> {
 async function loadTab(host: SeededHost & { domainId: string }): Promise<Tab> {
   const res = await GET(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.expertProfileId}`,
+      `http://localhost/api/user/experts/${host.expertProfileId}`,
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
   );
@@ -78,12 +80,15 @@ async function put(
 ) {
   const res = await PUT(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.expertProfileId}${query}`,
+      `http://localhost/api/user/experts/${host.expertProfileId}${query}`,
       { method: "PUT", body: JSON.stringify(body) },
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
   );
-  return { status: res.status, body: (await res.json()) as { code?: string } };
+  return {
+    status: res.status,
+    body: (await res.json()) as { code?: string; index?: number },
+  };
 }
 
 const profileFields = (tab: Tab) => ({
@@ -205,6 +210,111 @@ it("a stale custom tab cannot put back a date the expert removed", async () => {
   ]);
 });
 
+const twoHoursFrom = (start: Date) => ({
+  startsAt: start.toISOString(),
+  endsAt: new Date(start.getTime() + 2 * HOUR_MS).toISOString(),
+});
+
+/** The custom dates the Availability page is given, with the digest it sends back. */
+async function loadCustomPage(host: SeededHost & { domainId: string }) {
+  const res = await GET(
+    new NextRequest(
+      `http://localhost/api/user/experts/${host.expertProfileId}`,
+    ),
+    { params: Promise.resolve({ id: host.expertProfileId }) },
+  );
+  expect(res.status).toBe(200);
+  const { data } = (await res.json()) as {
+    data: {
+      availabilityDigest: string;
+      availabilityWindowsCustom: { startsAt: string; endsAt: string }[];
+    };
+  };
+  return {
+    tab: { domainId: host.domainId, digest: data.availabilityDigest },
+    dates: data.availabilityWindowsCustom.map(({ startsAt, endsAt }) => ({
+      startsAt,
+      endsAt,
+    })),
+  };
+}
+
+/** A custom expert with one upcoming date and one that ended a week ago, still stored. */
+async function expertWithAnEndedDate(upcoming: Date) {
+  const host = await seedExpert();
+  const first = await saveHours(host, await loadTab(host), {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [twoHoursFrom(upcoming)],
+  });
+  expect(first.status).toBe(200);
+  const ended = futureAt(-7, 4, 30);
+  await prisma.availabilityWindowCustom.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      startsAt: ended,
+      endsAt: new Date(ended.getTime() + 2 * HOUR_MS),
+    },
+  });
+  return { host, ended };
+}
+
+const storedCustomStarts = async (host: SeededHost) =>
+  (
+    await prisma.availabilityWindowCustom.findMany({
+      where: { expertProfileId: host.expertProfileId },
+      select: { startsAt: true },
+      orderBy: { startsAt: "asc" },
+    })
+  ).map((row) => row.startsAt.toISOString());
+
+it("a custom date that has ended is left off the page, and the page still saves", async () => {
+  const upcoming = futureAt(5, 4, 30);
+  const added = futureAt(6, 4, 30);
+  const { host } = await expertWithAnEndedDate(upcoming);
+
+  const page = await loadCustomPage(host);
+  expect(page.dates).toEqual([twoHoursFrom(upcoming)]);
+
+  const saved = await saveHours(host, page.tab, {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [...page.dates, twoHoursFrom(added)],
+  });
+
+  expect(saved.status).toBe(200);
+  expect(await storedCustomStarts(host)).toEqual([
+    upcoming.toISOString(),
+    added.toISOString(),
+  ]);
+});
+
+it("a save drops a stored date that has ended, and still refuses a new past date", async () => {
+  const upcoming = futureAt(5, 4, 30);
+  const { host, ended } = await expertWithAnEndedDate(upcoming);
+  const page = await loadCustomPage(host);
+  const neverStored = futureAt(-3, 4, 30);
+
+  // The stored date that ended is dropped; the refusal still counts it.
+  const withNewPast = await saveHours(host, page.tab, {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [
+      twoHoursFrom(ended),
+      ...page.dates,
+      twoHoursFrom(neverStored),
+    ],
+  });
+  expect(withNewPast).toEqual({
+    status: 400,
+    body: expect.objectContaining({ code: "PAST", index: 2 }),
+  });
+
+  const withStoredPast = await saveHours(host, page.tab, {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [twoHoursFrom(ended), ...page.dates],
+  });
+  expect(withStoredPast.status).toBe(200);
+  expect(await storedCustomStarts(host)).toEqual([upcoming.toISOString()]);
+});
+
 it("a stale tab is told its hours changed before any refusal about what it sends", async () => {
   const host = await expertWithBothWindows();
   const stale = await loadTab(host);
@@ -223,7 +333,7 @@ it("a stale tab is told its hours changed before any refusal about what it sends
   await seedOneToOne(
     "consultation",
     host,
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt: day, endsAt: new Date(day.getTime() + HOUR_MS) },
     { status: "APPROVED", isTentative: false },
   );

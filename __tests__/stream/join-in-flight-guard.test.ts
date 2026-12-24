@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,6 +20,7 @@
 // The plain factory, not the React hook. `useInFlightGuard` is a two-line
 // `useMemo` over this, and the repo has no React renderer to drive a hook with —
 // so the behaviour lives where it can actually be tested.
+import { describe, expect, it, vi } from "vitest";
 import { createInFlightGuard } from "../../hooks/scheduling/useInFlightGuard";
 
 /** A promise we can settle by hand, so two calls genuinely overlap. */
@@ -37,7 +38,7 @@ describe("useInFlightGuard", () => {
   it("drops a second call with the same key while the first is running", async () => {
     const guard = createInFlightGuard();
     const gate = deferred<string>();
-    const action = jest.fn(() => gate.promise);
+    const action = vi.fn(() => gate.promise);
 
     const first = guard("join:a", action);
     const second = guard("join:a", action);
@@ -59,8 +60,8 @@ describe("useInFlightGuard", () => {
     const guard = createInFlightGuard();
     const gateA = deferred<string>();
     const gateB = deferred<string>();
-    const actionA = jest.fn(() => gateA.promise);
-    const actionB = jest.fn(() => gateB.promise);
+    const actionA = vi.fn(() => gateA.promise);
+    const actionB = vi.fn(() => gateB.promise);
 
     const a = guard("webinar:1", actionA);
     const b = guard("webinar:2", actionB);
@@ -77,7 +78,7 @@ describe("useInFlightGuard", () => {
 
   it("releases the key after the action settles, so a retry works", async () => {
     const guard = createInFlightGuard();
-    const action = jest.fn(async () => "ok");
+    const action = vi.fn(async () => "ok");
 
     await guard("join:a", action);
     await guard("join:a", action);
@@ -90,13 +91,13 @@ describe("useInFlightGuard", () => {
     // it into a permanent lock, so one failed join disables the button until
     // the component unmounts — worse than the race it prevents.
     const guard = createInFlightGuard();
-    const failing = jest.fn(async () => {
+    const failing = vi.fn(async () => {
       throw new Error("stream down");
     });
 
     await expect(guard("join:a", failing)).rejects.toThrow("stream down");
 
-    const succeeding = jest.fn(async () => "ok");
+    const succeeding = vi.fn(async () => "ok");
     await expect(guard("join:a", succeeding)).resolves.toBe("ok");
     expect(succeeding).toHaveBeenCalledTimes(1);
   });

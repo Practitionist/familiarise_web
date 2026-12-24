@@ -37,6 +37,21 @@ export function consultationCheckoutHref(
   return `/checkout/plans/consultation/${planId}?${params.toString()}`;
 }
 
+/** The expert's page with the plan's booking dialog open on this time; the picker re-reads whether it is free. */
+export function bookTimeHref(
+  expertProfileId: string,
+  planId: string,
+  pick: Pick<PickedTime, "startsAt" | "endsAt">,
+): string {
+  const query = new URLSearchParams({
+    action: "book",
+    plan: planId,
+    startsAt: pick.startsAt,
+    endsAt: pick.endsAt,
+  });
+  return `/explore/experts/${expertProfileId}?${query.toString()}`;
+}
+
 export function requestForApprovalBody(args: {
   expertProfileId: string;
   consultationPlanId: string;

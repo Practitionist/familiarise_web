@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,9 +8,10 @@
  * marks only the booker's own row, and settled rows are purged after retention.
  */
 
-jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageWindowOpenedEmail: jest.fn(async () => []),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageWindowOpenedEmail: vi.fn(async () => []),
   whenText: (d: Date) => d.toISOString(),
 }));
 
@@ -26,24 +27,27 @@ type Row = {
   planId: string | null;
   expertProfile: { user: { name: string } };
 };
-const rows: Row[] = [];
+const rows: Row[] = vi.hoisted(() => []);
 type Where = Record<string, unknown>;
-const matches = (r: Row, where: Where): boolean =>
-  Object.entries(where).every(([k, v]) => {
-    if (k === "OR") return (v as Where[]).some((w) => matches(r, w));
-    if (k === "AND") return (v as Where[]).every((w) => matches(r, w));
-    const value = (r as Record<string, unknown>)[k];
-    if (v && typeof v === "object" && "in" in v)
-      return (v as { in: unknown[] }).in.includes(value);
-    if (v && typeof v === "object" && ("lt" in v || "gt" in v)) {
-      if (!(value instanceof Date)) return false;
-      const c = v as { lt?: Date; gt?: Date };
-      const t = value.getTime();
-      return (!c.lt || t < c.lt.getTime()) && (!c.gt || t > c.gt.getTime());
-    }
-    return value === v;
-  });
-jest.mock("../../lib/prisma", () => {
+const matches = vi.hoisted(
+  () =>
+    (r: Row, where: Where): boolean =>
+      Object.entries(where).every(([k, v]) => {
+        if (k === "OR") return (v as Where[]).some((w) => matches(r, w));
+        if (k === "AND") return (v as Where[]).every((w) => matches(r, w));
+        const value = (r as Record<string, unknown>)[k];
+        if (v && typeof v === "object" && "in" in v)
+          return (v as { in: unknown[] }).in.includes(value);
+        if (v && typeof v === "object" && ("lt" in v || "gt" in v)) {
+          if (!(value instanceof Date)) return false;
+          const c = v as { lt?: Date; gt?: Date };
+          const t = value.getTime();
+          return (!c.lt || t < c.lt.getTime()) && (!c.gt || t > c.gt.getTime());
+        }
+        return value === v;
+      }),
+);
+vi.mock("../../lib/prisma", () => {
   const table = {
     findUnique: async ({
       where,
@@ -139,7 +143,7 @@ const register = (userId: string, h: number) =>
 
 beforeEach(() => {
   rows.length = 0;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 it("a fourth WAITING window is refused; the same window twice is one row", async () => {
@@ -164,7 +168,7 @@ it("a release notifies two waiting learners once; a booking marks only the booke
   const tx = prisma as never;
   await stageBackupInterestNotices(tx, window);
   await stageBackupInterestNotices(tx, window);
-  const { stageBell } = jest.requireMock("../../lib/novu/stage-bell");
+  const { stageBell } = await import("../../lib/novu/stage-bell");
   expect(stageBell).toHaveBeenCalledTimes(2);
   expect(rows.map((r) => r.status)).toEqual(["NOTIFIED", "NOTIFIED"]);
 
@@ -188,7 +192,7 @@ it("a notified row hears again only after the cooldown, once per bucket", async 
   };
   const tx = prisma as never;
   const t0 = new Date(Date.UTC(2029, 11, 1, 6));
-  const { stageBell } = jest.requireMock("../../lib/novu/stage-bell");
+  const { stageBell } = await import("../../lib/novu/stage-bell");
   await stageBackupInterestNotices(tx, window, t0);
   await stageBackupInterestNotices(
     tx,
@@ -200,9 +204,9 @@ it("a notified row hears again only after the cooldown, once per bucket", async 
   const t1 = new Date(t0.getTime() + INTEREST_RENOTIFY_COOLDOWN_MS + 1);
   await stageBackupInterestNotices(tx, window, t1);
   await stageBackupInterestNotices(tx, window, t1);
-  const keys = stageBell.mock.calls.map(
-    (c: [unknown, { dedupeKey: string }]) => c[1].dedupeKey,
-  );
+  const keys = vi
+    .mocked(stageBell)
+    .mock.calls.map((c: [unknown, { dedupeKey: string }]) => c[1].dedupeKey);
   expect(keys).toEqual([
     `window-opened:bi-1:${renoticeBucket(t0)}`,
     `window-opened:bi-1:${renoticeBucket(t1)}`,

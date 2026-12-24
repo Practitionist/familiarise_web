@@ -154,7 +154,13 @@ async function pruneMessagingRetentionPages(
           { sentAt: null, updatedAt: { lt: scrubBefore } },
         ],
       },
-      { OR: [{ htmlBody: { not: "" } }, { textBody: { not: null } }] },
+      {
+        OR: [
+          { htmlBody: { not: "" } },
+          { textBody: { not: null } },
+          { headers: { not: Prisma.DbNull } },
+        ],
+      },
     ],
   };
   const scrubEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
@@ -165,12 +171,20 @@ async function pruneMessagingRetentionPages(
     ],
     payload: { not: [] },
   };
+  // A campaign recipient copies its outcome from the outbox row of the same id; that row waits until it has.
+  const outcomeNotCopied = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT r."id" FROM "CampaignRecipient" AS r
+      JOIN "EmailOutbox" AS o ON o."id" = r."id"
+     WHERE r."status" = 'STAGED' AND o."status" IN ('SENT', 'DEAD_LETTER')`;
   const expiredEmailWhere: Prisma.EmailOutboxWhereInput = {
     OR: [
       { status: "SENT", sentAt: { lt: sentBefore } },
       { status: "SENT", sentAt: null, updatedAt: { lt: sentBefore } },
       { status: "DEAD_LETTER", updatedAt: { lt: deadLetterBefore } },
     ],
+    ...(outcomeNotCopied.length > 0
+      ? { id: { notIn: outcomeNotCopied.map((row) => row.id) } }
+      : {}),
   };
   const expiredEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
     OR: [
@@ -197,12 +211,12 @@ async function pruneMessagingRetentionPages(
         take,
       }),
     async (ids) => ({
-      // Preserve the retention clock on legacy rows without sentAt.
+      // Preserve the retention clock on legacy rows without sentAt; a stored header can name the address.
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL
+        UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL, "headers" = NULL
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
-          AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)
+          AND ("htmlBody" <> '' OR "textBody" IS NOT NULL OR "headers" IS NOT NULL)
       `),
     }),
   );

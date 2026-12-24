@@ -1,8 +1,7 @@
-import { formatInTimeZone } from "date-fns-tz";
+import { describe, expect, it } from "vitest";
 import {
   buildScheduleModel,
   lengthLabel,
-  timeRangeLabel,
   weekRangeLabel,
 } from "@/lib/appointments/session-schedule";
 
@@ -64,6 +63,26 @@ describe("buildScheduleModel", () => {
     expect(model.mixedLengths).toBe(true);
   });
 
+  it("names a session by the stored number it carries, still listed in start order", () => {
+    const model = buildScheduleModel(
+      [
+        { ...at("2026-11-22T10:00:00Z"), storedNumber: 1 },
+        // Cancelled by the host, and the make-up that took its number.
+        { ...at("2026-11-24T10:00:00Z"), storedNumber: 2 },
+        { ...at("2026-11-28T10:00:00Z"), storedNumber: 2 },
+        { ...at("2026-11-26T10:00:00Z"), storedNumber: 3 },
+      ],
+      "Asia/Kolkata",
+    );
+    expect(model.sessions.map((s) => s.number)).toEqual([1, 2, 3, 2]);
+    expect(model.sessions.map((s) => s.session.key)).toEqual([
+      "2026-11-22T10:00:00Z",
+      "2026-11-24T10:00:00Z",
+      "2026-11-26T10:00:00Z",
+      "2026-11-28T10:00:00Z",
+    ]);
+  });
+
   it("returns an empty model for no sessions", () => {
     const model = buildScheduleModel([], "UTC");
     expect(model.weeks).toEqual([]);
@@ -75,24 +94,6 @@ describe("labels", () => {
   it("names a week range within and across months", () => {
     expect(weekRangeLabel("2026-11-16", "2026-11-22")).toBe("16–22 Nov");
     expect(weekRangeLabel("2026-11-28", "2026-12-04")).toBe("28 Nov – 4 Dec");
-  });
-
-  it("names the half of the day on both ends only when a range crosses noon", () => {
-    const fmt = (d: Date, p: string) => formatInTimeZone(d, "Asia/Kolkata", p);
-    expect(
-      timeRangeLabel(
-        fmt,
-        new Date("2026-11-23T03:30:00Z"),
-        new Date("2026-11-23T05:00:00Z"),
-      ),
-    ).toBe("9:00 – 10:30 AM");
-    expect(
-      timeRangeLabel(
-        fmt,
-        new Date("2026-11-23T06:00:00Z"),
-        new Date("2026-11-23T07:00:00Z"),
-      ),
-    ).toBe("11:30 AM – 12:30 PM");
   });
 
   it("names a session length", () => {

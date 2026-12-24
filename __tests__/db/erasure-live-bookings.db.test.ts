@@ -1,15 +1,16 @@
 /**
  * What blocks an erasure, read on real Postgres: a learner's paid seat on a
  * class or webinar counts from purchase until its last session ends, an
- * expert's open bookings count even when no money is in flight, and a session
- * the expert hosts or co-hosts counts until it ends.
+ * expert's open bookings count even when no money is in flight, and a group
+ * session the expert hosts or co-hosts counts until its attendance is classified.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../lib/prisma";
 import {
   hostedBookingsForUser,
   liveBookingsForUser,
 } from "../../lib/compliance/erasure/scrub-user";
-import { HOUR_MS, seedConsultee, seedHost } from "./booking/harness";
+import { HOUR_MS, seedLearner, seedHost } from "./booking/harness";
 import { seedClassUnderWay } from "./booking/harness-class-series";
 import { seedHeldSeat, seedWebinar } from "./booking/harness-seats";
 
@@ -73,7 +74,7 @@ describe("a class or webinar seat checkout in progress and erasure", () => {
 describe("an expert's hosted bookings and erasure", () => {
   it("counts a scheduled free trial the expert hosts", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Free trial plan",
@@ -104,7 +105,7 @@ describe("an expert's hosted bookings and erasure", () => {
   });
 
   it("answers null for a user with no expert profile", async () => {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
 
     expect(await hostedBookingsForUser(prisma, buyer.userId)).toBeNull();
   });
@@ -159,21 +160,39 @@ describe("a session the expert hosts or co-hosts and erasure", () => {
     });
   });
 
-  it("stops blocking both once the webinar's session has ended", async () => {
+  it("holds both once a free webinar's session has ended, until the sweep classifies its attendance", async () => {
     const webinar = await seedWebinar({
       capacity: 10,
       startsAt: new Date(Date.now() - 3 * HOUR_MS),
+      price: 0,
     });
     const cohost = await acceptedCoHost({ webinarPlanId: webinar.planId });
+    const awaiting = async (userId: string) =>
+      (await hostedBookingsForUser(prisma, userId))?.breakdown;
 
-    expect(await blockOf(webinar.host.userId)).toEqual({
-      hasActive: false,
-      underWay: 0,
+    for (const userId of [webinar.host.userId, cohost.userId]) {
+      expect(await blockOf(userId)).toEqual({ hasActive: true, underWay: 0 });
+      expect(await awaiting(userId)).toMatchObject({
+        sessionsAwaitingOutcome: 1,
+      });
+    }
+
+    // The outcome sweep moves the session off SCHEDULED and stamps its verdict.
+    await prisma.appointmentOccurrence.updateMany({
+      where: { appointmentId: webinar.appointmentId },
+      data: {
+        completionStatus: "COMPLETED",
+        outcome: "HELD",
+        outcomeAt: new Date(),
+      },
     });
-    expect(await blockOf(cohost.userId)).toEqual({
-      hasActive: false,
-      underWay: 0,
-    });
+
+    for (const userId of [webinar.host.userId, cohost.userId]) {
+      expect(await blockOf(userId)).toEqual({ hasActive: false, underWay: 0 });
+      expect(await awaiting(userId)).toMatchObject({
+        sessionsAwaitingOutcome: 0,
+      });
+    }
   });
 
   it("counts a webinar that starts at the very instant of the check once for its host and once for its co-host", async () => {

@@ -1,8 +1,8 @@
-# Consultee dashboard — slow /api/appointments query
+# Learner dashboard — slow /api/appointments query
 
 ## Summary
 
-The consultee dashboard's appointments list (`GET /api/appointments`) takes **~2.3s warm** on the shared dev environment. This is independent of page size and is **not** dev-server compilation — it is a real backend cost from sequential DB round-trips plus a deep multi-join query, amplified by remote-Supabase latency. It will persist in production.
+The learner dashboard's appointments list (`GET /api/appointments`) takes **~2.3s warm** on the shared dev environment. This is independent of page size and is **not** dev-server compilation — it is a real backend cost from sequential DB round-trips plus a deep multi-join query, amplified by remote-Supabase latency. It will persist in production.
 
 > Note: a separate, larger symptom — the dashboard appearing "stuck on a loading skeleton" for 16–60s — is `next dev` on-demand route compilation (cold 16.5s vs. warm 125ms TTFB / 842ms full render) and **disappears in a production build**. That part is out of scope here; this issue is about the residual query cost.
 
@@ -46,7 +46,7 @@ const [total, items] = await prisma.$transaction([
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
-      // + consultant/consultee -> user, organization
+      // + expert/learner -> user, organization
       organization: { select: { id, name, slug } },
     },
   }),
@@ -58,14 +58,14 @@ The `findMany` fans out **LEFT JOINs across all 6 event types** for every row, a
 ## Recommended fixes
 
 - **Parallelize independent reads**: run `requireApiAuth` membership/profile lookups and the list query concurrently with `Promise.all` where they don't depend on each other (membership feeds the `where`, but the session + any static lookups can overlap).
-- **Trim nested includes**: only one of `consultation/subscription/webinar/class` is non-null per appointment; consider selecting the title via a lighter projection or a discriminated fetch rather than including all six relation trees on every row.
+- **Trim nested includes**: only one of `consultation/mentorship/webinar/class` is non-null per appointment; consider selecting the title via a lighter projection or a discriminated fetch rather than including all six relation trees on every row.
 - **Defer/skip `count`** on first paint (or cache it) — pagination total isn't needed before the first rows render.
-- **Verify indexes** on the `where` columns used for scoping (learnerProfileId/consultantProfileId/organizationId + status + startsAt) so neither `count` nor `findMany` scans.
+- **Verify indexes** on the `where` columns used for scoping (learnerProfileId/expertProfileId/organizationId + status + startsAt) so neither `count` nor `findMany` scans.
 - Confirm whether the remote-DB round-trip count can be reduced (the 3 sequential awaits are the bulk of wall-clock at ~0.46s each).
 
 ## How to reproduce
 
-1. Sign in as a consultee (e.g. seeded `aarav.campbell@hotmail.com`).
+1. Sign in as a learner (e.g. seeded `aarav.campbell@hotmail.com`).
 2. Open the dashboard / call `GET /api/appointments?perPage=1` and `?perPage=10`.
 3. Observe ~2.3s for both, vs. ~0.46s for `GET /api/health`.
 

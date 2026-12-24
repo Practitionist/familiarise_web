@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,15 @@
  * Organisations tabs with a picker where a typed id used to be.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -20,15 +29,15 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const PAGE = "/dashboard/admin/money/payouts";
-let mockSurfaces: "all" | string[] = "all";
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/money/payouts",
   // The page reads the address the test set, as the App Router would hand it over.
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -41,17 +50,26 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: Parameters<typeof fetch>) => global.fetch(...args),
 }));
-jest.mock("../../components/ui/select", () =>
-  jest.requireActual("../fixtures/native-select"),
+vi.mock(
+  "../../components/ui/select",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/native-select")>(
+      "../fixtures/native-select",
+    ),
 );
 
 import { PayoutsPage } from "../../components/dashboard/backoffice/payouts/PayoutsPage";
+import {
+  ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS,
+  ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE,
+} from "../../lib/payments/payouts/payout-requirements";
+import { formatCurrencyAmountDroppingZeroFraction } from "../../utils/formatting";
 
 beforeAll(() => {
   window.matchMedia = ((query: string) => ({
@@ -65,9 +83,9 @@ beforeAll(() => {
 const payout = (overrides: Record<string, unknown> = {}) => ({
   id: "cm9payout00000000000000aa",
   expertProfileId: "profile-1",
-  consultantUserId: "user-1",
-  consultantName: "Asha Rao",
-  consultantEmail: "asha@example.test",
+  expertUserId: "user-1",
+  expertName: "Asha Rao",
+  expertEmail: "asha@example.test",
   amountPaise: 1_250_050,
   currency: "INR",
   status: "PENDING",
@@ -102,28 +120,11 @@ const earning = {
   },
 };
 
-const proposal = {
-  id: "proposal-1",
-  action: "refund.issue",
-  surface: "refunds.manage",
-  targetKind: "Payment",
-  targetId: "payment-1",
-  target: null,
-  amountPaise: 3_000_000,
-  reason: "Class cancelled by the expert",
-  status: "PROPOSED",
-  proposedBy: { id: "admin-2", name: "Bela Shah" },
-  decidedBy: null,
-  decidedAt: null,
-  decisionReason: null,
-  expiresAt: "2026-12-10T04:00:00.000Z",
-  createdAt: "2026-12-09T04:00:00.000Z",
-};
-
 const PAGINATION = { total: 1, limit: 20, offset: 0, hasMore: false };
 
 interface Served {
   payouts?: unknown[];
+  orgPayouts?: unknown[];
   expert?: unknown;
   organization?: unknown;
   lookup?: unknown[];
@@ -140,14 +141,12 @@ function bodyFor(url: string, served: Served): unknown {
     };
   }
   if (url.startsWith("/api/admin/org-payouts")) {
+    const orgPayouts = served.orgPayouts ?? [];
     return {
-      payouts: [],
-      pagination: { ...PAGINATION, total: 0 },
+      payouts: orgPayouts,
+      pagination: { ...PAGINATION, total: orgPayouts.length },
       organization: served.organization ?? null,
     };
-  }
-  if (url.startsWith("/api/admin/ops-proposals")) {
-    return { proposals: [proposal], total: 1, page: 1, pageSize: 20 };
   }
   if (url.startsWith("/api/backoffice/lookup")) {
     return { results: served.lookup ?? [] };
@@ -164,22 +163,20 @@ function bodyFor(url: string, served: Served): unknown {
 
 function serve(served: Served = {}) {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      return {
-        ok: true,
-        status: 200,
-        json: async () => bodyFor(url, served),
-        headers: { get: () => null },
-        blob: async () => new Blob(["csv"]),
-      };
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => bodyFor(url, served),
+      headers: { get: () => null },
+      blob: async () => new Blob(["csv"]),
+    };
+  }) as unknown as typeof fetch;
 }
 
-function renderPage(search = "", props: { showApprovals?: boolean } = {}) {
+function renderPage(search = "") {
   window.history.replaceState(null, "", `${PAGE}${search}`);
   return render(
     <QueryClientProvider
@@ -187,10 +184,7 @@ function renderPage(search = "", props: { showApprovals?: boolean } = {}) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <PayoutsPage
-        viewerId="admin-1"
-        showApprovals={props.showApprovals ?? false}
-      />
+      <PayoutsPage livePayoutsEnabled />
     </QueryClientProvider>,
   );
 }
@@ -214,16 +208,11 @@ afterEach(() => {
 });
 
 describe("page tabs", () => {
-  it("shows an admin Payouts, Earnings and Organisations, and Approvals while it has a use", async () => {
+  it("shows an admin Payouts, Earnings and Organisations", async () => {
     serve();
-    renderPage("", { showApprovals: true });
+    renderPage("");
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(tabNames()).toEqual([
-      "Payouts",
-      "Earnings",
-      "Organisations",
-      "Approvals",
-    ]);
+    expect(tabNames()).toEqual(["Payouts", "Earnings", "Organisations"]);
     expect(
       screen
         .getByRole("tab", { name: "Payouts" })
@@ -231,13 +220,12 @@ describe("page tabs", () => {
     ).toBe("true");
   });
 
-  it("has no Approvals tab, and no word about a second admin, with one admin and no open proposal", async () => {
+  it("opens Payouts for an old Approvals link, with no word about a second admin", async () => {
     serve({ payouts: [payout()] });
-    renderPage("?tab=approvals", { showApprovals: false });
+    renderPage("?tab=approvals");
     await screen.findAllByText("Asha Rao");
     expect(tabNames()).toEqual(["Payouts", "Earnings", "Organisations"]);
-    // The address names a tab the viewer is not shown: the Payouts tab opens.
-    expect(requestsTo("/api/admin/ops-proposals")).toHaveLength(0);
+    // The address names a tab the page does not have: the Payouts tab opens.
     expect(requestsTo("/api/admin/payouts?")).not.toHaveLength(0);
     expect(document.body.textContent).not.toMatch(
       /second admin|another admin|different admin|two or more admins/i,
@@ -247,7 +235,7 @@ describe("page tabs", () => {
   it("shows a viewer who only reads payouts the list alone, with no tabs and no decisions", async () => {
     mockSurfaces = ["payouts.read"];
     serve({ payouts: [payout()] });
-    renderPage("?tab=earnings", { showApprovals: false });
+    renderPage("?tab=earnings");
     await screen.findAllByText("Asha Rao");
     expect(tabNames()).toEqual([]);
     expect(requestsTo("/api/admin/earnings")).toHaveLength(0);
@@ -257,7 +245,7 @@ describe("page tabs", () => {
 
   it("opens the tab the address names, and a switch starts the other tab clean", async () => {
     serve();
-    renderPage("?tab=organisations&status=all", { showApprovals: true });
+    renderPage("?tab=organisations&status=all");
     await waitFor(() =>
       expect(requestsTo("/api/admin/org-payouts")).not.toHaveLength(0),
     );
@@ -422,6 +410,35 @@ describe("Payouts tab", () => {
     });
   });
 
+  it("asks for APPROVE on a payout of ₹10,000 or more, says it cannot be taken back, and sends the word", async () => {
+    serve({ payouts: [payout()] });
+    renderPage();
+    const table = within(await screen.findByRole("table"));
+    fireEvent.click(table.getByRole("button", { name: /Approve/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("note").textContent).toMatch(
+      /cannot be taken back/,
+    );
+    fireEvent.change(dialog.getByLabelText(/Reason for approving/), {
+      target: { value: "Bank details verified" },
+    });
+    const confirm = dialog.getByRole("button", { name: "Approve" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    expect(confirm).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    const [decision] = requestsTo("/api/admin/payouts/");
+    expect(JSON.parse(String(decision.init?.body))).toEqual({
+      action: "approve",
+      reason: "Bank details verified",
+      confirm: "APPROVE",
+    });
+  });
+
   it("exports the filters the list sends, without its paging", async () => {
     serve({ payouts: [payout()] });
     renderPage("?status=failed&q=asha&from=2026-12-01");
@@ -548,6 +565,72 @@ describe("Organisations tab", () => {
     expect(window.location.search).toBe("?tab=organisations");
   });
 
+  it("states the co-approval rule from its constants and who the server refuses", async () => {
+    serve({
+      orgPayouts: [
+        {
+          id: "cm9orgpayout0000000000aa",
+          organizationId: "org-9",
+          organization: { name: "Ravi Traders", slug: "ravi-traders" },
+          amountPaise: 6_000_000,
+          currency: "INR",
+          status: "PENDING",
+          createdAt: "2026-12-08T04:00:00.000Z",
+          platformApprovalRequiredAt: "2026-12-09T04:00:00.000Z",
+          platformHeldAt: null,
+          createdByUser: null,
+          orgApprovedByUser: null,
+          approvedByUser: null,
+        },
+      ],
+    });
+    renderPage("?tab=organisations");
+    const above = formatCurrencyAmountDroppingZeroFraction(
+      ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE,
+      "INR",
+    );
+    const days = ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000;
+    expect(
+      await screen.findByText(
+        `An organisation payout above ${above}, or created within ${days} days of a change to its payout account, needs your approval after the organisation approves it.`,
+      ),
+    ).toBeTruthy();
+    const table = within(await screen.findByRole("table"));
+    fireEvent.click(table.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(
+      /approved it for the organisation, or created it as one of its members/,
+    );
+    expect(dialog.textContent).toMatch(
+      /A payout you started from the back office is yours to approve/,
+    );
+    expect(dialog.textContent).not.toMatch(/you created or approved/);
+    const scoped = within(dialog);
+    expect(scoped.getByRole("note").textContent).toMatch(
+      /cannot be taken back/,
+    );
+    fireEvent.change(scoped.getByLabelText(/Reason/), {
+      target: { value: "Checked the bank proof" },
+    });
+    const confirm = scoped.getByRole("button", { name: "Approve" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(scoped.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    expect(confirm).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    const [approval] = requestsTo("/api/admin/org-payouts/");
+    expect(approval.url).toBe(
+      "/api/admin/org-payouts/cm9orgpayout0000000000aa/approve",
+    );
+    expect(JSON.parse(String(approval.init?.body))).toEqual({
+      reason: "Checked the bank proof",
+      confirm: "APPROVE",
+    });
+  });
+
   it("offers the search box when no organisation is picked", async () => {
     serve();
     renderPage("?tab=organisations");
@@ -557,23 +640,12 @@ describe("Organisations tab", () => {
   });
 });
 
-describe("Approvals tab", () => {
-  it("asks why you are approving", async () => {
-    serve();
-    renderPage("?tab=approvals", { showApprovals: true });
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByLabelText("Why you are approving")).toBeTruthy();
-    expect(dialog.queryByText(/Checker approval reason/)).toBeNull();
-  });
-});
-
 describe("wording", () => {
-  it.each(["", "?tab=earnings", "?tab=organisations", "?tab=approvals"])(
+  it.each(["", "?tab=earnings", "?tab=organisations"])(
     "renders no internal vocabulary on %s",
     async (search) => {
       serve({ payouts: [payout({ status: "PENDING" })] });
-      renderPage(search, { showApprovals: true });
+      renderPage(search);
       await waitFor(() => expect(requests.length).toBeGreaterThan(0));
       await screen.findAllByRole("tab");
       expect(document.body.textContent).not.toMatch(JARGON);

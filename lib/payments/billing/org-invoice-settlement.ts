@@ -30,6 +30,11 @@ import {
   postUnappliedInvoiceReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  captureInstant,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
+import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
 import { getAppUrl } from "@/lib/url";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -265,18 +270,22 @@ export type InvoiceCaptureOutcome =
 /**
  * A gateway capture against an org invoice. It settles the invoice only when
  * it equals the outstanding amount; any other capture is parked in
- * UNAPPLIED_RECEIPTS with one SystemEvent for ops, never auto-refunded.
+ * UNAPPLIED_RECEIPTS with its ParkedCapture row and one finding, never auto-refunded.
  */
 export async function applyOrgInvoiceCapture(
   tx: Tx,
   args: {
     invoiceId: string;
     gatewayPaymentId: string;
+    /** The gateway order the capture was taken on; null when the caller holds none. */
+    gatewayOrderId: string | null;
     capturedPaise: number;
+    /** What the caller knows of when the gateway took the money; it dates the receipt. */
+    captureTime: CaptureTimeEvidence;
     notesOrganizationId: string | null;
   },
 ): Promise<InvoiceCaptureOutcome> {
-  const { invoiceId, gatewayPaymentId, capturedPaise } = args;
+  const { invoiceId, gatewayPaymentId, gatewayOrderId, capturedPaise } = args;
   const invoice = await tx.organizationInvoice.findUnique({
     where: { id: invoiceId },
     select: {
@@ -284,6 +293,7 @@ export async function applyOrgInvoiceCapture(
       organizationId: true,
       status: true,
       providerPaymentId: true,
+      createdAt: true,
     },
   });
 
@@ -297,17 +307,37 @@ export async function applyOrgInvoiceCapture(
       capturedPaise,
     });
     if (parked) {
+      // The row is what the refund handler and the refund-to-source door resolve the capture by.
+      await tx.parkedCapture.createMany({
+        data: [
+          {
+            gatewayPaymentId,
+            gatewayOrderId: gatewayOrderId || null,
+            paymentId: null,
+            reason: "INVOICE_UNSETTLED",
+            currency: SETTLEMENT_CURRENCY,
+            amountMinor: BigInt(capturedPaise),
+          },
+        ],
+        skipDuplicates: true,
+      });
+      // Context keys match the booking park's finding, which the ParkedCapture backfill reads.
       await recordSystemEventSafe({
         db: tx,
         organizationId: invoice?.organizationId ?? args.notesOrganizationId,
         category: "INVOICE",
         severity: "ERROR",
-        message: `ORG_INVOICE_CAPTURE_UNAPPLIED: ${capturedPaise}p captured as ${gatewayPaymentId} could not settle invoice ${invoiceId} (${reason}); parked in UNAPPLIED_RECEIPTS for an operator to apply or refund`,
+        message: `ORG_INVOICE_CAPTURE_UNAPPLIED: ${capturedPaise}p captured as ${gatewayPaymentId} could not settle invoice ${invoiceId} (${reason}); parked in UNAPPLIED_RECEIPTS. Refund it to source from System health, Backlog.`,
+        correlationId: unappliedCaptureKey(gatewayPaymentId),
         context: {
           invoiceId,
           gatewayPaymentId,
-          capturedPaise,
-          reason,
+          orderId: gatewayOrderId ?? "",
+          paymentId: null,
+          amount: capturedPaise,
+          currency: SETTLEMENT_CURRENCY,
+          reason: "INVOICE_UNSETTLED",
+          invoiceReason: reason,
           ...detail,
         },
       });
@@ -354,6 +384,12 @@ export async function applyOrgInvoiceCapture(
   }
 
   const paidAt = new Date();
+  const capturedAt = await captureInstant(tx, {
+    evidence: args.captureTime,
+    orderId: gatewayOrderId,
+    gatewayPaymentId,
+    payableSince: invoice.createdAt,
+  });
   await tx.organizationInvoiceReceipt.create({
     data: {
       organizationId: invoice.organizationId,
@@ -361,8 +397,9 @@ export async function applyOrgInvoiceCapture(
       amountPaise: capturedPaise,
       method: "GATEWAY",
       reference: gatewayPaymentId,
-      // A DATE column keeps the UTC day of an instant; store the IST day as UTC midnight.
-      receivedOn: istCalendarDay(paidAt),
+      // The India day the gateway took the money, as UTC midnight for the DATE column;
+      // the settlement day only when the gateway gave no time at all.
+      receivedOn: istCalendarDay(capturedAt ?? paidAt),
     },
   });
   await postLedgerTxn(tx, {

@@ -2,16 +2,17 @@
  * The inbox has four tabs, each with its count, and a chip for each other
  * queue only while that queue holds a case. One request feeds every count.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 import { SupportInboxShell } from "@/components/dashboard/backoffice/support/SupportInboxShell";
 
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/staff/support",
   useSelectedLayoutSegment: () => null,
   useSearchParams: () => {
@@ -25,22 +26,22 @@ jest.mock("next/navigation", () => ({
     return new URLSearchParams(search);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ basePath: "/dashboard/staff" }),
   }),
 );
-jest.mock("@/components/dashboard/backoffice/support/CaseList", () => ({
+vi.mock("@/components/dashboard/backoffice/support/CaseList", () => ({
   CaseList: () => null,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({ StaffSupportComposeDialog: () => null }),
 );
@@ -57,14 +58,16 @@ const ZERO = {
 };
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 
 function renderInbox(url: string, counts: Partial<typeof ZERO>) {
   window.history.replaceState(null, "", url);
-  mockFetch.mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({ counts: { ...ZERO, ...counts } }),
-  }));
+  mockFetch.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({ counts: { ...ZERO, ...counts } }),
+    };
+  });
   render(
     <QueryClientProvider
       client={

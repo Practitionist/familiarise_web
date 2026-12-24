@@ -1,12 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The middleware remembers an expert's `?via=` token, checked for shape only, on the
 // expert, plan and product pages; checkout and the product purchase verify it.
 
-jest.mock("../../lib/maintenance-edge", () => ({
-  ...jest.requireActual("../../lib/maintenance-edge"),
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/maintenance-edge", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/maintenance-edge")>(
+    "../../lib/maintenance-edge",
+  )),
   getMaintenanceState: async () => ({
     phase: "OFF",
     reason: null,
@@ -14,10 +17,21 @@ jest.mock("../../lib/maintenance-edge", () => ({
     bypassSecret: null,
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   getClientIp: () => "203.0.113.1",
   isBypassableIp: () => false,
+  ssoDomainCheckLimiter: undefined,
+  sessionMgmtLimiter: undefined,
+  searchLimiter: undefined,
+  eligibilityLimiter: undefined,
+  newsletterLimiter: undefined,
+  availabilityLimiter: undefined,
+  availabilityGridLimiter: undefined,
+  orgWalletTopUpLimiter: undefined,
+  inviteAcceptIpLimiter: undefined,
+  streamJoinLimiter: undefined,
+  streamApiLimiter: undefined,
 }));
 
 import { NextRequest } from "next/server";

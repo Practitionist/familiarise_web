@@ -1,89 +1,91 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetSession = jest.fn();
-const mockCheckConsent = jest.fn();
-const mockRevokeUserToken = jest.fn();
-const mockUpsertUser = jest.fn();
-const mockUpsertUsers = jest.fn();
-const mockQueryChannels = jest.fn();
-const mockDeleteChannels = jest.fn();
-const mockChannelRemoveMembers = jest.fn();
-const mockUpdateCallMembers = jest.fn().mockResolvedValue({});
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockCheckConsent = vi.hoisted(() => vi.fn());
+const mockRevokeUserToken = vi.hoisted(() => vi.fn());
+const mockUpsertUser = vi.hoisted(() => vi.fn());
+const mockUpsertUsers = vi.hoisted(() => vi.fn());
+const mockQueryChannels = vi.hoisted(() => vi.fn());
+const mockDeleteChannels = vi.hoisted(() => vi.fn());
+const mockChannelRemoveMembers = vi.hoisted(() => vi.fn());
+const mockUpdateCallMembers = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 
-const mockPrisma = {
+const mockPrisma = vi.hoisted(() => ({
   user: {
-    findUnique: jest.fn(),
-    findMany: jest.fn(),
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
   },
   organization: {
-    findMany: jest.fn(),
-    update: jest.fn(),
+    findMany: vi.fn(),
+    update: vi.fn(),
   },
   orgMembership: {
-    findMany: jest.fn(),
-    update: jest.fn(),
+    findMany: vi.fn(),
+    update: vi.fn(),
   },
   webinar: {
-    findFirst: jest.fn(),
-    findMany: jest.fn(),
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
   },
   class: {
-    findFirst: jest.fn(),
-    findMany: jest.fn(),
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
   },
   consultation: {
-    findMany: jest.fn(),
+    findMany: vi.fn(),
   },
   mentorship: {
-    findMany: jest.fn(),
+    findMany: vi.fn(),
   },
   appointment: {
-    findMany: jest.fn(),
+    findMany: vi.fn(),
   },
   meeting: {
-    findMany: jest.fn(),
-    updateMany: jest.fn(),
+    findMany: vi.fn(),
+    updateMany: vi.fn(),
   },
   appointmentOccurrence: {
-    findMany: jest.fn(),
+    findMany: vi.fn(),
   },
   recording: {
-    findFirst: jest.fn().mockResolvedValue(null),
-    findMany: jest.fn(),
+    findFirst: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn(),
   },
+  chatChannel: { count: vi.fn(async () => 0) },
   orgAuditLog: {
-    findFirst: jest.fn(),
-    create: jest.fn(),
+    findFirst: vi.fn(),
+    create: vi.fn(),
   },
-};
+}));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockPrisma,
 }));
 
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   checkConsent: (...args: unknown[]) => mockCheckConsent(...args),
-  requireConsent: jest.fn().mockResolvedValue(undefined),
+  requireConsent: vi.fn().mockResolvedValue(undefined),
   ConsentRequiredError: class ConsentRequiredError extends Error {},
 }));
 
-const mockOrgStreamConfigured = jest.fn(() => true);
-jest.mock("../../lib/stream-client", () => ({
+const mockOrgStreamConfigured = vi.hoisted(() => vi.fn(() => true));
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => mockOrgStreamConfigured(),
   isStreamVideoConfigured: () => false,
   generateVideoToken: () => "video-token-123",
@@ -108,20 +110,28 @@ jest.mock("../../lib/stream-client", () => ({
     channel: (_type: string, id: string) => ({
       id,
       removeMembers: (...args: unknown[]) => mockChannelRemoveMembers(...args),
-      updatePartial: jest.fn().mockResolvedValue({}),
-      sendMessage: jest.fn().mockResolvedValue({}),
+      updatePartial: vi.fn().mockResolvedValue({}),
+      sendMessage: vi.fn().mockResolvedValue({}),
     }),
   }),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  readJobCheckpoint: vi.fn().mockResolvedValue(null),
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
+
+// Loaded up front so that transforming these module graphs does not count against a test's timeout.
+import "../../actions/stream/chat/user.action";
+import "../../jobs/stream/wind-down-deactivated-orgs";
 
 describe("Stream security, consent gates, and organization boundaries", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockCheckConsent.mockResolvedValue(true);
     mockUpsertUser.mockResolvedValue({
       users: {
@@ -187,15 +197,16 @@ describe("Stream security, consent gates, and organization boundaries", () => {
         name: "Target User",
         email: "secret@example.com",
         image: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
         deletedAt: null,
         deactivatedAt: null,
       });
 
       const { upsertUserToStream } =
         await import("../../actions/stream/chat/user.action");
-      const { STREAM_SERVER_TRUSTED } =
-        await import("../../lib/stream/event-channel-service");
+      const STREAM_SERVER_TRUSTED = Symbol.for(
+        "familiarise.stream.serverTrusted",
+      );
 
       const response = await upsertUserToStream("target-u1", {
         serverTrusted: STREAM_SERVER_TRUSTED,
@@ -210,78 +221,6 @@ describe("Stream security, consent gates, and organization boundaries", () => {
         response as { users?: Record<string, Record<string, unknown>> }
       )?.users;
       expect("email" in (returnedUsers?.["target-u1"] ?? {})).toBe(false);
-    });
-  });
-
-  describe("event-channel.action session authorization", () => {
-    it("refuses unauthenticated addUserToEventChannel server action calls", async () => {
-      mockGetSession.mockResolvedValueOnce(null);
-
-      const { addUserToEventChannel } =
-        await import("../../actions/stream/chat/event-channel.action");
-
-      const result = await addUserToEventChannel("webinar", "web-1", "u-1");
-      expect(result.success).toBe(false);
-      expect(result.refusal).toEqual(
-        expect.objectContaining({
-          code: "UNAUTHENTICATED",
-        }),
-      );
-    });
-
-    it("rejects self-join addUserToEventChannel when caller is not enrolled in the event", async () => {
-      mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "LEARNER" },
-      });
-      mockPrisma.webinar.findFirst.mockResolvedValueOnce(null);
-
-      const { addUserToEventChannel } =
-        await import("../../actions/stream/chat/event-channel.action");
-
-      await expect(
-        addUserToEventChannel("webinar", "web-1", "stranger-1"),
-      ).rejects.toThrow("Forbidden: not a participant in this event");
-    });
-
-    it("rejects non-host/non-self removeUserFromEventChannel calls and allows event host", async () => {
-      mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "LEARNER" },
-      });
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-        webinarPlan: {
-          title: "Security Webinar",
-          expertProfile: { user: { id: "host-1" } },
-          collaborators: [],
-        },
-        appointment: { participants: [] },
-      });
-
-      const { removeUserFromEventChannel } =
-        await import("../../actions/stream/chat/event-channel.action");
-
-      await expect(
-        removeUserFromEventChannel("webinar", "web-1", "victim-1"),
-      ).rejects.toThrow("Forbidden");
-
-      mockGetSession.mockResolvedValueOnce({
-        user: { id: "host-1", role: "CONSULTANT" },
-      });
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-        webinarPlan: {
-          title: "Security Webinar",
-          expertProfile: { user: { id: "host-1" } },
-          collaborators: [],
-        },
-        appointment: { participants: [] },
-      });
-
-      const hostResult = await removeUserFromEventChannel(
-        "webinar",
-        "web-1",
-        "victim-1",
-      );
-      expect(hostResult.success).toBe(true);
-      expect(mockChannelRemoveMembers).toHaveBeenCalledWith(["victim-1"]);
     });
   });
 
@@ -382,7 +321,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       mockPrisma.webinar.findMany.mockRejectedValueOnce(error);
       const { revokeMemberStreamAccess } =
         await import("../../lib/stream/org-access-revocation");
-      const failureReporter = { add: jest.fn(), flush: jest.fn() };
+      const failureReporter = { add: vi.fn(), flush: vi.fn() };
       const result = await revokeMemberStreamAccess({
         orgId: "org-a",
         userId: "user-a",
@@ -462,7 +401,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       expect(res.complete).toBe(false);
     });
 
-    it("winds down deactivated organizations and freezes event channels without revoking member global tokens", async () => {
+    it("winds down deactivated organizations, leaving chats to the reconciler, without revoking member global tokens", async () => {
       mockPrisma.organization.findMany.mockResolvedValueOnce([
         {
           id: "org-winddown-1",
@@ -471,27 +410,25 @@ describe("Stream security, consent gates, and organization boundaries", () => {
           streamRecordingRetentionDays: 30,
         },
       ]);
-      mockPrisma.webinar.findMany.mockResolvedValueOnce([{ id: "web-org-1" }]);
-      mockPrisma.webinar.updateMany.mockResolvedValueOnce({ count: 1 });
-
       const { windDownDeactivatedOrgs } =
         await import("../../jobs/stream/wind-down-deactivated-orgs");
 
       const summary = await windDownDeactivatedOrgs();
       expect(summary.orgsScanned).toBe(1);
-      expect(summary.eventChannelsFrozen).toBe(1);
+      expect(mockPrisma.chatChannel.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ organizationId: "org-winddown-1" }),
+        }),
+      );
       expect(mockRevokeUserToken).not.toHaveBeenCalled();
     });
   });
 
   describe("Rate-limit pacing constants", () => {
-    it("enforces 10_000ms pacing on deleteChannels and deleteUsers batches", async () => {
-      const { DELETE_CHANNELS_PACING_MS } =
-        await import("../../jobs/stream/expire-event-channels");
+    it("enforces 10_000ms pacing on deleteUsers batches", async () => {
       const { DELETE_USERS_PACING_MS } =
         await import("../../scripts/stream/stream-sync");
 
-      expect(DELETE_CHANNELS_PACING_MS).toBe(10_000);
       expect(DELETE_USERS_PACING_MS).toBe(10_000);
     });
   });

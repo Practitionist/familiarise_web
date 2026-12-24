@@ -12,12 +12,12 @@
 
 | Route | Owner | Try as |
 | --- | --- | --- |
-| `/dashboard/consultee/[B1 uid]/appointments/[aid]` | B1 | B2, H1 (the host), ST, OS |
-| `/dashboard/consultee/[B1 uid]/appointments/[aid]/reschedule` | B1 | B2, H1 |
-| `/dashboard/consultee/[B1 uid]/payments/[paymentId]` | B1 | B2, H1, ST |
-| `/dashboard/consultant/[H1 cid]/appointments/[aid]` | H1 | H2, B1 (the buyer), ST |
-| `/dashboard/consultant/[H1 cid]/requests/[rid]/allocate` | H1 | H2, B1, OS |
-| `/dashboard/consultant/[H1 cid]/earnings` | H1 | H2, B1 |
+| `/dashboard/learner/[B1 uid]/appointments/[aid]` | B1 | B2, H1 (the host), ST, OS |
+| `/dashboard/learner/[B1 uid]/appointments/[aid]/reschedule` | B1 | B2, H1 |
+| `/dashboard/learner/[B1 uid]/payments/[paymentId]` | B1 | B2, H1, ST |
+| `/dashboard/expert/[H1 cid]/appointments/[aid]` | H1 | H2, B1 (the buyer), ST |
+| `/dashboard/expert/[H1 cid]/requests/[rid]/allocate` | H1 | H2, B1, OS |
+| `/dashboard/expert/[H1 cid]/earnings` | H1 | H2, B1 |
 | `/dashboard/organization/[Wipro]/appointments` | OS | B4 (learner), H1, OH |
 | `/dashboard/organization/[LearnPro]/compensation` | OH | OX, B1, OS |
 | `/dashboard/staff/appointments` | ST, AD | H1, B1 |
@@ -39,7 +39,7 @@
 
 - ST on `/dashboard/admin/…` → the same page under `/dashboard/staff/…` (`staffTwinHref`).
 - AD on the staff tree sees exactly the staff console (audience STAFF).
-- Staff: `appointments.cancelForPlatform` and `classSeries.support` yes; `refunds.manage`, `classSeries.money`, `approvalPayments.manage`, `subscriptions.manage` no (read-only views).
+- Staff: `appointments.cancelForPlatform` and `classSeries.support` yes; `refunds.manage`, `classSeries.money`, `approvalPayments.manage`, `mentorships.manage` no (read-only views).
 - Admin tree: those money actions present.
 
 **Probe further:** do hidden actions also refuse server-side when called from the staff tree (09 owns the attack; here note whether the page explains why an action is missing, e.g. "Admins only")? A missing button with no reason is **MISSED-OPPORTUNITY**.
@@ -76,7 +76,7 @@ Salvaged from old `e2e-booking-agent-017` Phase 5 (scoped lists); CO-19 checks t
 | B4 | `?orgScope=all` | 403 `ALL_REQUIRES_PRIVILEGED_ROLE` |
 | AD | `?orgScope=all` | 200, unfiltered |
 | OS | `GET /api/organizations/[Wipro]/appointments` | the same rows as the first line |
-| OS, B4 | `GET /api/bookings/consultations?orgScope=[Wipro]`, `…/subscriptions?…`, `…/classes?…`, `/api/bookings/inbox?orgScope=[Wipro]` | the same scoping rules per list |
+| OS, B4 | `GET /api/bookings/consultations?orgScope=[Wipro]`, `…/mentorships?…`, `…/classes?…`, `/api/bookings/inbox?orgScope=[Wipro]` | the same scoping rules per list |
 | OH | `GET /api/appointments?orgScope=[LearnPro]` | CO-17 present |
 
 **Expect:** the table holds for every list. The UI lists (`/dashboard/organization/[orgId]/appointments`, `/requests`) show the same rows as the API.
@@ -137,7 +137,7 @@ Salvaged from old 017 Phases 1–4; CO-15 runs the core journey. This case reads
 
 ## DB-27 — Maintenance controls on a non-production deploy
 
-**Why it matters:** maintenance state is shared with production; a preview must never flip it.
+**Why it matters:** maintenance changes are accepted only on the production deploy; a preview must refuse them and say so.
 
 **Steps:**
 
@@ -151,7 +151,7 @@ Salvaged from old 017 Phases 1–4; CO-15 runs the core journey. This case reads
 
 ## DB-28 — What users would see during maintenance (owner drill)
 
-Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invariants). **NEEDS-OWNER-RUN**: only production can enter maintenance, and the suite never runs on production. If a production window is live while you test (the banner reads from shared state), record what you see; never start one.
+Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invariants). **NEEDS-OWNER-RUN**: only the production deploy can open a maintenance window, and the suite never runs on production. A production window does not reach a preview, which reads `familiarise-dev`; never try to start one.
 
 **What to verify in the drill (give the owner this list):**
 
@@ -171,12 +171,12 @@ Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invar
 
 **Expect:** on a preview, 409 `JOB_RUN_PRODUCTION_ONLY` with a sentence that says jobs run only on production; the page shows it.
 
-**Probe further:** `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) returns true for a local `development` process not on Netlify, so a local run would act on the shared database. Report this to the coordinator as an open question for 12; don't test it. Are "last run" times labelled with a zone? Does the page say why a job can't run here before you click?
+**Probe further:** `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) returns true for a local `development` process not on Netlify, so a local run acts on whatever database its `.env` names, usually the shared `familiarise-dev` (12's README says when an owner may do that); don't test it. Are "last run" times labelled with a zone? Does the page say why a job can't run here before you click?
 
 ## DB-30 — A suspended or deactivated org on its members' dashboards
 
 **Steps:** read-only unless an org in that state already exists in seed data (`SELECT id, name, status FROM "Organization" WHERE status <> 'ACTIVE';`). If one exists with a QA-safe member, sign in as that member and open the org dashboard and an old booking.
 
-**Expect:** members of a DEACTIVATED org get 403 `ORG_DEACTIVATED` ("Organization has been deactivated") on scoped lists; their personal bookings still show on the consultee dashboard.
+**Expect:** members of a DEACTIVATED org get 403 `ORG_DEACTIVATED` ("Organization has been deactivated") on scoped lists; their personal bookings still show on the learner dashboard.
 
 **Probe further:** if no such org exists, mark BLOCKED (no fixture) and don't create one. Note whether the copy would tell a learner what happens to their sponsored sessions.

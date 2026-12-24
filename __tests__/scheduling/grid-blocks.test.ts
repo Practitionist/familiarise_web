@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { buildGridBlocks, type BlockCell } from "@/lib/scheduling/grid-blocks";
 import type { SlotStatusKey } from "@/lib/scheduling/interval-status-tokens";
 
@@ -52,7 +53,7 @@ describe("buildGridBlocks", () => {
       statusKey: "fullyBooked",
       label: "Spanish B1",
     });
-    expect(blocks[0].timeLabel).toMatch(/^10:00.*–11:30/);
+    expect(blocks[0].timeLabel).toMatch(/^10:00.*– 11:30/);
   });
 
   it("keeps a single atom as its own block, labelled by its state", () => {

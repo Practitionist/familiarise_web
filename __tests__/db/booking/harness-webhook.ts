@@ -4,10 +4,12 @@
  * `next/server` with {@link afterCollectorMock}, so the route's after() work runs when the case says, and the
  * gateway barrel with `orderGatewayMock`.
  */
+import { afterAll, beforeAll, beforeEach, expect, vi, type Mock } from "vitest";
 import crypto, { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { handleCheckout } from "../../../lib/payments/checkout";
+import * as paymentGateway from "../../../lib/payments/index";
 import { seatCheckoutInput, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundedPaise } from "./harness-refunds";
 import { seedHost } from "./harness";
@@ -19,9 +21,9 @@ const WEBHOOK_SECRET = "dbtier_razorpay_webhook_secret";
 /** The route's after() work, in order; a callback the case never runs is a crash before dispatch. */
 export const afterWork: Array<() => Promise<unknown> | unknown> = [];
 
-export function afterCollectorMock(): object {
+export async function afterCollectorMock(): Promise<object> {
   return {
-    ...jest.requireActual("next/server"),
+    ...(await vi.importActual<typeof import("next/server")>("next/server")),
     after: (work: () => unknown) => {
       afterWork.push(work);
     },
@@ -83,7 +85,7 @@ function capturedEvent(payment: CapturedPayment, capturedAt: Date) {
 export const gatewayOrders = new Map<string, CapturedPayment>();
 
 /** The Razorpay core with a client that answers from {@link gatewayOrders}. */
-export function razorpayClientMock(): object {
+export async function razorpayClientMock(): Promise<object> {
   const paymentOf = (orderId: string) => {
     const payment = gatewayOrders.get(orderId);
     if (!payment) throw new Error(`no captured payment on ${orderId}`);
@@ -97,7 +99,9 @@ export function razorpayClientMock(): object {
     notes: paymentOf(orderId).notes,
   });
   return {
-    ...jest.requireActual("../../../lib/payments/core/razorpay"),
+    ...(await vi.importActual<
+      typeof import("../../../lib/payments/core/razorpay")
+    >("../../../lib/payments/core/razorpay")),
     fetchRazorpayOrder: orderOf,
     // The abandoned sweep's gateway check: an order with a captured payment is live.
     cancelRazorpayOrder: async (orderId: string) =>
@@ -306,7 +310,7 @@ export const refundEventOf = (
   },
 });
 
-/** Every row the Backlog lists under "Captures no booking can take". */
+/** Every row the Backlog lists under "Captures no booking or invoice can take". */
 export const unappliedQueueItems = () => backlogQueueItems("unappliedCaptures");
 
 /** The stored rows of one gateway refund's events. */
@@ -318,8 +322,8 @@ export const storedRefundRows = (gatewayRefundId: string) =>
 
 /** The notes the last checkout minted its gateway order with, as the gateway returns them. */
 function lastCheckoutNotes() {
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
+  const gateway = paymentGateway as unknown as {
+    createPaymentIntent: Mock;
   };
   return gateway.createPaymentIntent.mock.calls.at(-1)?.[0].metadata as Record<
     string,
@@ -422,7 +426,7 @@ export async function classSeatHold(at: {
   });
   const buyer = await seedSeatBuyer();
   await handleCheckout(
-    classCheckoutInput(
+    await classCheckoutInput(
       { classPlanId, classId: cls.classId },
       `class-capture-${randomUUID()}`,
     ),

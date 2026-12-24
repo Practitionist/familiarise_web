@@ -72,9 +72,9 @@ const CONFIRMED_COPY: Partial<
     nextSteps: "You can find the session and its join link on your dashboard.",
   },
   MENTORSHIP: {
-    title: "Subscription Activated!",
+    title: "Mentorship Activated!",
     description:
-      "Your payment has been processed successfully and your subscription is active.",
+      "Your payment has been processed successfully and your mentorship is active.",
     nextSteps:
       "You'll receive a confirmation email with your session schedule.",
   },
@@ -236,13 +236,13 @@ function CheckoutSuccessContent() {
     ) {
       case "REQUESTED":
         return {
-          title: "Request sent — awaiting consultant approval",
+          title: "Request sent — awaiting expert approval",
           description:
-            "Your payment has been processed successfully. Your request is now with the consultant.",
+            "Your payment has been processed successfully. Your request is now with the expert.",
           nextSteps:
-            "You'll receive an email notification once the consultant approves your booking.",
+            "You'll receive an email notification once the expert approves your booking.",
           statusIcon: pendingIcon,
-          statusText: "Pending Consultant Approval",
+          statusText: "Pending Expert Approval",
         };
       case "AWAITING_ALLOCATION":
         return {
@@ -323,7 +323,7 @@ function CheckoutSuccessContent() {
               </p>
               {paymentIntent && (
                 <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </p>
               )}
               <Button asChild>
@@ -353,7 +353,7 @@ function CheckoutSuccessContent() {
               </p>
               {paymentIntent && (
                 <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </p>
               )}
               <Button asChild>
@@ -393,7 +393,7 @@ function CheckoutSuccessContent() {
               </p>
               {paymentIntent && (
                 <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </p>
               )}
               <div className="flex flex-col sm:flex-row gap-3 justify-center">
@@ -429,7 +429,7 @@ function CheckoutSuccessContent() {
   const learnerProfileId = session?.user?.learnerProfileId;
   const paymentDetailHref =
     learnerProfileId && paymentDetails.paymentId
-      ? `/dashboard/consultee/${learnerProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
+      ? `/dashboard/learner/${learnerProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
       : null;
   const supportHref =
     (session?.user && supportRequestsHref(session.user)) ?? "/support";
@@ -509,7 +509,7 @@ function CheckoutSuccessContent() {
             {paymentIntent && (
               <div className="border-t border-border pt-4">
                 <div className="text-sm text-muted-foreground/70 font-mono break-all">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </div>
                 {paymentDetailHref && (
                   <Link

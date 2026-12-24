@@ -12,13 +12,15 @@ export interface AppointmentCancelledEmailProps {
   recipientName: string;
   /** Pre-formatted in the recipient's zone; absent when the booking held no time yet. */
   startsAtText?: string;
-  /** Who cancelled, as a name or a role ("The consultant", "Familiarise"). */
+  /** Who cancelled, as a name or a role ("The expert", "Familiarise"). */
   cancelledBy: string;
   reason?: string;
   /** For the payer only, e.g. "A refund of ₹1,200 is on its way". */
   refundText?: string;
   /** A host removed this one seat; the event itself goes ahead. */
   removedFrom?: { eventLabel: string; planTitle: string };
+  /** The request was declined before it was ever confirmed. */
+  declined?: boolean;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -30,6 +32,7 @@ export default function AppointmentCancelledEmail({
   reason,
   refundText,
   removedFrom,
+  declined,
   dashboardUrl,
   unsubscribeUrl,
 }: AppointmentCancelledEmailProps) {
@@ -50,6 +53,35 @@ export default function AppointmentCancelledEmail({
           </Text>
         )}
         {refundText && <Text style={paragraph}>{refundText}</Text>}
+        <Section style={buttonContainer}>
+          <Button style={button} href={dashboardUrl}>
+            View details
+          </Button>
+        </Section>
+      </EmailLayout>
+    );
+  }
+  if (declined) {
+    const declinedTitle = "Your booking request was declined";
+    return (
+      <EmailLayout preview={declinedTitle} unsubscribeUrl={unsubscribeUrl}>
+        <Text style={heading}>{declinedTitle}</Text>
+        <Text style={paragraph}>Hi {recipientName},</Text>
+        <Text style={paragraph}>
+          {cancelledBy} declined your request
+          {startsAtText ? (
+            <>
+              {" "}
+              for the session on <strong>{startsAtText}</strong>.
+            </>
+          ) : (
+            "."
+          )}
+        </Text>
+        {refundText && <Text style={paragraph}>{refundText}</Text>}
+        <Text style={paragraph}>
+          You can book another time from your dashboard whenever you are ready.
+        </Text>
         <Section style={buttonContainer}>
           <Button style={button} href={dashboardUrl}>
             View details

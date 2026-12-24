@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,7 @@
  * browser-only; these pin the classes that give it.
  */
 
+import { expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { render } from "@testing-library/react";

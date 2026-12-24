@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,13 @@
  * written answers that row as in flight, never a bare 500.
  */
 
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...a),
 }));
-const findDedupedRefund = jest.fn();
-jest.mock("../../lib/payments/operations/refund", () => {
+const findDedupedRefund = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/refund", () => {
   class RefundValidationError extends Error {}
   return {
     findDedupedRefund: (...a: unknown[]) => findDedupedRefund(...a),
@@ -20,33 +21,49 @@ jest.mock("../../lib/payments/operations/refund", () => {
     RefundKeyReusedError: class extends RefundValidationError {},
   };
 });
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn();
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn();
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
   };
 });
-jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  recomputeEarningsHold: jest.fn(),
+const queueCreditSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/credit-session-item", () => ({
+  queueCreditSessionTx: async (_tx: unknown, args: unknown) =>
+    queueCreditSession(args),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
-  transitionOccurrenceCompletion: jest.fn(),
+vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: vi.fn(),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../lib/booking/transitions", () => ({
+  transitionOccurrenceCompletion: vi.fn(),
+}));
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
 
-const DAY = 86_400_000;
+const DAY = vi.hoisted(() => 86_400_000);
 /** A case's make-up start, which the make-up read then honours, and what happens while the source read is answered. */
-const mockMakeUp: { startsAt: Date | null; whileSourceIsRead: () => void } = {
-  startsAt: null,
-  whileSourceIsRead: () => {},
-};
-jest.mock("../../lib/prisma", () => ({
+const mockMakeUp: { startsAt: Date | null; whileSourceIsRead: () => void } =
+  vi.hoisted(() => ({
+    startsAt: null,
+    whileSourceIsRead: () => {},
+  }));
+/** The seat's paid order; a case may swap in a free or a credit-funded one. */
+const CARD_ORDER = vi.hoisted(() => ({
+  id: "pay-1",
+  amountPaise: 40_000,
+  originalAmountPaise: 40_000,
+  createdAt: new Date(Date.now() - 30 * DAY),
+  paymentIntent: "pay_rzp",
+}));
+const mockOrder = vi.hoisted(() => ({ current: CARD_ORDER }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $transaction: async (run: (tx: unknown) => unknown) => run({}),
     appointmentOccurrence: {
       findFirst: async (args: { where: { startsAt?: { gt: Date } } }) => {
         const session = {
@@ -66,6 +83,7 @@ jest.mock("../../lib/prisma", () => ({
       },
       findMany: async () =>
         [1, 2, 3, 4].map((ordinal) => ({
+          id: `occ-${ordinal}`,
           ordinal,
           startsAt: new Date(Date.now() + (ordinal - 3) * DAY),
           endsAt: new Date(Date.now() + (ordinal - 3) * DAY + 3_600_000),
@@ -84,19 +102,74 @@ jest.mock("../../lib/prisma", () => ({
       }),
     },
     payment: {
-      findFirst: async () => ({
-        id: "pay-1",
-        amountPaise: 40_000,
-        createdAt: new Date(Date.now() - 30 * DAY),
-        paymentIntent: "pay_rzp",
-      }),
+      findFirst: async () => mockOrder.current,
       // No refund on the payment yet for any occurrence of the session.
-      findUnique: async () => ({ refundOwedKey: null, refunds: [] }),
+      findUnique: async () => ({
+        ...mockOrder.current,
+        userId: "u-1",
+        refundOwedKey: null,
+        refunds: [],
+      }),
     },
   },
 }));
 
 import { skipClassMakeUp } from "../../lib/booking/class-sessions";
+
+const { recordSystemError } = await vi.hoisted(
+  async () =>
+    (await import("../../lib/enterprise/system-events")) as unknown as {
+      recordSystemError: Mock;
+    },
+);
+const skip = () =>
+  skipClassMakeUp({
+    appointmentId: "appt-1",
+    sourceOccurrenceId: "occ-src",
+    userId: "u-1",
+  });
+
+describe("a seat with no money in its session", () => {
+  afterEach(() => {
+    mockOrder.current = CARD_ORDER;
+  });
+
+  it("a free seat of a zero-priced class is told there is nothing to refund, and no payment error is recorded", async () => {
+    mockOrder.current = {
+      ...CARD_ORDER,
+      amountPaise: 0,
+      originalAmountPaise: 0,
+      paymentIntent: "free_seat",
+    };
+    await expect(skip()).rejects.toMatchObject({
+      code: "MAKEUP_NOT_SKIPPABLE",
+      httpStatus: 409,
+      message:
+        "This seat was free, so there is nothing to refund for this session.",
+    });
+    expect(recordSystemError).not.toHaveBeenCalled();
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+  });
+
+  it("a seat paid in referral credit keeps its path: no refund row, and a person is told", async () => {
+    mockOrder.current = {
+      ...CARD_ORDER,
+      amountPaise: 0,
+      originalAmountPaise: 40_000,
+      paymentIntent: "free_credit",
+    };
+    await expect(skip()).resolves.toEqual({
+      refundId: null,
+      amountRefundedPaise: 0,
+      rail: "CREDITS",
+    });
+    expect(queueCreditSession).toHaveBeenCalledWith(
+      expect.objectContaining({ occurrenceId: "occ-src", ordinal: 3 }),
+    );
+    expect(recordSystemError).not.toHaveBeenCalled();
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+  });
+});
 
 it("answers the keyed refund as PENDING when the refund throws after reserving it", async () => {
   refundBookingPayment.mockRejectedValue(new Error("gateway timeout"));
@@ -124,9 +197,10 @@ it("answers the keyed refund as PENDING when the refund throws after reserving i
 });
 
 it("refuses the skip when an operator's other-amount refund already holds the session key", async () => {
-  const { RefundKeyReusedError } = jest.requireMock(
-    "../../lib/payments/operations/refund",
-  ) as { RefundKeyReusedError: new () => Error };
+  const { RefundKeyReusedError } =
+    (await import("../../lib/payments/operations/refund")) as unknown as {
+      RefundKeyReusedError: new () => Error;
+    };
   refundBookingPayment.mockRejectedValue(new RefundKeyReusedError());
   // The operator's ₹50 session refund under the same occurrence key.
   findDedupedRefund.mockResolvedValue({
@@ -147,13 +221,13 @@ it("refuses the skip when an operator's other-amount refund already holds the se
 
 it("refuses a skip whose read of the missed session outlasts the make-up's start: the start is judged after the reads, not before them", async () => {
   const lockTaken = new Date("2026-12-01T09:59:59.750Z");
-  jest.useFakeTimers({ now: lockTaken });
+  vi.useFakeTimers({ now: lockTaken });
   try {
     refundBookingPayment.mockReset();
     mockMakeUp.startsAt = new Date("2026-12-01T10:00:00.000Z");
     // The source read takes 450 ms, so it answers after the make-up began.
     mockMakeUp.whileSourceIsRead = () =>
-      jest.setSystemTime(new Date("2026-12-01T10:00:00.200Z"));
+      vi.setSystemTime(new Date("2026-12-01T10:00:00.200Z"));
 
     await expect(
       skipClassMakeUp({
@@ -166,6 +240,6 @@ it("refuses a skip whose read of the missed session outlasts the make-up's start
   } finally {
     mockMakeUp.startsAt = null;
     mockMakeUp.whileSourceIsRead = () => {};
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
 });

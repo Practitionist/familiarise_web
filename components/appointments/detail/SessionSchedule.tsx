@@ -14,28 +14,29 @@ import {
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   DEFAULT_MEETING_DURATION_MS,
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
 import {
   buildScheduleModel,
   lengthLabel,
-  timeRangeLabel,
   weekRangeLabel,
   type ScheduleSession,
 } from "@/lib/appointments/session-schedule";
-import type { OccurrenceVM } from "@/lib/appointments/view-model";
-import { useDisplayZone } from "@/lib/time/use-display-zone";
 import {
-  DisplayZoneProvider,
-  useProvidedZone,
-  useZonedFormat,
-} from "@/lib/time/zoned-format";
+  sessionNumberLabel,
+  type StoredSessionNumber,
+} from "@/lib/appointments/stored-session-numbers";
+import type { OccurrenceVM } from "@/lib/appointments/view-model";
+import { voidedSessionLabel } from "@/lib/labels/session-labels";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { useZonedFormat, useZoneSwitch } from "@/lib/time/zoned-format";
 import { cn } from "@/utils/tailwind";
 
 import { CountdownBadge } from "../CountdownBadge";
 import { slotStatus } from "../SessionTimeline";
+import { timeRange } from "@/lib/time/time-range";
 
 /** One thing a viewer can do to a single session, offered on its row. */
 export interface SessionRowAction {
@@ -78,6 +79,9 @@ const STATUS_TEXT: Partial<Record<RowStatus, string>> = {
   completed: "Done",
   cutShort: "Cut short",
   noShow: "No-show",
+  outage: voidedSessionLabel("PLATFORM_OUTAGE"),
+  hostAbsent: voidedSessionLabel("HOST_ABSENT"),
+  missed: voidedSessionLabel(null),
   inconclusive: "Verifying",
   waitingDecision: "Waiting on a decision",
   noRecord: "No record",
@@ -88,6 +92,9 @@ const STATUS_DOT: Partial<Record<RowStatus, string>> = {
   completed: "bg-muted-foreground/40",
   cutShort: "bg-amber-500",
   noShow: "bg-amber-500",
+  outage: "bg-amber-500",
+  hostAbsent: "bg-amber-500",
+  missed: "bg-amber-500",
   inconclusive: "bg-sky-500",
   waitingDecision: "bg-amber-500",
   noRecord: "bg-amber-500",
@@ -97,6 +104,9 @@ const STATUS_DOT: Partial<Record<RowStatus, string>> = {
 const STATUS_TITLE: Partial<Record<RowStatus, string>> = {
   cutShort: "This session ended earlier than the scheduled duration.",
   noShow: "One or more participants did not attend this session.",
+  outage: "Lost to a platform problem on our side.",
+  hostAbsent: "The expert did not join this session.",
+  missed: "This session does not count.",
   inconclusive: "Session attendance is being verified.",
   waitingDecision: "Our team is checking what happened in this session.",
   noRecord:
@@ -109,6 +119,9 @@ const PAST: ReadonlySet<RowStatus> = new Set([
   "completed",
   "cutShort",
   "noShow",
+  "outage",
+  "hostAbsent",
+  "missed",
   "inconclusive",
   "waitingDecision",
   "noRecord",
@@ -128,14 +141,16 @@ interface SessionScheduleProps {
   rowActions?: (session: OccurrenceVM) => SessionRowAction[];
   /** The plan's weekly count, so a week with fewer sessions is called out. */
   sessionsPerWeek?: number | null;
-  /** The viewer's profile zone; null hides the zone line. */
-  profileZone?: string | null;
   /** Rendered under the list, e.g. a rule the row actions follow. */
   footnote?: ReactNode;
   /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
   cancelledNote?: (session: OccurrenceVM) => string | null;
+  /** One more fact on a live session's line, e.g. the time it was moved from. */
+  sessionNote?: (session: OccurrenceVM) => string | null;
   /** The files attached to this session, under its time on every live row. */
   renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
+  /** A class's stored session numbers by occurrence id; without it rows are numbered by date. */
+  storedNumbers?: ReadonlyMap<string, StoredSessionNumber>;
 }
 
 /**
@@ -145,33 +160,36 @@ interface SessionScheduleProps {
  * status and its own actions, so no second list repeats the dates.
  */
 export function SessionSchedule(props: Readonly<SessionScheduleProps>) {
-  const provided = useProvidedZone();
-  const profileZone = props.profileZone ?? provided;
-  const display = useDisplayZone(profileZone);
-  const body = <ScheduleBody {...props} zone={display.zone} />;
+  const page = useZoneSwitch();
+  const { zone } = useZoneClock();
   return (
     <div className="space-y-3">
-      {profileZone && (
+      {page && (
         <ZoneSwitch
-          zone={display.zone}
-          usingDeviceZone={display.usingDeviceZone}
-          canSwitch={display.canSwitch}
-          onToggle={display.toggle}
-          now={props.occurrences[0]?.startsAt}
+          zone={page.zone}
+          usingDeviceZone={page.usingDeviceZone}
+          canSwitch={page.canSwitch}
+          onToggle={page.toggle}
+          times={props.occurrences.flatMap((session) => [
+            session.startsAt,
+            session.endsAt ?? session.startsAt,
+          ])}
         />
       )}
-      {display.usingDeviceZone ? (
-        <DisplayZoneProvider zone={display.zone}>{body}</DisplayZoneProvider>
-      ) : (
-        body
-      )}
+      <ScheduleBody {...props} zone={zone} />
     </div>
   );
 }
 
-type Row = { key: string; startsAt: Date; endsAt: Date; vm: OccurrenceVM };
+type Row = {
+  key: string;
+  startsAt: Date;
+  endsAt: Date;
+  vm: OccurrenceVM;
+  storedNumber?: number;
+};
 
-function toRow(vm: OccurrenceVM): Row {
+function toRow(vm: OccurrenceVM, storedNumber?: number): Row {
   return {
     key: vm.occurrenceId,
     startsAt: vm.startsAt,
@@ -179,12 +197,13 @@ function toRow(vm: OccurrenceVM): Row {
       vm.endsAt ??
       new Date(vm.startsAt.getTime() + DEFAULT_MEETING_DURATION_MS),
     vm,
+    storedNumber,
   };
 }
 
 function ScheduleBody({
   occurrences,
-  joinWindowMs = CONSULTEE_JOIN_WINDOW_MS,
+  joinWindowMs = LEARNER_JOIN_WINDOW_MS,
   isJoining = false,
   onJoinSession,
   renderSessionExtra,
@@ -193,7 +212,9 @@ function ScheduleBody({
   sessionsPerWeek,
   footnote,
   cancelledNote,
+  sessionNote,
   renderSessionFiles,
+  storedNumbers,
   zone,
 }: Readonly<SessionScheduleProps & { zone: string }>) {
   const format = useZonedFormat();
@@ -210,18 +231,22 @@ function ScheduleBody({
   );
   const held = live
     .filter((s) => s.isTentative && !isDeadOccurrence(s))
-    .map(toRow);
+    .map((s) => toRow(s));
   const model = useMemo(
     () =>
       buildScheduleModel(
-        live.filter((s) => !s.isTentative || isDeadOccurrence(s)).map(toRow),
+        live
+          .filter((s) => !s.isTentative || isDeadOccurrence(s))
+          .map((s) => toRow(s, storedNumbers?.get(s.occurrenceId)?.number)),
         zone,
         {
           sessionsPerWeek,
-          counts: (row) => !isDeadOccurrence(row.vm),
+          // A voided session does not count towards its week's sessions.
+          counts: (row) =>
+            !isDeadOccurrence(row.vm) && row.vm.completionStatus !== "VOIDED",
         },
       ),
-    [live, zone, sessionsPerWeek],
+    [live, zone, sessionsPerWeek, storedNumbers],
   );
 
   const statusOf = (s: ScheduleSession<Row>) =>
@@ -254,7 +279,10 @@ function ScheduleBody({
       renderSessionFiles={renderSessionFiles}
       actions={rowActions?.(s.session.vm) ?? []}
       cancelledNote={noteOf(s.session.vm)}
+      note={sessionNote?.(s.session.vm) ?? null}
+      makeUp={storedNumbers?.get(s.session.key)?.makeUp ?? false}
       format={format}
+      zone={zone}
       now={now}
     />
   );
@@ -273,7 +301,7 @@ function ScheduleBody({
                     <span className="sr-only">
                       {format(row.startsAt, "EEEE d MMMM")},{" "}
                     </span>
-                    {timeRangeLabel(format, row.startsAt, row.endsAt)}
+                    {timeRange(row.startsAt, row.endsAt, zone)}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {label.startsWith("Held")
@@ -393,11 +421,17 @@ function SessionRow({
   renderSessionFiles,
   actions,
   cancelledNote,
+  note,
+  makeUp,
   format,
+  zone,
   now,
 }: Readonly<{
   entry: ScheduleSession<Row>;
   cancelledNote: string | null;
+  note: string | null;
+  /** The row replaces a missed class session and carries its number. */
+  makeUp: boolean;
   status: RowStatus;
   isNext: boolean;
   showLength: boolean;
@@ -407,6 +441,7 @@ function SessionRow({
   renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
   actions: SessionRowAction[];
   format: (d: Date, p: string) => string;
+  zone: string;
   now: Date;
 }>) {
   const { session: row } = entry;
@@ -415,10 +450,11 @@ function SessionRow({
   const inline = actions.find((a) => !a.destructive && !a.disabled);
   const isPast = !cancelled && PAST.has(status);
   const details = [
-    `Session ${entry.number}`,
+    sessionNumberLabel(entry.number, makeUp),
     showLength ? lengthLabel(entry.minutes) : null,
     entry.sharesDay ? "Same day as another session" : null,
     cancelledNote,
+    cancelled ? null : note,
   ].filter(Boolean);
 
   return (
@@ -435,7 +471,7 @@ function SessionRow({
           <span className="sr-only">
             {format(row.startsAt, "EEEE d MMMM")},{" "}
           </span>
-          {timeRangeLabel(format, row.startsAt, row.endsAt)}
+          {timeRange(row.startsAt, row.endsAt, zone)}
         </p>
         <p className="text-xs text-muted-foreground">{details.join(" · ")}</p>
         {!cancelled && renderSessionFiles?.(row.vm)}

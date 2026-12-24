@@ -43,7 +43,7 @@ export const UNPAID_CONSULTATION = {
     payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   },
 } as const;
-export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
+export const SETTLED_MENTORSHIP: Prisma.MentorshipWhereInput = {
   OR: [
     {
       appointment: {
@@ -55,8 +55,8 @@ export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
     { mentorshipPlan: { pricePaise: 0 } },
   ],
 };
-// #1554 — a subscription may have no wrapper yet; then nothing is paid.
-export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
+// a mentorship may have no wrapper yet; then nothing is paid.
+export const UNPAID_MENTORSHIP: { OR: Prisma.MentorshipWhereInput[] } = {
   OR: [
     { appointment: null },
     {
@@ -161,14 +161,13 @@ function report(error: unknown): void {
  * #1583 A-P0-06 — a CAS on the exact shape the link belongs to: a mint
  * landing after the lapse sweep EXPIRED the request must not re-arm a link;
  * zero rows is reconciled (the orphaned order tombstoned, only a link still
- * live on the row may reach the consultee), never thrown. A persist that
+ * live on the row may reach the learner), never thrown. A persist that
  * throws leaves the row's state unproven, so the link is not delivered and
  * the next approval reuses the same PENDING intent (#1181).
  */
 async function persistPayLink(
   kind: "consultation",
   id: string,
-  requestNotes: string | null,
   paymentResult: { paymentIntentId: string; checkoutUrl: string },
   reconcile: (typeof import("@/lib/booking/pay-link-persist"))["reconcileOrphanedPayLink"],
 ): Promise<string | null> {
@@ -181,9 +180,6 @@ async function persistPayLink(
       },
       data: {
         pendingPaymentUrl: paymentResult.checkoutUrl,
-        requestNotes: requestNotes
-          ? `${requestNotes}\n\n[System] Payment link generated and sent to user.`
-          : `[System] Payment link generated and sent to user.`,
       },
     };
     const persisted = await prisma.consultation.updateMany(persist);
@@ -276,9 +272,9 @@ export async function mintApprovalPaymentAfterCommit(args: {
       await lapseTooCloseApproval({
         kind: args.kind,
         id: row.id,
-        consulteeUserId: row.requestedBy.user.id,
-        consulteeName: row.requestedBy.user.name,
-        consultantName: plan.expertProfile.user.name,
+        learnerUserId: row.requestedBy.user.id,
+        learnerName: row.requestedBy.user.name,
+        expertName: plan.expertProfile.user.name,
         planTitle: plan.title,
         organizationId: row.appointment?.organizationId ?? null,
         startsAt: slot?.startsAt ?? null,
@@ -293,14 +289,13 @@ export async function mintApprovalPaymentAfterCommit(args: {
   const paymentUrl = await persistPayLink(
     args.kind,
     row.id,
-    row.requestNotes,
     paymentResult,
     reconcileOrphanedPayLink,
   );
   if (!paymentUrl) return { status: "not_delivered" };
 
   const { expiresAt } = paymentResult;
-  const consultantName = plan.expertProfile.user.name || "Consultant";
+  const expertName = plan.expertProfile.user.name || "Expert";
   await Promise.all([
     notifyPaymentLink(
       row.requestedBy.user.id,
@@ -310,10 +305,10 @@ export async function mintApprovalPaymentAfterCommit(args: {
           row.appointment?.organization?.name,
         ),
         paymentId: paymentResult.paymentId,
-        appointmentId: row.appointment?.id ?? row.id,
+        appointmentId: row.appointment?.id,
         amount: paymentResult.amountPaise,
         currency: SETTLEMENT_CURRENCY,
-        consultantName,
+        expertName,
         appointmentType: "CONSULTATION",
         planTitle: plan.title,
         paymentUrl: email.emailPayUrl(paymentResult.paymentId, paymentUrl),
@@ -332,7 +327,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
       .sendPaymentLinkEmail({
         email: row.requestedBy.user.email || "",
         name: row.requestedBy.user.name || "User",
-        consultantName,
+        expertName,
         appointmentType: args.kind,
         amount: paymentResult.amountPaise,
         currency: SETTLEMENT_CURRENCY,

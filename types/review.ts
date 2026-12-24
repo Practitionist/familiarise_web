@@ -1,4 +1,4 @@
-import type { Prisma, ReviewTrack } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import type {
   publicReviewSelect,
   PublicReview,
@@ -11,7 +11,7 @@ import type {
  * the allowlist cannot leave the type behind — and, more importantly, so a column
  * NOT on the allowlist cannot be referenced by a component that then compiles.
  */
-export type TConsultantReview = Prisma.ExpertReviewGetPayload<{
+export type TExpertReview = Prisma.ExpertReviewGetPayload<{
   select: typeof publicReviewSelect;
 }>;
 
@@ -20,11 +20,4 @@ export type TConsultantReview = Prisma.ExpertReviewGetPayload<{
  * moderation-removed reply dropped. Components must handle the reviewer being
  * absent rather than be typed as though they are always there.
  */
-export type TPublicConsultantReview = PublicReview<TConsultantReview>;
-
-/**
- * Which tracks a consultant has at least one live review in. Answered by its own
- * query, never derived from a paginated review list: a GROUP review past the
- * page would otherwise hide the whole track.
- */
-export type TReviewTrackPresence = Record<ReviewTrack, boolean>;
+export type TPublicExpertReview = PublicReview<TExpertReview>;

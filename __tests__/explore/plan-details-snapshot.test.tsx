@@ -5,6 +5,7 @@
  * materials to the plan page, and renders nothing for an expert with no 1:1 plan.
  */
 
+import { expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
 import {
@@ -12,7 +13,7 @@ import {
   type PlanDetailsSnapshotProps,
   type SnapshotConsultationPlan,
   type SnapshotMentorshipPlan,
-} from "@/app/explore/experts/[consultantId]/components/PlanDetailsSnapshot";
+} from "@/app/explore/experts/[expertId]/components/PlanDetailsSnapshot";
 
 const consultation = (
   id: string,
@@ -100,11 +101,11 @@ it("links View full details to the selected plan's page", () => {
   );
 });
 
-it("links a mentorship plan to the subscriptions page", () => {
+it("links a mentorship plan to the mentorships page", () => {
   renderSnapshot({ activeServiceTab: "mentorship" });
   expect(detailsLink()).toHaveAttribute(
     "href",
-    "/explore/programs/plans/subscriptions/m1",
+    "/explore/programs/plans/mentorships/m1",
   );
 });
 
@@ -177,7 +178,7 @@ it("previews the first four roadmap sessions, then +N more sessions", () => {
   expect(section().queryByText("Module 5")).toBeNull();
   expect(
     section().getByRole("link", { name: "+2 more sessions" }),
-  ).toHaveAttribute("href", "/explore/programs/plans/subscriptions/m1");
+  ).toHaveAttribute("href", "/explore/programs/plans/mentorships/m1");
 });
 
 it("leaves who it's for, prerequisites and materials to the plan page", () => {

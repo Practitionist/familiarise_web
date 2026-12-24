@@ -10,30 +10,30 @@
 
 The platform wires a user to one or more profile models. Each row has
 a matching FK on `User` (all nullable, all `@unique`). The wizard writes
-`ConsultantProfile` / `LearnerProfile`; `OrgWorkspaceProfile` is written by
+`ExpertProfile` / `LearnerProfile`; `OrgWorkspaceProfile` is written by
 the org-create transaction; operator profiles come from `createBackofficeUser()`.
 
-| Profile               | Purpose                                                                                                                             | FK on `User`            | Created by                                                                                                                                                |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ConsultantProfile`   | Platform expert — domains, availability, earnings.                                                                                  | `expertProfileId`       | `/form/onboarding` (CONSULTANT), or the wizard's add mode for an onboarded learner / org operator.                                                        |
-| `LearnerProfile`      | Platform learner — goals, career stage, aboutMe.                                                                                    | `learnerProfileId`      | `/form/onboarding` (LEARNER), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
-| `StaffProfile`        | Platform operator (support / moderation / ops).                                                                                     | `staffProfileId`        | `createBackofficeUser()` (operators arrive already onboarded).                                                                                            |
-| `AdminProfile`        | Platform admin.                                                                                                                     | `adminProfileId`        | `createBackofficeUser()`.                                                                                                                                 |
-| `OrgWorkspaceProfile` | One row per user who operates an org. Mirrors `StaffProfile` / `AdminProfile` structure. Backs `/dashboard/org-workspace/:id/home`. | `orgWorkspaceProfileId` | `POST /api/organizations` (inside the create transaction).                                                                                                |
+| Profile               | Purpose                                                                                                                             | FK on `User`            | Created by                                                                                                                                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ExpertProfile`       | Platform expert — domains, availability, earnings.                                                                                  | `expertProfileId`       | `/form/onboarding` (EXPERT), or the wizard's add mode for an onboarded learner / org operator.                                                          |
+| `LearnerProfile`      | Platform learner — goals, career stage, aboutMe.                                                                                    | `learnerProfileId`      | `/form/onboarding` (LEARNER), or **lazily** via `ensureLearnerProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
+| `StaffProfile`        | Platform operator (support / moderation / ops).                                                                                     | `staffProfileId`        | `createBackofficeUser()` (operators arrive already onboarded).                                                                                          |
+| `AdminProfile`        | Platform admin.                                                                                                                     | `adminProfileId`        | `createBackofficeUser()`.                                                                                                                               |
+| `OrgWorkspaceProfile` | One row per user who operates an org. Mirrors `StaffProfile` / `AdminProfile` structure. Backs `/dashboard/org-workspace/:id/home`. | `orgWorkspaceProfileId` | `POST /api/organizations` (inside the create transaction).                                                                                              |
 
 ### Lazy LearnerProfile (Arch-4)
 
 The BetterAuth signup hook in `lib/auth.ts`
 (`databaseHooks.user.create.after`) **no longer force-creates a
 `LearnerProfile`**. Instead, the helper
-`lib/profiles/ensure-consultee-profile.ts::ensureConsulteeProfile(db,
+`lib/profiles/ensure-learner-profile.ts::ensureLearnerProfile(db,
 userId)` upserts one on first consumer action. It is invoked from:
 
 - `lib/payments/checkout/revalidate.ts` (`revalidateInsideLock`)
 - `app/api/scheduling/request-for-approval/route.ts`
 - `app/api/organizations/invitations/accept/route.ts` (LEARNER branch, for an already onboarded user)
 - The existing `/form/onboarding` path continues to work because
-  `utils/onboarding-server.ts::upsertConsulteeProfile` is
+  `utils/onboarding-server.ts::upsertLearnerProfile` is
   idempotent — it upserts regardless of whether one already exists.
 
 This means a fresh signup who never takes a consumer action will have
@@ -55,8 +55,8 @@ immediately navigate to `/dashboard/org-workspace/:id/home`. See
 ### EXPERT invite accept stays strict (no placeholder)
 
 When a user accepts an EXPERT invitation without a pre-existing
-`ConsultantProfile`, `app/api/organizations/invitations/accept/route.ts`
-rejects with `NOT_A_CONSULTANT` (400) instead of provisioning anything —
+`ExpertProfile`, `app/api/organizations/invitations/accept/route.ts`
+rejects with `NOT_A_EXPERT` (400) instead of provisioning anything —
 an expert identity carries domain/rates/verification/payout prerequisites
 that no invite click can substitute for (who-is-acting rule, #819). Accept
 only runs for an onboarded user (a new one passes the gate first, §2), so
@@ -101,7 +101,7 @@ The onboarding system is a **multi-step wizard** that collects role-specific dat
 │    Progressive state: formData accumulates across steps             │
 │                                                                     │
 │  LAYER 2 — Form Schemas (Zod, per-step validation)                 │
-│    PersonalInfoAndRoleFormSchema, ConsultantProfileFormSchema, etc. │
+│    PersonalInfoAndRoleFormSchema, ExpertProfileFormSchema, etc. │
 │    OnboardingFormDataSchema = discriminatedUnion("role", [...])     │
 │                                                                     │
 │  LAYER 3 — Transform (form shape → Prisma shape)                   │
@@ -135,7 +135,9 @@ Every completion path ends in the same transition: `claimOnboardingCompletion`
 onboardingCompleted != true`, stamps `termsAcceptedAt` / `privacyAcceptedAt`
 with the server clock, and `recordOnboardingConsent` writes one
 `ConsentArtifact` per sign-up purpose (plus `MARKETING_COMMS` when ticked) at
-`TERMS_VERSION`. The browser only ever sends `termsAccepted: true` and
+`TERMS_VERSION`. The claim also needs `erasedAt` null: an account erased while
+the form was open is refused with `USER_NOT_FOUND` and stays scrubbed; adding an
+expert profile checks the same under the user-row lock. The browser only ever sends `termsAccepted: true` and
 `privacyAccepted: true`.
 
 ```mermaid
@@ -143,45 +145,45 @@ stateDiagram-v2
   [*] --> NotOnboarded: email verified / SSO JIT
   NotOnboarded --> Wizard: no org membership
   NotOnboarded --> Gate: invite accept or active membership
-  Wizard --> Onboarded: CONSULTANT / LEARNER submit (one tx)
+  Wizard --> Onboarded: EXPERT / LEARNER submit (one tx)
   Wizard --> Onboarded: ORG_OPERATOR via POST /api/organizations (one tx)
   Gate --> Onboarded: DOB 18+ and consent (one tx)
   Onboarded --> AddMode: learner or org operator invited as EXPERT
-  AddMode --> Onboarded: addConsultantIdentity
+  AddMode --> Onboarded: addExpertIdentity
 ```
 
 The guards share one predicate, `isFullyOnboarded` (`utils/onboarding-shared.ts`):
-`onboardingCompleted` plus the consultant profile for CONSULTANT and the staff
-profile for STAFF. Consultee and org-workspace profiles are lazy, so an
+`onboardingCompleted` plus the expert profile for EXPERT and the staff
+profile for STAFF. Learner and org-workspace profiles are lazy, so an
 onboarded LEARNER or invited operator never loops back into the wizard.
 
-### Consultant (5 steps)
+### Expert (5 steps)
 
-| Step | Component                                | What It Collects                                                                                                                                                                                                                                                                                     |
-| ---- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `PersonalInfoAndRoleForm`                | Name, email, phone, DOB (18+), role=CONSULTANT, gender, city, country, bio, linkedinUrl                                                                                                                                                                                                              |
-| 1    | `ConsultantProfessionalStep`             | **Tab "Expertise":** field of expertise (`domain`), specialties (`subDomains`), skills (`tags`), description, headline, experience. **Tab "Experience & credentials (optional)":** work experiences, education, certifications, achievements, with a "Skip for now" exit. Field-level autosave (2 s) |
-| 2    | `ConsultantPreferredScheduleForm`        | The one place the schedule type is chosen (Weekly / Custom), then weekly windows (day + UTC minutes) or custom windows (datetime range)                                                                                                                                                              |
-| 3    | `ConsultantAgreementAndVerificationStep` | LinkedIn URL (optional), verification documents (optional, up to `MAX_VERIFICATION_DOCUMENTS` = 5), notes, terms + privacy, optional marketing. Field-level autosave (2 s)                                                                                                                           |
-| 4    | `ConsultantReviewForm`                   | Read-only review of all data → Submit                                                                                                                                                                                                                                                                |
+| Step | Component                            | What It Collects                                                                                                                                                                                                                                                                                     |
+| ---- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `PersonalInfoAndRoleForm`            | Name, email, phone, DOB (18+), role=EXPERT, gender, city, country, bio, linkedinUrl                                                                                                                                                                                                                  |
+| 1    | `ExpertProfessionalStep`             | **Tab "Expertise":** field of expertise (`domain`), specialties (`subDomains`), skills (`tags`), description, headline, experience. **Tab "Experience & credentials (optional)":** work experiences, education, certifications, achievements, with a "Skip for now" exit. Field-level autosave (2 s) |
+| 2    | `ExpertAvailabilityStep`             | The one place the schedule type is chosen (Weekly / Custom), then weekly windows (day + UTC minutes) or custom windows (datetime range)                                                                                                                                                              |
+| 3    | `ExpertAgreementAndVerificationStep` | LinkedIn URL (optional), verification documents (optional, up to `MAX_VERIFICATION_DOCUMENTS` = 5), notes, terms + privacy, optional marketing. Field-level autosave (2 s)                                                                                                                           |
+| 4    | `ExpertReviewForm`                   | Read-only review of all data → Submit                                                                                                                                                                                                                                                                |
 
-### Consultee (2 steps)
+### Learner (2 steps)
 
 | Step | Component                 | What It Collects                                                                                      |
 | ---- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
 | 0    | `PersonalInfoAndRoleForm` | Name, email, phone, DOB (18+), role=LEARNER, gender, city, country, bio, linkedinUrl                  |
-| 1    | `ConsulteeAgreementForm`  | Terms + privacy (+ optional marketing) → Submit; the button is disabled while the submit is in flight |
+| 1    | `LearnerAgreementForm`    | Terms + privacy (+ optional marketing) → Submit; the button is disabled while the submit is in flight |
 
 Profile enrichment (career stage, aboutMe, goals) happens later in the
-consultee dashboard Settings tab and through the lazy `ensureConsulteeProfile()`
-path (§0); every consultee profile field is optional on the server.
+learner dashboard Settings tab and through the lazy `ensureLearnerProfile()`
+path (§0); every learner profile field is optional on the server.
 
 ### Organisation owner (ORG_OPERATOR)
 
 | Step | Component                                                                          | What It Collects                                   |
 | ---- | ---------------------------------------------------------------------------------- | -------------------------------------------------- |
 | 0    | `PersonalInfoAndRoleForm`                                                          | Name, phone, DOB (18+), role=ORG_OPERATOR          |
-| 1    | `ConsulteeAgreementForm`                                                           | Terms + privacy (+ optional marketing)             |
+| 1    | `LearnerAgreementForm`                                                             | Terms + privacy (+ optional marketing)             |
 | 2    | `CreateOrganizationWizard` ("Organisation setup", full-bleed, its own 4–5 screens) | Org info, billing / revenue split, invites, review |
 
 Nothing is written server-side until launch. The Review step sends
@@ -209,9 +211,9 @@ email; anyone else is sent to the wizard.
   `403 ONBOARDING_REQUIRED` with `gateHref`, for every role, and the invite
   page redirects there and back.
 - **EXPERT invite, brand-new user:** the gate onboards them (role stays the
-  LEARNER default), accept then answers `NOT_A_CONSULTANT`, and the invite
+  LEARNER default), accept then answers `NOT_A_EXPERT`, and the invite
   page links to `?add=EXPERT`, which the server page admits because
-  `canAddConsultantIdentity` now holds.
+  `canAddExpertIdentity` now holds.
 - **SSO JIT:** `requireOnboarded` and the wizard layout send a
   not-yet-onboarded user with an ACTIVE membership to the gate, so JIT members
   never run the B2C wizard or create a stray organization.
@@ -238,7 +240,7 @@ All components live under `app/form/onboarding/`.
 ### 3.1 Orchestrator: `page.tsx` + `OnboardingWizard.tsx`
 
 `page.tsx` is a server component: the layout's `requireNotOnboarded` has run,
-and the page decides add mode from the live session (`canAddConsultantIdentity`)
+and the page decides add mode from the live session (`canAddExpertIdentity`)
 plus `?add=EXPERT`, never from the URL alone. It renders the client
 `OnboardingWizard`.
 
@@ -285,7 +287,7 @@ Layout:
 
 **Typing while the draft loads.** The wizard renders step 0 immediately and hydrates the saved draft afterwards, which on a cold instance can take seconds. Two rules keep what the user typed in that window: step 0 resets with `keepDirtyValues`, so a field the user has touched is never overwritten by the stored draft or the add-mode seed, and the shell records the first pointer or key event before hydration resolved (`interactedRef`) — when the draft then points at a later step, the banner offers "Resume at step N" instead of jumping there and abandoning the half-typed step.
 
-**Refusals reach the field that caused them.** Every step renders its inline errors through `components/ui/field-error.tsx` (`role="alert"`, `data-field-error`), and a refused submit calls `lib/forms/scroll-to-first-error.ts`, which scrolls the first `aria-invalid` control or error marker into view and focuses it — react-hook-form only does this for inputs it registered itself, so Controller-driven pickers and the agreement/verification steps were refusing off-screen. The final submit validates the whole payload; `app/form/onboarding/field-map.ts` maps each top-level field to the step that owns it (`personal`, `professional`, `availability`, `agreement`, `review`, `org`) and to its on-screen label, so the toast reads "Weekly hours (row 3): …" and the wizard opens that step. A server refusal is typed the same way: the availability contract's `AvailabilityContractError`, the server schema's issues (`refusalFromIssues` maps `consultantProfile.create.availabilityWindowsWeekly` and friends back to the wizard's field names) and the tag/specialty ownership checks are wrapped in `OnboardingRefusedError` (`utils/onboarding-shared.ts`) carrying `code`, `field` and `index`, `refusalResult` puts them on the action result, and the shell opens the owning step with the server's sentence; any untyped exception reaches the customer only as the generic fallback. Verification is the exception by design: the profile is already committed when the verification core refuses, so `maybeSubmitConsultantVerification` turns that into `verificationWarning` / `verificationDeferred` on a successful result, and the consultant finishes from Settings → Verification. The LinkedIn rule is one expression, `LINKEDIN_PROFILE_URL_RE` in `schemas/user.ts`, used by the verification step, the settings form and the hint copy.
+**Refusals reach the field that caused them.** Every step renders its inline errors through `components/ui/field-error.tsx` (`role="alert"`, `data-field-error`), and a refused submit calls `lib/forms/scroll-to-first-error.ts`, which scrolls the first `aria-invalid` control or error marker into view and focuses it — react-hook-form only does this for inputs it registered itself, so Controller-driven pickers and the agreement/verification steps were refusing off-screen. The final submit validates the whole payload; `app/form/onboarding/field-map.ts` maps each top-level field to the step that owns it (`personal`, `professional`, `availability`, `agreement`, `review`, `org`) and to its on-screen label, so the toast reads "Weekly hours (row 3): …" and the wizard opens that step. A server refusal is typed the same way: the availability contract's `AvailabilityContractError`, the server schema's issues (`refusalFromIssues` maps `expertProfile.create.availabilityWindowsWeekly` and friends back to the wizard's field names) and the tag/specialty ownership checks are wrapped in `OnboardingRefusedError` (`utils/onboarding-shared.ts`) carrying `code`, `field` and `index`, `refusalResult` puts them on the action result, and the shell opens the owning step with the server's sentence; any untyped exception reaches the customer only as the generic fallback. Verification is the exception by design: the profile is already committed when the verification core refuses, so `maybeSubmitExpertVerification` turns that into `verificationWarning` / `verificationDeferred` on a successful result, and the expert finishes from Settings → Verification. The LinkedIn rule is one expression, `LINKEDIN_PROFILE_URL_RE` in `schemas/user.ts`, used by the verification step, the settings form and the hint copy.
 
 ### 3.2 Step 0: `PersonalInfoAndRoleForm`
 
@@ -301,22 +303,22 @@ Layout:
 | `bio`         | textarea      | No       | max 160 chars                                                         |
 | `linkedinUrl` | url           | No       | URL format or empty                                                   |
 | `dateOfBirth` | date          | Yes      | `DateOfBirthSchema` (18+); neutral helper, inline refusal if under 18 |
-| `role`        | radio buttons | Yes      | CONSULTANT, LEARNER, ORG_OPERATOR (operators never use the wizard)    |
+| `role`        | radio buttons | Yes      | EXPERT, LEARNER, ORG_OPERATOR (operators never use the wizard)        |
 
-### 3.3 Step 1 Consultant: `ConsultantProfessionalStep`
+### 3.3 Step 1 Expert: `ExpertProfessionalStep`
 
 Two-tab layout:
 
-**Tab "Expertise"** (via `ConsultantProfileForm`). On screen the three taxonomy levels are called _field of expertise_, _specialties_ and _skills_; the model names (`Domain`, `SubDomain`, `Tag`) stay until the reset window:
+**Tab "Expertise"** (via `ExpertProfileForm`). On screen the three taxonomy levels are called _field of expertise_, _specialties_ and _skills_; the model names (`Domain`, `SubDomain`, `Tag`) stay until the reset window:
 
-| Field                           | Type           | Required | Validation                                |
-| ------------------------------- | -------------- | -------- | ----------------------------------------- |
-| `description`                   | textarea       | Yes      | min 1 char                                |
-| `headline`                      | text           | No       | max 120 chars                             |
-| `experience`                    | number         | No       | 0–100 years, step 0.5                     |
-| `domain` ("Field of expertise") | select         | Yes      | Fetched from `/api/user/consultants/meta` |
-| `subDomains` ("Specialties")    | multi-checkbox | No       | Filtered by the selected field            |
-| `tags` ("Skills")               | multi-checkbox | No       | Filtered by the selected field            |
+| Field                           | Type           | Required | Validation                            |
+| ------------------------------- | -------------- | -------- | ------------------------------------- |
+| `description`                   | textarea       | Yes      | min 1 char                            |
+| `headline`                      | text           | No       | max 120 chars                         |
+| `experience`                    | number         | No       | 0–100 years, step 0.5                 |
+| `domain` ("Field of expertise") | select         | Yes      | Fetched from `/api/user/experts/meta` |
+| `subDomains` ("Specialties")    | multi-checkbox | No       | Filtered by the selected field        |
+| `tags` ("Skills")               | multi-checkbox | No       | Filtered by the selected field        |
 
 **Tab "Experience & credentials (optional)"** (4 card sections). Every section is optional and says so in its own title; one inline line repeats that it can be added later from the dashboard, and the footer offers "Skip for now" beside "Continue" (NN/g: mark optional at the point of use, never with a warning banner, and keep the asterisk for required fields only). Each section uses a list + modal pattern (Add/Edit/Delete):
 
@@ -325,22 +327,24 @@ Two-tab layout:
 - **CertificationsSection**: name, issuingOrganization, issueDate, expiryDate, credentialId, credentialUrl. The certificate file is attached later, from Settings › Experience, once the certification is saved (the wizard's modal says so); see [Certificate files and profile media](#certificate-files-and-profile-media).
 - **AchievementsSection**: title, achievementType (AchievementType enum), description, url
 
-### 3.4 Step 2 Consultant: `ConsultantPreferredScheduleForm`
+### 3.4 Step 2 Expert: `ExpertAvailabilityStep`
 
-The Weekly / Custom toggle at the top of this step is the only place the schedule type is chosen (it used to be asked on the Professional step as well, with the later answer silently winning), and only the active type's grid renders — the earlier layout showed both side by side with the inactive one dimmed (#494 §2.2).
+The step mounts the hours editor the Availability page uses (`AvailabilityEditor` with `useAvailabilityEditor`), around the wizard's own persistence; see [the availability contract](03-availability-contract.md#the-hours-editor) for the editor, the schedule's zone and what the wizard keeps. The Weekly / Custom radios at the top are the only place the schedule type is chosen, and only the selected type's editor renders; the other keeps what was typed under it and shows a note that only the selected type is saved.
 
 **WEEKLY mode:**
 
-- Day-by-day grid (7 days)
-- Time inputs per day (start/end, 15-minute steps)
-- Timezone display and conversion
-- Overlap validation between windows
+- Seven days, each with named start and end inputs (15-minute steps), a named delete button per row and "Add Slot"
+- "Copy these hours to other days" on a day whose hours are valid
+- A zone line naming the schedule's zone: the account's when it has one, else the device's
+- Overlap validation between windows, and the half-hour snap notice
 
 **CUSTOM mode:**
 
-- Calendar month view (click to select dates)
+- Calendar month view (click to select dates; a day that is over cannot be added)
 - Time inputs per selected date
-- Date range validation
+- A zone line naming the same zone; dates, times, "today" and the calendar month are all in it
+
+Continue is disabled until the active type has at least one window and none is marked wrong. Hours reach the wizard, and so its draft, on Continue.
 
 **Slot schemas:**
 
@@ -349,7 +353,7 @@ WeeklySlot: { startDay, endDay, startTimeUtc (0-1439 min), endTimeUtc (0-1439 mi
 CustomSlot: { startsAt (ISO string), endsAt (ISO string) }
 ```
 
-### 3.5 Step 3 Consultant: `ConsultantAgreementAndVerificationStep`
+### 3.5 Step 3 Expert: `ExpertAgreementAndVerificationStep`
 
 | Field                     | Type        | Required           | Validation                                                                                                       |
 | ------------------------- | ----------- | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
@@ -377,8 +381,8 @@ Uses `VerificationDocumentUpload` component (drag & drop, progress, status badge
 
 ### 3.6 Agreement Forms
 
-`ConsulteeAgreementForm` (consultee and org owner) and `TermsAndPrivacyAgreement`
-(consultant) both render `DataProtectionNotice` and `SignupConsentCheckboxes`
+`LearnerAgreementForm` (learner and org owner) and `TermsAndPrivacyAgreement`
+(expert) both render `DataProtectionNotice` and `SignupConsentCheckboxes`
 (`components/compliance/`) and collect:
 
 - `termsAccepted` (checkbox, required)
@@ -387,7 +391,7 @@ Uses `VerificationDocumentUpload` component (drag & drop, progress, status badge
 
 ### 3.7 Review Form
 
-`ConsultantReviewForm` is a read-only display of accumulated `formData`. The consultant review includes sections for professional background, schedule, and verification. The review step calls `onSubmit(formData)` which triggers the full submission pipeline. (The consultee flow has no review step since #onboarding-ux — its final screen submits directly.)
+`ExpertReviewForm` is a read-only display of accumulated `formData`. Every custom date that ends after it starts is listed, a whole day included, with its range printed by `lib/time/time-range.ts`. The expert review includes sections for professional background, schedule, and verification. The review step calls `onSubmit(formData)` which triggers the full submission pipeline. (The learner flow has no review step since #onboarding-ux — its final screen submits directly.)
 
 ---
 
@@ -398,8 +402,8 @@ The system uses **3 schema layers**, all defined primarily in `utils/onboarding.
 ```
 Layer 1: Base Schemas (schemas/user.ts)
   Single source of truth for profile model shapes
-  ├── ConsultantProfileSchema
-  ├── ConsulteeProfileSchema
+  ├── ExpertProfileSchema
+  ├── LearnerProfileSchema
   ├── WeeklySlotSchema
   ├── CustomSlotSchema
   ├── WorkExperienceSchema
@@ -408,20 +412,20 @@ Layer 1: Base Schemas (schemas/user.ts)
 
 Layer 2: Server Schemas (utils/onboarding.ts)
   Prisma-shaped, with connect/set syntax
-  ├── BaseConsultantProfileCreateInputSchema  (scalars + prismaRelations)
-  ├── BaseConsulteeProfileCreateInputSchema   (ConsulteeProfileSchema)
+  ├── BaseExpertProfileCreateInputSchema  (scalars + prismaRelations)
+  ├── BaseLearnerProfileCreateInputSchema   (LearnerProfileSchema)
   ├── *ProfileCreateObjectSchema              ({ create: Base...Schema })
   ├── OnboardingConsentSchema                 (termsAccepted/privacyAccepted literal(true), marketingConsent?)
   ├── OnboardingGateSchema / OrgOnboardingSchema (consent + DateOfBirthSchema)
-  └── OnboardingDataSchema                    (discriminatedUnion on role: CONSULTANT | LEARNER)
+  └── OnboardingDataSchema                    (discriminatedUnion on role: EXPERT | LEARNER)
 
 Layer 3: Form Schemas (utils/onboarding.ts)
   React-hook-form compatible, progressive fill
   ├── PersonalInfoAndRoleFormSchema
-  ├── ConsultantProfileFormSchema       (stricter: description required)
+  ├── ExpertProfileFormSchema       (stricter: description required)
   ├── PreferredScheduleFormSchema
-  ├── consultantFormFields              (role-specific, domain optional in step-state)
-  ├── consulteeFormFields
+  ├── expertFormFields              (role-specific, domain optional in step-state)
+  ├── learnerFormFields
   ├── orgWorkspaceFormFields
   └── OnboardingFormDataSchema          (discriminatedUnion on role)
 ```
@@ -462,13 +466,13 @@ OnboardingBaseSchema:
   verificationLinkedinUrl?, verificationNotes?: string
   verificationDocuments?: any[]
 
-CONSULTANT branch:
-  role: literal("CONSULTANT")
-  consultantProfile: { create: BaseConsultantProfileCreateInputSchema }
+EXPERT branch:
+  role: literal("EXPERT")
+  expertProfile: { create: BaseExpertProfileCreateInputSchema }
 
 LEARNER branch:
   role: literal("LEARNER")
-  learnerProfile: { create: BaseConsulteeProfileCreateInputSchema }
+  learnerProfile: { create: BaseLearnerProfileCreateInputSchema }
 
 Every branch also merges OnboardingConsentSchema:
   termsAccepted: literal(true)
@@ -486,18 +490,18 @@ when it passes the 18+ check (there is no `adultConfirmed` field).
 Also a discriminated union, but with relaxed field requirements for progressive fill:
 
 ```
-consultantFormFields:
+expertFormFields:
   ...sharedFormFields (name, email, role, timezone, terms, etc.)
-  ...consultantScalarFields (description, experience, headline, etc.)
+  ...expertScalarFields (description, experience, headline, etc.)
   domain?: { id, name }           // optional during fill, required at submission
   subDomains?, tags?              // optional
   weeklySlots?, customSlots?      // optional
   verificationLinkedinUrl?, verificationNotes?, verificationDocuments?
   workExperiences?, educationHistory?, certificationsList?, achievements?
 
-consulteeFormFields:
+learnerFormFields:
   ...sharedFormFields
-  ...ConsulteeProfileSchema.shape
+  ...LearnerProfileSchema.shape
 
 orgWorkspaceFormFields:
   ...sharedFormFields
@@ -508,8 +512,8 @@ orgWorkspaceFormFields:
 The flat intersection type used by `OnboardingWizard.tsx` for cumulative form state:
 
 ```typescript
-type OnboardingFormData = Omit<consultantFormFields, "role"> & // all consultant fields
-  Partial<Omit<consulteeFormFields, "role">> & // optional consultee fields
+type OnboardingFormData = Omit<expertFormFields, "role"> & // all expert fields
+  Partial<Omit<learnerFormFields, "role">> & // optional learner fields
   Partial<Omit<orgWorkspaceFormFields, "role">> & { role: PlatformRole };
 ```
 
@@ -526,10 +530,10 @@ This is an intersection, not a union — it has ALL possible fields. The discrim
   // User-level
   name: "Jane Doe",
   email: "jane@example.com",
-  role: "CONSULTANT",
+  role: "EXPERT",
   timezone: "Asia/Kolkata",
 
-  // Consultant profile (flat)
+  // Expert profile (flat)
   description: "Full-stack engineer with 10 years...",
   headline: "Senior Developer & Mentor",
   experience: 10,
@@ -558,12 +562,12 @@ This is an intersection, not a union — it has ALL possible fields. The discrim
   // User-level
   name: "Jane Doe",
   email: "jane@example.com",
-  role: "CONSULTANT",
+  role: "EXPERT",
   timezone: "Asia/Kolkata",
   onboardingCompleted: true,
 
-  // Consultant profile (nested create)
-  consultantProfile: {
+  // Expert profile (nested create)
+  expertProfile: {
     create: {
       description: "Full-stack engineer...",
       headline: "Senior Developer & Mentor",
@@ -600,8 +604,8 @@ This is an intersection, not a union — it has ALL possible fields. The discrim
 
 2. Switch on formData.role:
 
-   CONSULTANT:
-     buildConsultantServerProfile(formData)
+   EXPERT:
+     buildExpertServerProfile(formData)
        → domain: { id, name } → { connect: { id } }
        → subDomains: [{ id }] → { connect: [{ id }] }
        → tags: [{ id }] → { connect: [{ id }] }
@@ -618,14 +622,14 @@ org create (blank phone / timezone omitted, since `User.phone` is unique).
 
 ### Server builders: `utils/onboarding-shared.ts`
 
-| Function                                                            | Input                       | Output                                                                                                                                                       |
-| ------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `buildUserUpdateData(data)`                                         | OnboardingData              | Prisma User update fields                                                                                                                                    |
-| `buildConsultantScalarData(data)`                                   | ConsultantProfileCreateData | Non-relational consultant fields                                                                                                                             |
-| `buildConsulteeScalarData(data)`                                    | ConsulteeProfileCreateData  | Consultee scalar fields                                                                                                                                      |
-| `validateProfessionalBackground(body)`                              | Raw body                    | `{ workExperiences, educationHistory, certificationsList, achievements }`: an array, or null when absent; an invalid array throws a refusal naming the field |
-| `isFullyOnboarded(user)`                                            | User columns                | The one "fully onboarded" predicate                                                                                                                          |
-| `canAddConsultantIdentity(user)` / `canUploadVerificationDoc(args)` | User columns                | Add-mode and upload authorisation                                                                                                                            |
+| Function                                                        | Input                    | Output                                                                                                                                                       |
+| --------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `buildUserUpdateData(data)`                                     | OnboardingData           | Prisma User update fields                                                                                                                                    |
+| `buildExpertScalarData(data)`                                   | ExpertProfileCreateData  | Non-relational expert fields                                                                                                                                 |
+| `buildLearnerScalarData(data)`                                  | LearnerProfileCreateData | Learner scalar fields                                                                                                                                        |
+| `validateProfessionalBackground(body)`                          | Raw body                 | `{ workExperiences, educationHistory, certificationsList, achievements }`: an array, or null when absent; an invalid array throws a refusal naming the field |
+| `isFullyOnboarded(user)`                                        | User columns             | The one "fully onboarded" predicate                                                                                                                          |
+| `canAddExpertIdentity(user)` / `canUploadVerificationDoc(args)` | User columns             | Add-mode and upload authorisation                                                                                                                            |
 
 ---
 
@@ -635,7 +639,7 @@ org create (blank phone / timezone omitted, since `User.phone` is unique).
 
 1. **Server Action** (`actions/forms/onboarding.action.ts`):
    `updateOnboardingInformationAction(userId, body)` and
-   `addConsultantIdentityAction(userId, body)`, called from the wizard. Self
+   `addExpertIdentityAction(userId, body)`, called from the wizard. Self
    only (the session user must be `userId`), email must equal the verified
    session email, and the submit rate limit applies.
 2. **Gate** (`actions/onboarding-gate.action.ts`) and **org create**
@@ -653,17 +657,18 @@ Step 2: ASSERT USER EXISTS
 
 Step 3: TRANSACTION (maxWait: 15s, timeout: 45s)
   ├─ claimOnboardingCompletion() FIRST — CAS on onboardingCompleted, sets the
-  │   user columns, role and server-stamped consent; count 0 → claim lost
+  │   user columns, role and server-stamped consent; count 0 → claim lost,
+  │   or USER_NOT_FOUND when the account was erased meanwhile
   ├─ upsertProfileByRole() → creates/updates role-specific profile
-  │   ├─ CONSULTANT: upsertConsultantProfile(userId, data, tx, timezone)
+  │   ├─ EXPERT: upsertExpertProfile(userId, data, tx, timezone)
   │   │   ├─ expertProfile.upsert (with domain connect, subDomains, tags)
   │   │   └─ syncAvailabilitySlots (delete old + validate + create new)
-  │   └─ LEARNER: upsertConsulteeProfile(userId, data, tx)
+  │   └─ LEARNER: upsertLearnerProfile(userId, data, tx)
   ├─ persistProfessionalBackground(userId, expertProfileId, body, tx)
   │   ├─ workExperiences: null=skip, []=delete all, [items]=replace
   │   ├─ educationHistory: same semantics
   │   ├─ certificationsList: same semantics
-  │   └─ achievements: same semantics (consultant-only, keyed by expertProfileId)
+  │   └─ achievements: same semantics (expert-only, keyed by expertProfileId)
   ├─ recordOnboardingConsent() — one artifact per missing purpose
   └─ User.update with the profile FK + full include
 
@@ -671,13 +676,13 @@ Recovery: a lost claim, or a P2002 from a concurrent submit, re-reads the user.
 Same role and isFullyOnboarded → success; anything else → ALREADY_ONBOARDED.
 A P2002 on User.phone → PHONE_TAKEN routed to the phone field.
 
-Step 4: POST-TRANSACTION (consultant only)
+Step 4: POST-TRANSACTION (expert only)
   └─ shouldSubmitVerification(body) — LinkedIn + ≥1 persistable document?
       ├─ YES → submitVerificationRequest(userId, expertProfileId, body, name, email)
       │     ├─ Update User.linkedinUrl
-      │     ├─ Create ConsultantProfileVerification (status: PENDING)
+      │     ├─ Create ExpertProfileVerification (status: PENDING)
       │     ├─ Create/link ProfileVerificationDocument records
-      │     ├─ Update ConsultantProfile.verificationStatus → UNDER_REVIEW
+      │     ├─ Update ExpertProfile.verificationStatus → UNDER_REVIEW
       │     └─ Notify admins via Novu (fire-and-forget)
       │         └─ On failure: returns verificationWarning (profile still saved)
       └─ NO → deferred path (#onboarding-ux, decision #12)
@@ -685,7 +690,7 @@ Step 4: POST-TRANSACTION (consultant only)
             ├─ Profile keeps model default PENDING_VERIFICATION
             │  (unlisted until verified; no verification rows, no document
             │   links, never UNDER_REVIEW)
-            └─ Response carries verificationDeferred: true — the consultant
+            └─ Response carries verificationDeferred: true — the expert
                finishes from Settings → Verification (/api/verification/submit)
 
 Step 5: RETURN
@@ -702,7 +707,7 @@ Step 5: RETURN
 
 `syncAvailabilitySlots(expertProfileId, scheduleType, profileData, tx, timezone?)`
 
-Both arms delete every row of both tables and recreate the chosen arm inside the onboarding transaction. Validation is no longer inline: the rows go through `assertWeeklyWindows` / `assertCustomWindows` from `lib/scheduling/availability-contract.ts`, the rule set the settings PUT and the per-row routes share (30 minutes to 12 hours, time order, pairwise overlap, no already-ended custom window, and at least one window for the chosen type). The wire schema (`ConsultantProfileCreateObjectSchema`) refuses the empty set before the transaction starts, so a direct caller cannot onboard an unbookable consultant. Adjacent entries are folded into one row on save (#1320) and weekly rows carry the frozen `utcOffsetMinutes` plus the dual-written local columns (#872). The full rule table and where each path enforces it live in [03-availability-contract.md](03-availability-contract.md).
+Both arms delete every row of both tables and recreate the chosen arm inside the onboarding transaction. Validation is no longer inline: the rows go through `assertWeeklyWindows` / `assertCustomWindows` from `lib/scheduling/availability-contract.ts`, the rule set the settings PUT shares (30 minutes to 12 hours, time order, pairwise overlap, no already-ended custom window, and at least one window for the chosen type). The wire schema (`ExpertProfileCreateObjectSchema`) refuses the empty set before the transaction starts, so a direct caller cannot onboard an unbookable expert. Adjacent entries are folded into one row on save (#1320) and weekly rows carry the frozen `utcOffsetMinutes` plus the dual-written local columns (#872). The full rule table and where each path enforces it live in [03-availability-contract.md](03-availability-contract.md).
 
 **Time storage:** Weekly slots use `Int SmallInt` (0–1439 = minutes since midnight UTC). Custom slots use `DateTime` (Timestamptz).
 
@@ -727,7 +732,7 @@ Then in persistence:
             create the rest, delete rows the list no longer names)
 ```
 
-`persistProfessionalBackground` returns `{ removedCertificateFiles }`, the `fileStoragePath` of every certification it deleted. Each caller (onboarding submit, add-identity, `PUT /api/consultant/experience`, the admin `PATCH /api/user/[id]`) passes them to `deleteRemovedCertificateFiles` in `lib/profiles/certificate-file.ts` after its transaction commits, so no storage call runs inside the transaction. A file that survives that delete is named by no row, and `reconcile-document-storage` removes it after 7 days. The writer never writes the file columns.
+`persistProfessionalBackground` returns `{ removedCertificateFiles }`, the `fileStoragePath` of every certification it deleted. Each caller (onboarding submit, add-identity, `PUT /api/expert/experience`, the admin `PATCH /api/user/[id]`) passes them to `deleteRemovedCertificateFiles` in `lib/profiles/certificate-file.ts` after its transaction commits, so no storage call runs inside the transaction. A file that survives that delete is named by no row, and `reconcile-document-storage` removes it after 7 days. The writer never writes the file columns.
 
 ### Certificate files and profile media
 
@@ -738,17 +743,17 @@ All four save on their own routes, outside the settings `PUT`, and every write i
 | Asset            | Routes                                                                                                                  | Store                                                                          | Checks at commit                                                                                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Certificate file | `POST /api/user/certifications/[id]/file/upload-url`, `…/commit`, `GET` and `DELETE /api/user/certifications/[id]/file` | staged, then private `documents`, `certifications/<userId>/<certificationId>/` | a grant key in that certification's folder; `verifyDirectUploadedObject` on the claim: at most 10 MB, PDF, JPEG, PNG or WebP by magic bytes                        |
-| Cover image      | `POST /api/uploads/image/upload-url` and `/commit` (target `CONSULTANT_COVER`), `DELETE /api/consultant/cover-image`    | staged, then public `profile-media`, `covers/<consultantProfileId>/`           | at most 5 MB, JPEG, PNG or WebP by its first bytes                                                                                                                 |
+| Cover image      | `POST /api/uploads/image/upload-url` and `/commit` (target `EXPERT_COVER`), `DELETE /api/expert/cover-image`            | staged, then public `profile-media`, `covers/<expertProfileId>/`               | at most 5 MB, JPEG, PNG or WebP by its first bytes                                                                                                                 |
 | Display image    | the same image routes (target `DISPLAY_IMAGE`), `DELETE /api/user/profile-display-image`                                | staged, then public `profile-images`, `display/<userId>/`                      | at most 2 MB, JPEG, PNG or WebP by its first bytes                                                                                                                 |
-| Intro video      | `POST /api/consultant/intro-video/upload-url`, `…/commit`, `DELETE /api/consultant/intro-video`                         | staged, then public `profile-media`, `intro/<consultantProfileId>/`            | at most 50 MB, `probeMp4` over ranged reads of a 60-second signed link to the claim: H.264 with AAC or no audio, at most 120 s; a length it cannot read is refused |
+| Intro video      | `POST /api/expert/intro-video/upload-url`, `…/commit`, `DELETE /api/expert/intro-video`                                 | staged, then public `profile-media`, `intro/<expertProfileId>/`                | at most 50 MB, `probeMp4` over ranged reads of a 60-second signed link to the claim: H.264 with AAC or no audio, at most 120 s; a length it cannot read is refused |
 
 - **Certificate file.** The certification must belong to the caller; another user's id answers 404. A commit whose type claim does not match the bytes deletes only the staged object, so a stale second commit of a grant can never remove the file a first commit published. `GET` answers a 60-second signed redirect (`serveAuthorizedFile`) to the certification's owner and to ADMIN and STAFF, the roles that open verification documents, and 404 to anyone else (the middleware answers 401 first to a request with no session cookie). Replacing deletes the previous object after the write; removing clears `fileStoragePath`, `fileOriginalName`, `fileMimeType` and `fileSize` in one compare-and-swap (409 `SUPERSEDED` if the file changed meanwhile, deleting nothing), then deletes the object; a failed delete is reported once and left to `reconcile-document-storage`. The intro video's `DELETE` follows the same order (409 `VIDEO_CHANGED` on a moved column). Settings › Experience shows a file row on each saved certification (name, View, Replace, Remove); a certification added in the same edit gets its row once saved. A file change confirmed on the page outlives the editor's reset after a save, so a save response read before the change cannot show the old file again; Retry is hidden while a removal is pending.
 - **Intro video.** The browser probes the file first and shows the refusal with its fix ("This file is HEVC (H.265). Export it as H.264 MP4."). The commit copies the staged object to a private claim, HEADs the claim, probes it through `signRead` (each read is a `Range` GET; a response that is not that range is never read in full), and on any refusal deletes the staged object, copies nothing and answers the reason. A passing claim is copied to a fresh key in `profile-media`; any copy failure answers `STORAGE_UNAVAILABLE` and keeps the staged object for a retry. It then writes `videoIntroPath` (the public URL of that key) and `videoIntroDurationSeconds` by compare-and-swap on the previous `videoIntroPath`, sets `videoIntroUrl` to null, and only after that won write deletes the staged object and the previous video; a write of unknown outcome keeps the copy and the staged object for the retry. Two tabs committing at once leave one video: the loser's swap fails, it deletes its own copy and keeps its staged object, and `reconcile-document-storage` removes that staged object after 24 hours. A retried grant can never put back a key a replacement is deleting, because every commit publishes a key no earlier commit used.
-- **Public profile.** `getConsultantDetail` selects `coverImagePath`, `videoIntroPath` and `videoIntroDurationSeconds`, projects certifications through `publicCertificationSelect` (no file column), and reads the ids of certifications with a file in a second query that selects `id` only; each certification carries `documentOnFile: boolean`. The page renders the cover above the header, the uploaded video in a native player with `preload="metadata"` (the pasted `videoIntroUrl` link only when nothing was uploaded), and a "Document on file" badge that links nowhere. The page stays ISR; each commit and removal calls `purgeExpertSurfaces`, and so does a replayed commit and a removal that finds nothing left, because the attempt that wrote may have stopped before its purge.
+- **Public profile.** `getExpertDetail` selects `coverImagePath`, `videoIntroPath` and `videoIntroDurationSeconds`, projects certifications through `publicCertificationSelect` (no file column), and reads the ids of certifications with a file in a second query that selects `id` only; each certification carries `documentOnFile: boolean`. The page renders the cover above the header, the uploaded video in a native player with `preload="metadata"` (the pasted `videoIntroUrl` link only when nothing was uploaded), and a "Document on file" badge that links nowhere. The page stays ISR; each commit and removal calls `purgeExpertSurfaces`, and so does a replayed commit and a removal that finds nothing left, because the attempt that wrote may have stopped before its purge.
 
 ### Verification Flow
 
-Runs **after** the main transaction commits, through the one submission writer in `lib/verification/submit-request.ts` (the same one `POST /api/verification/submit` and `/resubmit` call). Uploads made from the wizard are already rows owned by the user (`uploadedByUserId`, `verificationId` null), so the writer links them by id under an ownership predicate, supersedes any open request, CASes the profile to `UNDER_REVIEW`, and refuses a request with no document. The admin bells are staged before the response and attempted in `after()`. If filing fails, the profile stays `PENDING_VERIFICATION`, the failure is captured in Sentry, and the response carries `verificationDeferred: true` plus a warning — the consultant finishes from Settings (#698 OB-3). The full lifecycle, the review side and the sweep are in [04-verification-lifecycle.md](04-verification-lifecycle.md).
+Runs **after** the main transaction commits, through the one submission writer in `lib/verification/submit-request.ts` (the same one `POST /api/verification/submit` and `/resubmit` call). Uploads made from the wizard are already rows owned by the user (`uploadedByUserId`, `verificationId` null), so the writer links them by id under an ownership predicate, supersedes any open request, CASes the profile to `UNDER_REVIEW`, and refuses a request with no document. The admin bells are staged before the response and attempted in `after()`. If filing fails, the profile stays `PENDING_VERIFICATION`, the failure is captured in Sentry, and the response carries `verificationDeferred: true` plus a warning — the expert finishes from Settings (#698 OB-3). The full lifecycle, the review side and the sweep are in [04-verification-lifecycle.md](04-verification-lifecycle.md).
 
 ---
 
@@ -756,20 +761,20 @@ Runs **after** the main transaction commits, through the one submission writer i
 
 ### Models Modified During Onboarding
 
-| Model                           | Scope                | Operation                                                                                                    |
-| ------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `User`                          | All roles            | CAS claim (name, email, role, timezone, DOB, consent timestamps, `onboardingCompleted`), then the profile FK |
-| `ConsultantProfile`             | Consultant           | Upsert (domain, scalars, rating=0)                                                                           |
-| `LearnerProfile`                | Consultee            | Upsert (aboutMe, goals, etc.)                                                                                |
-| `ConsentArtifact`               | All completion paths | One row per missing sign-up purpose (+ marketing), `version = TERMS_VERSION`                                 |
-| `AvailabilityWindowWeekly`      | Consultant           | Delete all + create new                                                                                      |
-| `AvailabilityWindowCustom`      | Consultant           | Delete all + create new                                                                                      |
-| `WorkExperience`                | All roles            | Delete all + create new (keyed by userId)                                                                    |
-| `Education`                     | All roles            | Delete all + create new (keyed by userId)                                                                    |
-| `Certification`                 | All roles            | Update rows the list names by id, create the rest, delete the others; their files go after commit            |
-| `Achievement`                   | Consultant           | Delete all + create new (keyed by expertProfileId)                                                           |
-| `ConsultantProfileVerification` | Consultant (post-tx) | Create                                                                                                       |
-| `ProfileVerificationDocument`   | Consultant (post-tx) | Create/update                                                                                                |
+| Model                         | Scope                | Operation                                                                                                    |
+| ----------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `User`                        | All roles            | CAS claim (name, email, role, timezone, DOB, consent timestamps, `onboardingCompleted`), then the profile FK |
+| `ExpertProfile`               | Expert               | Upsert (domain, scalars, rating=0)                                                                           |
+| `LearnerProfile`              | Learner              | Upsert (aboutMe, goals, etc.)                                                                                |
+| `ConsentArtifact`             | All completion paths | One row per missing sign-up purpose (+ marketing), `version = TERMS_VERSION`                                 |
+| `AvailabilityWindowWeekly`    | Expert               | Delete all + create new                                                                                      |
+| `AvailabilityWindowCustom`    | Expert               | Delete all + create new                                                                                      |
+| `WorkExperience`              | All roles            | Delete all + create new (keyed by userId)                                                                    |
+| `Education`                   | All roles            | Delete all + create new (keyed by userId)                                                                    |
+| `Certification`               | All roles            | Update rows the list names by id, create the rest, delete the others; their files go after commit            |
+| `Achievement`                 | Expert               | Delete all + create new (keyed by expertProfileId)                                                           |
+| `ExpertProfileVerification`   | Expert (post-tx)     | Create                                                                                                       |
+| `ProfileVerificationDocument` | Expert (post-tx)     | Create/update                                                                                                |
 
 ### Key Model Fields
 
@@ -794,7 +799,7 @@ adminProfileId       String?  @unique
 orgWorkspaceProfileId    String?  @unique    // one row per user who operates an org
 ```
 
-#### ConsultantProfile
+#### ExpertProfile
 
 ```
 id                  String    @id @default(uuid())
@@ -947,12 +952,12 @@ expertProfileId   String          (FK)
 #### Domain / SubDomain / Tag
 
 ```
-Domain:    { id, name (unique) }    → has many SubDomains, Tags, ConsultantProfiles
-SubDomain: { id, name, domainId }   → unique(name, domainId), M2M with ConsultantProfile
-Tag:       { id, name, domainId }   → unique(name, domainId), M2M with ConsultantProfile
+Domain:    { id, name (unique) }    → has many SubDomains, Tags, ExpertProfiles
+SubDomain: { id, name, domainId }   → unique(name, domainId), M2M with ExpertProfile
+Tag:       { id, name, domainId }   → unique(name, domainId), M2M with ExpertProfile
 ```
 
-#### ConsultantProfileVerification
+#### ExpertProfileVerification
 
 ```
 id                    String    @id @default(uuid())
@@ -962,7 +967,7 @@ submittedAt           DateTime  @default(now())
 notes                 String?   @db.Text     // applicant notes
 reviewedAt            DateTime?
 reviewedById          String?                // staff reviewer
-reviewNotes           String?   @db.Text     // internal (not shown to consultant)
+reviewNotes           String?   @db.Text     // internal (not shown to expert)
 rejectionReason       String?   @db.Text
 feedbackDetails       String?   @db.Text
 documents             ProfileVerificationDocument[]
@@ -996,7 +1001,7 @@ Rationale for every column above is in [05-schema-reference.md](05-schema-refere
 
 | Enum                        | Values                                                                            |
 | --------------------------- | --------------------------------------------------------------------------------- |
-| `PlatformRole`              | `CONSULTANT`, `LEARNER`, `ADMIN`, `STAFF`, `ORG_OPERATOR`                         |
+| `PlatformRole`              | `EXPERT`, `LEARNER`, `ADMIN`, `STAFF`, `ORG_OPERATOR`                             |
 | `ScheduleType`              | `WEEKLY`, `CUSTOM`                                                                |
 | `DayOfWeek`                 | `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`      |
 | `Gender`                    | `MALE`, `FEMALE`, `NON_BINARY`, `PREFER_NOT_TO_SAY`                               |
@@ -1023,7 +1028,7 @@ Rationale for every column above is in [05-schema-reference.md](05-schema-refere
 | `linkedinUrl` | Valid URL or empty string    |
 | `dateOfBirth` | Coerced to Date, optional    |
 
-### Consultant-Level
+### Expert-Level
 
 | Field                     | Rule                                                          |
 | ------------------------- | ------------------------------------------------------------- |
@@ -1064,7 +1069,7 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 
 ## 11. Known Design Decisions
 
-1. **Domain is conditionally required.** In `consultantFormFields`, `domain` is optional (progressive form fill). But `buildConsultantServerProfile()` throws if `domain.id` is missing. This is by design — the form fills progressively, and validation at submission catches the missing field.
+1. **Domain is conditionally required.** In `expertFormFields`, `domain` is optional (progressive form fill). But `buildExpertServerProfile()` throws if `domain.id` is missing. This is by design — the form fills progressively, and validation at submission catches the missing field.
 
 2. **Operators never use the wizard.** STAFF and ADMIN accounts come from `createBackofficeUser()` already onboarded; the server payload schema has no operator branch, and onboarding is self-only.
 
@@ -1077,11 +1082,11 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
    - `[]` = user explicitly cleared all entries → delete all existing records
    - `[...items]` = user has entries → delete all then create new (certifications: keep the named rows)
 
-6. **Goals normalization.** `buildConsulteeScalarData` handles older clients that send `goals: string[]` by joining with `", "`. Current clients always send `goals: string`.
+6. **Goals normalization.** `buildLearnerScalarData` handles older clients that send `goals: string[]` by joining with `", "`. Current clients always send `goals: string`.
 
 7. **Logo.dev token is public.** `NEXT_PUBLIC_LOGO_DEV_TOKEN` is intentionally exposed in client code. Logo.dev free-tier tokens are domain-restricted and meant to be public.
 
-8. **utcOffsetMinutes captured at slot creation.** The timezone offset is snapshot when the slot is created (via `getTimezoneOffsetMinutes(timezone)`). This allows the system to reconstruct the consultant's intended local time even if they change timezones later.
+8. **utcOffsetMinutes captured at slot creation.** The timezone offset is snapshot when the slot is created (via `getTimezoneOffsetMinutes(timezone)`). This allows the system to reconstruct the expert's intended local time even if they change timezones later.
 
 9. **SubDomains/Tags use `set` on update, `connect` on create.** On upsert update path, subDomains and tags use `{ set: [...] }` which replaces the entire M2M relation. On create, they use `{ connect: [...] }`.
 
@@ -1089,16 +1094,16 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 
 11. **Drafts are a convenience cache, never an authorization surface.** The `OnboardingDraft` row only restores wizard state; guards and the verification-upload gate read the `User` row. The row is deleted on completion, expired after 90 idle days, cascade-deleted with the user under DPDP erasure, and saved with CAS on `version` so a stale tab can never overwrite newer progress silently.
 
-12. **Consultant verification is deferrable.** A submission without LinkedIn + ≥1 persistable document still completes onboarding: the profile is saved with the model default `PENDING_VERIFICATION` and the response carries `verificationDeferred: true`. Marketplace visibility continues to gate on verification, so a deferred consultant is simply unlisted until they finish from Settings → Verification (`/api/verification/submit`, `VerificationSection.tsx`). Policy lives in `shouldSubmitVerification()` (onboarding-shared.ts); "persistable" means the entry would actually create/link a row (`isPersistableVerificationDoc()`), so junk like `[{}]` defers instead of flipping the profile to `UNDER_REVIEW` with zero documents.
+12. **Expert verification is deferrable.** A submission without LinkedIn + ≥1 persistable document still completes onboarding: the profile is saved with the model default `PENDING_VERIFICATION` and the response carries `verificationDeferred: true`. Marketplace visibility continues to gate on verification, so a deferred expert is simply unlisted until they finish from Settings → Verification (`/api/verification/submit`, `VerificationSection.tsx`). Policy lives in `shouldSubmitVerification()` (onboarding-shared.ts); "persistable" means the entry would actually create/link a row (`isPersistableVerificationDoc()`), so junk like `[{}]` defers instead of flipping the profile to `UNDER_REVIEW` with zero documents.
 
-13. **The consultee flow is intentionally two screens.** Demand-side users must reach marketplace value with one form + consent; every profile field is optional server-side, and enrichment is owned by the dashboard Settings tab + lazy `ensureConsulteeProfile()`.
+13. **The learner flow is intentionally two screens.** Demand-side users must reach marketplace value with one form + consent; every profile field is optional server-side, and enrichment is owned by the dashboard Settings tab + lazy `ensureLearnerProfile()`.
 
-14. **EXPERT invites stay strict, and the wizard's add mode is the way through.** Accepting an EXPERT invitation requires an existing `ConsultantProfile` (`NOT_A_CONSULTANT` otherwise). A brand-new user passes the gate first, so they are onboarded by the time accept refuses. An onboarded learner or org operator opens `/form/onboarding?add=EXPERT` (the invite page links there): `requireNotOnboarded` admits the session and the server page enables add mode when `canAddConsultantIdentity` holds, the wizard runs the consultant steps with step 0 pre-filled and the role fixed, and `addConsultantIdentity` links the new profile without nulling any other link — a `LEARNER` becomes a `CONSULTANT`, an `ORG_OPERATOR` keeps its role. The full matrix is in [02-identity-and-org-permutations.md](02-identity-and-org-permutations.md).
+14. **EXPERT invites stay strict, and the wizard's add mode is the way through.** Accepting an EXPERT invitation requires an existing `ExpertProfile` (`NOT_A_EXPERT` otherwise). A brand-new user passes the gate first, so they are onboarded by the time accept refuses. An onboarded learner or org operator opens `/form/onboarding?add=EXPERT` (the invite page links there): `requireNotOnboarded` admits the session and the server page enables add mode when `canAddExpertIdentity` holds, the wizard runs the expert steps with step 0 pre-filled and the role fixed, and `addExpertIdentity` links the new profile without nulling any other link — a `LEARNER` becomes a `EXPERT`, an `ORG_OPERATOR` keeps its role. The full matrix is in [02-identity-and-org-permutations.md](02-identity-and-org-permutations.md).
 15. **One gate for invitees and SSO members.** Invite accept and SSO JIT both finish onboarding at `/onboarding/gate` (DOB 18+ and consent), never in the B2C wizard. Accept itself writes no onboarding state.
 
-16. **Availability has one contract, and shrinking it is reported, not refused.** Every availability write (onboarding, settings PUT, per-row routes) validates through `lib/scheduling/availability-contract.ts`; the WEEKLY↔CUSTOM switch stays a hard block while anything is booked (now including trials and open reschedule requests, checked again inside the transaction with a CAS on `scheduleType`); narrowing hours within a type succeeds and the response carries `uncoveredUpcoming` for the settings toast. `profileCompletionPercentage` is computed (`lib/profiles/profile-completion.ts`, #698 OB-1) rather than seeded. Details in [03-availability-contract.md](03-availability-contract.md).
+16. **Availability has one contract, and shrinking it is reported, not refused.** Every write of a schedule (onboarding, settings PUT) validates through `lib/scheduling/availability-contract.ts`; the WEEKLY↔CUSTOM switch stays a hard block while anything is booked (now including trials and open reschedule requests, checked again inside the transaction with a CAS on `scheduleType`); narrowing hours within a type succeeds and the response carries `uncoveredUpcoming` for the settings toast. `profileCompletionPercentage` is computed (`lib/profiles/profile-completion.ts`, #698 OB-1) rather than seeded. Details in [03-availability-contract.md](03-availability-contract.md).
 
-17. **The Home checklist is derived beside the completion score, not from it.** `profileCompletionPercentage` is a stored 0 to 100 score (weights in `PROFILE_COMPLETION_WEIGHTS`: description 15, headline 10, experience 5, domain detail 10, availability 15, plan 15, work experience 10, image 5, verified 15). The expert Home checklist (`deriveConsultantChecklist`, `lib/dashboard/consultant-checklist.ts`) has five steps and stores nothing. Its profile step is `calculateProfileCompletion` with availability, plan and verification forced off, which must reach the remaining 55 points, so those three components are not counted twice. Its offering step counts only published plans and digital products, while the score's plan component does not require publication, so an expert can show a score of 100 and still see the offering step open. The checklist hides itself when all five steps are done.
+17. **The Home checklist is derived beside the completion score, not from it.** `profileCompletionPercentage` is a stored 0 to 100 score (weights in `PROFILE_COMPLETION_WEIGHTS`: description 15, headline 10, experience 5, domain detail 10, availability 15, plan 15, work experience 10, image 5, verified 15). The expert Home checklist (`deriveExpertChecklist`, `lib/dashboard/expert-checklist.ts`) has five steps and stores nothing. Its profile step is `calculateProfileCompletion` with availability, plan and verification forced off, which must reach the remaining 55 points, so those three components are not counted twice. Its offering step counts only published plans and digital products, while the score's plan component does not require publication, so an expert can show a score of 100 and still see the offering step open. The checklist hides itself when all five steps are done.
 
 ### Alternatives considered (#onboarding-ux, 2026-08)
 
@@ -1114,11 +1119,11 @@ MentorCruise (application-based supply, near-zero demand friction).
 | Targeted refactor of the existing wizard | Full rewrite (new state machine, new components) | The hard parts were already correct and battle-tested: 5-layer validation pipeline, atomic tx, #724/#840 CAS flip, idempotent upserts, DPDP consent stamping. A rewrite (~8.6k LOC) would re-risk all of them while fighting the #705 additive-only schema freeze. The real problems were UX-layer, not data-layer.                       |
 | Server draft row (`OnboardingDraft`)     | `localStorage` only                              | Lost on device switch/clear-storage and invisible to ops; also cannot be cascade-deleted with the user under DPDP erasure.                                                                                                                                                                                                                |
 | Server draft row                         | Per-step incremental commits to real tables      | Touches many live code paths, complicates "incomplete" states, and couples wizard navigation to production upserts. The draft keeps the big-bang transaction as the single writer of truth.                                                                                                                                               |
-| Consultee cut to 2 screens               | 1-screen consent-only gate                       | Would maximize conversion but lose all personalization/matching signal at signup; 2 screens keep name/DOB/contact while everything else defers. Keeping all 4 original screens was measured against ADPList/Calendly demand-side flows and judged the primary abandonment risk.                                                           |
-| Deferrable consultant verification       | Keep docs strictly blocking                      | Verification review is asynchronous by nature (docs say 1-2 business days); blocking onboarding on it adds drop-off without speeding the review. Dashboard VerificationSection already owned post-onboarding submission, making deferral nearly free. Marketplace visibility still gates on verification, so supply quality is unchanged. |
+| Learner cut to 2 screens                 | 1-screen consent-only gate                       | Would maximize conversion but lose all personalization/matching signal at signup; 2 screens keep name/DOB/contact while everything else defers. Keeping all 4 original screens was measured against ADPList/Calendly demand-side flows and judged the primary abandonment risk.                                                           |
+| Deferrable expert verification           | Keep docs strictly blocking                      | Verification review is asynchronous by nature (docs say 1-2 business days); blocking onboarding on it adds drop-off without speeding the review. Dashboard VerificationSection already owned post-onboarding submission, making deferral nearly free. Marketplace visibility still gates on verification, so supply quality is unchanged. |
 
 If funnel data (§13) contradicts any of
-these assumptions — e.g. deferred consultants never finish verification, or
+these assumptions — e.g. deferred experts never finish verification, or
 step-0 role picking leaks — revisit that row specifically rather than the
 whole design.
 
@@ -1128,38 +1133,38 @@ whole design.
 
 ### Core Files
 
-| File                                          | Purpose                                                                                                               |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `app/form/onboarding/page.tsx`                | Server page — decides add mode from the session                                                                       |
-| `app/form/onboarding/OnboardingWizard.tsx`    | Orchestrator — step state, form data accumulation, draft hydrate/autosave/conflict/clear, submission                  |
-| `app/onboarding/gate/page.tsx`                | The onboarding gate for invitees and SSO members                                                                      |
-| `actions/onboarding-gate.action.ts`           | Gate server action (DOB + consent, eligibility, CAS claim)                                                            |
-| `utils/onboarding-completion.ts`              | `claimOnboardingCompletion`, `recordOnboardingConsent`, gate eligibility                                              |
-| `utils/onboarding.ts`                         | All Zod schemas, types, transform functions, validation utilities                                                     |
-| `utils/onboarding-draft.ts`                   | Draft contract — wire schema, JSON sanitizer, date reviver, size gate                                                 |
-| `utils/onboarding-shared.ts`                  | Data builders, `isFullyOnboarded`, `canAddConsultantIdentity`, `canUploadVerificationDoc`, `shouldSubmitVerification` |
-| `utils/onboarding-server.ts`                  | Server processing (processOnboardingData, upserts, slot sync, verification deferral)                                  |
-| `actions/forms/onboarding.action.ts`          | Server action entry point                                                                                             |
-| `actions/onboarding-draft.action.ts`          | Session-scoped draft save (version CAS) / load / clear actions                                                        |
-| `utils/onboarding-telemetry.ts`               | Client breadcrumbs (Sentry category "onboarding")                                                                     |
-| `scripts/cleanup/expire-onboarding-drafts.ts` | 90-day draft expiry                                                                                                   |
-| `schemas/user.ts`                             | Base Zod schemas (profiles, slots, work experience, education, certs)                                                 |
-| `schemas/shared.ts`                           | Shared validation helpers (experienceValidation)                                                                      |
+| File                                          | Purpose                                                                                                           |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `app/form/onboarding/page.tsx`                | Server page — decides add mode from the session                                                                   |
+| `app/form/onboarding/OnboardingWizard.tsx`    | Orchestrator — step state, form data accumulation, draft hydrate/autosave/conflict/clear, submission              |
+| `app/onboarding/gate/page.tsx`                | The onboarding gate for invitees and SSO members                                                                  |
+| `actions/onboarding-gate.action.ts`           | Gate server action (DOB + consent, eligibility, CAS claim)                                                        |
+| `utils/onboarding-completion.ts`              | `claimOnboardingCompletion`, `recordOnboardingConsent`, gate eligibility                                          |
+| `utils/onboarding.ts`                         | All Zod schemas, types, transform functions, validation utilities                                                 |
+| `utils/onboarding-draft.ts`                   | Draft contract — wire schema, JSON sanitizer, date reviver, size gate                                             |
+| `utils/onboarding-shared.ts`                  | Data builders, `isFullyOnboarded`, `canAddExpertIdentity`, `canUploadVerificationDoc`, `shouldSubmitVerification` |
+| `utils/onboarding-server.ts`                  | Server processing (processOnboardingData, upserts, slot sync, verification deferral)                              |
+| `actions/forms/onboarding.action.ts`          | Server action entry point                                                                                         |
+| `actions/onboarding-draft.action.ts`          | Session-scoped draft save (version CAS) / load / clear actions                                                    |
+| `utils/onboarding-telemetry.ts`               | Client breadcrumbs (Sentry category "onboarding")                                                                 |
+| `scripts/cleanup/expire-onboarding-drafts.ts` | 90-day draft expiry                                                                                               |
+| `schemas/user.ts`                             | Base Zod schemas (profiles, slots, work experience, education, certs)                                             |
+| `schemas/shared.ts`                           | Shared validation helpers (experienceValidation)                                                                  |
 
 ### Component Files
 
-| File                                                                        | Component                                        |
-| --------------------------------------------------------------------------- | ------------------------------------------------ |
-| `app/form/onboarding/components/PersonalInfoAndRoleForm.tsx`                | Step 0 — all roles                               |
-| `app/form/onboarding/components/ConsultantProfileForm.tsx`                  | Step 1 Tab 1 — expertise & domain                |
-| `app/form/onboarding/components/ConsultantProfessionalStep.tsx`             | Step 1 — two-tab wrapper                         |
-| `app/form/onboarding/components/ConsultantPreferredScheduleForm.tsx`        | Step 2 — schedule                                |
-| `app/form/onboarding/components/ConsultantAgreementAndVerificationStep.tsx` | Step 3 — verification (deferrable) + terms       |
-| `app/form/onboarding/components/ConsultantReviewForm.tsx`                   | Step 4 — review                                  |
-| `app/form/onboarding/components/ConsulteeAgreementForm.tsx`                 | Step 1 — terms + submit (final consultee screen) |
-| `app/form/onboarding/components/TermsAndPrivacyAgreement.tsx`               | Notice + terms/privacy/marketing checkboxes      |
-| `components/onboarding/OnboardingGateForm.tsx`                              | Gate form (DOB + consent)                        |
-| `components/verification/ConsultantVerificationForm.tsx`                    | Settings → Verification form (dashboard only)    |
+| File                                                                    | Component                                      |
+| ----------------------------------------------------------------------- | ---------------------------------------------- |
+| `app/form/onboarding/components/PersonalInfoAndRoleForm.tsx`            | Step 0 — all roles                             |
+| `app/form/onboarding/components/ExpertProfileForm.tsx`                  | Step 1 Tab 1 — expertise & domain              |
+| `app/form/onboarding/components/ExpertProfessionalStep.tsx`             | Step 1 — two-tab wrapper                       |
+| `app/form/onboarding/components/ExpertAvailabilityStep.tsx`             | Step 2 — schedule                              |
+| `app/form/onboarding/components/ExpertAgreementAndVerificationStep.tsx` | Step 3 — verification (deferrable) + terms     |
+| `app/form/onboarding/components/ExpertReviewForm.tsx`                   | Step 4 — review                                |
+| `app/form/onboarding/components/LearnerAgreementForm.tsx`               | Step 1 — terms + submit (final learner screen) |
+| `app/form/onboarding/components/TermsAndPrivacyAgreement.tsx`           | Notice + terms/privacy/marketing checkboxes    |
+| `components/onboarding/OnboardingGateForm.tsx`                          | Gate form (DOB + consent)                      |
+| `components/verification/ExpertVerificationForm.tsx`                    | Settings → Verification form (dashboard only)  |
 
 ### Experience Sub-Components
 
@@ -1185,7 +1190,7 @@ whole design.
 | `lib/profiles/profile-completion.ts`                     | `calculateProfileCompletion()` / `recomputeProfileCompletion()` (#698 OB-1)                       |
 | `utils/scheduling-engine/slotTimeUtils.ts`               | Slot overlap detection, time validation, `getTimezoneOffsetMinutes()`                             |
 | `utils/scheduling-engine/interval-validation.ts`         | `isValidTimeRange()` — duration bounds (30min–12h)                                                |
-| `lib/novu/service.ts`                                    | `notifyNewConsultantApplication()` — admin notifications                                          |
+| `lib/novu/service.ts`                                    | `notifyNewExpertApplication()` — admin notifications                                              |
 | `prisma/schema.prisma`                                   | All model definitions                                                                             |
 
 ---

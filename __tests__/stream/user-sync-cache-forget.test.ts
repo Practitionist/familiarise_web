@@ -4,6 +4,7 @@
  * roster build re-checks them instead of trusting the cache.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   forgetUserSynced,
   isUserSynced,

@@ -4,32 +4,33 @@
  * co-host still sees the owner's. At phone width the list row's actions wrap
  * under its time instead of running off the card.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
-  usePathname: () => "/dashboard/consultant/cp_aarav/home",
+  usePathname: () => "/dashboard/expert/cp_aarav/home",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-jest.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
-  useLazyJoinMeeting: () => jest.fn(),
+vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
+  useLazyJoinMeeting: () => vi.fn(),
 }));
 
 import { AppointmentRow } from "@/components/appointments/AppointmentRow";
 import { AppointmentSheet } from "@/components/appointments/AppointmentSheet";
 import { NextUpHero } from "@/components/appointments/NextUpHero";
-import { HomeTab } from "@/app/dashboard/consultant/[consultantId]/(features)/home/HomeTab";
+import { HomeTab } from "@/app/dashboard/expert/[expertId]/(features)/home/HomeTab";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import type { TAppointment } from "@/types/appointment";
-import type { TConsultantClientBooking } from "@/types/consultant-events";
+import type { TExpertClientBooking } from "@/types/expert-events";
 
 const NOW = new Date("2026-10-08T07:00:00Z");
 const OWNER = "cp_aarav";
@@ -96,8 +97,8 @@ const consultation = {
   },
 } as unknown as TAppointment;
 
-const vmsFor = (consultantId: string, appointments: TAppointment[]) =>
-  mapConsultantAppointments({ appointments, consultantId }, NOW);
+const vmsFor = (expertId: string, appointments: TAppointment[]) =>
+  mapExpertAppointments({ appointments, expertId }, NOW);
 
 const byKind = (vms: AppointmentVM[], kind: AppointmentVM["kind"]) => {
   const vm = vms.find((v) => v.kind === kind);
@@ -106,7 +107,7 @@ const byKind = (vms: AppointmentVM[], kind: AppointmentVM["kind"]) => {
 };
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultant",
+  role: "expert",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [],
@@ -123,7 +124,7 @@ const surfaces: [string, (vm: AppointmentVM) => React.ReactElement][] = [
   [
     "side sheet",
     (vm) => (
-      <AppointmentSheet vm={vm} adapter={adapter} onOpenChange={jest.fn()} />
+      <AppointmentSheet vm={vm} adapter={adapter} onOpenChange={vi.fn()} />
     ),
   ],
   [
@@ -178,17 +179,17 @@ describe("the expert list row at phone width", () => {
         adapter={{
           ...adapter,
           overflowItems: () => [
-            { key: "cancel", label: "Cancel booking", onClick: jest.fn() },
+            { key: "cancel", label: "Cancel booking", onClick: vi.fn() },
           ],
         }}
         viewerZone={viewerZone}
+        onOpen={vi.fn()}
       />,
     );
-    const actions = screen.getByRole("button", { name: "More actions" })
-      .parentElement as HTMLElement;
-    expect(actions).toContainElement(
-      screen.getByRole("button", { name: /View/ }),
-    );
+    const actions = screen.getByRole("button", {
+      name: "More actions for Career chat",
+    }).parentElement?.parentElement as HTMLElement;
+    expect(actions).toContainElement(screen.getByText("View"));
     const classes = (el: HTMLElement | null) =>
       el?.className.split(/\s+/) ?? [];
     expect(classes(actions.parentElement)).toEqual(
@@ -202,17 +203,17 @@ describe("the expert list row at phone width", () => {
 
 describe("the expert Home (Today and Upcoming Sessions)", () => {
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(NOW);
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
-  const renderHome = (consultantId: string, appointments: TAppointment[]) =>
+  const renderHome = (expertId: string, appointments: TAppointment[]) =>
     render(
       <QueryClientProvider client={new QueryClient()}>
         <HomeTab
           appointments={appointments}
-          consultantId={consultantId}
+          expertId={expertId}
           payoutSetup={undefined}
           viewerZone={viewerZone}
         />
@@ -233,9 +234,14 @@ describe("the expert Home (Today and Upcoming Sessions)", () => {
     expect(screen.getAllByText("Priya Nair").length).toBeGreaterThan(0);
   });
 
-  it("shows a co-host the owner's name", () => {
+  it("heads a co-host's row with the offering, and names its owner below", () => {
     renderHome("cp_guest", [webinar]);
-    expect(screen.getAllByText("Aarav Anderson").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("heading", { name: /^Webinar - / }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("with Aarav Anderson").length).toBeGreaterThan(
+      0,
+    );
   });
 });
 
@@ -244,13 +250,13 @@ describe('the expert Home "Booked as a client" list', () => {
     id: string,
     expertName: string,
     startsAt: string,
-  ): TConsultantClientBooking => ({
+  ): TExpertClientBooking => ({
     occurrenceId: id,
     appointmentId: `appt-${id}`,
     startsAt,
     endsAt: null,
     expertName,
-    href: `/dashboard/consultee/ce-1/appointments/appt-${id}`,
+    href: `/dashboard/learner/ce-1/appointments/appt-${id}`,
   });
 
   it("names each Open button by its expert and date", () => {
@@ -258,7 +264,7 @@ describe('the expert Home "Booked as a client" list', () => {
       <QueryClientProvider client={new QueryClient()}>
         <HomeTab
           appointments={[]}
-          consultantId="cp-1"
+          expertId="cp-1"
           payoutSetup={undefined}
           viewerZone={{ zone: "Asia/Kolkata", own: true }}
           clientBookings={[
@@ -275,7 +281,7 @@ describe('the expert Home "Booked as a client" list', () => {
     ]);
     expect(links.map((l) => l.textContent)).toEqual(["Open", "Open"]);
     expect(links[0].getAttribute("href")).toBe(
-      "/dashboard/consultee/ce-1/appointments/appt-o1",
+      "/dashboard/learner/ce-1/appointments/appt-o1",
     );
   });
 });

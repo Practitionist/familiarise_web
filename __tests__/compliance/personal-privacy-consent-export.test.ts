@@ -1,91 +1,108 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
 }));
 
-const mockWithdrawConsent = jest.fn();
-jest.mock("../../lib/compliance/dpdp", () => {
-  const actual = jest.requireActual("../../lib/compliance/dpdp");
+const mockWithdrawConsent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/compliance/dpdp", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/compliance/dpdp")
+  >("../../lib/compliance/dpdp");
   return {
     ...actual,
     withdrawConsent: (...args: unknown[]) => mockWithdrawConsent(...args),
   };
 });
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consentArtifact: {
-      findMany: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     notificationPreference: {
-      findUnique: jest.fn(),
-      upsert: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      upsert: vi.fn(),
+      updateMany: vi.fn(),
     },
     cookiePreference: {
-      findUnique: jest.fn(),
-      upsert: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      upsert: vi.fn(),
+      updateMany: vi.fn(),
     },
     user: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(async () => ({ email: "User@Example.com" })),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(async function () {
+        return { email: "User@Example.com" };
+      }),
     },
     newsletterMailingListMember: {
-      upsert: jest.fn(),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      updateManyAndReturn: jest.fn(async () => []),
+      upsert: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      updateManyAndReturn: vi.fn(async () => []),
     },
     payment: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
     supportCase: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
-    supportCaseMessage: { findMany: jest.fn(async () => []) },
-    supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
-    supportCaseAttachment: { findMany: jest.fn(async () => []) },
-    supportCaseChatAccess: { findMany: jest.fn(async () => []) },
+    supportCaseMessage: { findMany: vi.fn(async () => []) },
+    supportCaseEvidenceRequest: { findMany: vi.fn(async () => []) },
+    supportCaseAttachment: { findMany: vi.fn(async () => []) },
+    supportCaseChatAccess: { findMany: vi.fn(async () => []) },
     orgMembership: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
     dpdpGrievance: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
     consumerInvoice: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
     appointmentParticipant: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
     collaborator: {
-      findMany: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
     },
-    expertProfile: { findUnique: jest.fn(async () => null) },
-    certification: { findMany: jest.fn(async () => []) },
-    profileVerificationDocument: { findMany: jest.fn(async () => []) },
-    appointmentDocument: { findMany: jest.fn(async () => []) },
-    planMaterial: { findMany: jest.fn(async () => []) },
-    recording: { findMany: jest.fn(async () => []) },
-    digitalProductPurchase: { findMany: jest.fn(async () => []) },
+    expertProfile: { findUnique: vi.fn(async () => null) },
+    certification: { findMany: vi.fn(async () => []) },
+    profileVerificationDocument: { findMany: vi.fn(async () => []) },
+    blogSubmission: { findMany: vi.fn(async () => []) },
+    blogSubmissionFile: { findMany: vi.fn(async () => []) },
+    appointmentDocument: { findMany: vi.fn(async () => []) },
+    planMaterial: { findMany: vi.fn(async () => []) },
+    recording: { findMany: vi.fn(async () => []) },
+    digitalProductPurchase: { findMany: vi.fn(async () => []) },
     sessionAccessLog: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           startedAt: new Date("2026-11-01T10:00:00Z"),
           endedAt: new Date("2026-11-01T12:00:00Z"),
@@ -95,8 +112,8 @@ jest.mock("../../lib/prisma", () => ({
         },
       ]),
     },
-    $queryRaw: jest.fn(async () => [{ ready: true }]),
-    $transaction: jest.fn(),
+    $queryRaw: vi.fn(async () => [{ ready: true }]),
+    $transaction: vi.fn(),
   },
 }));
 
@@ -111,41 +128,41 @@ import { GET as getExport } from "../../app/api/user/privacy/export/route";
 
 const mockPrisma = prisma as unknown as {
   consentArtifact: {
-    findMany: jest.Mock;
-    create: jest.Mock;
-    updateMany: jest.Mock;
+    findMany: Mock;
+    create: Mock;
+    updateMany: Mock;
   };
   notificationPreference: {
-    findUnique: jest.Mock;
-    upsert: jest.Mock;
-    updateMany: jest.Mock;
+    findUnique: Mock;
+    upsert: Mock;
+    updateMany: Mock;
   };
   cookiePreference: {
-    findUnique: jest.Mock;
-    upsert: jest.Mock;
-    updateMany: jest.Mock;
+    findUnique: Mock;
+    upsert: Mock;
+    updateMany: Mock;
   };
-  user: { findUnique: jest.Mock };
+  user: { findUnique: Mock };
   newsletterMailingListMember: {
-    upsert: jest.Mock;
-    updateMany: jest.Mock;
-    updateManyAndReturn: jest.Mock;
+    upsert: Mock;
+    updateMany: Mock;
+    updateManyAndReturn: Mock;
   };
-  payment: { findMany: jest.Mock };
-  supportCase: { findMany: jest.Mock };
-  orgMembership: { findMany: jest.Mock };
-  dpdpGrievance: { findMany: jest.Mock };
-  consumerInvoice: { findMany: jest.Mock };
-  appointmentParticipant: { findMany: jest.Mock };
-  collaborator: { findMany: jest.Mock };
-  $transaction: jest.Mock;
+  payment: { findMany: Mock };
+  supportCase: { findMany: Mock };
+  orgMembership: { findMany: Mock };
+  dpdpGrievance: { findMany: Mock };
+  consumerInvoice: { findMany: Mock };
+  appointmentParticipant: { findMany: Mock };
+  collaborator: { findMany: Mock };
+  $transaction: Mock;
 };
 
 describe("Personal DPDP Consent & §11 Data Export Routes", () => {
   const originalSalt = process.env.SENTRY_IDENTITY_SALT;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.SENTRY_IDENTITY_SALT = "test-dpdp-salt-32-chars-minimum!";
     const session = {
       user: { id: "user_dpdp_1", email: "user@example.com", role: "LEARNER" },
@@ -188,12 +205,16 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
     });
 
     it("subscribes the account's address to the newsletter in the MARKETING_COMMS grant's transaction, without a confirmation email", async () => {
-      mockPrisma.consentArtifact.create.mockImplementationOnce(
-        async ({ data }: { data: Record<string, unknown> }) => ({
+      mockPrisma.consentArtifact.create.mockImplementationOnce(async function ({
+        data,
+      }: {
+        data: Record<string, unknown>;
+      }) {
+        return {
           id: "ca_mkt_1",
           ...data,
-        }),
-      );
+        };
+      });
 
       const req = new NextRequest("http://localhost/api/user/privacy/consent", {
         method: "POST",
@@ -462,6 +483,12 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
       expect(
         payload.statutoryRetentionAndRightsInfo.grievanceAndBoardAppeal,
       ).toContain("90 days");
+      // The route the text names is the form's own section, which files a support case.
+      expect(
+        payload.statutoryRetentionAndRightsInfo.grievanceAndBoardAppeal,
+      ).toContain(
+        "then Account, then Privacy complaint. It becomes a support case",
+      );
       expect(payload.personalDataSummary.activitySummary).toMatchObject({
         supportTickets: [],
         supportGrievances: [],

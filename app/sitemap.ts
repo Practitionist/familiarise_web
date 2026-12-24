@@ -8,14 +8,12 @@ import { domainPath, productTopicPath } from "@/lib/explore/domain-slug";
 import { listProductTopics } from "@/lib/data/digital-products-public";
 import { listIndexableEventPlanIds } from "@/lib/data/indexable-plans";
 import { reportSentryError } from "@/lib/observability/report";
-import {
-  supportArticles,
-  supportCategories,
-} from "./support/_data/support-content";
+import { supportArticles } from "./support/_data/support-content";
+import { supportCategories } from "./support/_data/support-categories";
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
-// Read at request time: prerendering would query the shared database at build.
+// Read at request time: prerendering would query the database at build.
 export const dynamic = "force-dynamic";
 
 /** Plan pages for events still on sale; a database failure leaves only the static routes. */

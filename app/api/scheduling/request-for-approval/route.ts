@@ -8,15 +8,15 @@ import { AppointmentStatus, type Prisma } from "@prisma/client";
 import {
   lockSlotBatch,
   unlockSlotInterval,
-  lockConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  unlockLearnerBooking,
   lockRequestCap,
   unlockRequestCap,
-  renewConsulteeBooking,
+  renewLearnerBooking,
   renewRequestCap,
   requestLockBudget,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   LockContentionError,
   RequestCapBusyError,
   type SlotBatchGrant,
@@ -45,7 +45,7 @@ import {
   RequestIdempotencyKeySchema,
 } from "@/schemas/slots";
 import { requestApprovalLimiter, applyRateLimit } from "@/lib/rate-limit";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import {
   MAX_ACTIVE_REQUESTS_PER_USER,
   REQUEST_CAP_REACHED,
@@ -73,7 +73,10 @@ import {
 
 import { getSession } from "@/lib/auth-server";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
-import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
+import {
+  assertExpertStandsInTx,
+  holdOrgPlanHostInTx,
+} from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal } from "@/lib/errors/refusal";
@@ -273,7 +276,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       startsAt,
       endsAt,
       availabilityWindowWeeklyId,
@@ -314,8 +317,8 @@ export async function POST(req: NextRequest) {
     const endTime = new Date(endsAt);
 
     // Lazy-create LearnerProfile on first consumer action — org-workspace
-    // operators and consultants who book approvals will otherwise 404 here.
-    await ensureConsulteeProfile(prisma, session.user.id);
+    // operators and experts who book approvals will otherwise 404 here.
+    await ensureLearnerProfile(prisma, session.user.id);
     const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { userId: session.user.id },
       // The name the expert's notice shows.
@@ -324,16 +327,16 @@ export async function POST(req: NextRequest) {
 
     if (!learnerProfile) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
 
-    // Verify the consultation plan exists and belongs to the consultant
+    // Verify the consultation plan exists and belongs to the expert
     const consultationPlan = await prisma.consultationPlan.findFirst({
       where: {
         id: consultationPlanId,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       },
       include: {
         expertProfile: {
@@ -427,61 +430,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (availabilityWindowWeeklyId) {
-      const weeklyWindow = await prisma.availabilityWindowWeekly.findFirst({
-        where: {
-          id: availabilityWindowWeeklyId,
-          expertProfileId: consultantProfileId,
-        },
-        select: { id: true },
-      });
-      if (!weeklyWindow) {
-        return NextResponse.json(
-          {
-            error: "Availability window not found for this consultant",
-            code: "INVALID_AVAILABILITY_WINDOW",
-          },
-          { status: 400 },
-        );
-      }
-    }
-
-    if (availabilityWindowCustomId) {
-      const customWindow = await prisma.availabilityWindowCustom.findFirst({
-        where: {
-          id: availabilityWindowCustomId,
-          expertProfileId: consultantProfileId,
-        },
-        select: { id: true },
-      });
-      if (!customWindow) {
-        return NextResponse.json(
-          {
-            error: "Availability window not found for this consultant",
-            code: "INVALID_AVAILABILITY_WINDOW",
-          },
-          { status: 400 },
-        );
-      }
-    }
-
-    // Create request notes with availability slot information
-    const requestNotes =
-      `Request for approval - Slot: ${startTime.toISOString()} to ${endTime.toISOString()}. ` +
-      `Availability slot: ${availabilityWindowWeeklyId ? `Weekly ID: ${availabilityWindowWeeklyId}` : `Custom ID: ${availabilityWindowCustomId}`}`;
+    // The named row is not looked up: an Availability save gives every row a
+    // new id, and the picked time is checked against the published hours below.
 
     // DISTRIBUTED LOCKS: serialize on the LEARNER first, then the slot
-    // atoms. Order matters: direct checkout takes consultee → slot atoms
+    // atoms. Order matters: direct checkout takes learner → slot atoms
     // (lib/payments/checkout/orchestrate.ts), so this route must use the same
-    // order — the reverse would let a checkout holding the consultee lock
-    // wait on atoms this route holds while it waits on the consultee lock
-    // (classic ABBA). The consultee arm is the piece the audit flagged (B8a):
+    // order — the reverse would let a checkout holding the learner lock
+    // wait on atoms this route holds while it waits on the learner lock
+    // (classic ABBA). The learner arm is the piece the audit flagged (B8a):
     // without it the same user could race this route against their own
-    // checkout on a DIFFERENT consultant and double-book themselves — the
-    // GiST guard is consultant-keyed and cannot see it.
+    // checkout on a DIFFERENT expert and double-book themselves — the
+    // GiST guard is expert-keyed and cannot see it.
     let requestCapLock: Awaited<ReturnType<typeof lockRequestCap>> | null =
       null;
-    let consulteeLock: Awaited<ReturnType<typeof lockConsulteeBooking>> | null =
+    let learnerLock: Awaited<ReturnType<typeof lockLearnerBooking>> | null =
       null;
     let lock: SlotBatchGrant | undefined;
     let stagedNotices: StagedRequestNotices | undefined;
@@ -489,22 +452,22 @@ export async function POST(req: NextRequest) {
       Awaited<ReturnType<typeof prisma.consultation.create>> | undefined;
 
     try {
-      // Lock order: request cap (consultant tier) → consultee → slot batch.
+      // Lock order: request cap (expert tier) → learner → slot batch.
       // The cap's count and the insert below both run under it.
       // One deadline for all three tiers: a wait on one is not available to the next.
       const lockBudget = requestLockBudget();
       requestCapLock = await lockRequestCap(
-        consultantProfileId,
+        expertProfileId,
         undefined,
         lockBudget,
       );
-      consulteeLock = await lockConsulteeBooking(
+      learnerLock = await lockLearnerBooking(
         session.user.id,
         undefined,
         lockBudget,
       );
 
-      // Under the consultee lock, so a concurrent same-key retry sees the first commit.
+      // Under the learner lock, so a concurrent same-key retry sees the first commit.
       const replayedInLock = await replayRequest(
         idempotencyKey,
         session.user.id,
@@ -513,8 +476,8 @@ export async function POST(req: NextRequest) {
       if (replayedInLock) return replayedInLock;
 
       // Anti-scalper cap (booking-journey audit B1): every PENDING request
-      // holds a tentative slot that blocks the consultant's calendar. The
-      // count runs INSIDE the consultee lock — outside it, two concurrent
+      // holds a tentative slot that blocks the expert's calendar. The
+      // count runs INSIDE the learner lock — outside it, two concurrent
       // submits both read n<3 and both insert, landing at 4+ active holds
       // (CodeRabbit triage on the TOCTOU).
       const activeRequests = await countActiveConsultationRequests(
@@ -537,9 +500,9 @@ export async function POST(req: NextRequest) {
         // Use default 60s TTL (15s was too short for slow database operations)
         // An expert booking another expert also holds their own calendar's atoms.
         const slotEntries = [
-          { expertProfileId: consultantProfileId, startsAt, endsAt },
+          { expertProfileId, startsAt, endsAt },
           ...(session.user.expertProfileId &&
-          session.user.expertProfileId !== consultantProfileId
+          session.user.expertProfileId !== expertProfileId
             ? [
                 {
                   expertProfileId: session.user.expertProfileId,
@@ -554,7 +517,7 @@ export async function POST(req: NextRequest) {
         console.log(
           JSON.stringify({
             event: "slot_booking_lock_acquired",
-            consultant: consultantProfileId,
+            expert: expertProfileId,
             slot: startsAt,
             user: session.user.id,
             timestamp: new Date().toISOString(),
@@ -575,7 +538,7 @@ export async function POST(req: NextRequest) {
           // #440 — the overlap-guard column must be set at CREATE time even on
           // tentative rows: approval/webhook confirm flips isTentative via
           // updateMany, so whatever is on the row rides into confirmed state.
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           isTentative: true, // pending approval
         });
         const slotChunkStarts = intervalStartsOf(occurrenceToCreate);
@@ -592,16 +555,15 @@ export async function POST(req: NextRequest) {
         const reviewUrl = scopedHref({
           organizationId: organizationId ?? null,
           surface: "requests",
-          personal: { kind: "consultant", profileId: consultantProfileId },
+          personal: { kind: "expert", profileId: expertProfileId },
         });
         const sweepExpiry = new Date(
           Date.now() + PENDING_CONSULTATION_EXPIRATION_HOURS * 60 * 60 * 1000,
         );
         const preparedNotices = await prepareNewRequestNotices({
-          consultantUserId: consultationPlan.expertProfile.user.id,
-          consultantName:
-            consultationPlan.expertProfile.user.name || "Consultant",
-          consulteeName: learnerProfile.user.name || "A consultee",
+          expertUserId: consultationPlan.expertProfile.user.id,
+          expertName: consultationPlan.expertProfile.user.name || "Expert",
+          learnerName: learnerProfile.user.name || "A learner",
           planTitle: consultationPlan.title,
           organizationId: organizationId ?? null,
           startsAt: startTime,
@@ -611,7 +573,7 @@ export async function POST(req: NextRequest) {
 
         // Re-armed for this one attempt; a grant that is no longer ours writes nothing.
         await renewRequestCap(requestCapLock);
-        await renewConsulteeBooking(consulteeLock);
+        await renewLearnerBooking(learnerLock);
         const requested = await prisma.$transaction(
           async (tx) => {
             // The database arbitrates the window before any row is locked or read.
@@ -621,7 +583,7 @@ export async function POST(req: NextRequest) {
               (held) =>
                 new RequestRefusal(409, {
                   error:
-                    held.expertProfileId === consultantProfileId
+                    held.expertProfileId === expertProfileId
                       ? "Slot no longer available"
                       : "You already have a session booked during this time.",
                   code: "SLOT_TAKEN",
@@ -631,7 +593,7 @@ export async function POST(req: NextRequest) {
               [{ userId: session.user.id, startsAt, endsAt }],
             );
             // Waits for any other request to this expert to commit its count.
-            await lockRequestCapInTx(tx, consultantProfileId);
+            await lockRequestCapInTx(tx, expertProfileId);
             // The rows the inserts reference, so no foreign-key wait comes after the decision time.
             await lockRequestParentsInTx(tx, {
               userIds: [
@@ -644,9 +606,14 @@ export async function POST(req: NextRequest) {
             });
             // Standing, mode, cap and availability are read on this transaction, after
             // every lock, so the insert below commits against what they saw.
+            await holdOrgPlanHostInTx(
+              tx,
+              consultationPlan,
+              "This consultation",
+            );
             const standing = await assertExpertStandsInTx(
               tx,
-              consultantProfileId,
+              expertProfileId,
               "This consultation",
             );
             // The pause, the mode and the cap are the locked row's: a change
@@ -686,7 +653,7 @@ export async function POST(req: NextRequest) {
             const atCapacity = await capacityRefusal(
               tx,
               {
-                id: consultantProfileId,
+                id: expertProfileId,
                 maxOpenRequests: settings.maxOpenRequests,
               },
               decidedAt,
@@ -701,7 +668,7 @@ export async function POST(req: NextRequest) {
             // held, it keeps its time for every approver.
             await assertSlotsStillPublished(
               tx,
-              consultantProfileId,
+              expertProfileId,
               slotChunkStarts,
             ).catch((error: unknown) => {
               if (
@@ -723,14 +690,14 @@ export async function POST(req: NextRequest) {
             ).checkSlotAvailability(
               slotChunkStarts,
               consultationPlan.expertProfile.user.id,
-              consultantProfileId,
+              expertProfileId,
               session.user.id,
             );
             if (!validation.isValid) {
               console.log(
                 JSON.stringify({
                   event: "slot_booking_validation_failed",
-                  consultant: consultantProfileId,
+                  expert: expertProfileId,
                   slot: startsAt,
                   user: session.user.id,
                   errors: validation.errors,
@@ -739,7 +706,7 @@ export async function POST(req: NextRequest) {
               );
               // A clash off the expert's calendar is the requester's own.
               const ownOverlap = validation.conflicts?.some(
-                (c) => !c.onConsultantCalendar,
+                (c) => !c.onExpertCalendar,
               );
               throw new RequestRefusal(409, {
                 error: ownOverlap
@@ -755,7 +722,6 @@ export async function POST(req: NextRequest) {
                 consultationPlanId: consultationPlanId,
                 requestedById: learnerProfile.id,
                 status: AppointmentStatus.PENDING,
-                requestNotes: requestNotes,
                 requestIdempotencyKey: idempotencyKey,
                 requestFingerprint: idempotencyKey
                   ? requestFingerprintOf(asked)
@@ -819,7 +785,7 @@ export async function POST(req: NextRequest) {
           JSON.stringify({
             event: "slot_booking_success",
             consultationId: consultation.id,
-            consultant: consultantProfileId,
+            expert: expertProfileId,
             slot: startsAt,
             user: session.user.id,
             timestamp: new Date().toISOString(),
@@ -839,7 +805,7 @@ export async function POST(req: NextRequest) {
         console.error(
           JSON.stringify({
             event: "slot_booking_error",
-            consultant: consultantProfileId,
+            expert: expertProfileId,
             slot: startsAt,
             user: session.user.id,
             error:
@@ -877,8 +843,8 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // The consultee key's busy answer is mapped by the outer handler.
-        if (lockError instanceof ConsulteeBookingBusyError) throw lockError;
+        // The learner key's busy answer is mapped by the outer handler.
+        if (lockError instanceof LearnerBookingBusyError) throw lockError;
 
         Sentry.captureException(
           lockError instanceof Error ? lockError : new Error(String(lockError)),
@@ -892,7 +858,7 @@ export async function POST(req: NextRequest) {
           console.log(
             JSON.stringify({
               event: "slot_booking_lock_released",
-              consultant: consultantProfileId,
+              expert: expertProfileId,
               slot: startsAt,
               user: session.user.id,
               timestamp: new Date().toISOString(),
@@ -902,8 +868,8 @@ export async function POST(req: NextRequest) {
       }
     } finally {
       // Release in reverse acquisition order.
-      if (consulteeLock) {
-        await unlockConsulteeBooking(consulteeLock);
+      if (learnerLock) {
+        await unlockLearnerBooking(learnerLock);
       }
       if (requestCapLock) {
         await unlockRequestCap(requestCapLock);
@@ -932,7 +898,7 @@ export async function POST(req: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
-    // Consultee-lock failures surface here (the inner catch only wraps the
+    // Learner-lock failures surface here (the inner catch only wraps the
     // slot-atom section). Map them to the SAME structured responses the slot
     // arm uses — a raw 500 for "someone else is booking as you" reads as our
     // fault and hides the retry (CodeRabbit triage).
@@ -953,7 +919,7 @@ export async function POST(req: NextRequest) {
       );
     }
     if (
-      error instanceof ConsulteeBookingBusyError ||
+      error instanceof LearnerBookingBusyError ||
       error instanceof LockContentionError ||
       error instanceof SlotLockError
     ) {

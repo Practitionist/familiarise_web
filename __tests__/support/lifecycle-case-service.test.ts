@@ -1,50 +1,57 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/novu/resolve-href", () => ({
+vi.mock("../../lib/email/senders/people", () => ({
+  stageSupportTicketUpdateEmail: vi.fn(async () => []),
+}));
+vi.mock("../../lib/novu/resolve-href", () => ({
   supportRequestHref: (key: string) => `/dashboard/support/${key}`,
 }));
-jest.mock("../../lib/support/case-holds", () => ({
-  caseHoldEvents: jest.fn(async () => []),
-  activeHolds: jest.fn(() => []),
-  releaseAllCaseHolds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-holds", () => ({
+  caseHoldEvents: vi.fn(async () => []),
+  activeHolds: vi.fn(() => []),
+  releaseAllCaseHolds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
     supportCaseMessage: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(async () => null),
-      findMany: jest.fn(),
-      create: jest.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(),
+      create: vi.fn(),
     },
-    supportCaseEvent: { create: jest.fn() },
+    supportCaseEvent: { create: vi.fn() },
     supportCaseChatAccess: {
-      findMany: jest.fn(async () => []),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    supportCaseDecision: { findFirst: jest.fn() },
+    supportCaseDecision: { findFirst: vi.fn(), findUnique: vi.fn() },
+    moderationAction: { findUnique: vi.fn() },
     user: {
-      findMany: jest.fn(async () => [{ id: "staff" }]),
-      findUnique: jest.fn(),
+      findMany: vi.fn(async () => [{ id: "staff" }]),
+      findUnique: vi.fn(),
     },
-    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
-    $transaction: jest.fn(),
+    orgMembership: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -57,16 +64,21 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma from "../../lib/prisma";
 import {
   appendSupportCaseTurn,
   createOrReuseSupportCase,
+  PatchSupportCaseBodySchema,
   patchSupportCaseLifecycle,
   readSupportCaseForViewer,
   REPEATED_INTAKE_NOTE,
 } from "../../lib/support/case-service";
+import { resolveCaseBody } from "../../lib/support/resolve-body";
+import { stageSupportTicketUpdateEmail } from "../../lib/email/senders/people";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const now = new Date("2026-10-20T00:00:00Z");
 const DAY = 86_400_000;
 const record = (overrides: Record<string, unknown> = {}) => ({
@@ -131,7 +143,7 @@ const eventKinds = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.updateMany.mockResolvedValue({ count: 1 });
   db.supportCase.findUnique.mockResolvedValue(record() as never);
   db.supportCase.findUniqueOrThrow.mockResolvedValue({
@@ -443,6 +455,47 @@ describe("staff lifecycle patch", () => {
     },
   );
 
+  it.each(["RESOLVED", "CLOSED"] as const)(
+    "refuses to move an undecided appeal to %s, so it ends only with a decision",
+    async (status) => {
+      db.supportCase.findUnique.mockResolvedValueOnce(
+        record({ appealOfDecisionId: "decision-0" }) as never,
+      );
+      db.supportCaseDecision.findFirst.mockResolvedValue(null);
+      expect(
+        await patchSupportCaseLifecycle(patch({ status }), now),
+      ).toMatchObject({
+        ok: false,
+        status: 409,
+        code: "APPEAL_DECISION_REQUIRED",
+      });
+      expect(db.supportCase.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets the operator who made the appealed decision close the appeal once it is decided, guarded on its status", async () => {
+    const ownAppeal = { appealOfDecisionId: "decision-0" };
+    db.supportCaseDecision.findUnique.mockResolvedValue({
+      decidedById: "staff",
+    } as never);
+    db.supportCaseDecision.findFirst.mockResolvedValue({
+      id: "appeal-decision",
+      appealUntil: new Date(now.getTime() + 4 * DAY),
+    } as never);
+    db.supportCase.findUnique.mockResolvedValueOnce(
+      resolved(ownAppeal) as never,
+    );
+    db.supportCase.findUniqueOrThrow.mockResolvedValueOnce(
+      record({ ...ownAppeal, status: "CLOSED" }) as never,
+    );
+    expect(
+      await patchSupportCaseLifecycle(patch({ status: "CLOSED" }), now),
+    ).toMatchObject({ ok: true });
+    expect(db.supportCase.updateMany.mock.calls[0][0].where).toMatchObject({
+      status: "RESOLVED",
+    });
+  });
+
   it("refuses a move the table forbids", async () => {
     db.supportCase.findUnique.mockResolvedValueOnce(
       record({ status: "CLOSED", closedAt: now }) as never,
@@ -521,6 +574,94 @@ describe("staff lifecycle patch", () => {
       }),
     });
   });
+
+  it("refuses a staff resolve that tells the customer nothing", async () => {
+    db.supportCaseDecision.findFirst.mockResolvedValueOnce(null);
+    expect(
+      await patchSupportCaseLifecycle(
+        patch({ status: "RESOLVED", closingMessage: "   " }),
+        now,
+      ),
+    ).toMatchObject({
+      ok: false,
+      status: 400,
+      code: "RESOLUTION_NOTE_REQUIRED",
+    });
+    expect(db.supportCase.updateMany).not.toHaveBeenCalled();
+    expect(db.supportCaseMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("parses the resolve dialog's body with the route's schema", () => {
+    expect(
+      PatchSupportCaseBodySchema.parse(
+        resolveCaseBody(" Refunded in full. ", now.toISOString()),
+      ),
+    ).toEqual({
+      status: "RESOLVED",
+      closingMessage: "Refunded in full.",
+      expectedUpdatedAt: now.toISOString(),
+    });
+  });
+
+  it("posts the resolution note to the customer in the resolve's own write", async () => {
+    db.supportCase.findUniqueOrThrow
+      .mockResolvedValueOnce({ messageSeq: 2 } as never)
+      .mockResolvedValueOnce(record({ status: "RESOLVED" }) as never);
+    const result = await patchSupportCaseLifecycle(
+      patch({ status: "RESOLVED", closingMessage: " Refunded in full. " }),
+      now,
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(db.supportCase.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: "RESOLVED",
+      messageSeq: { increment: 1 },
+      lastMessageAt: now,
+    });
+    expect(db.supportCaseMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        seq: 2,
+        sender: "AGENT",
+        body: "Refunded in full.",
+        isInternal: false,
+        authorUserId: "staff",
+      }),
+    });
+    // The customer is told on the same transaction, without the note's text.
+    expect(stageSupportTicketUpdateEmail).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({
+        ownerUserId: "customer",
+        statusCode: "RESOLVED",
+      }),
+    );
+    expect(
+      JSON.stringify(
+        vi.mocked(stageSupportTicketUpdateEmail, { deep: true }).mock.calls,
+      ),
+    ).not.toContain("Refunded in full.");
+    expect(result).toMatchObject({ resolutionNoticed: true });
+  });
+
+  it.each([
+    ["RESOLVED", resolved()],
+    ["CLOSED", resolved({ status: "CLOSED", closedAt: now })],
+  ] as const)(
+    "leaves the lifecycle stamps alone when a patch repeats status %s",
+    async (status, current) => {
+      db.supportCase.findUnique.mockResolvedValueOnce(current as never);
+      db.supportCase.findUniqueOrThrow.mockResolvedValueOnce(current as never);
+      expect(
+        await patchSupportCaseLifecycle(
+          patch({ status, priority: "HIGH" }),
+          now,
+        ),
+      ).toMatchObject({ ok: true });
+      const { data } = db.supportCase.updateMany.mock.calls[0][0];
+      expect(data).not.toHaveProperty("resolvedAt");
+      expect(data).not.toHaveProperty("closedAt");
+      expect(data).not.toHaveProperty("reopenedAt");
+    },
+  );
 
   it("refuses to link an incident to a resolved problem", async () => {
     db.supportCase.findUnique

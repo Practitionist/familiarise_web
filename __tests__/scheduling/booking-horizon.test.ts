@@ -2,6 +2,7 @@
  * A 1:1 session may start at most 90 days ahead. The grid route flags later
  * cells; every picker reads the flag as "not bookable" through its one model.
  */
+import { describe, expect, it } from "vitest";
 import {
   isBeyondBookingHorizon,
   MAX_BOOKING_HORIZON_DAYS,
@@ -13,7 +14,8 @@ import {
 import { buildDayList } from "@/lib/scheduling/day-list";
 import {
   BUYER_LEGEND_KEYS,
-  CONSULTANT_LEGEND_KEYS,
+  EXPERT_LEGEND_KEYS,
+  paintKeyFor,
   SLOT_STATUS_TOKENS,
 } from "@/lib/scheduling/interval-status-tokens";
 import {
@@ -43,8 +45,10 @@ describe("the booking horizon", () => {
     expect(token.interactive).toBe(false);
     expect(token.hint).toBe("Bookings open up to 90 days ahead.");
     expect(token.pattern ?? token.icon).toBeTruthy();
-    expect(BUYER_LEGEND_KEYS).toContain("beyondHorizon");
-    expect(CONSULTANT_LEGEND_KEYS).toContain("beyondHorizon");
+    // A learner's grid paints it as "Not available"; the reason stays in the cell's name.
+    expect(paintKeyFor("beyondHorizon", "learner")).toBe("notAvailable");
+    expect(BUYER_LEGEND_KEYS).toContain("notAvailable");
+    expect(EXPERT_LEGEND_KEYS).toContain("beyondHorizon");
   });
 
   it("paints a flagged free cell with that state on the week grid, and it is not free", () => {

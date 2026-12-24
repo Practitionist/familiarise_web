@@ -32,7 +32,7 @@ export interface SupportContext {
   appointmentType: AppointmentsType;
   /** True when the appointment is org-sponsored/hosted (drives B2B intents). */
   isOrgContext: boolean;
-  /** True when the caller is the delivering side (expert/consultant). */
+  /** True when the caller is the delivering side (the expert). */
   isProvider: boolean;
   /** True when the caller hosted the ended session a no-show report would be about; the no-show flows read this side. */
   reportsAsHost: boolean;
@@ -55,9 +55,10 @@ export interface SupportContext {
   reportOccurrenceId: string | null;
   /** Policy refund % were the user to cancel now (reuse computeRefundPct). */
   refundPctIfCancelledNow: number | null;
+  /** The caller's own captured payment on this booking (null for a host or a ₹0 seat). */
   paymentId: string | null;
-  /** Captured payment amount in paise — lets the escalation policy size the
-   *  refund exposure (amount × refundPct) rather than guess. */
+  /** The caller's own captured payment on this booking, in paise (null for a host or a ₹0 seat);
+   *  the escalation policy sizes the refund exposure as amount × refundPct. */
   paymentAmountPaise: number | null;
   hasRecording: boolean;
   /** The booking's plan title, for anything that names the appointment to a human. */

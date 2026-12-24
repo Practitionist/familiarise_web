@@ -8,24 +8,35 @@
  * verdict commits first. One first recorded as won disturbs nothing, and one
  * first recorded as lost ends the plan with everything placed on it.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 /**
@@ -36,9 +47,11 @@ const mockGateway: {
   chargeId: string;
   status: string;
   decidedOnRead: { disputeId: string; commit: () => Promise<unknown> } | null;
-} = { chargeId: "", status: "open", decidedOnRead: null };
-jest.mock("../../../lib/payments/core/razorpay-disputes", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay-disputes"),
+} = vi.hoisted(() => ({ chargeId: "", status: "open", decidedOnRead: null }));
+vi.mock("../../../lib/payments/core/razorpay-disputes", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay-disputes")
+  >("../../../lib/payments/core/razorpay-disputes")),
   getRazorpayDispute: async (disputeId: string) => {
     if (mockGateway.decidedOnRead?.disputeId === disputeId) {
       await mockGateway.decidedOnRead.commit();
@@ -84,7 +97,6 @@ import {
 } from "../../../lib/backoffice/needs-human";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { Prisma } from "@prisma/client";
-import { POST as recordDeductionDoor } from "../../../app/api/admin/disputes/[disputeId]/deduction/route";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -98,8 +110,8 @@ const DAY_MS = 24 * HOUR_MS;
 /** An approved, paid plan with two confirmed sessions ahead, one held, and a charge id to dispute. */
 async function seedRunningPlan() {
   const host = await seedHost();
-  const learner = await seedConsultee();
-  const plan = await seedPaidSubscription(host, learner, futureAt(-7, 9));
+  const learner = await seedLearner();
+  const plan = await seedPaidMentorship(host, learner, futureAt(-7, 9));
   await prisma.mentorship.update({
     where: { id: plan.mentorshipId },
     data: { status: "APPROVED" },
@@ -217,10 +229,10 @@ const statusesOf = async (appointmentId: string) =>
     })
   ).map((row) => row.completionStatus);
 
-const planEndOf = async (subscriptionId: string) =>
+const planEndOf = async (mentorshipId: string) =>
   (
     await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       select: { planEndsAt: true },
     })
   ).planEndsAt;
@@ -262,7 +274,7 @@ it("refuses the allocator while the dispute is open", async () => {
     .$transaction((tx) =>
       guardAllocationInTx(
         tx,
-        "subscription",
+        "mentorship",
         plan.mentorshipId,
         undefined,
         false,
@@ -587,11 +599,11 @@ it("a dispute first recorded as lost in part on a class seat: 3,000 of the 8,000
     }),
   );
   if (!marker) throw new Error("the seat owes nothing");
-  jest
-    .requireMock<{
-      refundBookingPayment: jest.Mock;
-    }>("../../../lib/payments/operations/booking-refund")
-    .refundBookingPayment.mockImplementationOnce(refundOnRows);
+  (
+    (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+      refundBookingPayment: Mock;
+    }
+  ).refundBookingPayment.mockImplementationOnce(refundOnRows);
   expect(await driveRefundOwed(marker)).toMatchObject({ kind: "refunded" });
   const refunds = await prisma.refund.findMany({
     where: { paymentId: seat.paymentId },
@@ -876,63 +888,6 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     expect(settled.journals).toEqual([TAKEN]);
     expect(settled.frozen).toBe(false);
     expect(settled.planEnd).toBeGreaterThanOrEqual(before);
-  });
-
-  it("a second admin's approved proposal replayed after the gateway's figure won is declined, and the dispute is settled once", async () => {
-    const plan = await seedRunningPlan();
-    await postBookingJournal(plan.appointmentId);
-    await openDispute(plan);
-    await handleDisputeUpdated(plan.disputeId, "lost", null, null, null);
-    const row = await prisma.dispute.findUniqueOrThrow({
-      where: { disputeId: plan.disputeId },
-      select: { id: true },
-    });
-    const requestBody = {
-      deductedAmountPaise: TAKEN,
-      evidence: "Razorpay dashboard, dispute page: deducted ₹3,000",
-      reason: "Figure missing from the gateway's events",
-    };
-    const proposal = await prisma.opsActionProposal.create({
-      data: {
-        action: "dispute.record-deduction",
-        surface: "/api/admin/disputes/[disputeId]/deduction",
-        targetKind: "Dispute",
-        targetId: row.id,
-        amountPaise: BigInt(PRICE),
-        requestBody,
-        routeParams: { disputeId: row.id },
-        reason: requestBody.reason,
-        status: "APPROVED",
-        expiresAt: new Date(Date.now() + DAY_MS),
-      },
-    });
-
-    // The gateway's update wins first.
-    await handleDisputeUpdated(plan.disputeId, "lost", null, null, TAKEN);
-    const replay = recordDeductionDoor.executeApproved({
-      proposal: {
-        id: proposal.id,
-        action: proposal.action,
-        requestBody: proposal.requestBody,
-        routeParams: proposal.routeParams,
-        proposedById: null,
-        amountPaise: proposal.amountPaise,
-      },
-      actor: { userId: plan.hostUserId, role: "ADMIN" },
-    });
-
-    await expect(replay).rejects.toMatchObject({
-      code: "FIGURE_ALREADY_RECORDED",
-    });
-    const after = await prisma.opsActionProposal.findUniqueOrThrow({
-      where: { id: proposal.id },
-      select: { status: true, executedOpsActionLogId: true },
-    });
-    expect(after.status).toBe("APPROVED");
-    expect(after.executedOpsActionLogId).toBeNull();
-    const settled = await booked(plan);
-    expect(settled.journals).toEqual([TAKEN]);
-    expect(settled.refundable).toBe(PRICE - TAKEN);
   });
 
   it("the operator's door racing a webhook replay of the figure settles once", async () => {

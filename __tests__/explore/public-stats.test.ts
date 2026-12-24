@@ -12,6 +12,7 @@
  * were there before.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   buildExpertHeroStats,
   buildProgramHeroStats,
@@ -32,7 +33,7 @@ const FABRICATED = [
 ];
 
 const NO_EXPERTS = {
-  totalConsultants: 0,
+  totalExperts: 0,
   averageRating: 0,
   publishedReviewCount: 0,
   completedSessions: 0,
@@ -95,7 +96,7 @@ describe("buildExpertHeroStats", () => {
   it("omits the sessions stat when no session has been completed", () => {
     const stats = buildExpertHeroStats({
       ...NO_EXPERTS,
-      totalConsultants: 12,
+      totalExperts: 12,
       completedSessions: 0,
     });
 
@@ -123,7 +124,7 @@ describe("buildExpertHeroStats", () => {
 
   it("renders the real figures when they exist", () => {
     const stats = buildExpertHeroStats({
-      totalConsultants: 12,
+      totalExperts: 12,
       averageRating: 4.25,
       publishedReviewCount: 30,
       completedSessions: 87,
@@ -186,7 +187,7 @@ describe("no fabricated literal survives, on the inputs that used to produce the
   it("holds for the expert heroes", () => {
     const thin = [
       NO_EXPERTS,
-      { ...NO_EXPERTS, totalConsultants: 1, completedSessions: 1 },
+      { ...NO_EXPERTS, totalExperts: 1, completedSessions: 1 },
       { ...NO_EXPERTS, averageRating: 4.9, publishedReviewCount: 1 },
     ];
 

@@ -40,25 +40,6 @@ const partyMembers = (members: ChannelMembers | undefined): ChannelMember[] =>
   Object.values(members ?? {}).filter((member) => !isSupportMember(member));
 
 /**
- * Is this a direct message that actually has someone on the other end?
- *
- * A `messaging` channel with fewer than two members is a phantom. They exist
- * because `channel.watch()` posts to the same endpoint `channel.create()` does,
- * so watching a channel id that does not exist yet CREATES it — with the caller
- * as `created_by` and no members at all. Every client-side path that could do
- * that is now gone, and `ensure-chat-type-grants.ts` revokes `create-channel`
- * from the `user` role so Stream itself refuses, but neither of those helps with
- * the ones already sitting on the app: dev, preview and production share one
- * Stream app, and a phantom is a real channel that a real message can be posted
- * into. `scripts/stream/purge-memberless-dms.ts` deletes them; this keeps them
- * off the screen in the meantime, and keeps any future one unreachable rather
- * than merely mislabelled.
- *
- * Deliberately scoped to `messaging`. A `team` channel legitimately sits at one
- * member — a webinar channel is created with its host before anyone registers —
- * so applying this to events would hide real, working channels.
- */
-/**
  * Does the viewer own this channel?
  *
  * Both sides must exist. `ownerId === viewerId` is `true` when BOTH are
@@ -77,6 +58,11 @@ export const viewerOwnsChannel = (
   viewerId: string | undefined | null,
 ): boolean => Boolean(ownerId) && Boolean(viewerId) && ownerId === viewerId;
 
+/**
+ * A `messaging` channel with fewer than two parties (support members are not parties) is hidden.
+ * Users cannot create channels at all; only the server can, so a one-party channel is a server-side remnant.
+ * `team` channels may hold one member.
+ */
 export const isUsableDmChannel = (channel: Channel): boolean => {
   if (channel.type !== "messaging") return true;
   return partyMembers(channel.state?.members).length >= 2;
@@ -291,7 +277,7 @@ export function filterChannelsByTerm(
 /**
  * The `?orgScope=` selection as a Stream channel filter. Stream channels
  * created by the enterprise wiring carry a `custom.organization_id`, and
- * without this a consultant in Acme + Zeta sees every chat cross-tenanted in
+ * without this an expert in Acme + Zeta sees every chat cross-tenanted in
  * one inbox (#674). Lives here rather than inline in ChatSidebar so the
  * initial fetch and the load-more page share one definition and can never
  * disagree about which tenant is on screen.
@@ -326,6 +312,16 @@ export function eventChannelSubtitle({
     hostName ? `${hostName} (host) + ${people}` : people,
     `Everyone in this ${eventType} can read this`,
   ].join(" · ");
+}
+
+export const DELETED_MESSAGE_TEXT = "This message was deleted";
+
+/** A soft-deleted message keeps its text in channel state, so no preview may print it. */
+export function isDeletedMessage(message: {
+  type?: string;
+  deleted_at?: Date | string | null;
+}): boolean {
+  return message.type === "deleted" || Boolean(message.deleted_at);
 }
 
 /** The latest message a channel row previews; retired booking cards never count. */

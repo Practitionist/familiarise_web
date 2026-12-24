@@ -1,21 +1,22 @@
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/organization/o1/catalog",
   useSearchParams: () => mockSearch,
   useRouter: () => ({
-    push: jest.fn(),
-    replace: jest.fn(),
-    refresh: jest.fn(),
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
   }),
 }));
 
 // The products panel shares a module with the expert's share-link hook, which reads the session.
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null, isPending: false }),
 }));
 
 // The chips write `?status=` through replaceUrl; mirror it into the mock URL.
-jest.mock("../../lib/navigation/history", () => ({
+vi.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     mockSearch = new URLSearchParams(target.split("?")[1] ?? "");
   },
@@ -43,11 +44,11 @@ beforeEach(() => {
     matches: query.includes("reduce") && reducedMotion,
     media: query,
     onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
   });
 });
 
@@ -72,7 +73,7 @@ describe("Catalog with no experts", () => {
       rows={rows}
       isLoading={false}
       error={null}
-      onToggleArchive={jest.fn()}
+      onToggleArchive={vi.fn()}
       isMutating={false}
       creationBlocked={<p>Invite an expert first</p>}
     />
@@ -120,7 +121,7 @@ describe("?status=archived never shows live rows", () => {
       rows={rows}
       isLoading={false}
       error={null}
-      onToggleArchive={jest.fn()}
+      onToggleArchive={vi.fn()}
       isMutating={false}
     />
   );
@@ -138,7 +139,9 @@ describe("?status=archived never shows live rows", () => {
 });
 
 describe("CatalogClient under ?status=archived", () => {
-  const body = {
+  const body: Record<string, CatalogRow[]> = {
+    consultations: [],
+    mentorships: [],
     webinars: [{ ...row("live-webinar", null), title: "Live webinar" }],
     classes: [
       { ...row("live-class", null), title: "Live class" },
@@ -160,10 +163,12 @@ describe("CatalogClient under ?status=archived", () => {
     screen.getByRole("tab", { selected: true }).textContent;
 
   beforeEach(() => {
-    globalThis.fetch = jest.fn(async () => ({
-      ok: true,
-      json: async () => body,
-    })) as unknown as typeof fetch;
+    globalThis.fetch = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => body,
+      };
+    }) as unknown as typeof fetch;
   });
 
   it("opens the Classes tab when only classes are archived", async () => {
@@ -178,6 +183,43 @@ describe("CatalogClient under ?status=archived", () => {
     );
     expect(screen.queryByText("Live webinar")).toBeNull();
     expect(screen.queryByText("Live class")).toBeNull();
+  });
+
+  it("lists the organisation's own 1:1 plans and restores one by its kind", async () => {
+    const plan = { ...row("old-plan", "2026-10-01"), title: "Archived 1:1" };
+    const fetchMock = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => ({
+          consultations: [plan],
+          mentorships: [],
+          webinars: [],
+          classes: [],
+        }),
+      };
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    mockSearch = new URLSearchParams("status=archived");
+    render(
+      catalog(
+        new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+      ),
+    );
+    await waitFor(() => expect(selectedTab()).toBe("Consultations"));
+    expect(screen.queryByRole("tab", { name: "Mentorships" })).toBeNull();
+
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Restore Archived 1:1" })[0],
+    );
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/organizations/o1/catalog?restore=true",
+        expect.objectContaining({
+          method: "DELETE",
+          body: JSON.stringify({ kind: "CONSULTATION", planIds: ["old-plan"] }),
+        }),
+      ),
+    );
   });
 
   it("follows ?status= when it changes after mount", async () => {
@@ -208,10 +250,10 @@ describe("CatalogClient under ?status=archived", () => {
 });
 
 describe("useScrollToHashOnReady", () => {
-  let scroll: jest.Mock;
+  let scroll: Mock;
   beforeEach(() => {
     document.body.innerHTML = '<section id="earnings"></section>';
-    scroll = jest.fn();
+    scroll = vi.fn();
     document.getElementById("earnings")!.scrollIntoView = scroll;
     window.history.replaceState(null, "", "/payouts?tab=runs#earnings");
   });

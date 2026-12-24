@@ -4,13 +4,14 @@
  * no offset at all below xl.
  */
 
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as React from "react";
 import { act, render, screen } from "@testing-library/react";
 
 import {
   stickyPanelTop,
   useStickyPanelTop,
-} from "@/app/explore/experts/[consultantId]/hooks/useStickyPanelTop";
+} from "@/app/explore/experts/[expertId]/hooks/useStickyPanelTop";
 
 describe("stickyPanelTop", () => {
   it("pins at 96 px when the panel fits under it", () => {

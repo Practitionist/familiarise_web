@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from "vitest";
 import { AppointmentsType } from "@prisma/client";
 import { z } from "zod";
 import { AllocationService } from "@/lib/scheduling/allocationService";
@@ -9,34 +10,38 @@ import {
   appointmentTypeOf,
 } from "@/components/dashboard/shared/staff-appointment-status";
 
-const renderPaymentSuccessEmail = jest.fn(async (args: unknown) => args);
-jest.mock("@/lib/email", () => ({
+const renderPaymentSuccessEmail = vi.hoisted(() =>
+  vi.fn(async (args: unknown) => args),
+);
+vi.mock("@/lib/email", () => ({
   __esModule: true,
   renderPaymentSuccessEmail: (args: unknown) => renderPaymentSuccessEmail(args),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/novu", () => ({ __esModule: true }));
-jest.mock("@/lib/auth-client", () => ({ __esModule: true, authClient: {} }));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/novu", () => ({ __esModule: true }));
+vi.mock("@/lib/auth-client", () => ({ __esModule: true, authClient: {} }));
 
 const appointmentType = z.nativeEnum(AppointmentsType);
 
-describe("the lowercase subscription label and the MENTORSHIP enum value", () => {
+describe("the lowercase mentorship label and the MENTORSHIP enum value", () => {
   it("the staff list sends a value the route parses, for every type option", () => {
     for (const option of TYPE_OPTIONS.filter((o) => o.value !== "all")) {
       expect(
         appointmentType.safeParse(appointmentTypeOf(option.value)),
       ).toEqual({ success: true, data: expect.any(String) });
     }
-    expect(appointmentTypeOf("subscription")).toBe("MENTORSHIP");
+    expect(appointmentTypeOf("mentorship")).toBe("MENTORSHIP");
   });
 
   it("the slot read sends a type the scheduling route accepts", async () => {
-    const fetchMock = jest.fn(async (_url: string) => ({
-      ok: true,
-      json: async () => ({ data: [] }),
-    }));
+    const fetchMock = vi.fn(async function (_url: string) {
+      return {
+        ok: true,
+        json: async () => ({ data: [] }),
+      };
+    });
     global.fetch = fetchMock as unknown as typeof fetch;
-    await AllocationService.fetchEventSlots("subscription", "evt", "profile");
+    await AllocationService.fetchEventSlots("mentorship", "evt", "profile");
     const url = new URL(String(fetchMock.mock.calls[0]?.[0]), "http://x");
     expect(appointmentType.parse(url.searchParams.get("type"))).toBe(
       AppointmentsType.MENTORSHIP,
@@ -56,11 +61,11 @@ describe("the lowercase subscription label and the MENTORSHIP enum value", () =>
       { title: "Plan", kind: "MENTORSHIP" },
       null,
     );
-    expect(planTypeLabel(item.planType)).toBe("Subscription");
-    expect(appointmentTypeLabel("MENTORSHIP")).toBe("subscription session");
+    expect(planTypeLabel(item.planType)).toBe("Mentorship");
+    expect(appointmentTypeLabel("MENTORSHIP")).toBe("mentorship session");
   });
 
-  it("the payment-success email keeps the subscription type for a mentorship", async () => {
+  it("the payment-success email says mentorship, not the parse fallback", async () => {
     const { preparePaymentSuccessEmail } =
       await import("@/lib/payments/webhooks/staged-emails");
     const payment = {
@@ -75,7 +80,7 @@ describe("the lowercase subscription label and the MENTORSHIP enum value", () =>
       AppointmentsType.MENTORSHIP,
     );
     expect(renderPaymentSuccessEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ appointmentType: "subscription" }),
+      expect.objectContaining({ appointmentType: "mentorship" }),
     );
   });
 });

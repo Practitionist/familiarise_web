@@ -9,10 +9,11 @@ import {
 } from "@/lib/booking/backup-interest";
 import { reportSentryError } from "@/lib/observability/report";
 import { releaseParticipant } from "@/lib/booking/participants";
+import { sameSessionNumbers } from "@/lib/booking/class-enrolment";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -49,7 +50,7 @@ export const SUPERSEDED_HOLD_NOTE =
  * (PENDING ∧ fresh) and the next attempt mints fresh.
  *
  * Race-safe without a claim column: every schema-valid checkout input takes
- * a distributed lock keyed identically for the same user+plan (consultee +
+ * a distributed lock keyed identically for the same user+plan (learner +
  * slot atoms for slot shapes, event-checkout:<type>:<event|plan> otherwise),
  * so two concurrent remounts serialize before reaching here and the loser
  * observes the winner's COMMITTED row; same-key duplicates stay covered by
@@ -64,7 +65,7 @@ export interface ReusableOrder {
   /** #1861 L1 — the hold's end, echoed so Checkout can time out before it. */
   expiresAt?: Date | null;
   /** The booked window's slot rows (consultation/class shape); empty for
-   *  subscription placeholders whose period lives on the slot rows too. */
+   *  mentorship placeholders whose period lives on the slot rows too. */
   appointment?: {
     occurrences: Array<{ startsAt: Date; endsAt: Date }>;
   } | null;
@@ -99,17 +100,17 @@ export interface OpenOrderTarget {
   paymentGateway: PaymentGateway;
   /** Slot window for direct bookings — a resume must be for THIS time, not just this plan. */
   slotWindow?: { startsAt: Date; endsAt: Date };
-  /** Subscription billing-period window; both-null rows only match a
+  /** Mentorship billing-period window; both-null rows only match a
    *  both-null request. */
   schedulingPeriod?: { startsAt: Date; endsAt: Date } | null;
-  /** A non-renewal subscription whose start the server takes from its own clock. */
+  /** A non-renewal mentorship whose start the server takes from its own clock. */
   startsNow?: boolean;
 }
 
 /** Clock skew allowed between the checkout's clamped start and the row's insert time. */
 const START_NOW_SKEW_MS = 60_000;
 
-/** A non-renewal subscription whose stored start is no later than its insert: its start was clamped to "now". */
+/** A non-renewal mentorship whose stored start is no later than its insert: its start was clamped to "now". */
 function startedNow(sub: {
   schedulingPeriodStartsAt: Date;
   createdAt: Date;
@@ -122,12 +123,18 @@ function startedNow(sub: {
   );
 }
 
-type OpenOrderVerdict =
+type OpenOrderVerdict = (
   | {
       order: ReusableOrder & { discountCodeId: string | null };
       verdict: "same-item";
+      /** The session numbers a class order's held seat was sold; null for any other type. */
+      classSessions: number[] | null;
     }
-  | { order: { id: string }; verdict: "superseded"; reason: string };
+  | { order: { id: string }; verdict: "superseded"; reason: string }
+) & {
+  /** The mentorship a plan order's hold is on. */
+  mentorshipId: string | null;
+};
 
 export async function findReusablePendingOrderPayment(
   db: Pick<Tx, "payment">,
@@ -136,12 +143,14 @@ export async function findReusablePendingOrderPayment(
     expectedAmountPaise: number;
     /** This request's priced code; a candidate that spent another code's use is superseded. */
     expectedDiscountCodeId: string | null;
+    /** The session numbers this request's class page showed; a class order sold any other set is superseded. */
+    expectedClassSessions?: readonly number[];
   },
 ): Promise<{
   reusable: ReusableOrder | null;
   /** Lapsed holds, released seats and same-window stale-price orders — the
    *  caller EXPIRES these ("superseded") so they can neither be resumed nor
-   *  re-minted into a parallel charge. A live order for another window is
+   *  re-minted into a parallel charge, once the new sale has passed its checks. A live order for another window is
    *  neither reused nor superseded. */
   supersede: Array<{ id: string; reason: string }>;
 }> {
@@ -163,6 +172,14 @@ export async function findReusablePendingOrderPayment(
       supersede.push({ id: entry.order.id, reason: "discount-mismatch" });
       continue;
     }
+    // A class seat sold other sessions than this page shows is not this attempt: release it and sell fresh.
+    if (
+      entry.classSessions &&
+      !sameSessionNumbers(params.expectedClassSessions, entry.classSessions)
+    ) {
+      supersede.push({ id: entry.order.id, reason: "sessions-mismatch" });
+      continue;
+    }
     return { reusable: entry.order, supersede }; // newest match wins
   }
   return { reusable: null, supersede };
@@ -180,7 +197,7 @@ export function openOrderTargetOf(
     | "schedulingPeriodStartsAt"
     | "schedulingPeriodEndsAt"
     | "paymentGateway"
-    | "renewsSubscriptionId"
+    | "renewsMentorshipId"
   >,
   userId: string,
   organizationId: string | null,
@@ -215,7 +232,7 @@ export function openOrderTargetOf(
           schedulingPeriod: resolvedSchedulingPeriod ?? requestedPeriod,
           // No start, or one already past, is clamped by resolvePlanStart to the request's clock.
           startsNow:
-            !input.renewsSubscriptionId &&
+            !input.renewsMentorshipId &&
             (!input.schedulingPeriodStartsAt ||
               new Date(input.schedulingPeriodStartsAt).getTime() <= Date.now()),
         }
@@ -226,15 +243,21 @@ export function openOrderTargetOf(
 /**
  * What the buyer's own live orders for this target hold: the credit their
  * release would make spendable, and the discount codes each spent a use of.
+ * `paymentId` is the newest of them, for the buyer to go back to.
  */
 export async function ownOpenOrderHolds(
   db: Pick<Tx, "payment" | "referralCreditUsage">,
   target: OpenOrderTarget,
-): Promise<{ creditsPaise: number; discountCodeIds: string[] }> {
+): Promise<{
+  paymentId: string | null;
+  creditsPaise: number;
+  discountCodeIds: string[];
+}> {
   const open = (await classifyOpenOrders(db, target)).flatMap((entry) =>
     entry.verdict === "same-item" ? [entry.order] : [],
   );
   return {
+    paymentId: open[0]?.id ?? null,
     creditsPaise: await releasableHeldCreditsPaise(
       db,
       target.userId,
@@ -244,6 +267,20 @@ export async function ownOpenOrderHolds(
       order.discountCodeId ? [order.discountCodeId] : [],
     ),
   };
+}
+
+/**
+ * The mentorships the buyer's own open orders for this target hold. Checkout
+ * resumes or replaces each of those orders, so their unplaced sessions are
+ * never counted against the buyer.
+ */
+export async function ownOpenOrderMentorshipIds(
+  db: Pick<Tx, "payment">,
+  target: OpenOrderTarget,
+): Promise<string[]> {
+  return (await classifyOpenOrders(db, target)).flatMap((entry) =>
+    entry.mentorshipId ? [entry.mentorshipId] : [],
+  );
 }
 
 /**
@@ -310,6 +347,7 @@ async function classifyOpenOrders(
           },
           mentorship: {
             select: {
+              id: true,
               schedulingPeriodStartsAt: true,
               schedulingPeriodEndsAt: true,
               createdAt: true,
@@ -318,7 +356,7 @@ async function classifyOpenOrders(
           },
           participants: {
             where: { userId: params.userId, role: "LEARNER" },
-            select: { status: true },
+            select: { status: true, sessionsSold: true },
           },
         },
       },
@@ -328,6 +366,7 @@ async function classifyOpenOrders(
   const entries: OpenOrderVerdict[] = [];
 
   for (const candidate of candidates) {
+    const mentorshipId = candidate.appointment?.mentorship?.id ?? null;
     // #1478 — a PENDING row whose hold window has lapsed is never resumed,
     // and must be actively superseded so its tentative slot / participant seat
     // is released before the new booking writes (even if the cleanup cron has
@@ -340,6 +379,7 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "hold-expired",
+        mentorshipId,
       });
       continue;
     }
@@ -360,13 +400,14 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "seat-released",
+        mentorshipId,
       });
       continue;
     }
 
     // Gate 1 — slot window: a checkout for a DIFFERENT time never resumes
     // this order, and never kills it either: a live order for another window
-    // is another booking (open in another tab), and the consultee lock and
+    // is another booking (open in another tab), and the learner lock and
     // overlap check already guard the two against each other.
     if (params.appointmentType === "CONSULTATION") {
       const run = slotRunWindow(appt?.occurrences);
@@ -380,7 +421,7 @@ async function classifyOpenOrders(
     }
     if (params.appointmentType === "MENTORSHIP") {
       const reqPeriod = params.schedulingPeriod ?? null;
-      // Subscription windows ride the SAME slot rows as consultations when
+      // Mentorship windows ride the SAME slot rows as consultations when
       // direct-slot booked, or live on `appointment.subscription` when minted
       // as a scheduling-period placeholder (which has no occurrences yet).
       const subRow = appt?.mentorship;
@@ -408,7 +449,16 @@ async function classifyOpenOrders(
       }
     }
 
-    entries.push({ order: candidate, verdict: "same-item" });
+    entries.push({
+      order: candidate,
+      verdict: "same-item",
+      mentorshipId,
+      classSessions:
+        params.appointmentType === "CLASS"
+          ? (appt?.participants.find((seat) => seat.status === "HELD")
+              ?.sessionsSold ?? [])
+          : null,
+    });
   }
 
   return entries;
@@ -539,7 +589,7 @@ export async function releaseSupersededHolds(params: {
           });
         }
         if (appointment.mentorship) {
-          await transitionSubscriptionRequest(tx, {
+          await transitionMentorshipRequest(tx, {
             where: { id: appointment.mentorship.id },
             to: "CANCELLED",
             fromIn: ["PENDING"],

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,8 +9,9 @@
  * payload, and an outer one returned `[]` for the entire schedule — after which
  * SettingsTab refetched and displayed the wiped availability as "what was
  * actually saved". These pin the replacement contract: all of it, or an error
- * the caller can show the consultant.
+ * the caller can show the expert.
  */
+import { describe, expect, it } from "vitest";
 import { formatSlotsForApi } from "@/utils/schedule/formatting";
 import type { SlotsType } from "@/utils/schedule/types";
 
@@ -31,7 +32,7 @@ describe("formatSlotsForApi is all-or-nothing (#1125)", () => {
     const result = formatSlotsForApi(slots, true, "UTC");
 
     expect(result).toHaveLength(3);
-    // #1343 — the day the consultant published, not the UTC day the instant
+    // the day the expert published, not the UTC day the instant
     // happens to land on.
     expect(
       (result[0] as { dayOfWeekforStartTimeInUTC: string })
@@ -52,7 +53,7 @@ describe("formatSlotsForApi is all-or-nothing (#1125)", () => {
 
   it("throws rather than dropping a custom slot whose date key is unusable", () => {
     // The old behaviour returned the OTHER day's slots and silently omitted
-    // this one, so the consultant saved a schedule missing a day they had set.
+    // this one, so the expert saved a schedule missing a day they had set.
     const slots: SlotsType = {
       "2026-09-01": [slot("09:00", "10:00")],
       "not-a-date": [slot("09:00", "10:00")],
@@ -65,7 +66,7 @@ describe("formatSlotsForApi is all-or-nothing (#1125)", () => {
 
   it("throws rather than wiping the whole schedule when a day key is unusable", () => {
     // The outer catch turned this into `[]`, which is indistinguishable from
-    // "this consultant has no availability" once it reaches the API.
+    // "this expert has no availability" once it reaches the API.
     const slots: SlotsType = {
       notaday: [slot("09:00", "10:00")],
     };

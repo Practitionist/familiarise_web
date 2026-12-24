@@ -10,7 +10,7 @@
  * at write time still persists — this collection is a convention, not a
  * constraint.
  *
- * NB: `CONSULTANT_APPLIED / CONSULTANT_APPROVED / CONSULTANT_REJECTED`
+ * NB: `EXPERT_APPLIED / EXPERT_APPROVED / EXPERT_REJECTED`
  * and their EXPERT_* aliases were purged in the Arch-4 terminology
  * migration. Do not re-add; EXPERT membership is invite-driven (see
  * docs/enterprise/30-programs-and-lifecycle/03-expert-lifecycle.md) and the dead `OrgAuditAction`
@@ -193,8 +193,8 @@ export const AUDIT_ACTIONS = {
     DATA_BREACH_REPORTED: "DATA_BREACH_REPORTED",
   },
   CATALOG: {
-    // Emitted from POST /api/organizations/[orgId]/catalog when an OWNER
-    // adds an OrganizationPlan to the sponsored catalog.
+    // Emitted when a catalog manager creates an organisation-owned webinar or
+    // class (`recordOrgOfferingInTx`).
     CATALOG_PLAN_CREATED: "CATALOG_PLAN_CREATED",
     // Emitted from DELETE /api/organizations/[orgId]/catalog, which ARCHIVES
     // (sets `archivedAt`) rather than deleting — the plan FK chain cascades to

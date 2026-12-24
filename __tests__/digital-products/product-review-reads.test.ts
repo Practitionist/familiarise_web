@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,26 +7,29 @@
  * the cards' rating from one grouped read over the page's products, the
  * library's own review and permission from its select, the seller line, and a
  * later page's cursor, taken from the scan even when its reviews went away.
+ * An average is published only from five distinct buyers.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache: <T>(fn: T) => fn,
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
-jest.mock("../../lib/digital-products/buyer-files", () => ({
+vi.mock("../../lib/digital-products/buyer-files", () => ({
   readBuyerFiles: async () => new Map(),
 }));
 
-const mockGroupBy = jest.fn();
-const mockPurchases = jest.fn();
-const mockScan = jest.fn();
-const mockReviewRows = jest.fn();
-const card = (id: string) => ({
+const mockGroupBy = vi.hoisted(() => vi.fn());
+const mockPurchases = vi.hoisted(() => vi.fn());
+const mockScan = vi.hoisted(() => vi.fn());
+const mockReviewRows = vi.hoisted(() => vi.fn());
+const mockAggregate = vi.hoisted(() => vi.fn());
+const card = vi.hoisted(() => (id: string) => ({
   id,
   slug: id,
   title: id,
@@ -43,8 +46,8 @@ const card = (id: string) => ({
     user: { name: "Asha", image: null },
   },
   organization: null,
-});
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProduct: {
@@ -52,6 +55,7 @@ jest.mock("../../lib/prisma", () => ({
       count: async () => 2,
     },
     digitalProductReview: {
+      aggregate: (...a: unknown[]) => mockAggregate(...a),
       groupBy: (...a: unknown[]) => mockGroupBy(...a),
       findMany: (...a: unknown[]) => mockReviewRows(...a),
     },
@@ -68,17 +72,21 @@ import {
   sellerSalesText,
 } from "../../lib/digital-products/review-display";
 import {
-  getConsultantDigitalProducts,
+  getExpertDigitalProducts,
   listPublicDigitalProducts,
 } from "../../lib/data/digital-products-public";
 import { readDigitalProductLibrary } from "../../lib/data/digital-product-library";
 import { parseProductsQuery } from "../../lib/explore/products-query";
-import { readProductReviewsAfter } from "../../lib/data/digital-product-reviews";
+import {
+  readProductReviews,
+  readProductReviewsAfter,
+} from "../../lib/data/digital-product-reviews";
 
 beforeEach(() => {
   mockGroupBy.mockReset();
   mockGroupBy.mockResolvedValue([
-    { productId: "dp_rated", _avg: { rating: 4.666 }, _count: { _all: 3 } },
+    { productId: "dp_rated", _avg: { rating: 4.666 }, _count: { _all: 5 } },
+    { productId: "dp_new", _avg: { rating: 5 }, _count: { _all: 4 } },
   ]);
 });
 
@@ -89,13 +97,13 @@ describe("reviewerDisplayName", () => {
     [{ name: "Priya", erasedAt: null }, "Priya"],
     [{ name: "", erasedAt: null }, "Buyer"],
     [{ name: "Erased User 1a2b3c", erasedAt: new Date() }, "Deleted user"],
-  ])("shows %p as %p", (author, shown) => {
+  ])("shows %j as %j", (author, shown) => {
     expect(reviewerDisplayName(author)).toBe(shown);
   });
 });
 
 describe("the cards' rating", () => {
-  it("comes from one grouped read over the listed products; an unrated product carries null", async () => {
+  it("comes from one grouped read over the listed products; under five buyers it carries null", async () => {
     const page = await listPublicDigitalProducts(parseProductsQuery({}));
     expect(mockGroupBy).toHaveBeenCalledTimes(1);
     expect(mockGroupBy).toHaveBeenCalledWith(
@@ -105,17 +113,17 @@ describe("the cards' rating", () => {
       }),
     );
     expect(page.items.map((i) => [i.id, i.rating])).toEqual([
-      ["dp_rated", { average: 4.7, count: 3 }],
+      ["dp_rated", { average: 4.7, count: 5 }],
       ["dp_new", null],
     ]);
   });
 
   it("is on the expert profile's and the organisation page's cards too", async () => {
-    const cards = await getConsultantDigitalProducts("cp_1");
+    const cards = await getExpertDigitalProducts("cp_1");
     expect(mockGroupBy).toHaveBeenCalledTimes(1);
     expect(cards.find((c) => c.id === "dp_rated")?.rating).toEqual({
       average: 4.7,
-      count: 3,
+      count: 5,
     });
   });
 });
@@ -248,4 +256,39 @@ describe("a later page of reviews", () => {
     );
     expect(page.nextCursor).toBeNull();
   });
+});
+
+describe("the product page's rating", () => {
+  const review = (i: number) => ({
+    id: `rv_${i}`,
+    rating: 5,
+    body: null,
+    revisionNo: 1,
+    createdAt: new Date(Date.UTC(2026, 10, i)),
+    replyBody: null,
+    repliedAt: null,
+    replyRemovedAt: null,
+    reportedAt: null,
+    buyer: { name: "Priya Sharma", erasedAt: null },
+  });
+
+  it.each([
+    [4, null],
+    [5, { average: 5, count: 5 }],
+  ])(
+    "with %i buyers' reviews lists them all and publishes %j",
+    async (count, rating) => {
+      mockAggregate.mockResolvedValue({
+        _avg: { rating: 5 },
+        _count: { _all: count },
+      });
+      mockReviewRows.mockResolvedValue(
+        Array.from({ length: count }, (_, i) => review(i + 1)),
+      );
+      const view = await readProductReviews("dp_1");
+      expect(view.rating).toEqual(rating);
+      expect(view.reviewCount).toBe(count);
+      expect(view.reviews).toHaveLength(count);
+    },
+  );
 });

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The site header is `fixed z-[1000]` (its announcement bar `z-[1001]`). A modal
  * layered below it loses its top edge, title and close button behind the
@@ -7,6 +7,7 @@
  * order is pinned here so a primitive cannot drift back under the header, and so
  * what opens from inside a modal (a Select, a menu) is never hidden by it.
  */
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

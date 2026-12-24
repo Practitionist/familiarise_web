@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,14 +15,23 @@
  * against the route's source text — would all still pass.
  */
 
-const mockSetTag = jest.fn();
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const mockSetTag = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/core", () => ({
+vi.mock("@sentry/core", () => ({
   getIsolationScope: () => ({ setTag: mockSetTag }),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  flush: jest.fn().mockResolvedValue(true),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 /**
@@ -33,7 +42,7 @@ jest.mock("@sentry/core", () => ({
  * matters here — `lib/cron/with-cron-lock` pulls in `lib/redis`, and a routing
  * test must not need a Redis to prove a status code.
  */
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   CronLockHeldError: class CronLockHeldError extends Error {
     constructor(
       readonly jobName: string,
@@ -45,11 +54,11 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   // #1822 Q-2 — cleanup-route.ts now checks `instanceof CronLockUnavailableError`
   // too; without this export the check throws on `undefined`.
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
-  withCronLock: jest.fn(),
+  withCronLock: vi.fn(),
 }));
 
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
   MaintenanceActiveError: class MaintenanceActiveError extends Error {
     httpStatus = 503;
@@ -61,12 +70,12 @@ jest.mock("../../lib/maintenance-cron", () => ({
   },
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemJobExecution: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      create: jest.fn().mockResolvedValue({ id: "row" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      create: vi.fn().mockResolvedValue({ id: "row" }),
     },
   },
 }));
@@ -99,7 +108,7 @@ import {
   MaintenanceUnavailableError,
 } from "../../lib/maintenance-cron";
 
-const guard = assertNotInMaintenance as jest.Mock;
+const guard = assertNotInMaintenance as Mock;
 
 const SECRET = "test-cron-secret";
 
@@ -114,7 +123,7 @@ function request(
   return { headers } as unknown as NextRequest;
 }
 
-const executions = jest.mocked(prisma.systemJobExecution);
+const executions = vi.mocked(prisma.systemJobExecution, { deep: true });
 
 describe("statusFor", () => {
   it("puts failure ahead of the needs-attention flag", () => {
@@ -179,7 +188,7 @@ describe("cleanupRoute", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     // The catch-all is throttled per job, so windows must not leak.
     resetThrottledCaptureForTesting();
     guard.mockResolvedValue(undefined);
@@ -192,7 +201,7 @@ describe("cleanupRoute", () => {
   });
 
   it("rejects a caller without the cron secret and never runs the job", async () => {
-    const run = jest.fn();
+    const run = vi.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     const res = await POST(request("Bearer wrong-secret-of-equal-length"));
@@ -202,7 +211,7 @@ describe("cleanupRoute", () => {
   });
 
   it("rejects a caller with no authorization header at all", async () => {
-    const run = jest.fn();
+    const run = vi.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     expect((await POST(request(null))).status).toBe(401);
@@ -211,7 +220,7 @@ describe("cleanupRoute", () => {
 
   it("rejects everyone when no cron secret is configured", async () => {
     delete process.env.CRON_SECRET;
-    const run = jest.fn();
+    const run = vi.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     expect((await POST(request())).status).toBe(401);
@@ -220,7 +229,7 @@ describe("cleanupRoute", () => {
 
   it("refuses a bearer carrying the removed VERCEL_CRON_SECRET value, whether or not CRON_SECRET is set", async () => {
     process.env.VERCEL_CRON_SECRET = "legacy-secret";
-    const run = jest.fn();
+    const run = vi.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     expect((await POST(request("Bearer legacy-secret"))).status).toBe(401);
@@ -266,9 +275,9 @@ describe("cleanupRoute", () => {
 
   it("answers an off-production background dispatch with the typed refusal and a CANCELLED row", async () => {
     const { POST } = cleanupRoute({
-      job: "expire-event-channels",
+      job: "stream-sync",
       run: async () => {
-        throw new BackgroundDispatchRefusedError("expire-event-channels");
+        throw new BackgroundDispatchRefusedError("stream-sync");
       },
       status: () => 202,
     });
@@ -294,10 +303,10 @@ describe("cleanupRoute", () => {
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
-  it("refuses every job on a preview deploy, which shares production's database", async () => {
+  it("refuses every job on a preview deploy", async () => {
     process.env.SITE_ID = "site";
     process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
-    const run = jest.fn();
+    const run = vi.fn();
     const { POST } = cleanupRoute({ job: "process-payouts", run });
 
     const res = await POST(request());
@@ -339,7 +348,7 @@ describe("cleanupRoute", () => {
 
   it("answers 503 with the phase when maintenance is active", async () => {
     guard.mockRejectedValue(new MaintenanceActiveError("test-job", "DEGRADED"));
-    const run = jest.fn();
+    const run = vi.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     const res = await POST(request());
@@ -351,7 +360,7 @@ describe("cleanupRoute", () => {
 
   it("reports unreadable state as an operational failure without a planned phase", async () => {
     guard.mockRejectedValue(new MaintenanceUnavailableError());
-    const run = jest.fn();
+    const run = vi.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     const response = await POST(request());
@@ -376,7 +385,7 @@ describe("cleanupRoute", () => {
   });
 
   it("answers 400 INVALID_LIMIT and never runs the job on a bad ?limit=", async () => {
-    const run = jest.fn(() => {
+    const run = vi.fn(() => {
       throw new InvalidLimitError();
     });
     const { POST } = cleanupRoute({ job: "test-job", run });
@@ -415,8 +424,7 @@ describe("cleanupRoute", () => {
 
     await POST(request());
 
-    const [reported, ctx] = (Sentry.captureException as jest.Mock).mock
-      .calls[0];
+    const [reported, ctx] = (Sentry.captureException as Mock).mock.calls[0];
     expect(reported).toBeInstanceOf(Error);
     expect(reported.message).toContain("REFUND_GATEWAY_TIMEOUT");
     expect(ctx.tags).toMatchObject({ subsystem: "cron", job: "test-job" });
@@ -441,7 +449,7 @@ describe("cleanupRoute run record", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     resetThrottledCaptureForTesting();
     guard.mockResolvedValue(undefined);
     process.env = { ...OLD_ENV, CRON_SECRET: SECRET };
@@ -647,7 +655,7 @@ describe("cleanupRoute run record", () => {
 
   it("writes a refused row when maintenance holds the job, and nothing for a bad bearer", async () => {
     guard.mockRejectedValue(new MaintenanceActiveError("test-job", "DEGRADED"));
-    const { POST } = cleanupRoute({ job: "test-job", run: jest.fn() });
+    const { POST } = cleanupRoute({ job: "test-job", run: vi.fn() });
 
     await POST(request("Bearer wrong-secret-of-equal-length"));
     expect(executions.create).not.toHaveBeenCalled();
@@ -696,7 +704,7 @@ describe("cleanupRoute job tag", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     resetThrottledCaptureForTesting();
     guard.mockResolvedValue(undefined);
     process.env = { ...OLD_ENV, CRON_SECRET: SECRET };
@@ -712,7 +720,7 @@ describe("cleanupRoute job tag", () => {
       expect(mockSetTag).toHaveBeenCalledWith("job", "tagged-job");
       throw new Error("redis timeout");
     });
-    const { POST } = cleanupRoute({ job: "tagged-job", run: jest.fn() });
+    const { POST } = cleanupRoute({ job: "tagged-job", run: vi.fn() });
 
     const res = await POST(request());
 
@@ -725,7 +733,7 @@ describe("cleanupRoute job tag", () => {
     mockSetTag.mockImplementationOnce(() => {
       throw new Error("sentry not initialised");
     });
-    const run = jest.fn().mockResolvedValue({ success: true });
+    const run = vi.fn().mockResolvedValue({ success: true });
     const { POST } = cleanupRoute({ job: "tagged-job", run });
 
     const res = await POST(request());

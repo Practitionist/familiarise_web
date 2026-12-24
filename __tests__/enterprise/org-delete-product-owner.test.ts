@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,30 +10,41 @@
  * its products off sale, so the public listings are purged once it commits.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    error: null,
-    member: { id: "mem_1", role: "OWNER", userId: "owner_1" },
-    session: { user: { id: "owner_1", name: "Asha Rao", email: null } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      error: null,
+      member: { id: "mem_1", role: "OWNER", userId: "owner_1" },
+      session: { user: { id: "owner_1", name: "Asha Rao", email: null } },
+    };
+  }),
 }));
 // Records whether the delete had committed when the purge ran.
-const mockPurgeOrgSurfaces = jest.fn((..._slugs: unknown[]) => world.committed);
-jest.mock("../../lib/data/public-cache", () => ({
+const mockPurgeOrgSurfaces = vi.hoisted(() =>
+  vi.fn((..._slugs: unknown[]) => world.committed),
+);
+vi.mock("../../lib/data/public-cache", () => ({
   purgeOrgSurfaces: (...slugs: unknown[]) => mockPurgeOrgSurfaces(...slugs),
 }));
-const mockStageBell = jest.fn(async (_tx: unknown, _args: unknown) => null);
-jest.mock("../../lib/novu/stage-bell", () => ({
+const mockStageBell = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _args: unknown) => null),
+);
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (tx: unknown, args: unknown) => mockStageBell(tx, args),
 }));
-const mockStageEmail = jest.fn(async (_args: unknown, _tx: unknown) => ({
-  list: [],
-}));
-jest.mock("../../lib/email/senders/onboarding", () => ({
+const mockStageEmail = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown, _tx: unknown) {
+    return {
+      list: [],
+    };
+  }),
+);
+vi.mock("../../lib/email/senders/onboarding", () => ({
   stageOrgMembershipChangedEmail: (args: unknown, tx: unknown) =>
     mockStageEmail(args, tx),
 }));
@@ -56,29 +67,29 @@ type Purchase = {
   createdAt: Date;
 };
 
-const world = {
+const world = vi.hoisted(() => ({
   committed: false,
   orgs: [] as Org[],
   products: [] as Product[],
   purchases: [] as Purchase[],
-};
+}));
 
-const zeroCounts = {
+const zeroCounts = vi.hoisted(() => ({
   contracts: 0,
   invoices: 0,
   purchaseOrders: 0,
   earnings: 0,
   payouts: 0,
-};
+}));
 
-const managers = [
+const managers = vi.hoisted(() => [
   { id: "mem_1", userId: "owner_1", role: "OWNER" },
   { id: "mem_2", userId: "manager_2", role: "MANAGER" },
   { id: "mem_3", userId: "maintainer_3", role: "MAINTAINER" },
-];
-const mockDb = {
+]);
+const mockDb = vi.hoisted(() => ({
   orgMembership: {
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({
         where,
       }: {
@@ -159,17 +170,22 @@ const mockDb = {
   payment: { count: async () => 0 },
   overageEvent: { count: async () => 0 },
   meeting: { findMany: async () => [] },
-  $executeRaw: jest.fn(async (..._args: unknown[]) => 0),
+  $executeRaw: vi.fn(async (..._args: unknown[]) => 0),
   orgAuditLog: {
-    create: jest.fn(async () => ({})),
-    deleteMany: jest.fn(async () => ({ count: 0 })),
+    create: vi.fn(async function () {
+      return {};
+    }),
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
   },
+  chatChannelDirtyMark: { createMany: vi.fn() },
   organizationPayoutAccount: { deleteMany: async () => ({ count: 0 }) },
   rateCard: { deleteMany: async () => ({ count: 0 }) },
-};
+}));
 
 // Resolved per access: the factory is hoisted above `mockDb`.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},

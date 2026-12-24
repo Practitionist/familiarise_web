@@ -8,8 +8,8 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 - **D** = the next Monday that is at least 3 days away, in IST. Every later folder books relative to D so the cancel tiers don't move during a run. Write D's date at the top of your report.
 - Weekly rows are read from their five local columns only (`timezone`, `localStartDay`, `localStartMinutes`, `localEndDay`, `localEndMinutes`). A row with any of them NULL is invisible to every reader. That's why fixtures go through the UI, never through SQL inserts.
-- The availability editor lives at `/dashboard/consultant/[cid]/availability` (the same section also renders inside Settings). It saves the whole form with `PUT /api/user/consultants/[cid]`. Watch that request in the network panel for every save below.
-- A consultant publishes **either** weekly **or** custom hours (`ConsultantProfile.scheduleType`, radio "Weekly Recurring" / "Custom Schedule"). There is no "override a weekly day" feature. A custom row is additive only and can't block a day.
+- The availability editor lives at `/dashboard/expert/[cid]/availability` (the same section also renders inside Settings). It saves the whole form with `PUT /api/user/experts/[cid]`. Watch that request in the network panel for every save below.
+- An expert publishes **either** weekly **or** custom hours (`ExpertProfile.scheduleType`, radio "Weekly Recurring" / "Custom Schedule"). There is no "override a weekly day" feature. A custom row is additive only and can't block a day.
 
 ## S-01 — Capture persona ids, roles, zones and booking settings
 
@@ -31,12 +31,12 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
                      'ethan.anderson@gmail.com','aarav.anderson@gmail.com');
    ```
 
-3. For DR, confirm which roles the account holds (consultee profile, consultant profile, memberships). Write down whether DR is really dual-role.
+3. For DR, confirm which roles the account holds (learner profile, expert profile, memberships). Write down whether DR is really dual-role.
 4. Compare each `User.timezone` with the zone column in `_shared/personas-and-fixtures.md` §1.
 
 **Expect:**
 
-- DB: every persona exists. H1–H4 and OX have a `consultantProfileId`; B1–B4 and DR have a `consulteeProfileId`; ST and AD have a `staffProfileId` (or none if the schema keys operators differently; record it).
+- DB: every persona exists. H1–H4 and OX have an `expertProfileId`; B1–B4 and DR have a `learnerProfileId`; ST and AD have a `staffProfileId` (or none if the schema keys operators differently; record it).
 - OS is OWNER of Wipro (SPONSOR); OH is OWNER of LearnPro Academy (HOST); OX is EXPERT in LearnPro with an ACTIVE membership; B4 and DR are Wipro LEARNERs.
 - `bookingMode` is `INSTANT` and `acceptingRequests` is true for H1–H4 at the start. If not, note it; S-07 fixes H1.
 
@@ -50,13 +50,13 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 ## S-02 — F-AV1: H1 weekly hours in Asia/Kolkata
 
-**Why it matters:** H1 is the main 1:1 host; every consultation, subscription and trial case reads this shape, including the 13:00–17:00 gap.
+**Why it matters:** H1 is the main 1:1 host; every consultation, mentorship and trial case reads this shape, including the 13:00–17:00 gap.
 
 **Setup:** H1's `User.timezone` is `Asia/Kolkata` (S-01). If H1 already has weekly rows, remove them in the editor first (trash icon "Delete slot N for Monday" and so on) and save, so the result is exactly F-AV1.
 
 **Steps:**
 
-1. Sign in as H1. Open `/dashboard/consultant/[H1 cid]/availability`.
+1. Sign in as H1. Open `/dashboard/expert/[H1 cid]/availability`.
 2. Read the header block: "Availability Settings", "Schedule Type Filtering" and the zone line under Weekly Recurring. Quote the zone line ("Times are in Asia/Kolkata and follow daylight saving automatically.").
 3. Make sure "Weekly Recurring" is selected.
 4. Monday: add 09:00–13:00 and 17:00–21:00. Repeat for Tuesday to Friday.
@@ -68,7 +68,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 **Expect:**
 
 - UI: toast title "Settings updated", description "Your profile settings have been successfully updated." After reload the same 11 rows show at the same clock times.
-- API: `PUT /api/user/consultants/[cid]` → 200.
+- API: `PUT /api/user/experts/[cid]` → 200.
 - DB (R-02): 11 weekly rows; each has `timezone = 'Asia/Kolkata'` and non-null `local*` columns. Mon 09:00 IST row: `localStartMinutes = 540`, `localEndMinutes = 780`, `startTimeUtc = 210` (03:30Z), `utcOffsetMinutes = 330`. The 17:00–21:00 rows: local 1020–1260 = 11:30Z–15:30Z. No row covers 13:00–17:00. Saturday 600–840. No Sunday row.
 - The two windows on one day stay two rows (they aren't adjacent, so nothing coalesces).
 
@@ -89,7 +89,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 **Steps:**
 
-1. Sign in as H2. Open `/dashboard/consultant/[H2 cid]/availability`. Select "Weekly Recurring".
+1. Sign in as H2. Open `/dashboard/expert/[H2 cid]/availability`. Select "Weekly Recurring".
 2. Monday, Wednesday, Friday: 18:00–21:00.
 3. Tuesday, Thursday: 07:00–09:00.
 4. Save, reload.
@@ -111,16 +111,16 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 **Steps:**
 
-1. Sign in as H3. Open `/dashboard/consultant/[H3 cid]/settings/account`.
+1. Sign in as H3. Open `/dashboard/expert/[H3 cid]/settings/account`.
 2. In "Your details", open the **Timezone** select ("Choose your timezone"), pick "America/New York", and save. Read the toast.
 3. If H3 already had weekly rows in another zone, a dialog appears: "Convert my weekly hours to America/New_York?" with "Keep in <old zone>" and "Convert". Click **Convert**. Read the toast ("Weekly hours now in America/New_York" or "No weekly hours needed converting").
-4. Open `/dashboard/consultant/[H3 cid]/availability`. The zone line must read "Times are in America/New_York …". Remove any rows that aren't F-AV3.
+4. Open `/dashboard/expert/[H3 cid]/availability`. The zone line must read "Times are in America/New_York …". Remove any rows that aren't F-AV3.
 5. Monday to Friday: 09:00–17:00. Save, reload.
 
 **Expect:**
 
-- UI: no "Weekly hours kept in …" alert once the rows are in New York. If the browser runs in IST, a second alert says "You're viewing in Asia/Calcutta (or Asia/Kolkata); your schedule is in America/New_York." That's correct.
-- API: `POST /api/scheduling/availability/weekly/zone` → 200 with `data.converted` (only if step 3 ran); `PUT /api/user/consultants/[cid]` → 200.
+- UI: no "Weekly hours kept in …" alert once the rows are in New York. If the browser runs in IST, the zone line ends "This is your account's time zone." and a second alert says "You're viewing in Asia/Calcutta (or Asia/Kolkata); your schedule is in America/New_York." That's correct.
+- API: `POST /api/scheduling/availability/weekly/zone` → 200 with `data.converted` (only if step 3 ran); `PUT /api/user/experts/[cid]` → 200.
 - DB (R-02): 5 rows, `timezone = 'America/New_York'`, `localStartMinutes = 540`, `localEndMinutes = 1020`. The UTC columns reflect the save probe date's offset (the editor's 1970-01-01 probe, so EST −300): `startTimeUtc = 840` (14:00Z). Readers ignore the UTC columns; record them anyway. `User.timezone = 'America/New_York'`.
 
 **Cross-check:** as B1 (IST) open `/explore/experts/[H3 cid]` → Book Now on a weekday after the 1 Nov 2026 DST end: Mon 09:00 EST shows as 19:30 IST. On a date before 1 Nov (if still in range) 09:00 EDT is 18:30 IST. Convert both yourself and quote what the page shows.
@@ -129,7 +129,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 - If you clicked "Keep in <old zone>" instead, the availability page should show the "Weekly hours kept in …" alert with the exact copy "Your profile timezone is America/New_York, but your weekly hours stay in …". Try it on H3 only if you can restore F-AV3 afterwards, and say so.
 - Is the timezone list readable (it's every IANA zone)? Can you type to search? A11Y/UX note only.
-- Does any other page (H3's consultant home, appointments) still render IST after the change? List each surface that follows the old zone.
+- Does any other page (H3's expert home, appointments) still render IST after the change? List each surface that follows the old zone.
 
 ## S-05 — F-AV4: H4 in Asia/Kathmandu (weekly refused, custom works)
 
@@ -140,17 +140,17 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 **Steps:**
 
 1. Sign in as H4. Settings → Account: set Timezone to "Asia/Kathmandu", save.
-2. Open `/dashboard/consultant/[H4 cid]/availability`, "Weekly Recurring". Add Monday 10:00–12:00. Save.
+2. Open `/dashboard/expert/[H4 cid]/availability`, "Weekly Recurring". Add Monday 10:00–12:00. Save.
 3. Read the toast and the network response.
 4. Select "Custom Schedule". If it's disabled, read the "Schedule Type Locked" alert and stop (BLOCKED: H4 has active appointments; list them).
-5. In the month calendar, click D, D+1, D+2, D+3, D+4, D+5 (Mon–Sat). For each date add a row by typing **10:00–12:00**. Watch the inputs: they should snap to 10:15–12:15 local (= 04:30Z–06:30Z, on the UTC grid).
+5. In the month calendar, click D, D+1, D+2, D+3, D+4, D+5 (Mon–Sat). For each date add a row by typing **10:00–12:00**. The zone line reads "Dates and times are in Asia/Kathmandu." (H4's account zone; the browser's zone does not matter). Watch the inputs: once both times are typed they move to 10:15–12:15 and a line under the row reads "Moved to 10:15–12:15 so it starts on the half-hour booking grid." Each row is stored as 04:30Z–06:30Z.
 6. On D+5 only, add a second row and type 10:00–12:00 again. Read the inputs and any message.
 7. Delete the second D+5 row, save, reload.
 
 **Expect:**
 
 - Step 3: the save is refused with HTTP 400 and code `ZONE`; the toast quotes the server sentence "Weekly hours can't be published in Asia/Kathmandu yet: its UTC+05:45 offset puts every local hour off the 30-minute booking grid. Use date-specific availability instead." If the toast is blank, generic, or the save succeeds, that's a FAIL. If it saves, run R-02 and report what was stored.
-- Step 6: the editor snaps the row forward onto the UTC grid as you type (`normaliseSlotToSchedulingGrid`, same shift for both ends): 10:00–12:00 becomes **10:15–12:15** in the inputs before you save. That would now duplicate the first D+5 row, so expect "Slots cannot overlap" on it. Record whether anything tells H4 *why* the time changed. A silent snap is a MISSED-OPPORTUNITY (P2). If the input keeps 10:00 and the server answers 400 `GRID` ("Window N: times must start on the hour or half hour — …"), quote it and note that from H4's point of view 10:00 *is* on the hour (FALSE-INFO, P2).
+- Step 6: the editor snaps the row forward onto the UTC grid as you type (`normaliseSlotToSchedulingGrid`, same shift for both ends, with Kathmandu's offset on that date): 10:00–12:00 becomes **10:15–12:15** in the inputs before you save, with the "Moved to 10:15–12:15 …" line. That duplicates the first D+5 row, so expect "Slots cannot overlap" on it. If the input keeps 10:00, or the row reads something else after the reload in step 7, that is a FAIL (P2): the editor must show the time that is saved.
 - Step 7: "Settings updated". DB: `scheduleType = 'CUSTOM'`; 6 `AvailabilityWindowCustom` rows, each `startsAt` at 04:30Z and `endsAt` at 06:30Z on its date. Custom rows on consecutive dates don't touch, so none coalesce.
 
 **Cross-check:** as B1 (IST) on `/explore/experts/[H4 cid]`, D's times show 10:00–11:00 IST starts (04:30Z = 10:00 IST). As H4 the same cells read 10:15–12:15 NPT.
@@ -159,8 +159,8 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 - Record this as **DOC-DRIFT** against `_shared/personas-and-fixtures.md` F-AV4 and tell the coordinator the fixture now reads "custom, D…D+5, 10:15–12:15 NPT".
 - Does the editor itself warn before save that Kathmandu can't hold weekly hours, or only after the round trip? A pre-save hint is a MISSED-OPPORTUNITY if absent.
-- The custom calendar lists dates with `toLocaleDateString("en-US")` from the browser zone. With the browser in a zone behind UTC, check the date labels don't shift by a day.
-- "N date(s) configured" copy: note the "(s)".
+- The custom calendar's dates are plain dates in the schedule's zone, not the browser's. With the browser in a zone behind UTC, check the date labels, the month shown and which day reads "in the past" follow Kathmandu, not the browser.
+- The date list follows the calendar's month ("Showing 16 of 48 dates."), with **Show all 48 dates**; **Save changes** stays pinned at the bottom.
 
 ## S-06 — Availability editor refusals worth knowing before anything else
 
@@ -194,21 +194,21 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 **Steps:**
 
-1. As H1 open `/dashboard/consultant/[H1 cid]/settings/booking`. Read the "Booking mode" section: "How people book you", options "Instant booking" and "Review requests first", the "Taking new 1:1 bookings and trials" switch and "Limit open requests to".
+1. As H1 open `/dashboard/expert/[H1 cid]/settings/booking`. Read the "Booking mode" section: "How people book you", options "Instant booking" and "Review requests first", the "Taking new 1:1 bookings and trials" switch and "Limit open requests to".
 2. Choose "Review requests first". Save. SQL: `bookingMode`.
 3. As B1 open `/explore/experts/[H1 cid]` → Book Now → any weekday (needs S-08's plan; if it doesn't exist yet, come back after S-08).
 4. As H1 switch back to "Instant booking". Save. Reload B1's page.
 
 **Expect:**
 
-- Step 2: `ConsultantProfile.bookingMode = 'REQUEST'`. Option copy reads "Every time comes to you as a request. Nobody pays until you approve, and the pay link stays open for 24 hours."
+- Step 2: `ExpertProfile.bookingMode = 'REQUEST'`. Option copy reads "Every time comes to you as a request. Nobody pays until you approve, and the pay link stays open for 24 hours."
 - Step 3: every time pill carries a small "Request" tag, and the sentence under the button explains it ("the expert confirms before you pay"). The CTA is a request, not a checkout.
 - Step 4: `bookingMode = 'INSTANT'`; the tags disappear (except on a contended slot).
 
-**Cross-check:** H1's Requests page (`/dashboard/consultant/[H1 cid]/requests`) still loads in both modes.
+**Cross-check:** H1's Requests page (`/dashboard/expert/[H1 cid]/requests`) still loads in both modes.
 
 **Probe further:**
 
-- Report as **DOC-DRIFT** that F-PL1's "request/approval booking mode" plan is really an expert-wide switch (`ConsultantProfile.bookingMode`).
-- Does H1 get told that REQUEST mode also turns trials and subscriptions into requests? Read the copy and check 07's trial modal later.
+- Report as **DOC-DRIFT** that F-PL1's "request/approval booking mode" plan is really an expert-wide switch (`ExpertProfile.bookingMode`).
+- Does H1 get told that REQUEST mode also turns trials and mentorships into requests? Read the copy and check 07's trial modal later.
 - The "pay link stays open for 24 hours" claim: 03 verifies it against the real `Payment.expiresAt`.

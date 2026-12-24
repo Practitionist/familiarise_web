@@ -10,6 +10,7 @@
  * content fields in `org-scope-payload-allowlist.test.ts`.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   SESSION_PUBLIC_SELECT,
   toPublicSession,

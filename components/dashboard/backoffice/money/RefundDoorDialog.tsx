@@ -11,11 +11,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
-import { needsTypedConfirm } from "@/lib/ui/typed-confirm";
+import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 import type { PaymentDetail } from "@/types/payments";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useToast } from "@/hooks/use-toast";
-import { callOpsDoor, isProposed, PROPOSED_TOAST } from "./ops-door";
+import type { RefundPurposeChoice } from "@/schemas/refund-purpose";
+import { RefundPurposeField } from "../RefundPurposeField";
+import { callOpsDoor } from "./ops-door";
 import { DownloadEvidence } from "./DownloadEvidence";
 
 export type RefundDoor = "issue" | "override" | "credits";
@@ -25,27 +27,34 @@ const settledOwedAnswer = z.object({
   result: z.object({ settledOwed: z.object({ note: z.string() }) }),
 });
 
+const REFUND_WARNING =
+  "This sends money back to the buyer the way they paid. A refund cannot be undone.";
+
 const COPY: Record<
   RefundDoor,
-  { title: string; description: string; confirm: string }
+  { title: string; description: string; confirm: string; warning: string }
 > = {
   issue: {
     title: "Issue a refund",
     description:
       "Enter an amount, or tick the full refund to return everything still refundable on this payment.",
     confirm: "Refund",
+    warning: REFUND_WARNING,
   },
   override: {
     title: "Override the refund amount",
     description:
       "The cancellation quote, with every notice tier replaced by this percentage.",
     confirm: "Refund at this tier",
+    warning: REFUND_WARNING,
   },
   credits: {
     title: "Give the sessions back as credit",
     description:
       "For a class seat paid in credits. While the seat is live, only sessions the host cancelled and did not make up; once it is released, any undelivered session.",
     confirm: "Return credits",
+    warning:
+      "The sessions go back to the buyer as credit at once. This cannot be undone from here.",
   },
 };
 
@@ -91,10 +100,11 @@ export function RefundDoorDialog({
   const [paymentId, setPaymentId] = useState(presetPaymentId ?? "");
   const [value, setValue] = useState(presetAmountRupees ?? "");
   const [full, setFull] = useState(false);
+  const [purpose, setPurpose] = useState<RefundPurposeChoice | null>(null);
   const id = (presetPaymentId ?? paymentId).trim();
   // One key per set of inputs: a double-click or a retry of the same refund
   // reuses it, while a corrected payment or amount is a new refund.
-  const inputs = `${door}|${id}|${full ? "full" : value}`;
+  const inputs = `${door}|${id}|${full ? "full" : value}|${purpose ?? ""}`;
   const [keyed, setKeyed] = useState(() => ({
     inputs,
     // Random v4, not newId(): an idempotency key.
@@ -120,6 +130,12 @@ export function RefundDoorDialog({
   const remainder = p ? refundableBalancePaise(Number(p.amountPaise), p) : null;
   const money = (paise: number) =>
     formatCurrencyAmount(paise, p?.currency ?? "INR");
+  // An amount on a plan that pays no named session or top-up says what it is for.
+  const asksPurpose =
+    p?.appointment?.appointmentType === "MENTORSHIP" &&
+    (door === "override" || (door === "issue" && !full)) &&
+    !presetOccurrenceId &&
+    !presetTopUpRef;
   const num = Number(value);
   const paise = rupeesToPaise(value);
 
@@ -128,7 +144,14 @@ export function RefundDoorDialog({
   let atStakePaise = 0;
   if (door === "issue") atStakePaise = full ? (remainder ?? 0) : (paise ?? 0);
   if (door === "override") atStakePaise = remainder ?? 0;
-  const typed = needsTypedConfirm(atStakePaise) ? "REFUND" : undefined;
+  const typed = typedWordFor(TYPED_CONFIRM_WORDS.refund, atStakePaise);
+  // The word confirms exactly what is sent: every submitted input and the amount shown.
+  const confirmFor = JSON.stringify([
+    inputs,
+    presetOccurrenceId ?? null,
+    presetTopUpRef ?? null,
+    atStakePaise,
+  ]);
 
   // A full issue-refund or an override tier is judged
   // against `remainder`; while it's unknown (still loading, or the lookup
@@ -141,6 +164,9 @@ export function RefundDoorDialog({
       : "Waiting for the payment to load.";
   };
 
+  const purposeError = (): string | null =>
+    asksPurpose && !purpose ? "Say what this refund is for." : null;
+
   const validationError = (): string | null => {
     if (!id) return "Enter the payment id.";
     if (door === "issue") {
@@ -149,13 +175,13 @@ export function RefundDoorDialog({
         return "Enter an amount, or tick the full refund.";
       if (remainder !== null && paise > remainder)
         return `At most ${money(remainder)} is still refundable.`;
-      return null;
+      return purposeError();
     }
     if (door === "override")
       return (
         remainderUnknownError() ??
         (value !== "" && num >= 0 && num <= 100
-          ? null
+          ? purposeError()
           : "Enter a percentage from 0 to 100.")
       );
     return Number.isInteger(num) && num >= 1
@@ -168,11 +194,19 @@ export function RefundDoorDialog({
       ? { occurrenceId: presetOccurrenceId }
       : {};
     const topUp = presetTopUpRef ? { paysTopUp: presetTopUpRef } : {};
+    const saysFor = asksPurpose && purpose ? { purpose } : {};
     if (door === "issue")
       return full
         ? { paymentId: id, ...session, ...topUp }
-        : { paymentId: id, amountPaise: paise, ...session, ...topUp };
-    if (door === "override") return { paymentId: id, tierOverridePct: num };
+        : {
+            paymentId: id,
+            amountPaise: paise,
+            ...session,
+            ...topUp,
+            ...saysFor,
+          };
+    if (door === "override")
+      return { paymentId: id, tierOverridePct: num, ...saysFor };
     return { paymentId: id, sessions: Math.round(num) };
   };
   const valueLabel = {
@@ -195,20 +229,25 @@ export function RefundDoorDialog({
       tone="destructive"
       requireReason={{}}
       requireTyped={typed}
-      onConfirm={async ({ reason }) => {
+      confirmFor={confirmFor}
+      warning={copy.warning}
+      onConfirm={async ({ reason, typed: confirm }) => {
         const problem = validationError();
         if (problem) throw new Error(problem);
         const result = await callOpsDoor(
           door === "credits"
             ? "/api/admin/refunds/credits"
             : "/api/admin/refunds/issue",
-          { ...body(), idempotencyKey, reason },
+          {
+            ...body(),
+            idempotencyKey,
+            reason,
+            ...(confirm ? { confirm } : {}),
+          },
         );
         const settled = settledOwedAnswer.safeParse(result);
         toast({
-          title: isProposed(result)
-            ? PROPOSED_TOAST
-            : "Done — the refund is on its way",
+          title: "Done — the refund is on its way",
           ...(settled.success && {
             description: settled.data.result.settledOwed.note,
           }),
@@ -271,6 +310,9 @@ export function RefundDoorDialog({
             onChange={(e) => setValue(e.target.value)}
           />
         </div>
+      )}
+      {asksPurpose && (
+        <RefundPurposeField value={purpose} onChange={setPurpose} />
       )}
     </ConfirmDialog>
   );

@@ -1,4 +1,5 @@
 /** The weeks picker's description closes the length summary with a full stop. */
+import { expect, it } from "vitest";
 import { weeksLengthHint } from "@/components/planner/components/form-fields/PlanLengthField";
 
 it.each([

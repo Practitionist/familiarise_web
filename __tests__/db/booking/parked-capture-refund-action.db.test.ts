@@ -2,9 +2,12 @@
  * Refund to source from Stuck work, on Postgres, through the real console route with only the gateway's REST API
  * faked. One click returns what a parked capture holds and closes the row when the gateway says it is processed;
  * repeated or racing clicks make one gateway refund; a refund the bank fails reopens the row for a fresh key; a
- * dashboard refund already made is netted first; a pending one refuses the click. A capture not in INR waits for a
- * second admin, goes back in its own currency and touches no rupee entry. Postgres refuses an over-refund.
+ * dashboard refund already made is netted first; a pending one refuses the click. A capture not in INR goes back
+ * in its own currency and touches no rupee entry. Postgres refuses an over-refund.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlatformRole } from "@prisma/client";
+import type { BackofficeSurface } from "../../../lib/auth/backoffice-permissions";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
@@ -33,46 +36,74 @@ import {
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 
 /** The console user each request acts as. */
-const mockActor = { id: "", role: "ADMIN", signedInAt: new Date() };
+const mockActor = vi.hoisted(() => ({
+  id: "",
+  role: "ADMIN" as PlatformRole,
+  signedInAt: new Date(),
+}));
 /** Every refund the fake gateway holds, as its account listing returns them. */
-const mockListedRefunds = () => [...refundsAt.values()].flat();
+const mockListedRefunds = vi.hoisted(
+  () => () => [...refundsAt.values()].flat(),
+);
 
-jest.mock("next/server", () =>
-  jest.requireActual("./harness-webhook").afterCollectorMock(),
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("./harness-webhook").razorpayClientMock(),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).razorpayClientMock()),
   listRazorpayRefundsCreatedBetween: async () => mockListedRefunds(),
 }));
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyBudgetMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
-);
-jest.mock("../../../lib/auth-helpers", () => {
-  const { NextResponse } = jest.requireActual("next/server");
-  const { hasBackofficePermission } = jest.requireActual(
-    "../../../lib/auth/backoffice-permissions",
-  );
+vi.mock("../../../lib/auth-helpers", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  const { hasBackofficePermission } = await vi.importActual<
+    typeof import("../../../lib/auth/backoffice-permissions")
+  >("../../../lib/auth/backoffice-permissions");
   return {
-    ...jest.requireActual("../../../lib/auth-helpers"),
-    requireBackofficeSurface: async (surface: string) =>
+    ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+      "../../../lib/auth-helpers",
+    )),
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockActor.role, surface)
         ? {
             session: {
@@ -90,7 +121,6 @@ jest.mock("../../../lib/auth-helpers", () => {
 });
 
 import { POST as refundToSource } from "../../../app/api/admin/refunds/parked-capture/route";
-import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
 import { discoverGatewayRefunds } from "../../../lib/payments/discovery/refund-discovery";
 import { readEntityTrace } from "../../../lib/backoffice/entity-trace";
 
@@ -98,7 +128,7 @@ signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 /** The gateway's refunds of each payment, and every refund request it was sent. */
-const refundsAt = new Map<string, GatewayRefund[]>();
+const refundsAt = vi.hoisted(() => new Map<string, GatewayRefund[]>());
 const refundRequests: Array<{
   gatewayPaymentId: string;
   idempotencyKey: string | null;
@@ -232,7 +262,7 @@ const click = (
   refundToSource(
     new NextRequest("https://x.test/api/admin/refunds/parked-capture", {
       method: "POST",
-      body: JSON.stringify({ gatewayPaymentId, ...body }),
+      body: JSON.stringify({ gatewayPaymentId, confirm: "REFUND", ...body }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -464,27 +494,12 @@ it("while a dashboard refund is pending at the gateway the click is refused and 
   expect(requestsFor(payment.id)).toEqual([]);
 });
 
-it("a USD capture waits for a second admin, then goes back as USD 500.00 in its own minor units and touches no rupee entry", async () => {
+it("a USD capture goes back at once as USD 500.00 in its own minor units, with two ADMIN rows, and touches no rupee entry", async () => {
   const { seat, captured } = await parkedUsdCapture("EXPIRED", seatedOn);
-  const second = (await seedUser("ADMIN")).userId;
+  await seedUser("ADMIN");
 
-  const proposed = await click(seat.paymentId);
-  expect(proposed.status).toBe(202);
-  const { proposalId } = (await proposed.json()) as { proposalId: string };
-  expect(requestsFor(seat.paymentId)).toEqual([]);
-
-  mockActor.id = second;
-  const approved = await approveProposal(
-    new NextRequest(
-      `https://x.test/api/admin/ops-proposals/${proposalId}/approve`,
-      {
-        method: "POST",
-        body: JSON.stringify({ reason: "checked the USD capture" }),
-      },
-    ),
-    { params: Promise.resolve({ id: proposalId }) },
-  );
-  expect(approved.status).toBe(200);
+  const res = await click(seat.paymentId);
+  expect(res.status).toBe(200);
   const [request] = requestsFor(seat.paymentId);
   expect(request.body).toMatchObject({ amount: captured.amount });
   expect(request.body).not.toHaveProperty("currency");
@@ -716,7 +731,7 @@ it("the trace of a capture no order names, opened by its gateway payment id, sho
   const statuses = trace?.rows.map((r) => r.status) ?? [];
   expect(statuses).toEqual(
     expect.arrayContaining([
-      "Capture parked: no booking can take it",
+      "Capture parked: no booking or invoice can take it",
       "Refund to source succeeded",
       "Parked capture refunded in full",
       "Console: refund.parked-capture",

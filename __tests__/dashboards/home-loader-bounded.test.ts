@@ -1,49 +1,58 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-// Invariant: the consultant Home read fetches only what Home renders, keeps at
+// Invariant: the expert Home read fetches only what Home renders, keeps at
 // most poolLimit() reads in flight (1 on a one-connection pool), and draws
-// "this month" on the consultant's own clock.
+// "this month" on the expert's own clock.
 
-jest.mock("../../lib/prisma", () => ({
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: { findUnique: jest.fn() },
+    expertProfile: { findUnique: vi.fn() },
     appointmentOccurrence: {
-      findMany: jest.fn(),
-      count: jest.fn(),
-      groupBy: jest.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
     },
-    appointment: { findMany: jest.fn() },
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { count: jest.fn(), groupBy: jest.fn() },
+    appointment: { findMany: vi.fn() },
+    consultation: { findMany: vi.fn(), count: vi.fn() },
+    mentorship: { findMany: vi.fn(), count: vi.fn() },
+    trial: { count: vi.fn(), groupBy: vi.fn() },
     expertEarnings: {
-      count: jest.fn(),
-      groupBy: jest.fn(),
-      aggregate: jest.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
+      aggregate: vi.fn(),
     },
-    expertReview: { aggregate: jest.fn(), count: jest.fn() },
-    collaborator: { count: jest.fn() },
-    rescheduleRequest: { findMany: jest.fn() },
-    appointmentDocument: { count: jest.fn() },
-    bookingStatusHistory: { findMany: jest.fn() },
-    systemEvent: { findMany: jest.fn() },
+    expertReview: { aggregate: vi.fn(), count: vi.fn() },
+    collaborator: { count: vi.fn() },
+    rescheduleRequest: { findMany: vi.fn() },
+    appointmentDocument: { count: vi.fn() },
+    bookingStatusHistory: { findMany: vi.fn() },
+    systemEvent: { findMany: vi.fn() },
   },
 }));
 
 import prisma from "@/lib/prisma";
-import { getConsultantDashboard } from "@/lib/data/consultant-dashboard";
+import { getExpertDashboard } from "@/lib/data/expert-dashboard";
 
-const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const m = prisma as unknown as Record<string, Record<string, Mock>>;
 const NOW = new Date("2026-10-31T20:00:00Z"); // 1 Nov 01:30 in Kolkata
 
 let inFlight = 0;
 let peak = 0;
 /** Every mocked read takes a tick and records how many overlap. */
 function slow<T>(value: T) {
-  return jest.fn(async () => {
+  return vi.fn(async () => {
     inFlight += 1;
     peak = Math.max(peak, inFlight);
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -93,10 +102,8 @@ beforeEach(() => {
   const values: Record<string, Record<string, unknown>> = {
     expertProfile: {
       findUnique: {
-        publishedRatingOneToOne: null,
-        publishedRatingGroup: null,
-        ratedClientsOneToOne: 0,
-        ratedEventsGroup: 0,
+        publishedRating: null,
+        ratedReviewerCount: 0,
         ...SET_UP_PROFILE,
         user: { timezone: "Asia/Kolkata", ...SET_UP_USER },
       },
@@ -124,9 +131,9 @@ afterAll(() => {
   process.env.PG_POOL_MAX = ORIGINAL_POOL;
 });
 
-describe("consultant Home loader", () => {
+describe("expert Home loader", () => {
   it("returns exactly the fields Home renders", async () => {
-    const payload = await getConsultantDashboard("cp-1", NOW);
+    const payload = await getExpertDashboard("cp-1", NOW);
     expect(Object.keys(payload).sort()).toEqual([
       "appointments",
       "clientBookings",
@@ -153,14 +160,14 @@ describe("consultant Home loader", () => {
       ...incomplete,
       user: { timezone: "Asia/Kolkata", ...SET_UP_USER },
     });
-    const payload = await getConsultantDashboard("cp-1", NOW);
+    const payload = await getExpertDashboard("cp-1", NOW);
     expect(
       payload.firstRun?.steps.filter((s) => !s.done).map((s) => s.key),
     ).toEqual(["verify"]);
   });
 
   it("never runs the reads nobody renders", async () => {
-    await getConsultantDashboard("cp-1", NOW);
+    await getExpertDashboard("cp-1", NOW);
     expect(m.expertReview.aggregate).not.toHaveBeenCalled();
     expect(m.expertEarnings.aggregate).not.toHaveBeenCalled();
     expect(m.trial.groupBy).not.toHaveBeenCalled();
@@ -171,15 +178,14 @@ describe("consultant Home loader", () => {
   });
 
   it("keeps one read in flight on a one-connection pool", async () => {
-    await getConsultantDashboard("cp-1", NOW);
+    await getExpertDashboard("cp-1", NOW);
     expect(peak).toBe(1);
   });
 
-  it("counts this month's sessions from the 1st in the consultant's zone", async () => {
-    const payload = await getConsultantDashboard("cp-1", NOW);
+  it("counts this month's sessions from the 1st in the expert's zone", async () => {
+    const payload = await getExpertDashboard("cp-1", NOW);
     const monthCall = m.appointmentOccurrence.count.mock.calls.find(
-      ([args]: [{ where: { startsAt?: { gte: Date } } }]) =>
-        args.where.startsAt,
+      ([args]) => args.where.startsAt,
     );
     expect(monthCall?.[0].where.startsAt.gte).toEqual(
       new Date("2026-10-31T18:30:00Z"),

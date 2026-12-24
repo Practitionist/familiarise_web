@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -24,14 +24,15 @@
  * recoverable. These tests pin the ordering that makes the guarantee real.
  */
 
-const mockLogWebhookEvent = jest.fn();
-const mockMarkProcessed = jest.fn();
-const mockIsDbHealthy = jest.fn();
-const mockHandleRecordingReady = jest.fn();
-const mockCreate = jest.fn();
-const mockUpdateMany = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockLogWebhookEvent = vi.hoisted(() => vi.fn());
+const mockMarkProcessed = vi.hoisted(() => vi.fn());
+const mockIsDbHealthy = vi.hoisted(() => vi.fn());
+const mockHandleRecordingReady = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     webhookEvent: {
@@ -42,15 +43,22 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 /** Ordered trace, so we can assert sequence rather than mere occurrence. */
-let sequence: string[] = [];
+let sequence: string[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/webhooks/event-log", () => ({
+vi.mock("../../lib/webhooks/event-log", async () => ({
   // The real constant, not a copy. This suite asserts that what dispatch stamps
   // is something the sweeper's selector will actually skip, so a hand-written
   // duplicate here would assert the two agree while guaranteeing they cannot.
-  TERMINAL_ERROR_PREFIXES: jest.requireActual("../../lib/webhooks/event-log")
-    .TERMINAL_ERROR_PREFIXES,
-  toInputJson: jest.requireActual("../../lib/webhooks/event-log").toInputJson,
+  TERMINAL_ERROR_PREFIXES: (
+    await vi.importActual<typeof import("../../lib/webhooks/event-log")>(
+      "../../lib/webhooks/event-log",
+    )
+  ).TERMINAL_ERROR_PREFIXES,
+  toInputJson: (
+    await vi.importActual<typeof import("../../lib/webhooks/event-log")>(
+      "../../lib/webhooks/event-log",
+    )
+  ).toInputJson,
   logWebhookEvent: (...a: unknown[]) => {
     sequence.push("persist");
     return mockLogWebhookEvent(...a);
@@ -62,35 +70,38 @@ jest.mock("../../lib/webhooks/event-log", () => ({
   // threw a TypeError into the outer catch, and the completion mark never ran —
   // which read exactly like the early-return regression the case below pins.
   permanentFailure: (reason: string) => `permanent: ${reason}`,
-  isNewWebhookFailure: jest.requireActual("../../lib/webhooks/event-log")
-    .isNewWebhookFailure,
+  isNewWebhookFailure: (
+    await vi.importActual<typeof import("../../lib/webhooks/event-log")>(
+      "../../lib/webhooks/event-log",
+    )
+  ).isNewWebhookFailure,
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 // Relative paths, not the `@/` alias — the alias resolves to a different module
 // instance here, so the mock silently does not bind and the failure looks
 // identical to a bad fixture.
-jest.mock("../../lib/stream/recording-handlers", () => ({
-  handleRecordingStarted: jest.fn(),
-  handleRecordingStopped: jest.fn(),
+vi.mock("../../lib/stream/recording-handlers", () => ({
+  handleRecordingStarted: vi.fn(),
+  handleRecordingStopped: vi.fn(),
   handleRecordingReady: (...a: unknown[]) => mockHandleRecordingReady(...a),
-  handleRecordingFailed: jest.fn(),
+  handleRecordingFailed: vi.fn(),
 }));
 
-jest.mock("../../lib/stream/session-handlers", () => ({
-  handleSessionEnded: jest.fn(),
-  handleCallEnded: jest.fn(),
-  handleSessionParticipantJoined: jest.fn(),
-  handleSessionParticipantLeft: jest.fn(),
+vi.mock("../../lib/stream/session-handlers", () => ({
+  handleSessionEnded: vi.fn(),
+  handleCallEnded: vi.fn(),
+  handleSessionParticipantJoined: vi.fn(),
+  handleSessionParticipantLeft: vi.fn(),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
@@ -112,7 +123,7 @@ import { streamLogger } from "../../lib/stream-logger";
 const CLAIM = { claimedAt: null };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   sequence = [];
   // The claim the log hands back is threaded to the completion write (#1741).
   mockLogWebhookEvent.mockResolvedValue({
@@ -376,7 +387,7 @@ describe("the handled-event list and the switch cannot drift apart", () => {
     expect(isHandledEventType("call.invented")).toBe(false);
   });
 
-  it("covers the four categories the subscription depends on", () => {
+  it("covers the four categories the mentorship depends on", () => {
     // Verified against the live app's hook config: it was subscribed to six of
     // these, which is why attendance shipped dead. ensure-webhook-subscription.ts
     // widens it; this pins what it must widen to. The chat moderation events

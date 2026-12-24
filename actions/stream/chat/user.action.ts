@@ -22,6 +22,10 @@ import type { UpsertRefusal } from "@/lib/stream/connect-failure";
 import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 
 // Input validation schemas
 const userIdSchema = z.string().min(1, "User ID is required");
@@ -112,6 +116,15 @@ function stripStreamUserEmails<T>(payload: T, actor: StreamActorContext): T {
     );
   }
   return next as T;
+}
+
+/** The ids Stream's refusal names as deleted or deactivated accounts. */
+function accountsRefusedBy(error: unknown): Set<string> {
+  if (!(error instanceof Error)) return new Set();
+  const named = error.message.matchAll(
+    /user \\?"?([^\s"\\]+)\\?"? was (?:deleted|deactivated)/g,
+  );
+  return new Set([...named].map((match) => match[1]));
 }
 
 /**
@@ -243,11 +256,14 @@ export const upsertUserToStream = async (
  */
 export const upsertUsersToStream = async (
   userIds: string[],
-  options?: { serverTrusted?: symbol },
+  options?: { serverTrusted?: symbol; failures?: RunFailureReporter },
 ) => {
   // Validate input
   const validatedIds = userIdsSchema.parse(userIds);
   const actor = await requireAuthenticatedStreamActor(validatedIds, options);
+  // A sweep passes its run reporter so a failure is reported once per run, not per call.
+  const failures =
+    options?.serverTrusted === SERVER_TRUSTED ? options.failures : undefined;
 
   // Filter out already synced users
   const unsyncedIds = validatedIds.filter((id) => !isUserSynced(id));
@@ -337,30 +353,64 @@ export const upsertUsersToStream = async (
     // silently got no chat.
     // #473 — fast-fail each batch under a Stream outage.
     let result: Awaited<ReturnType<typeof client.upsertUsers>> | undefined;
+    // Stream refuses a whole batch for one deleted or deactivated account, so
+    // the accounts it names are left out and the rest are sent again.
+    const refused = new Map<string, unknown>();
     await forEachChunk(streamUsers, async (batch) => {
-      result = await withStreamCircuitBreaker(
-        () => client.upsertUsers(batch),
-        () => {
-          throw new StreamUnavailableError();
-        },
-      );
+      let pending = batch;
+      while (pending.length > 0) {
+        try {
+          result = await withStreamCircuitBreaker(
+            () => client.upsertUsers(pending),
+            () => {
+              throw new StreamUnavailableError();
+            },
+            failures,
+          );
+          return;
+        } catch (error) {
+          const named = accountsRefusedBy(error);
+          const kept = pending.filter((u) => !named.has(u.id));
+          if (kept.length === pending.length) throw error;
+          for (const u of pending) {
+            if (named.has(u.id)) refused.set(u.id, error);
+          }
+          pending = kept;
+        }
+      }
     });
 
-    // Mark all as synced
-    consenters.forEach((user) => markUserSynced(user.id));
+    if (refused.size > 0) {
+      const reporter = failures ?? createRunFailureReporter("stream");
+      for (const [userId, error] of refused) {
+        reporter.add(
+          "stream-upsert-account-refused",
+          error,
+          { userId },
+          { level: "warning" },
+        );
+      }
+      // A run's own reporter is flushed by its owner.
+      if (!failures) reporter.flush();
+    }
+
+    const synced = consenters.filter((user) => !refused.has(user.id));
+    synced.forEach((user) => markUserSynced(user.id));
 
     return stripStreamUserEmails(
       {
         ...result,
-        droppedIds: [...droppedIds, ...unknownIds],
+        droppedIds: [...droppedIds, ...unknownIds, ...refused.keys()],
       },
       actor,
     );
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "stream" } },
-    );
+    if (!failures) {
+      Sentry.captureException(
+        error instanceof Error ? error : new Error(String(error)),
+        { tags: { subsystem: "stream" } },
+      );
+    }
     streamLogger.error("Failed to batch upsert users to Stream", error, {
       userCount: unsyncedIds.length,
     });
@@ -441,7 +491,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     }
 
     // Batch: find all related user IDs in a few queries instead of N+1
-    const resultConsultantProfileIds = users
+    const resultExpertProfileIds = users
       .map((u) => u.expertProfileId)
       .filter((id): id is string => !!id);
     const resultLearnerProfileIds = users
@@ -468,7 +518,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     // Build parallel batched relationship queries
     const relationshipQueries: Promise<void>[] = [];
 
-    // Current user is consultant → find consultees among results
+    // Current user is expert → find learners among results
     if (currentUser.expertProfileId && resultLearnerProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
@@ -485,7 +535,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           })
           .then(addRequesterIds),
         // No `schedulingPeriodEndsAt` bound: under the ever-transacted rule a
-        // lapsed subscription is still a relationship that happened, and the
+        // lapsed mentorship is still a relationship that happened, and the
         // window used to make this disagree with the search routes about who
         // counts as connected. Same set everywhere now — see
         // lib/stream/dm-eligibility.ts.
@@ -505,14 +555,14 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
       );
     }
 
-    // Current user is consultee → find consultants among results
-    if (currentUser.learnerProfileId && resultConsultantProfileIds.length > 0) {
+    // Current user is learner → find experts among results
+    if (currentUser.learnerProfileId && resultExpertProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
             where: {
               consultationPlan: {
-                expertProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultExpertProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
@@ -525,7 +575,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               mentorshipPlan: {
-                expertProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultExpertProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
@@ -539,7 +589,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
 
     // NOTE: no shared-slot arm here, matching `canDirectMessage` (PR #1188
     // review). Co-membership of an event slot used to mark fellow attendees as
-    // "related", which put consultee↔consultee rows into search that the open
+    // "related", which put learner↔learner rows into search that the open
     // route's eligibility gate then refused — a row you can see but cannot
     // click, and one step toward re-opening peer DMs. Event chat goes through
     // the team channel via the open route's event arm.
@@ -609,5 +659,5 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
  * booking?" and global PII search to any browser. The rule's one implementation
  * is `canDirectMessage` in `lib/stream/dm-eligibility.ts`; user-facing search
  * goes through the session-scoped `searchUsersWithRelationships` or the
- * `/api/stream/search-consultees` route.
+ * `/api/stream/search-learners` route.
  */

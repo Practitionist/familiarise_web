@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,11 +11,21 @@
  * layer that stops the duplicate one step earlier.
  */
 
-const store = new Map<string, Record<string, unknown>>();
-const keyOf = (w: {
-  scope_key_userId: { scope: string; key: string; userId: string };
-}) =>
-  `${w.scope_key_userId.scope}|${w.scope_key_userId.key}|${w.scope_key_userId.userId}`;
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const store = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+const keyOf = vi.hoisted(
+  () =>
+    (w: { scope_key_userId: { scope: string; key: string; userId: string } }) =>
+      `${w.scope_key_userId.scope}|${w.scope_key_userId.key}|${w.scope_key_userId.userId}`,
+);
 
 const sameValue = (a: unknown, b: unknown) =>
   a instanceof Date && b instanceof Date
@@ -33,11 +43,11 @@ function matchingKey(where: Record<string, unknown>): string | null {
     : null;
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     idempotencyRecord: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const k = `${data.scope}|${data.key}|${data.userId}`;
         if (store.has(k)) {
           throw Object.assign(new Error("Unique constraint failed"), {
@@ -47,10 +57,10 @@ jest.mock("../../lib/prisma", () => ({
         store.set(k, { ...data, completedAt: null });
         return store.get(k);
       }),
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: never }) => store.get(keyOf(where)) ?? null,
       ),
-      update: jest.fn(
+      update: vi.fn(
         async ({
           where,
           data,
@@ -63,11 +73,11 @@ jest.mock("../../lib/prisma", () => ({
           return store.get(k);
         },
       ),
-      delete: jest.fn(async ({ where }: { where: never }) => {
+      delete: vi.fn(async ({ where }: { where: never }) => {
         store.delete(keyOf(where));
         return {};
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -81,7 +91,7 @@ jest.mock("../../lib/prisma", () => ({
           return { count: 1 };
         },
       ),
-      deleteMany: jest.fn(
+      deleteMany: vi.fn(
         async ({ where }: { where: Record<string, unknown> }) => {
           const k = matchingKey(where);
           if (k) store.delete(k);
@@ -93,8 +103,15 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { withIdempotency } from "../../lib/api/idempotency";
+import {
+  IN_FLIGHT_LEASE_MS,
+  withIdempotency,
+  type IdempotencyOptions,
+} from "../../lib/api/idempotency";
+import { REQUEST_DEADLINE_MS } from "../../lib/api/request-budget";
 
 function req(body: unknown, key?: string): NextRequest {
   return new NextRequest("https://x.test/api/admin/refunds", {
@@ -112,12 +129,12 @@ const KEY = "idem-key-0000001";
 
 beforeEach(() => {
   store.clear();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("withIdempotency", () => {
   it("runs the handler unchanged when no key is supplied", async () => {
-    const handler = jest.fn(async () => NextResponse.json({ ok: true }));
+    const handler = vi.fn(async () => NextResponse.json({ ok: true }));
 
     await withIdempotency(req({ a: 1 }), OPTS, handler);
     await withIdempotency(req({ a: 1 }), OPTS, handler);
@@ -127,7 +144,7 @@ describe("withIdempotency", () => {
   });
 
   it("runs the handler exactly once for a repeated key and replays the response", async () => {
-    const handler = jest.fn(async () =>
+    const handler = vi.fn(async () =>
       NextResponse.json({ refundId: "rf_1" }, { status: 201 }),
     );
 
@@ -142,7 +159,7 @@ describe("withIdempotency", () => {
   });
 
   it("rejects the same key used with a different body", async () => {
-    const handler = jest.fn(async () => NextResponse.json({ ok: true }));
+    const handler = vi.fn(async () => NextResponse.json({ ok: true }));
 
     await withIdempotency(req({ amountPaise: 100 }, KEY), OPTS, handler);
     const clash = await withIdempotency(
@@ -159,7 +176,7 @@ describe("withIdempotency", () => {
   });
 
   it("isolates keys by scope and by user", async () => {
-    const handler = jest.fn(async () => NextResponse.json({ ok: true }));
+    const handler = vi.fn(async () => NextResponse.json({ ok: true }));
 
     await withIdempotency(req({ a: 1 }, KEY), OPTS, handler);
     await withIdempotency(
@@ -178,7 +195,7 @@ describe("withIdempotency", () => {
   });
 
   it("frees the key when the handler returns a failure, so the caller can retry", async () => {
-    const handler = jest
+    const handler = vi
       .fn()
       .mockResolvedValueOnce(
         NextResponse.json({ error: "gateway down" }, { status: 502 }),
@@ -196,7 +213,7 @@ describe("withIdempotency", () => {
   it("409s a concurrent duplicate while the first request is still in flight", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const handler = jest.fn(async () => {
+    const handler = vi.fn(async () => {
       await gate;
       return NextResponse.json({ refundId: "rf_3" });
     });
@@ -213,16 +230,16 @@ describe("withIdempotency", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  describe("a claim is taken, completed and freed only by its own holder", () => {
+  describe("a claim is taken, completed and freed only by its own holder", async () => {
     const STORE_KEY = `${OPTS.scope}|${KEY}|${OPTS.userId}`;
     const bodyHash = (body: unknown) =>
       createHash("sha256").update(JSON.stringify(body)).digest("hex");
     const p2002 = () =>
       Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
     const records = (
-      jest.requireMock("../../lib/prisma") as {
+      (await import("../../lib/prisma")) as unknown as {
         default: {
-          idempotencyRecord: { create: jest.Mock; findUnique: jest.Mock };
+          idempotencyRecord: { create: Mock; findUnique: Mock };
         };
       }
     ).default.idempotencyRecord;
@@ -243,7 +260,7 @@ describe("withIdempotency", () => {
         .mockResolvedValueOnce({ ...expired });
       let release!: () => void;
       const gate = new Promise<void>((r) => (release = r));
-      const handler = jest.fn(async () => {
+      const handler = vi.fn(async () => {
         await gate;
         return NextResponse.json({ moved: true });
       });
@@ -297,7 +314,7 @@ describe("withIdempotency", () => {
 
     it("a claim that vanishes between the refused insert and the read is claimed again, never run unclaimed", async () => {
       records.create.mockRejectedValueOnce(p2002());
-      const handler = jest.fn(async () => NextResponse.json({ moved: true }));
+      const handler = vi.fn(async () => NextResponse.json({ moved: true }));
 
       const first = await withIdempotency(req({ a: 1 }, KEY), OPTS, handler);
       const retry = await withIdempotency(req({ a: 1 }, KEY), OPTS, handler);
@@ -311,7 +328,7 @@ describe("withIdempotency", () => {
       records.create
         .mockRejectedValueOnce(p2002())
         .mockRejectedValueOnce(p2002());
-      const handler = jest.fn(async () => NextResponse.json({ moved: true }));
+      const handler = vi.fn(async () => NextResponse.json({ moved: true }));
 
       const res = await withIdempotency(req({ a: 1 }, KEY), OPTS, handler);
 
@@ -322,11 +339,222 @@ describe("withIdempotency", () => {
   });
 
   it("rejects a key shorter than the gateway minimum", async () => {
-    const handler = jest.fn(async () => NextResponse.json({ ok: true }));
+    const handler = vi.fn(async () => NextResponse.json({ ok: true }));
 
     const res = await withIdempotency(req({ a: 1 }, "short"), OPTS, handler);
 
     expect(res.status).toBe(400);
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("an unsettled claim is in flight only for its lease", async () => {
+  const T0 = Date.UTC(2026, 11, 17, 9);
+  const STORE_KEY = `${OPTS.scope}|${KEY}|${OPTS.userId}`;
+  const records = (
+    (await import("../../lib/prisma")) as unknown as {
+      default: { idempotencyRecord: { findUnique: Mock } };
+    }
+  ).default.idempotencyRecord;
+  /** A door whose handler refuses or replays when it runs again after its own commit. */
+  const RERUN_SAFE = { ...OPTS, rerunSafe: true };
+  const send = (
+    handler: () => Promise<NextResponse>,
+    body: unknown = { a: 1 },
+    opts: IdempotencyOptions = RERUN_SAFE,
+  ) => withIdempotency(req(body, KEY), opts, handler);
+  const answers = (from: string) => async () => NextResponse.json({ from });
+  /** A handler whose process died: it never returns, so its claim is never settled. */
+  const crashed = () => new Promise<NextResponse>(() => {});
+  /** Lets a claim whose handler is still running get as far as its handler. */
+  const claimed = async (pending: Promise<unknown>) => {
+    void pending.catch(() => null);
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  beforeEach(() => vi.useFakeTimers({ now: T0 }));
+  afterEach(() => vi.useRealTimers());
+
+  it("the lease is twice the request budget, so longer than any budgeted handler runs", () => {
+    expect(IN_FLIGHT_LEASE_MS).toBe(2 * REQUEST_DEADLINE_MS);
+  });
+
+  it("a claim carries its lease, and keeps the 24-hour retention", async () => {
+    await claimed(send(crashed));
+
+    expect(store.get(STORE_KEY)).toMatchObject({
+      completedAt: null,
+      lockedUntilAt: new Date(T0 + IN_FLIGHT_LEASE_MS),
+      expiresAt: new Date(T0 + 24 * 60 * 60 * 1000),
+    });
+  });
+
+  it("a crashed claim is taken over once its lease has passed, and not a millisecond before", async () => {
+    await claimed(send(crashed));
+    const retry = vi.fn(answers("retry"));
+
+    vi.setSystemTime(T0 + IN_FLIGHT_LEASE_MS - 1);
+    const early = await send(retry);
+    expect(early.status).toBe(409);
+    expect((await early.json()).code).toBe("IDEMPOTENCY_IN_FLIGHT");
+    expect(retry).not.toHaveBeenCalled();
+
+    vi.setSystemTime(T0 + IN_FLIGHT_LEASE_MS);
+    const late = await send(retry);
+    expect(late.status).toBe(200);
+    expect(await late.json()).toEqual({ from: "retry" });
+    expect(retry).toHaveBeenCalledTimes(1);
+    // The takeover is a claim of its own: a fresh lease, and a receipt once settled.
+    const replay = await send(retry);
+    expect(replay.headers.get("Idempotent-Replay")).toBe("true");
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("two retries that read one lapsed claim: exactly one takes it over and runs", async () => {
+    await claimed(send(crashed));
+    vi.setSystemTime(T0 + IN_FLIGHT_LEASE_MS + 1_000);
+    const lapsed = { ...store.get(STORE_KEY) };
+    // Both retries read the lapsed claim before either writes.
+    records.findUnique
+      .mockResolvedValueOnce({ ...lapsed })
+      .mockResolvedValueOnce({ ...lapsed });
+    const retry = vi.fn(answers("retry"));
+
+    const statuses = (await Promise.all([send(retry), send(retry)]))
+      .map((r) => r.status)
+      .sort();
+
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual([200, 409]);
+  });
+
+  it("a door that is not rerun-safe keeps a crashed claim in flight until the key expires", async () => {
+    await claimed(send(crashed, { a: 1 }, OPTS));
+    expect(store.get(STORE_KEY)).toMatchObject({
+      lockedUntilAt: new Date(T0 + 24 * 60 * 60 * 1000),
+    });
+    const retry = vi.fn(answers("retry"));
+
+    vi.setSystemTime(T0 + 60 * IN_FLIGHT_LEASE_MS);
+    const blocked = await send(retry, { a: 1 }, OPTS);
+    expect(blocked.status).toBe(409);
+    expect((await blocked.json()).code).toBe("IDEMPOTENCY_IN_FLIGHT");
+    expect(retry).not.toHaveBeenCalled();
+
+    vi.setSystemTime(T0 + 24 * 60 * 60 * 1000);
+    expect((await send(retry, { a: 1 }, OPTS)).status).toBe(200);
+  });
+
+  it("a claim written with no lease is in flight until the key expires", async () => {
+    await claimed(send(crashed));
+    store.set(STORE_KEY, { ...store.get(STORE_KEY), lockedUntilAt: null });
+    const retry = vi.fn(answers("retry"));
+
+    vi.setSystemTime(T0 + 60 * IN_FLIGHT_LEASE_MS);
+    expect((await send(retry)).status).toBe(409);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it("a settled claim still replays its receipt long after the lease", async () => {
+    const handler = vi.fn(answers("first"));
+    await send(handler);
+
+    vi.setSystemTime(T0 + 60 * IN_FLIGHT_LEASE_MS);
+    const replay = await send(handler);
+
+    expect(replay.headers.get("Idempotent-Replay")).toBe("true");
+    expect(await replay.json()).toEqual({ from: "first" });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lapsed claim retried with a different body is still refused, never taken over", async () => {
+    await claimed(send(crashed));
+    vi.setSystemTime(T0 + IN_FLIGHT_LEASE_MS);
+    const retry = vi.fn(answers("retry"));
+
+    const clash = await send(retry, { a: 2 });
+
+    expect(clash.status).toBe(422);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["success", async () => NextResponse.json({ from: "superseded" })],
+    [
+      "refusal",
+      async () => NextResponse.json({ error: "late" }, { status: 409 }),
+    ],
+    [
+      "throw",
+      async (): Promise<NextResponse> => {
+        throw new Error("late failure");
+      },
+    ],
+  ])(
+    "a superseded attempt's late %s neither overwrites nor frees the winner's receipt",
+    async (_how, lateAnswer) => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const superseded = send(async () => {
+        await gate;
+        return lateAnswer();
+      }).catch(() => null);
+      await claimed(superseded);
+
+      vi.setSystemTime(T0 + IN_FLIGHT_LEASE_MS);
+      await send(answers("winner"));
+      const receipt = { ...store.get(STORE_KEY) };
+      release();
+      await superseded;
+
+      expect(store.get(STORE_KEY)).toEqual(receipt);
+      const replay = await send(answers("never runs"));
+      expect(await replay.json()).toEqual({ from: "winner" });
+    },
+  );
+});
+
+describe("each door behind the wrapper declares whether a second run is safe", () => {
+  const ROOT = join(__dirname, "..", "..");
+  /** The door's file, and whether a crashed claim on it is taken over after the lease. */
+  const DOORS: ReadonlyArray<[file: string, rerunSafe: boolean]> = [
+    // A second run finds the session no longer scheduled and refuses.
+    ["lib/booking/plan-session-door.ts", true],
+    // A second run finds the remedy already claimed and refuses.
+    ["app/api/incidents/remedies/[remedyId]/rebook/route.ts", true],
+    // Once the first release's request is closed, a second run releases the booking again.
+    ["app/api/appointments/[appointmentId]/reschedule/route.ts", false],
+    // A second run finds each session already moved and answers the first move.
+    ["app/api/appointments/[appointmentId]/move-sessions/route.ts", true],
+    // A second run answers with the extra already at that time.
+    ["app/api/appointments/[appointmentId]/extra-sessions/route.ts", true],
+    // A second run moves the sessions onto the times they hold and renews the free-leave window.
+    ["app/api/appointments/[appointmentId]/retime-series/route.ts", false],
+  ];
+
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap(
+      (entry) => {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) return sourceFiles(path);
+        return /\.tsx?$/.test(entry.name) ? [path] : [];
+      },
+    );
+  }
+
+  it.each(DOORS)("%s: rerunSafe %s", (file, rerunSafe) => {
+    const source = readFileSync(join(ROOT, file), "utf8");
+    expect(/rerunSafe: true/.test(source)).toBe(rerunSafe);
+  });
+
+  it("no door uses the wrapper without being listed here", () => {
+    const callers = ["app", "lib"]
+      .flatMap(sourceFiles)
+      .filter(
+        (file) =>
+          file !== "lib/api/idempotency.ts" &&
+          /\bwithIdempotency\(/.test(readFileSync(join(ROOT, file), "utf8")),
+      );
+    expect(callers.sort()).toEqual(DOORS.map(([file]) => file).sort());
   });
 });

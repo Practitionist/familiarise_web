@@ -1,9 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * P0 — a reschedule long enough to need more than one atom, and a decline that
+ * A reschedule long enough to need more than one atom, and a decline that
  * no longer strands a paid booking in the refunding sweeps' cohort.
  *
  * Two production defects with the same shape: a count in one unit compared
@@ -18,9 +18,9 @@
  *   in atoms on both sides.
  *
  * - A decline was a status transition and nothing else, which left the parent
- *   in the PENDING that `expireUnallocatedPaidSubscriptions` selects: paid,
+ *   in the PENDING that `expireUnallocatedPaidMentorships` selects: paid,
  *   zero live sessions, no open proposal. The decline is what removed the
- *   proposal from that cohort, so a consultant saying "no, not that time" ended
+ *   proposal from that cohort, so an expert saying "no, not that time" ended
  *   with the platform refunding the buyer in full 48 hours later.
  *
  * State-based prisma mock (the `reschedule-withdraw-behavior` idiom): the tx
@@ -30,6 +30,7 @@
  * the restore itself.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/no-open-dispute";
 import "./setup";
 
@@ -97,17 +98,17 @@ function matchSlots(where: SlotCas["where"]): SlotRow[] {
 function makeTx() {
   return {
     // The restore re-anchors the payout hold; these bookings carry no earnings.
-    appointment: { findUnique: jest.fn(async () => null) },
+    appointment: { findUnique: vi.fn(async () => null) },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // #1589 R-P1-01 — the origin read: the row the reschedule route wrote.
-      findFirst: jest.fn(async () =>
+      findFirst: vi.fn(async () =>
         state.origin === undefined ? null : { fromStatus: state.origin },
       ),
     },
     rescheduleRequest: {
-      findUnique: jest.fn(async () => state.request),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      findUnique: vi.fn(async () => state.request),
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.request;
         if (!row || row.id !== where.id) return { count: 0 };
         // The CAS: the from-set is the state machine.
@@ -119,21 +120,21 @@ function makeTx() {
       }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async ({ where }: SlotCas) =>
+      findMany: vi.fn(async ({ where }: SlotCas) =>
         matchSlots(where).map((s) => ({
           id: s.id,
           completionStatus: s.completionStatus,
         })),
       ),
-      updateManyAndReturn: jest.fn(async ({ where, data }: SlotCas) => {
+      updateManyAndReturn: vi.fn(async ({ where, data }: SlotCas) => {
         const targets = matchSlots(where);
         targets.forEach((s) => Object.assign(s, data));
         return targets.map((s) => ({ id: s.id }));
       }),
     },
     consultation: {
-      findUnique: jest.fn(async () => state.consultation ?? null),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      findUnique: vi.fn(async () => state.consultation ?? null),
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.consultation;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
@@ -144,12 +145,12 @@ function makeTx() {
       }),
     },
     mentorship: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         state.mentorship && state.mentorship.id === where.id
           ? { status: state.mentorship.status }
           : null,
       ),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.mentorship;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
@@ -207,10 +208,9 @@ const OVERLAP_VIOLATION = Object.assign(
 );
 
 /**
- * Mock prisma (relative path required — @/ aliases fail in jest.mock), with the
- * client declared INSIDE the factory.
+ * Mock prisma, with the client declared INSIDE the factory.
  *
- * `jest.mock` is hoisted above this file's top-level statements and its factory
+ * `vi.mock` is hoisted above this file's top-level statements and its factory
  * is evaluated the moment the module under test is first required — which is
  * before a `const mockPrisma` further down the file had run, so closing over one
  * read it in the temporal dead zone and the whole suite never loaded. The
@@ -219,46 +219,48 @@ const OVERLAP_VIOLATION = Object.assign(
  * module and casting per call. The `findFirst` argument is declared only to
  * document the shape; the tests install a real matcher through the cast.
  */
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: {
       // Nothing found unless `seed` says otherwise.
-      findUnique: jest.fn(async () => null),
+      findUnique: vi.fn(async () => null),
     },
     appointmentOccurrence: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async (_args: {
           where: { id: { in: string[] }; completionStatus?: string };
         }): Promise<unknown> => null,
       ),
     },
-    $transaction: jest.fn((fn: (t: unknown) => unknown) => runTransaction(fn)),
+    $transaction: vi.fn((fn: (t: unknown) => unknown) => runTransaction(fn)),
   },
 }));
 
-jest.mock("../../lib/booking/allocation", () => ({
-  allocate: jest.fn(),
+vi.mock("../../lib/booking/allocation", () => ({
+  allocate: vi.fn(),
 }));
 
-const reportSentryError = jest.fn();
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
   reportSentryMessage: (...args: unknown[]) => reportSentryMessage(...args),
 }));
 
-const recordSystemErrorSafe = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../lib/enterprise/system-events", () => ({
+const recordSystemErrorSafe = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
   recordSystemErrorSafe: (...args: unknown[]) => recordSystemErrorSafe(...args),
 }));
 
-const withAppointmentLock = jest.fn(
-  (_appointmentId: string, fn: () => unknown) => fn(),
+const withAppointmentLock = vi.hoisted(() =>
+  vi.fn((_appointmentId: string, fn: () => unknown) => fn()),
 );
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   withAppointmentLock: (...args: [string, () => unknown]) =>
     withAppointmentLock(...args),
@@ -266,10 +268,10 @@ jest.mock("../../utils/appointmentlock", () => ({
   BookingLockUnavailableError: class extends Error {},
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: { REQUEST: 250, JOB: 250 },
-  sendAppointmentRescheduledEmail: jest.fn().mockResolvedValue(undefined),
+  sendAppointmentRescheduledEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
 import prisma from "@/lib/prisma";
@@ -283,8 +285,8 @@ import { declineProposal } from "../../lib/booking/reschedule-respond";
 import { notifyAppointmentRescheduled } from "../../lib/novu";
 
 const ATOM = 30 * 60 * 1000;
-const INITIATOR = "user-consultee";
-const CONSULTANT = "user-consultant";
+const INITIATOR = "user-learner";
+const EXPERT = "user-expert";
 const FIRST_SESSION = "2026-10-01T09:00:00.000Z";
 
 const at = (iso: string) => new Date(iso);
@@ -314,10 +316,10 @@ function atomRows(count: number) {
 /** The two 1:1 sides, as the notification readers see them. */
 function consultationSide() {
   return {
-    requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
+    requestedBy: { user: { id: INITIATOR, name: "Learner" } },
     consultationPlan: {
       title: "Plan",
-      expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
+      expertProfile: { user: { id: EXPERT, name: "Expert" } },
     },
   };
 }
@@ -328,7 +330,7 @@ function seed(
     consultationId: string | null;
     mentorshipId: string | null;
     consultationStatus: string;
-    subscriptionStatus: string;
+    mentorshipStatus: string;
     origin: string;
     requestStatus: string;
   }> = {},
@@ -338,7 +340,7 @@ function seed(
     overrides.consultationId === undefined
       ? "cons-1"
       : overrides.consultationId;
-  const subscriptionId = overrides.mentorshipId ?? null;
+  const mentorshipId = overrides.mentorshipId ?? null;
   const releasedOccurrenceIds = slots.map((s) => s.id);
 
   state = {
@@ -350,7 +352,7 @@ function seed(
       appointmentId: "appt-1",
       openForAppointmentId: "appt-1",
       createdAt: at("2026-09-19T10:00:00Z"),
-      appointment: { consultationId, mentorshipId: subscriptionId },
+      appointment: { consultationId, mentorshipId },
     },
     slots,
     // The common case: the request was APPROVED when the reschedule opened.
@@ -361,10 +363,10 @@ function seed(
           status: overrides.consultationStatus ?? "PENDING",
         }
       : null,
-    mentorship: subscriptionId
+    mentorship: mentorshipId
       ? {
-          id: subscriptionId,
-          status: overrides.subscriptionStatus ?? "PENDING",
+          id: mentorshipId,
+          status: overrides.mentorshipStatus ?? "PENDING",
         }
       : null,
     notify: {
@@ -373,13 +375,13 @@ function seed(
         organizationId: null,
         appointmentType: consultationId ? "CONSULTATION" : "MENTORSHIP",
         consultation: consultationId ? consultationSide() : null,
-        mentorship: subscriptionId
+        mentorship: mentorshipId
           ? {
-              requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
+              requestedBy: { user: { id: INITIATOR, name: "Learner" } },
               mentorshipPlan: {
                 title: "Plan",
                 expertProfile: {
-                  user: { id: CONSULTANT, name: "Consultant" },
+                  user: { id: EXPERT, name: "Expert" },
                 },
               },
             }
@@ -388,20 +390,22 @@ function seed(
     },
   };
 
-  (prisma.rescheduleRequest.findUnique as jest.Mock).mockImplementation(
-    async () => ({
-      // The decline reads this row twice off two different selects — once for
-      // the restore fields, once for the notification side — so the mock answers
-      // with their union, as one row would.
-      ...state.request,
-      appointment: {
-        consultationId,
-        mentorshipId: subscriptionId,
-        ...state.notify.appointment,
-      },
-    }),
+  (prisma.rescheduleRequest.findUnique as Mock).mockImplementation(
+    async function () {
+      return {
+        // The decline reads this row twice off two different selects — once for
+        // the restore fields, once for the notification side — so the mock answers
+        // with their union, as one row would.
+        ...state.request,
+        appointment: {
+          consultationId,
+          mentorshipId,
+          ...state.notify.appointment,
+        },
+      };
+    },
   );
-  (prisma.appointmentOccurrence.findFirst as jest.Mock).mockImplementation(
+  (prisma.appointmentOccurrence.findFirst as Mock).mockImplementation(
     async ({
       where,
     }: {
@@ -424,12 +428,10 @@ function seed(
   reportSentryMessage.mockClear();
   recordSystemErrorSafe.mockClear();
   withAppointmentLock.mockClear();
-  (notifyAppointmentRescheduled as jest.Mock).mockClear();
+  (notifyAppointmentRescheduled as Mock).mockClear();
   // A miss is the exception, not the default: every other suite in this file
   // needs the plain write.
-  (prisma.$transaction as jest.Mock).mockImplementation((fn) =>
-    runTransaction(fn),
-  );
+  (prisma.$transaction as Mock).mockImplementation((fn) => runTransaction(fn));
 }
 
 /** The `-partial` reports, so a clean restore can be asserted as silent. */
@@ -446,7 +448,7 @@ function partialRestoreReports() {
 function decline() {
   return declineProposal({
     rescheduleRequestId: "req-1",
-    resolvedById: CONSULTANT,
+    resolvedById: EXPERT,
   });
 }
 
@@ -544,20 +546,20 @@ describe("the propose response's outcome code", () => {
     ).toEqual({ code: "RELEASED", message: base.releaseMessage });
   });
 
-  it("keeps the consultant sentence for a consultant's own proposal", () => {
-    // Auto-confirm is asymmetric on purpose: a consultant-initiated proposal
-    // NEVER confirms without the consultee, so this is "waiting", not a failure
+  it("keeps the expert sentence for an expert's own proposal", () => {
+    // Auto-confirm is asymmetric on purpose: an expert-initiated proposal
+    // NEVER confirms without the learner, so this is "waiting", not a failure
     // to place the times.
     expect(
       rescheduleProposeOutcome({
         ...base,
         autoConfirmed: false,
-        autoConfirmReason: "CONSULTANT_INITIATED",
+        autoConfirmReason: "EXPERT_INITIATED",
       }).code,
     ).toBe("AWAITING_ANSWER");
   });
 
-  it("keeps the consultant sentence when the attempt never got to decide", () => {
+  it("keeps the expert sentence when the attempt never got to decide", () => {
     for (const reason of [
       "APPOINTMENT_BUSY",
       "BOOKING_LOCK_UNAVAILABLE",
@@ -581,11 +583,11 @@ describe("the propose response's outcome code", () => {
     ).toBe("AWAITING_ANSWER");
   });
 
-  it("does not claim the consultant will confirm a time we already refused", () => {
+  it("does not claim the expert will confirm a time we already refused", () => {
     // The fixed sentence asserted a human action for a refusal the server had
     // just detected — a taken slot, no availability, a stale tentative count.
     // SLOT_TAKEN withdraws the request before an outcome is worded, and a
-    // stale read keeps the proposal for the consultant.
+    // stale read keeps the proposal for the expert.
     for (const reason of [
       "NO_AVAILABILITY",
       "SLOT_SHORTAGE",
@@ -597,7 +599,7 @@ describe("the propose response's outcome code", () => {
         autoConfirmReason: reason,
       });
       expect(out.code).toBe("NOT_PLACEABLE");
-      expect(out.message).not.toContain("sent to the consultant");
+      expect(out.message).not.toContain("sent to the expert");
     }
   });
 
@@ -650,7 +652,7 @@ describe("a decline restores the booking it declined to move", () => {
     expect(recordSystemErrorSafe).not.toHaveBeenCalled();
   });
 
-  it("restores a whole subscription's released sessions too", async () => {
+  it("restores a whole mentorship's released sessions too", async () => {
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
@@ -671,7 +673,7 @@ describe("a decline restores the booking it declined to move", () => {
     await decline();
 
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.arrayContaining([INITIATOR, CONSULTANT]),
+      expect.arrayContaining([INITIATOR, EXPERT]),
       expect.objectContaining({
         outcome: "DECLINED",
         oldDateTime: at(FIRST_SESSION).toISOString(),
@@ -705,7 +707,7 @@ describe("a decline restores the booking it declined to move", () => {
 
 describe("a decline whose original time is gone parks instead of failing", () => {
   /**
-   * The exclusion violation the real restore meets: the consultant's original
+   * The exclusion violation the real restore meets: the expert's original
    * time was booked by someone else while the proposal was open, so flipping
    * the released row back to confirmed hits `occurrence_no_confirmed_overlap`.
    * Installed on the transaction stub, which is rebuilt per transaction, rather
@@ -714,7 +716,7 @@ describe("a decline whose original time is gone parks instead of failing", () =>
    */
   async function seedWithOverlappingClaim() {
     seed();
-    (prisma.$transaction as jest.Mock).mockImplementation(async (fn) => {
+    (prisma.$transaction as Mock).mockImplementation(async (fn) => {
       const saved = snapshot();
       tx = makeTx();
       tx.appointmentOccurrence.updateManyAndReturn.mockImplementation(() => {
@@ -743,7 +745,7 @@ describe("a decline whose original time is gone parks instead of failing", () =>
 
   it("takes the parent out of the shape the refunding sweep selects", async () => {
     // THE money bug. PENDING + zero live sessions + no open proposal + a
-    // payment captured over 48h ago is `expireUnallocatedPaidSubscriptions`,
+    // payment captured over 48h ago is `expireUnallocatedPaidMentorships`,
     // which refunds the plan in full. A DECLINED proposal is no longer open, so
     // the decline is exactly what made the booking match that cohort.
     await seedWithOverlappingClaim();

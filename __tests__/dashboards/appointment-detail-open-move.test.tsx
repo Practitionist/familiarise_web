@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * offers only the answers the respond and withdraw routes take from that viewer.
  */
 
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 import {
   expert,
@@ -21,7 +22,7 @@ import {
 
 type Row = Record<string, unknown>;
 let mockStored: Row;
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -29,24 +30,24 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
 let mockDetail: unknown;
-jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({
-    data: mockDetail,
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+    data: queryKey[0] === "appointment-detail" ? mockDetail : [],
     isLoading: false,
     error: null,
-    refetch: jest.fn(),
+    refetch: vi.fn(),
   }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useMutation: () => ({ mutate: jest.fn(), isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-let mockViewerId = "u-e";
+let mockViewerId = vi.hoisted(() => "u-e");
 /** False renders the first paint: the client session has not loaded yet. */
-let mockSessionLoaded = true;
-jest.mock("../../lib/auth-client", () => ({
+let mockSessionLoaded = vi.hoisted(() => true);
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({
     data: mockSessionLoaded
       ? {
@@ -59,22 +60,22 @@ jest.mock("../../lib/auth-client", () => ({
       : null,
   }),
 }));
-jest.mock("../../hooks/useSessionFeedback", () => ({
+vi.mock("../../hooks/useSessionFeedback", () => ({
   useSessionFeedback: () => ({
     ratings: {},
     rateable: new Set<string>(),
     isError: false,
-    retry: jest.fn(),
+    retry: vi.fn(),
   }),
 }));
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
+vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
-jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
+vi.mock("../../components/support/AppointmentSupportStatusCard", () => ({
   AppointmentSupportStatusCard: () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: () => null,
   SessionFiles: () => null,
 }));
@@ -154,13 +155,10 @@ function stored(by: "EXPERT" | "LEARNER"): Row {
   });
 }
 
-async function page(
-  by: "EXPERT" | "LEARNER",
-  role: "consultant" | "consultee",
-) {
+async function page(by: "EXPERT" | "LEARNER", role: "expert" | "learner") {
   mockStored = stored(by);
   mockDetail = await readAppointmentDetail("appt-1");
-  mockViewerId = role === "consultant" ? expert.userId : learner.userId;
+  mockViewerId = role === "expert" ? expert.userId : learner.userId;
   return renderToStaticMarkup(
     <DisplayZoneProvider zone={ZONE}>
       <AppointmentDetailClient
@@ -177,7 +175,7 @@ async function page(
         resourceHrefs={{ documents: "/d", recordings: "/r" }}
         supportRequestsBase="/support/requests"
         operatorView={false}
-        consultantId="cp-1"
+        expertId="cp-1"
       />
     </DisplayZoneProvider>,
   ).replace(/<!-- -->/g, "");
@@ -188,7 +186,7 @@ const stands = "If nobody answers by then, the original time stands.";
 describe.each([
   [
     "EXPERT",
-    "consultant",
+    "expert",
     "You proposed",
     `Charlotte has until ${at(answerBy)} to answer.`,
     ["Withdraw request"],
@@ -196,7 +194,7 @@ describe.each([
   ],
   [
     "EXPERT",
-    "consultee",
+    "learner",
     "Hannah proposed",
     `Answer by ${at(answerBy)}.`,
     ["Accept new times", "Decline…"],
@@ -204,7 +202,7 @@ describe.each([
   ],
   [
     "LEARNER",
-    "consultant",
+    "expert",
     "Charlotte proposed",
     `Answer by ${at(answerBy)}.`,
     ["Accept new times", "Decline…"],
@@ -212,7 +210,7 @@ describe.each([
   ],
   [
     "LEARNER",
-    "consultee",
+    "learner",
     "You proposed",
     `Hannah has until ${at(answerBy)} to answer.`,
     ["Withdraw request"],
@@ -253,8 +251,8 @@ describe("the first paint, before the session loads", () => {
   });
 
   it.each([
-    ["EXPERT", "consultant", "You proposed", "Charlotte has until"],
-    ["LEARNER", "consultee", "You proposed", "Hannah has until"],
+    ["EXPERT", "expert", "You proposed", "Charlotte has until"],
+    ["LEARNER", "learner", "You proposed", "Hannah has until"],
   ] as const)(
     "a move proposed by the %s never tells the %s to answer it",
     async (by, role, who, waits) => {
@@ -288,9 +286,9 @@ describe("a move the learner's organisation opened, seen by the learner", () => 
       <DisplayZoneProvider zone={ZONE}>
         <AppointmentDetailClient
           appointmentId="appt-1"
-          role="consultee"
+          role="learner"
           adapter={{
-            role: "consultee",
+            role: "learner",
             detailHref: () => null,
             primaryAction: () => ({ kind: "view", label: "View" }),
             overflowItems: () => [],
@@ -300,7 +298,7 @@ describe("a move the learner's organisation opened, seen by the learner", () => 
           resourceHrefs={{ documents: "/d", recordings: "/r" }}
           supportRequestsBase="/support/requests"
           operatorView={false}
-          consultantId="cp-1"
+          expertId="cp-1"
         />
       </DisplayZoneProvider>,
     ).replace(/<!-- -->/g, "");

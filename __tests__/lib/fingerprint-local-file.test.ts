@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 
 import { fingerprintLocalFile } from "@/lib/storage/multipart-client";
@@ -32,7 +33,7 @@ describe("fingerprintLocalFile", () => {
     const controller = new AbortController();
     const realSlice = Blob.prototype.slice;
     // The host cancels while the first part is being read.
-    const slice = jest
+    const slice = vi
       .spyOn(Blob.prototype, "slice")
       .mockImplementation(function (this: Blob, start, end) {
         controller.abort();

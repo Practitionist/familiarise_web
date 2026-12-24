@@ -64,6 +64,7 @@ import {
   stageSeatOpenedNotices,
 } from "./event-waitlist";
 import { liveParticipant, releaseParticipant } from "./participants";
+import { syncExtraSeats } from "./extra-session-seats";
 import { inRetimeFreeLeave } from "./retime-leave";
 import { assertSeatQuoteConfirmed, sizeSeatLeaveTx } from "./seat-leave-quote";
 import { startCutoffRefusal } from "./seat-leave-cutoff";
@@ -81,6 +82,8 @@ export type SeatRefundPlan = ({ mode: "full" } | { amountPaise: number }) & {
    * nothing-delivered and credit checks agree with the price.
    */
   deliveredHeld?: number;
+  /** What each remaining session number the notice ladder pays under its price is paid. */
+  sessionPrices?: ReadonlyMap<number, number>;
 };
 
 type Seat = {
@@ -184,36 +187,63 @@ async function lockSeatThenPaymentTx(
   }
 }
 
+/** The ledger's undelivered sessions as the class quote prices them. */
+const pricedSessions = (ledger: SeatLedger) => ({
+  remaining: ledger.remaining.map(({ ordinal, startsAt }) => ({
+    startsAtMs: startsAt.getTime(),
+    pricePaise: ledger.prices.get(ordinal) ?? 0,
+  })),
+  neverScheduledPaise: ledger.neverScheduledPaise,
+});
+
 /**
  * A class leave from its ledger on the platform ladder, never the booking's own
  * policy. A next session moved on the buyer refunds in full unless the class
- * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead.
+ * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead. An
+ * outage's make-up refunds in full until it starts.
  */
-export function classSeatQuote(
+function classSeatPricing(
   ledger: SeatLedger,
   payment: SeatPayment,
   joinedAt: Date,
   now: Date,
   movesForgive: boolean,
-): number {
+) {
   const next = ledger.remaining[0];
-  const quote = quoteClassSeatRefund({
+  return quoteClassSeatRefund({
     policy: PLATFORM_DEFAULT_TERMS,
-    isConsultantInitiated: false,
-    unitPaise: ledger.unitPaise,
-    amountPaise: payment.amountPaise,
-    heldCount: ledger.heldCount,
-    remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-    neverScheduled: ledger.neverScheduled,
+    isExpertInitiated: false,
+    ...pricedSessions(ledger),
     movedStartsMs:
       movesForgive && next && movedAfter(next.movedAt, joinedAt)
         ? [next.startsAt.getTime()]
         : [],
+    outageMakeUpStartsMs: ledger.remaining
+      .filter((r) => r.replacesOutage)
+      .map((r) => r.startsAt.getTime()),
     // What is already owed or paid, and the balance, are the released-seat share's.
     refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),
   });
-  return quote.refundPaise;
+}
+
+/** What {@link classSeatPricing} refunds for the whole leave. */
+export const classSeatQuote = (
+  ...args: Parameters<typeof classSeatPricing>
+): number => classSeatPricing(...args).refundPaise;
+
+/** The remaining session numbers a leave pays under their price, from the quote itself. */
+function shortNoticePrices(
+  ledger: SeatLedger,
+  startPricesPaise: readonly number[],
+): ReadonlyMap<number, number> | undefined {
+  // The ledger lists its remaining sessions earliest first, as the quote prices them.
+  const short = ledger.remaining.flatMap(({ ordinal }, i) =>
+    startPricesPaise[i] < (ledger.prices.get(ordinal) ?? 0)
+      ? [[ordinal, startPricesPaise[i]] as const]
+      : [],
+  );
+  return short.length > 0 ? new Map(short) : undefined;
 }
 
 /** The self-leave rule, inside the caller's transaction. Throws to refuse. */
@@ -306,12 +336,15 @@ export async function planSelfLeave(
     select: { retimeDeadlineAt: true },
   });
   const movesForgive = !cls?.retimeDeadlineAt;
+  const quote = classSeatPricing(ledger, payment, joinedAt, now, movesForgive);
+  const sessionPrices = shortNoticePrices(ledger, quote.startPricesPaise);
   // A session under way when the attendee leaves is theirs to forfeit, so it
   // counts as delivered and the ladder prices only what has not started.
   return {
-    amountPaise: classSeatQuote(ledger, payment, joinedAt, now, movesForgive),
+    amountPaise: quote.refundPaise,
     sessions,
     deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
+    ...(sessionPrices ? { sessionPrices } : {}),
   };
 }
 
@@ -354,7 +387,7 @@ async function planSeriesExit(
   };
 }
 
-/** Every undelivered session at its full unit. */
+/** Every undelivered session at its full price. */
 function fullUndeliveredQuote(
   ledger: SeatLedger,
   payment: SeatPayment,
@@ -362,12 +395,8 @@ function fullUndeliveredQuote(
 ): number {
   const quote = quoteClassSeatRefund({
     policy: termsFromPolicyRow(payment.appointment?.cancellationPolicy),
-    isConsultantInitiated: true,
-    unitPaise: ledger.unitPaise,
-    amountPaise: payment.amountPaise,
-    heldCount: ledger.heldCount,
-    remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-    neverScheduled: ledger.neverScheduled,
+    isExpertInitiated: true,
+    ...pricedSessions(ledger),
     refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),
   });
@@ -590,6 +619,9 @@ export async function leaveEventSeat(args: {
             },
           );
           if (count === 0) return null;
+          if (args.kind === "class") {
+            await syncExtraSeats(tx, seat.appointmentId, pricedAt);
+          }
           // Terms other than the learner confirmed roll the release back.
           const sized = await sizeSeatLeaveTx(tx, {
             appointmentId: seat.appointmentId,

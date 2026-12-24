@@ -56,6 +56,7 @@ const TrialQuoteChangedSchema = z
     quote: z.object({
       estimatedRefundPaise: z.number(),
       refundPct: z.number(),
+      lessEarlierRefunds: z.boolean().optional(),
       creditRestoresInFull: z.boolean(),
     }),
   })
@@ -63,10 +64,11 @@ const TrialQuoteChangedSchema = z
     code,
     refundPaise: quote.estimatedRefundPaise,
     refundPct: quote.refundPct,
+    lessEarlierRefunds: quote.lessEarlierRefunds,
     creditRestoresInFull: quote.creditRestoresInFull,
   }));
 
-/** The server's new figure from a 409 `REFUND_QUOTE_CHANGED` body (appointment or trial door), or null for any other answer. */
+/** The server's current figure from a 409 that refused the click's figure or found none, or null for any other answer. */
 export function readRefundQuoteChanged(
   body: unknown,
 ): RefundQuoteChanged | null {
@@ -93,6 +95,7 @@ export function applyRefundRequote(
             ...prior,
             estimatedRefundPaise: requote.refundPaise,
             refundPct: requote.refundPct,
+            lessEarlierRefunds: requote.lessEarlierRefunds,
             creditRestoresInFull: requote.creditRestoresInFull,
             // The server only re-quotes a paid booking.
             ...(prior.expectedPaid === undefined ? {} : { expectedPaid: true }),
@@ -118,7 +121,10 @@ export function refundChangedToast(
   currency: string,
 ): { title: string; description: string } {
   return {
-    title: "The refund has changed",
+    title:
+      requote.code === "REFUND_QUOTE_REQUIRED"
+        ? "Check the refund first"
+        : "The refund has changed",
     description: `${refundNowSentence(requote, currency)} Check it in the dialog and confirm again.`,
   };
 }

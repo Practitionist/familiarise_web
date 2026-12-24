@@ -3,7 +3,7 @@
  * allocator: the reschedule route releases it (RESCHEDULED, tentative) and
  * opens the booking's one `RescheduleRequest` carrying exactly one new window,
  * and this module moves the released session onto that window when the
- * request is confirmed — by auto-confirm for a consultee proposal inside the
+ * request is confirmed — by auto-confirm for a learner proposal inside the
  * expert's open hours, or by the counterparty's Accept. Decline, withdraw and
  * expiry restore the original time through `restoreRescheduledBooking`, like
  * every other booking.
@@ -14,7 +14,7 @@ import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   withAppointmentLock,
   type ApprovalLock,
 } from "@/utils/appointmentlock";
@@ -27,7 +27,7 @@ import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { isTooSoonFor } from "@/lib/booking/lead-time";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 import { closeConfirmedProposal } from "@/lib/booking/reschedule-confirm";
@@ -108,7 +108,7 @@ async function lockProposalAndSessionsInTx(
 /**
  * Move the released trial session onto the proposal's window and close the
  * proposal (`AUTO_ACCEPTED` or `ACCEPTED`) in one transaction, under the
- * appointment lock, the consultee lock and the window's slot atoms. The window
+ * appointment lock, the learner lock and the window's slot atoms. The window
  * must be the trial's length, at least the reschedule lead away, inside the
  * expert's open hours and free on both calendars; anything else writes nothing
  * and answers a reason the reschedule proposal policy already speaks
@@ -163,7 +163,7 @@ export async function confirmTrialProposal(args: {
     return { confirmed: false, reason: "PROPOSAL_NOT_OPEN" };
   }
   if (args.to === "AUTO_ACCEPTED" && !mayAutoConfirm(request.initiatorRole)) {
-    return { confirmed: false, reason: "CONSULTANT_INITIATED" };
+    return { confirmed: false, reason: "EXPERT_INITIATED" };
   }
   if (request.expiresAt.getTime() <= now.getTime()) {
     return { confirmed: false, reason: "PROPOSAL_EXPIRED" };
@@ -197,16 +197,16 @@ export async function confirmTrialProposal(args: {
     return { confirmed: false, reason: "TOO_CLOSE_TO_START" };
   }
 
-  const consulteeUserId = trial.learnerProfile.userId;
+  const learnerUserId = trial.learnerProfile.userId;
   const move = async (): Promise<MoveOutcome> => {
     const buyerProfile = await prisma.expertProfile.findUnique({
-      where: { userId: consulteeUserId },
+      where: { userId: learnerUserId },
       select: { id: true },
     });
     const release = await lockTrialPick({
-      consulteeUserId,
+      learnerUserId,
       expertProfileId: trial.expertProfileId,
-      buyerConsultantProfileId: buyerProfile?.id,
+      buyerExpertProfileId: buyerProfile?.id,
       startsAt: window.startsAt,
       endsAt: window.endsAt,
     });
@@ -215,9 +215,9 @@ export async function confirmTrialProposal(args: {
         await lockTrialPickInTx(
           tx,
           {
-            consulteeUserId,
+            learnerUserId,
             expertProfileId: trial.expertProfileId,
-            buyerConsultantProfileId: buyerProfile?.id,
+            buyerExpertProfileId: buyerProfile?.id,
             startsAt: window.startsAt,
             endsAt: window.endsAt,
           },
@@ -254,8 +254,8 @@ export async function confirmTrialProposal(args: {
         });
         const refusal = await trialWindowRefusal(tx, {
           expertProfileId: trial.expertProfileId,
-          consultantUserId: trial.expertProfile.userId,
-          consulteeUserId,
+          expertUserId: trial.expertProfile.userId,
+          learnerUserId,
           startsAt: window.startsAt,
           endsAt: window.endsAt,
           selfHoldAppointmentIds: [request.appointmentId],
@@ -328,7 +328,7 @@ export async function confirmTrialProposal(args: {
     if (
       error instanceof SlotLockError ||
       error instanceof AppointmentBusyError ||
-      error instanceof ConsulteeBookingBusyError
+      error instanceof LearnerBookingBusyError
     ) {
       return { confirmed: false, reason: "APPOINTMENT_BUSY" };
     }
@@ -384,19 +384,20 @@ async function stageTrialMovedBells(
   const first = released.success ? released.data[0] : undefined;
   if (!first) return null;
   const mover = args.moverId ?? detail.initiatedById;
-  const userIds = [parties.consultantUser.id, parties.consulteeUser.id].filter(
+  const userIds = [parties.expertUser.id, parties.learnerUser.id].filter(
     (id, i, all) => id !== mover && all.indexOf(id) === i,
   );
   if (userIds.length === 0) return null;
   const oldStartsAt = new Date(first.startsAt);
-  const dashboardUrl = notificationHref(appt.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(appt.id);
   const staged = await notifyAppointmentRescheduled(
     userIds,
     {
       ...notificationScope(appt.organizationId),
+      appointmentId: appt.id,
       appointmentType: appt.appointmentType,
-      consultantName: parties.consultantUser.name || "Consultant",
-      consulteeName: parties.consulteeUser.name || "Consultee",
+      expertName: parties.expertUser.name || "Expert",
+      learnerName: parties.learnerUser.name || "Learner",
       planTitle: parties.planTitle,
       dashboardUrl,
       outcome: "MOVED",

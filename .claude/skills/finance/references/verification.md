@@ -4,7 +4,7 @@ State exactly which evidence exists: mocked behavior, disposable database behavi
 
 ## Implementation checks
 
-Use focused Jest tests with mocked vendor boundaries to exercise claims, retries, duplicate delivery, transaction rollback and failure after partial progress. Test invariants that matter to the active flow rather than mirroring implementation details. A regression should fail against the unsafe behavior; a temporary negative control is useful when validating a concurrency fix.
+Use focused Vitest tests with mocked vendor boundaries to exercise claims, retries, duplicate delivery, transaction rollback and failure after partial progress. Test invariants that matter to the active flow rather than mirroring implementation details. A regression should fail against the unsafe behavior; a temporary negative control is useful when validating a concurrency fix.
 
 Polling fairness needs repeated runs with a slow first candidate, not only fast failures. An attempted gateway timeout must rotate without marking provider reconciliation successful; a candidate skipped before its request starts must stay unstamped. Advance the test clock through the full execution budget and verify later candidates are reached on subsequent invocations.
 
@@ -12,7 +12,7 @@ Use the guarded database tier for real PostgreSQL interleavings. It accepts only
 
 ## Shared data and read-only observations
 
-The Supabase project is shared across dev, production and worktrees. Environment labels and Razorpay test credentials do not isolate its tables. Do not assume every existing row is a fixture because some IDs or emails look like QA data. Record the queried environment, provider merchant/mode, cutoff and identifiers needed to reproduce an observation; avoid printing credentials or personal payloads.
+`familiarise-dev` is shared by worktrees, previews, the `dev` branch deploy and CI; production has its own project, `familiarise-prod`. Environment labels and Razorpay test credentials do not isolate one person's rows from another's. Do not assume every existing row is a fixture because some IDs or emails look like QA data. Record the queried environment, provider merchant/mode, cutoff and identifiers needed to reproduce an observation; avoid printing credentials or personal payloads.
 
 Safe observations include scoped SELECTs through the read-only Supabase MCP (nothing is mutated through MCP), database constraint/index catalogs and provider GETs. A provider object read under test credentials proves only what that configured merchant can see. A missing or inconsistent object is not proof that another merchant has no liability. Jobs that write an execution lease, reconciliation report, marker, outbox or freeze are mutations even when called auditors; do not invoke them against shared data as a read-only probe.
 

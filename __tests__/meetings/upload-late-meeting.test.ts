@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A Meeting the upload verify creates has no Stream call and never ends by
 // webhook. These pin that the orphan reconciler, attendance settlement and the
 // outcome sweep leave it, and the session's outcome and money, as they were.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeetingEndReason } from "@prisma/client";
 
-const rows: Room[] = [];
+const rows: Room[] = vi.hoisted(() => []);
 interface Room {
   id: string;
   streamCallId: string;
@@ -27,16 +28,20 @@ type Filter = {
   occurrence?: { endsAt?: { lt?: Date } };
 };
 /** The parts of a Meeting `where` these sweeps use, applied to the in-memory rooms. */
-const admits = (where: Filter, room: Room) =>
-  (where.endedAt === undefined ||
-    (where.endedAt === null ? room.endedAt === null : room.endedAt !== null)) &&
-  (where.attendanceSettledAt !== null || room.attendanceSettledAt === null) &&
-  (!where.occurrence?.endsAt?.lt ||
-    room.occurrence.endsAt < where.occurrence.endsAt.lt);
+const admits = vi.hoisted(
+  () => (where: Filter, room: Room) =>
+    (where.endedAt === undefined ||
+      (where.endedAt === null
+        ? room.endedAt === null
+        : room.endedAt !== null)) &&
+    (where.attendanceSettledAt !== null || room.attendanceSettledAt === null) &&
+    (!where.occurrence?.endsAt?.lt ||
+      room.occurrence.endsAt < where.occurrence.endsAt.lt),
+);
 
-const meetingUpdateMany = jest.fn();
-const transaction = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+const meetingUpdateMany = vi.hoisted(() => vi.fn());
+const transaction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
@@ -50,16 +55,16 @@ jest.mock("@/lib/prisma", () => ({
     $transaction: (...a: unknown[]) => transaction(...a),
   },
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: async (_n: string, _o: unknown, run: () => Promise<unknown>) =>
     run(),
   readJobCheckpoint: async () => null,
 }));
-jest.mock("@/lib/observability/run-failures", () => ({
-  createRunFailureReporter: () => ({ add: jest.fn(), flush: jest.fn() }),
+vi.mock("@/lib/observability/run-failures", () => ({
+  createRunFailureReporter: () => ({ add: vi.fn(), flush: vi.fn() }),
 }));
-const callGet = jest.fn();
-jest.mock("@/lib/stream-client", () => ({
+const callGet = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/stream-client", () => ({
   isStreamConfigured: () => true,
   isExpectedStreamError: () => true,
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
@@ -67,8 +72,8 @@ jest.mock("@/lib/stream-client", () => ({
     video: { call: () => ({ get: () => callGet() }) },
   }),
 }));
-const readSettledAttendance = jest.fn();
-jest.mock("@/lib/stream/call-presence", () => ({
+const readSettledAttendance = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/stream/call-presence", () => ({
   readSettledAttendance: (...a: unknown[]) => readSettledAttendance(...a),
 }));
 
@@ -99,7 +104,7 @@ const uploadRoom = (): Room => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   rows.length = 0;
 });
 

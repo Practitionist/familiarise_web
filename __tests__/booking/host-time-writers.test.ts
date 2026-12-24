@@ -3,10 +3,11 @@
  * as the first statement of its write transaction, and maps a held atom to the
  * slot-taken answer its door already gives.
  */
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import {
   HostTimeHeldError,
   assertBatchCoversSessions,
@@ -23,12 +24,12 @@ import {
 } from "@/lib/trials/book-trial";
 import { slotBatchKeys, slotGrantEntries } from "@/utils/appointmentlock";
 
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/redis", () => ({
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/redis", () => ({
   __esModule: true,
   default: {},
-  withCircuitBreaker: jest.fn(),
-  checkRedisHealth: jest.fn(),
+  withCircuitBreaker: vi.fn(),
+  checkRedisHealth: vi.fn(),
 }));
 
 const ROOT = join(__dirname, "..", "..");
@@ -55,8 +56,9 @@ const WRITERS: ReadonlyArray<[file: string, call: string, sites: number]> = [
   ],
   ["app/api/bookings/classes/crud-with-plan/route.ts", "lockHostBatchInTx(", 2],
   ["lib/booking/event-retime.ts", "lockHostBatchInTx(", 1],
-  ["lib/booking/class-retime.ts", "lockHostBatchInTx(", 1],
+  ["lib/booking/class-move.ts", "lockHostBatchInTx(", 1],
   ["lib/booking/class-sessions.ts", "lockHostBatchInTx(", 1],
+  ["lib/booking/class-extra-session.ts", "lockHostBatchInTx(", 1],
   ["lib/collaborators/service.ts", "lockHostBatchInTx(", 1],
   ["app/api/meetings/[meetingId]/extend/route.ts", "lockHostBatchInTx(", 1],
 ];
@@ -142,7 +144,7 @@ describe("host-time writers take the database's locks first", () => {
         lockCall,
       );
       expect(hook.slice(0, hook.indexOf("},"))).toMatch(
-        /renewConsulteeBooking\(consulteeLock\);\s+await renewAllocationBatch\(slotGrant\);/,
+        /renewLearnerBooking\(learnerLock, ALLOCATION_GRANT_TTL_MS\);\s+await renewAllocationBatch\(slotGrant\);/,
       );
       expect(source.match(/renewAllocationBatch\(/g)).toHaveLength(1);
     },
@@ -155,11 +157,11 @@ describe("host-time writers take the database's locks first", () => {
     ],
     ["lib/payments/checkout/orchestrate.ts", "learnerTimes:"],
     ["lib/booking/incident-rebook.ts", "userId: ctx.userId"],
-    ["lib/booking/allocation/modes/auto.ts", "consulteeUserId,"],
-    ["lib/booking/allocation/modes/manual.ts", "consulteeUserId"],
-    ["lib/booking/allocation/modes/use-requested.ts", "consulteeUserId"],
-    ["app/api/trials/route.ts", "consulteeUserId,"],
-    ["lib/booking/trial-reschedule.ts", "consulteeUserId,"],
+    ["lib/booking/allocation/modes/auto.ts", "learnerUserId,"],
+    ["lib/booking/allocation/modes/manual.ts", "learnerUserId"],
+    ["lib/booking/allocation/modes/use-requested.ts", "learnerUserId"],
+    ["app/api/trials/route.ts", "learnerUserId,"],
+    ["lib/booking/trial-reschedule.ts", "learnerUserId,"],
   ])(
     "a 1:1 door names the learner whose time it takes: %s",
     (file, learner) => {
@@ -192,7 +194,7 @@ describe("host-time writers take the database's locks first", () => {
 
 describe("a held atom is the door's own slot-taken answer", () => {
   const held = [{ i: 1 }];
-  const tx = () => ({ $queryRaw: jest.fn(async () => held) }) as never;
+  const tx = () => ({ $queryRaw: vi.fn(async () => held) }) as never;
   const start = new Date("2027-03-01T10:00:00.000Z");
   const end = new Date("2027-03-01T10:30:00.000Z");
 
@@ -223,17 +225,17 @@ describe("a held atom is the door's own slot-taken answer", () => {
       { expertProfileId: "cp_host", startsAt: start, endsAt: end },
     ]).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(HostTimeHeldError);
-    expect(refused).toBeInstanceOf(ConsultantScheduleConflictError);
+    expect(refused).toBeInstanceOf(ExpertScheduleConflictError);
   });
 
   it("the trial door: SLOT_TAKEN, over the host's atoms and an expert buyer's own", async () => {
-    const $queryRaw = jest.fn(
+    const $queryRaw = vi.fn(
       async (_strings: TemplateStringsArray, ..._values: unknown[]) => held,
     );
     const refused = await lockTrialPickInTx({ $queryRaw } as never, {
-      consulteeUserId: "user_buyer",
+      learnerUserId: "user_buyer",
       expertProfileId: "cp_host",
-      buyerConsultantProfileId: "cp_buyer",
+      buyerExpertProfileId: "cp_buyer",
       startsAt: start,
       endsAt: end,
     }).catch((error: unknown) => error);
@@ -248,7 +250,7 @@ describe("a held atom is the door's own slot-taken answer", () => {
 
   it("an allocation for a learner takes the learner's atoms; a group event's takes none", async () => {
     const keysFor = async (learnerUserId: string | undefined) => {
-      const $queryRaw = jest.fn(
+      const $queryRaw = vi.fn(
         async (_strings: TemplateStringsArray, ..._values: unknown[]) => [],
       );
       await lockAllocationTimesInTx(
@@ -293,7 +295,7 @@ describe("an event edit that publishes its live sessions", () => {
   const at = (hour: number) => new Date(Date.UTC(2027, 2, 1, hour));
   const liveSessions = (live: { startsAt: Date; endsAt: Date }[]) =>
     ({
-      appointmentOccurrence: { findMany: jest.fn(async () => live) },
+      appointmentOccurrence: { findMany: vi.fn(async () => live) },
     }) as never;
   const held = [{ startsAt: at(10), endsAt: at(11) }];
 

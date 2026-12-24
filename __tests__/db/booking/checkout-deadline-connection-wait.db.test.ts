@@ -3,6 +3,7 @@
  * its callback re-checks the clock before the first statement, on every
  * attempt. A minted card order is left on an EXPIRED tombstone.
  */
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -27,9 +28,11 @@ import {
 } from "./harness-seats";
 
 /** The request clock passes the deadline while the commit's `passAt`th attempt waits for its connection. */
-const mockClock = { passAt: 0, attempts: 0, passed: false };
-jest.mock("../../../lib/prisma", () => {
-  const actual = jest.requireActual("../../../lib/prisma");
+const mockClock = vi.hoisted(() => ({ passAt: 0, attempts: 0, passed: false }));
+vi.mock("../../../lib/prisma", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/prisma")>(
+    "../../../lib/prisma",
+  );
   const client = actual.default;
   const wrapped = new Proxy(client, {
     get(target, prop) {
@@ -48,14 +51,16 @@ jest.mock("../../../lib/prisma", () => {
   });
   return { ...actual, __esModule: true, default: wrapped };
 });
-jest.mock("../../../lib/payments/checkout/commit/payment-row", () =>
-  jest.requireActual("./harness-edges").conflictingPaymentRowMock(),
+vi.mock("../../../lib/payments/checkout/commit/payment-row", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).conflictingPaymentRowMock(),
 );
 /** The route's next request runs on the controlled clock. */
-jest.mock("../../../lib/payments/checkout/request-deadline", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/request-deadline",
-  );
+vi.mock("../../../lib/payments/checkout/request-deadline", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/request-deadline")
+  >("../../../lib/payments/checkout/request-deadline");
   return {
     ...actual,
     checkoutDeadline: () =>
@@ -65,28 +70,37 @@ jest.mock("../../../lib/payments/checkout/request-deadline", () => {
       }),
   };
 });
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/novu/org-workflows", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/org-workflows", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).renderedEmailMock(),
 );
-jest.mock("../../../lib/payments/billing/consumer-invoice", () => ({
+vi.mock("../../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
-  mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
+  mintConsumerInvoiceBestEffort: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
 
 import { POST as checkout } from "../../../app/api/checkout/route";
 import { handleCheckout } from "../../../lib/payments/checkout";

@@ -40,7 +40,7 @@ async function canStillWatch(
 /**
  * Ring those of the recording-ready audience (`getEventAttendeeIds`) who may
  * still play the recording (`viewerPlaybackAccess`), and email only the host, the
- * live CONSULTANT rows among them. Both channels are claimed per recording and
+ * live EXPERT rows among them. Both channels are claimed per recording and
  * deadline (`IdempotencyRecord`), so a later run, or the same run repeated, stages nothing new.
  */
 export async function stageRecordingExpiringNotice(args: {
@@ -64,10 +64,7 @@ export async function stageRecordingExpiringNotice(args: {
   );
   if (userIds.length === 0) return 0;
   const once = `${args.recordingId}:${args.deadline.toISOString().slice(0, 10)}`;
-  const dashboardUrl = appointmentRecordingsHref(
-    args.appointment.organizationId,
-    args.appointment.id,
-  );
+  const dashboardUrl = appointmentRecordingsHref(args.appointment.id);
   const expiresOn = lastDay(args.deadline);
   const { appointment } = args;
   const scope = appointment.webinar

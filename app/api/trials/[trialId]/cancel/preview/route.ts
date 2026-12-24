@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 
-import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
+import { requireApiAuth } from "@/lib/auth-helpers";
 import { reportSentryError } from "@/lib/observability/report";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
+import { resolveTrialCancelActor } from "@/lib/trials/cancel-actor";
 import {
   quoteTrialRefund,
   trialCancelWindowRefusal,
 } from "@/lib/trials/cancellation";
-import { NO_ROW_ID } from "@/schemas/common/id";
 
 // A money read: never cached (repo rule for money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
@@ -32,31 +32,19 @@ export async function GET(
     const { session } = authResult;
     const { trialId } = await params;
 
-    // The same ownership scope as trial DELETE, so the preview never answers
-    // where the cancel would 404.
     const trial = await prisma.trial.findUnique({
-      where: {
-        id: trialId,
-        ...(isPrivileged(session.user.role)
-          ? {}
-          : {
-              OR: [
-                {
-                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
-                },
-                {
-                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
-                },
-              ],
-            }),
-      },
+      where: { id: trialId },
       select: {
         appointmentId: true,
         paymentId: true,
         learnerProfileId: true,
+        expertProfileId: true,
+        mentorshipPlan: { select: { organizationId: true } },
       },
     });
-    if (!trial) {
+    // The same rule as trial DELETE, so the preview never answers where the cancel would 404.
+    const actor = trial && (await resolveTrialCancelActor(trial, session.user));
+    if (!trial || !actor) {
       return NextResponse.json(
         { error: "Trial session not found" },
         { status: 404 },
@@ -74,9 +62,8 @@ export async function GET(
     const quote = await quoteTrialRefund({
       appointmentId: trial.appointmentId,
       paymentId: trial.paymentId,
-      // DELETE's own rule: only the consultee's cancel is consultee-initiated.
-      isConsultantInitiated:
-        session.user.learnerProfileId !== trial.learnerProfileId,
+      // DELETE's own rule: only the learner's cancel is learner-initiated.
+      isExpertInitiated: !actor.isLearner,
     });
 
     // A `free_` ₹0 payment covers a free trial and a credit-funded one; only credit still held tells them apart.

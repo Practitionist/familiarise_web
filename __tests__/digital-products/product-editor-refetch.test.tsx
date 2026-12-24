@@ -3,42 +3,40 @@
 // with Retry. A failed first load, or a refetch that answers 403 or 404 (access
 // lost), still leaves the editor for the error boundary or the not-found page.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
   useParams: () => ({
-    consultantId: "cp_1",
+    expertId: "cp_1",
     type: "digital-product",
     offeringId: "dp_1",
   }),
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/dashboard",
 }));
 // The session-backed zone hook loads the auth client, which jsdom cannot import.
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("@/components/offerings/editor/OfferingEditorContainer", () => ({
+vi.mock("@/components/offerings/editor/OfferingEditorContainer", () => ({
   OfferingEditorContainer: () => null,
 }));
 // The editor itself is out of scope: a stand-in with one uncontrolled field.
-jest.mock(
-  "@/components/offerings/editor/DigitalProductEditorContainer",
-  () => ({
-    DigitalProductEditorContainer: ({
-      product,
-    }: {
-      product: { title: string };
-    }) => <input aria-label="Title" defaultValue={product.title} />,
-  }),
-);
-jest.mock("@/components/DashboardErrorBoundary", () => ({
+vi.mock("@/components/offerings/editor/DigitalProductEditorContainer", () => ({
+  DigitalProductEditorContainer: ({
+    product,
+  }: {
+    product: { title: string };
+  }) => <input aria-label="Title" defaultValue={product.title} />,
+}));
+vi.mock("@/components/DashboardErrorBoundary", () => ({
   DashboardErrorBoundary: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
@@ -49,10 +47,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { OrgProductEditor } from "@/app/dashboard/organization/[orgId]/catalog/products/[productId]/OrgProductEditor";
-import EditOfferingPage from "@/app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/[offeringId]/edit/page";
+import EditOfferingPage from "@/app/dashboard/expert/[expertId]/(features)/offerings/[type]/[offeringId]/edit/page";
 import { digitalProductQueryKey } from "@/components/offerings/editor/load-offering";
 
-const product = {
+const product = vi.hoisted(() => ({
   id: "dp_1",
   title: "Saved title",
   subtitle: null,
@@ -69,7 +67,7 @@ const product = {
   sections: [],
   purchaseCount: 0,
   buyerCount: 0,
-};
+}));
 
 class Boundary extends React.Component<
   { children: React.ReactNode },
@@ -88,7 +86,7 @@ class Boundary extends React.Component<
   }
 }
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 let root: Root;
 let container: HTMLDivElement;
 let client: QueryClient;
@@ -107,13 +105,13 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   fetchMock.mockReset();
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 const flush = () => act(() => new Promise((r) => setTimeout(r, 0)));
@@ -128,7 +126,7 @@ const boundary = () => container.querySelector('[data-testid="boundary"]');
 
 const editors: Array<[string, () => React.ReactElement]> = [
   ["organisation", () => <OrgProductEditor orgId="org_1" productId="dp_1" />],
-  ["consultant", () => <EditOfferingPage />],
+  ["expert", () => <EditOfferingPage />],
 ];
 
 function mount(editor: () => React.ReactElement) {

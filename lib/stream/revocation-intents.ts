@@ -6,6 +6,7 @@
 import type { CollaboratorType, StreamRevocationKind } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 
 /** The revocations a mutating action owes Stream; erasure rows are written by the scrub. */
 export type AccessRevocationKind = Exclude<
@@ -18,7 +19,6 @@ export interface AccessRevocationTarget {
   userId: string;
   planId: string;
   planType?: CollaboratorType | null;
-  counterpartUserId?: string | null;
 }
 
 /**
@@ -59,7 +59,6 @@ export async function enqueueStreamRevocationRetries(
       userId: t.userId,
       planId: t.planId,
       planType: t.planType ?? null,
-      counterpartUserId: t.counterpartUserId ?? null,
       nextRetryAt,
     })),
     skipDuplicates: true,
@@ -71,6 +70,102 @@ const INTENT_SWEEP_GRACE_MS = 2 * 60_000;
 
 export const intentNotBefore = () =>
   new Date(Date.now() + INTENT_SWEEP_GRACE_MS);
+
+type RecordingOrderKind = "RECORDING_STOP" | "RECORDING_START_CHECK";
+
+/** Longer than a start request can live, so the sweep never judges one that is still running. */
+const START_CHECK_GRACE_MS = 5 * 60_000;
+
+const recordingOrders = (meetingId: string, kinds: RecordingOrderKind[]) => ({
+  erasureRequestId: null,
+  kind: { in: kinds },
+  planId: meetingId,
+  status: { in: [...OUTBOX_OWED] },
+});
+
+/** One person's recording order for a room, at the generation its writer holds. */
+export interface RecordingOrder {
+  kind: RecordingOrderKind;
+  meetingId: string;
+  userId: string;
+  generation: Date;
+}
+
+/**
+ * Writes a recording order in the transaction that makes it necessary. A stop this person
+ * already owes keeps its row and its attempts, so asking again never hides how long it is owed.
+ */
+export async function orderRecordingInTx(
+  tx: Tx,
+  kind: RecordingOrderKind,
+  meetingId: string,
+  userId: string,
+): Promise<RecordingOrder> {
+  if (kind === "RECORDING_STOP") {
+    const open = await tx.streamRevocationOutbox.findFirst({
+      where: { ...recordingOrders(meetingId, [kind]), userId },
+      select: { nextRetryAt: true },
+    });
+    if (open?.nextRetryAt) {
+      return { kind, meetingId, userId, generation: open.nextRetryAt };
+    }
+  }
+  const generation =
+    kind === "RECORDING_STOP"
+      ? intentNotBefore()
+      : new Date(Date.now() + START_CHECK_GRACE_MS);
+  await enqueueStreamRevocationRetries(
+    [{ kind, userId, planId: meetingId }],
+    generation,
+    tx,
+  );
+  return { kind, meetingId, userId, generation };
+}
+
+/** Settles one writer's own order; false when it was settled or written again meanwhile. */
+export async function settleRecordingOrder(
+  db: Tx,
+  { kind, meetingId, userId, generation }: RecordingOrder,
+): Promise<boolean> {
+  const { count } = await db.streamRevocationOutbox.updateMany({
+    where: {
+      ...recordingOrders(meetingId, [kind]),
+      userId,
+      nextRetryAt: generation,
+    },
+    data: { status: "SENT", completedAt: new Date() },
+  });
+  return count > 0;
+}
+
+/** Settles every recording order of a room whose recording is over. */
+export async function settleRecordingOrders(
+  tx: Tx,
+  meetingId: string,
+): Promise<void> {
+  await tx.streamRevocationOutbox.updateMany({
+    where: recordingOrders(meetingId, [
+      "RECORDING_STOP",
+      "RECORDING_START_CHECK",
+    ]),
+    data: { status: "SENT", completedAt: new Date() },
+  });
+}
+
+/** Whether a stop is still owed for the room, by anyone or by this person. */
+export async function recordingStopOwed(
+  db: Tx,
+  meetingId: string,
+  userId?: string,
+): Promise<boolean> {
+  const owed = await db.streamRevocationOutbox.count({
+    where: {
+      ...recordingOrders(meetingId, ["RECORDING_STOP"]),
+      ...(userId ? { userId } : {}),
+    },
+  });
+  return owed > 0;
+}
 
 /** A refund that ended a seat: its `Refund` row and the payer. */
 export interface RefundRevocationIntent {
@@ -94,5 +189,6 @@ export async function persistRefundRevocationInTx(
 ): Promise<Date> {
   const generation = intentNotBefore();
   await enqueueStreamRevocationRetries([refundTarget(intent)], generation, tx);
+  await markChatDirty(tx, [{ scope: "USER", scopeId: intent.payerUserId }]);
   return generation;
 }

@@ -5,7 +5,7 @@
 > below came from `EXPLAIN (ANALYZE, BUFFERS)` and from Prisma's own query
 > event log; nothing here is an estimate unless it says so.
 
-`GET /api/scheduling/availability-with-allocation/[consultantId]` is the busiest
+`GET /api/scheduling/availability-with-allocation/[expertId]` is the busiest
 read in the booking subsystem, because ADR 16 decided that slot freshness is
 polled rather than pushed. Every calendar that is open anywhere in the product
 re-asks this endpoint once every sixty seconds
@@ -17,12 +17,12 @@ same pull request can be judged against a number rather than an intuition.
 ## How the endpoint spends a poll
 
 The route does its work in phases. The authorization gates run first and are
-skipped entirely on the public path. Then it reads the consultant's profile
+skipped entirely on the public path. Then it reads the expert's profile
 together with the weekly and custom availability rows, and then it asks the
 occupancy question — one `appointment.findMany` carrying
-`buildConsultantOccupancyWhere`, which is a five-arm `OR` across consultation,
-subscription, webinar, class and trial, intersected with a slot-participation
-arm. The consultant Allocate-Slots calendar asks the same question with a much
+`buildExpertOccupancyWhere`, which is a five-arm `OR` across consultation,
+mentorship, webinar, class and trial, intersected with a slot-participation
+arm. The expert Allocate-Slots calendar asks the same question with a much
 richer `include` so it can render tooltips.
 
 The table below reports each phase as Prisma executes it. "Statements" is the
@@ -33,15 +33,15 @@ latency. "Wall" is the median of five runs after the connection was warm.
 
 | Phase                                            | Statements | Wall (median) | Notes                                                         |
 | ------------------------------------------------ | ---------- | ------------- | ------------------------------------------------------------- |
-| Org-admin membership gate (detail path only)     | 1          | 33 ms         | Skipped on the public path and for the owning consultant.     |
+| Org-admin membership gate (detail path only)     | 1          | 33 ms         | Skipped on the public path and for the owning expert.         |
 | Profile + weekly + custom availability read      | 3          | 59 ms         | Prisma splits the two relations into their own statements.    |
-| Occupancy, public path (`appointment.findMany`)  | 5          | 80 ms         | The grid a consultee or a trial browser sees.                 |
-| Occupancy, detail path (tooltips + participants) | 15         | 145 ms        | The consultant Allocate-Slots calendar.                       |
+| Occupancy, public path (`appointment.findMany`)  | 5          | 80 ms         | The grid a learner or a trial browser sees.                   |
+| Occupancy, detail path (tooltips + participants) | 15         | 145 ms        | The expert Allocate-Slots calendar.                           |
 | **Total, public poll**                           | **8**      | **~140 ms**   | Anonymous browsing; no session read at all.                   |
 | **Total, detail poll**                           | **18**     | **~205 ms**   | Plus the membership gate when an org admin is allocating.     |
 | New change-marker read (this PR)                 | 1          | 32 ms         | One statement, and 32 ms is essentially the round-trip floor. |
 
-Passing `consulteeUserId` — which the allocate surfaces do, so the grid and
+Passing `learnerUserId` — which the allocate surfaces do, so the grid and
 the allocator agree on what is free for both parties — adds a second
 `appointment.findMany` and about five more statements on top of the totals
 above.
@@ -70,14 +70,17 @@ tabs recovering from a shared 429 does not re-synchronise into the next one.
 
 The window-scoped tuple described in the section above (#1697 item 1) is
 this train's own change, landed in #1721: the marker moved from a
-consultant-wide scope to the requested-window scope, because the
-consultant-wide scope turned one booking into a simultaneous full-grid
-re-demand from every open calendar for that consultant, all serialised on a
+expert-wide scope to the requested-window scope, because the
+expert-wide scope turned one booking into a simultaneous full-grid
+re-demand from every open calendar for that expert, all serialised on a
 pool of one. `MARKER_VERSION` (`lib/scheduling/availabilityGridMarker.ts`)
 is folded into the ETag alongside the tuple, so a client holding a tag from an
 older shape can never collide with the new shape's tag. The version moves
-whenever the tuple's shape changes: window scoping was `av3`, and it is `av5`
-today, the version that added the seat arm described under "The change marker".
+whenever the tuple's or the body's shape changes: window scoping was `av3`, the
+seat arm described under "The change marker" was `av5`, the two host-only cell
+flags (`outsidePublishedHours`, `onHold`) on a detail viewer's body were `av6`,
+and it is `av7` today, the version that counts a draft's confirmed sessions as
+busy and adds `draft` to a detail viewer's booking entry.
 
 ## A conditional GET that computes the right tag and still never 304s (#1723)
 
@@ -99,7 +102,7 @@ forwards `if-none-match` into `NextRequest.headers`.
 Prisma compiles the occupancy filter into a single `SELECT` over `Appointment`
 with fifteen `LEFT JOIN`s: the five event tables, their four plan tables, and
 then the same five tables a second time for the plan-ownership arm. Two
-`EXPLAIN (ANALYZE, BUFFERS)` runs against the busiest consultant in the
+`EXPLAIN (ANALYZE, BUFFERS)` runs against the busiest expert in the
 database (73 slot rows, 45 distinct appointments) gave this:
 
 | Measure                      | Run 1   | Run 2  |
@@ -115,17 +118,17 @@ The striking part is that planning costs more than execution, and that the
 query costs the same whether it returns rows or not. Postgres seq-scans
 `Appointment` (1,091 rows), both copies of each event table and every plan
 table, because at this data size a scan genuinely is cheaper than an index
-probe. The consultant-selective work — the slot participation arm — is the one
+probe. The expert-selective work — the slot participation arm — is the one
 part that does use an index (`_AppointmentParticipant_B_index`, then a hash
 semi-join). In other words, the endpoint pays a fixed cost per poll that is
-almost independent of how busy the consultant is, and that fixed cost is a
+almost independent of how busy the expert is, and that fixed cost is a
 whole-table read of the booking core.
 
 ## What a minute of polling costs
 
 One open calendar issues one poll per minute. On the public path that is 8
 statements and roughly 140 ms of function time per calendar per minute; on the
-consultant's Allocate-Slots page it is 18 statements and roughly 205 ms. For
+expert's Allocate-Slots page it is 18 statements and roughly 205 ms. For
 N open calendars the arithmetic is linear, because there is no shared cache in
 front of the route — the `Cache-Control` is `private`, since the same URL
 answers differently by session.
@@ -138,7 +141,7 @@ answers differently by session.
 | 200            | 1,600                          | 3,600                          | 200                  |
 
 The response body is worth counting too. A generated grid costs a measured 405
-bytes per thirty-minute cell; the consultant in the database with the most
+bytes per thirty-minute cell; the expert in the database with the most
 weekly availability rows (26) produces 62 cells and a 25 KB body for a one-week
 window, and the month view is roughly four times that. Every one of those bytes
 is currently serialized, sent and re-parsed on a poll that changed nothing.
@@ -161,10 +164,10 @@ wall time end to end — which is the network round trip and almost nothing else
 The marker is a tuple of the values below, hashed together with the request
 parameters into a strong ETag:
 
-1. `ConsultantProfile.updatedAt`, which covers `scheduleType` flipping between
+1. `ExpertProfile.updatedAt`, which covers `scheduleType` flipping between
    weekly and custom, and which doubles as the existence check that keeps the
    route's 404 reachable.
-2. The maximum `updatedAt` across the consultant's `AvailabilityWindowWeekly`
+2. The maximum `updatedAt` across the expert's `AvailabilityWindowWeekly`
    and `AvailabilityWindowCustom` rows, which covers every availability edit,
    including the coalescing that #1323 does on save, together with the count
    of those rows. The count is what catches a deletion: removing an older row
@@ -172,10 +175,10 @@ parameters into a strong ETag:
    would answer 304 for a calendar that just lost a window.
 3. The maximum `AppointmentOccurrence.updatedAt` over the occurrence rows that
    overlap the requested window and belong to an appointment that reaches this
-   consultant, together with the count of those rows. Reachability is the same
+   expert, together with the count of those rows. Reachability is the same
    set the occupancy query paints from: the denormalized `expertProfileId`
-   (#440), the consultant's own seat, the consultee's seat when the request
-   names one, ownership through one of the consultant's plans, and an ACCEPTED
+   (#440), the expert's own seat, the learner's seat when the request
+   names one, ownership through one of the expert's plans, and an ACCEPTED
    co-host seat; every candidate must also own at least one occurrence that
    overlaps the window. The count is what catches a reschedule that moves a run
    out of the window in place, because the maximum over the survivors does not
@@ -190,7 +193,7 @@ parameters into a strong ETag:
    those appointments. This is the clock fold, and it is the only entry that
    is not a row version.
 7. The maximum `AppointmentParticipant.updatedAt` over the seat rows of this
-   consultant, and of the consultee when the request names one, on those same
+   expert, and of the learner when the request names one, on those same
    appointments. A free seat given up or taken back writes no other row, so
    this is what moves the tag for a seat change alone.
 
@@ -214,13 +217,13 @@ subquery, the minimum moves to the next hold or to null, and the ETag changes.
 ### A host moving their own event
 
 When the request carries `purpose=reschedule` together with a `classId` or
-`webinarId`, and the caller is the consultant who owns that event, the route
+`webinarId`, and the caller is the expert who owns that event, the route
 leaves the event's own appointment out of the busy time (the host's and the
 accepted co-hosts'), so a host may land a session on the time it already holds,
 and it paints the event's ACCEPTED co-hosts' busy time as busy. A free cell
 outside a co-host's published hours is flagged `outsideCoHostHours` and labelled
 (with the co-host's first name when exactly one is known). It cannot be picked,
-because the allocator refuses a webinar or class time a co-host has not published. Anyone else sending the same parameters still sees the event's
+because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Anyone else sending the same parameters still sees the event's
 sessions as busy. The excluded appointment id is appended to the ETag input
 (`excludedAppointmentId` in `lib/scheduling/availabilityGridMarker.ts`) only
 when it is set, so every other request keeps its tag. The single-session picker
@@ -229,24 +232,49 @@ and the class pattern scheduler send the event through
 `lib/scheduling/use-availability-window.ts`, so their grids carry this
 behaviour.
 
+Those two pickers let a host place a session outside the host's own hours, where
+the grid has no cell to flag. They send `coHostClosed=1`, and the answer then
+also carries each unbroken stretch some co-host has not published, as one entry
+with `outsideCoHostHours` and `hostClosed`. The pickers show such a time as
+"Outside a co-host's hours" and never let it be picked. For example, a host
+publishes 09:00 to noon and the co-host 10:00 to 14:00: 09:00 cannot be picked,
+12:30 can (the host waives their own hours) and 13:30 for an hour cannot. The
+move's write asks the same question again (`findWindowOutsideCohostHours`), so a
+picker left open while the co-host removes hours is refused. The calendar grid
+does not send the parameter, and its answer is unchanged.
+
+### A host planning their class again
+
+The weekly pattern form (`ClassPatternScheduler`) in its schedule mode replaces
+every saved session of an unsold or draft class, and the allocator's conflict
+read leaves the class's own appointment out for that save. The form's preview
+asks the grid the same question: it sends `replan=1` with the `classId` when the
+class already has sessions, and for the expert who owns the class the route
+leaves that appointment out of the busy time exactly as it does for a move. The
+lead time is not touched: `replan=1` is not a purpose, so the cells keep the
+lead of whatever `purpose` the request names (a move's `purpose=reschedule`
+would have painted the 24-hour notice a new plan does not owe). Anyone else
+sending it still sees the sessions busy. The calendar view never sends it: a
+pick there adds to the saved sessions, so they stay busy to it.
+
 ### What the marker does not cover
 
 Two things, both deliberate, and both in the safe direction.
 
 The marker is conservative rather than exact. As of #1697 it is scoped to the
-requested window as well as to the consultant, because the consultant-only
+requested window as well as to the expert, because the expert-only
 scope turned one booking into a simultaneous full-grid re-demand from every
-open calendar for that consultant, all serialised on a pool of one. An edit to
+open calendar for that expert, all serialised on a pool of one. An edit to
 a booking in another week now leaves this week's tag alone; an edit inside the
 window still recomputes even when the changed cell is not painted. The
-availability and co-host arms remain consultant-wide, because a weekly row or
+availability and co-host arms remain expert-wide, because a weekly row or
 a seat can change what any window paints.
 
 Authorization is not in the marker at all, and does not need to be. The route
 computes the ETag **after** its permission gates, so a caller who has lost org
-admin or consultant ownership is refused up there and never reaches the
+admin or expert ownership is refused up there and never reaches the
 conditional branch. The gates' own resolved outcome — whether appointment
-details are included, and which consultee id was accepted — is hashed into the
+details are included, and which learner id was accepted — is hashed into the
 tag, so the two payload shapes for the same URL cannot collide.
 
 ### A defect found while measuring
@@ -265,27 +293,27 @@ is the harmless direction.
 ## Indexes
 
 No new index was added, and none was needed. The marker's plan shows every
-consultant-scoped arm already served by an existing index:
-`AppointmentOccurrence_consultantProfileId_startsAt_endsAt_idx` for the
+expert-scoped arm already served by an existing index:
+`AppointmentOccurrence_expertProfileId_startsAt_endsAt_idx` for the
 denormalized arm, `_AppointmentParticipant_B_index` for both participation
-arms, the four `*Plan_consultantProfileId_idx` indexes for the plan-ownership
+arms, the four `*Plan_expertProfileId_idx` indexes for the plan-ownership
 arms, `Payment_expiresAt_paymentStatus_idx` for the clock fold, and the primary
 keys for the profile and the event rows. The sequential scans that remain are
 on tables of 200 to 1,800 rows, where the planner is right to prefer a scan and
 will switch on its own as those tables grow.
 
 One index is worth revisiting later rather than now. Computing the maximum
-`updatedAt` for a consultant's slots currently reads all of that consultant's
+`updatedAt` for an expert's slots currently reads all of that expert's
 rows through the composite above — 73 rows, 0.06 ms, at today's scale. A
 `@@index([expertProfileId, updatedAt])` would turn that into a one-row
 backward seek. It was not added because `AppointmentOccurrence` is written on every
 allocation, and paying a write-path cost for 0.06 ms of read is not a trade
-worth making until a consultant's slot count is measured in thousands.
+worth making until an expert's slot count is measured in thousands.
 
 ## A note on the data
 
 The database this was measured against is seeded, not organic: 1,795
-`AppointmentOccurrence` rows, 1,091 appointments, 83 consultants, and no `PENDING`
+`AppointmentOccurrence` rows, 1,091 appointments, 83 experts, and no `PENDING`
 payment with a future `expiresAt` anywhere. Most seeded slot rows also leave
 the denormalized `expertProfileId` null, which real allocations never do —
 `createAppointments` (`lib/booking/allocation/commit/create-appointments.ts`) sets it on every slot it creates. The absolute
@@ -296,7 +324,7 @@ the marker's cost is a single indexed probe per input and will not.
 
 ## What we did not do
 
-We did not build the `ConsultantBusyInterval` read-model table (U8 in the
+We did not build the `ExpertBusyInterval` read-model table (U8 in the
 wave-5 plan) — a denormalized, pre-merged busy-interval projection that the
 grid would read instead of recomputing occupancy from appointments. It is
 deferred until the measurement says the query, rather than the payload and the
@@ -308,3 +336,7 @@ removes outright. A read model would also introduce a second source of truth
 for occupancy that must be kept in step with every booking write, which is
 exactly the kind of machinery worth deferring until a load measurement demands
 it. Revisit under #874 when capacity work provides one.
+
+## Deprecated & Superseded Approaches
+
+- **Pickers that dropped the co-host flag.** The single-time picker and the class pattern form read only whether a cell was booked, so a time a co-host had not published read "Open".

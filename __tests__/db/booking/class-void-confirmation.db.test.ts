@@ -4,22 +4,27 @@
  * sweep's unconfirmed void raises nothing, ops Confirm raises both once, and an
  * outage void counts toward the exit right as before with no flag.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
-const mockFlush = jest.fn();
-jest.mock("../../../lib/booking/session-outcome-sweep", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/session-outcome-sweep",
-  );
+const mockFlush = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep");
   return {
     ...actual,
-    flushClassVoidNotices: (...a: unknown[]) => {
+    flushClassVoidNotices: (
+      ...a: Parameters<typeof actual.flushClassVoidNotices>
+    ) => {
       mockFlush(...a);
       return actual.flushClassVoidNotices(...a);
     },
@@ -34,7 +39,7 @@ import {
 import { seriesLedger } from "../../../lib/booking/class-series";
 import { leaveAsShown } from "./harness-seat-leave";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import {
   CLASS_UNDER_WAY as SHAPE,
   seatClassBuyer,
@@ -86,9 +91,8 @@ it("raises neither the flag nor the exit bells on an unconfirmed host void, and 
   const { cls, third } = await seedThreeVoids("HOST_ABSENT");
 
   const swept = await sweepVoids(cls, third);
-  expect(swept.exitEmailArgs).toBeNull();
-  // No make-up window has started, so the seats are promised no date yet.
-  expect(swept.cancelEmailArgs).toBeNull();
+  // No make-up window has started, so the seats are promised no date yet, and no exit right stands.
+  expect(swept.emails).toEqual([]);
   expect(await flags(cls.classId)).toBe(0);
   expect(await seriesLedger(prisma, cls.appointmentId)).toMatchObject({
     misses: 2,
@@ -156,7 +160,9 @@ it("counts an outage void toward the exit right at once, and never toward the fl
     }),
   );
 
-  expect(swept.exitEmailArgs).not.toBeNull();
+  expect(swept.emails.map((e) => e.emailType)).toContain(
+    "CLASS_SESSION_EXIT_AVAILABLE",
+  );
   expect(await flags(cls.classId)).toBe(0);
   expect(await seriesLedger(prisma, cls.appointmentId)).toMatchObject({
     misses: 3,
@@ -181,7 +187,7 @@ it("ops relabelling an unconfirmed host void to an outage counts the miss and se
   await overturnSessionOutcome({
     occurrenceId: third,
     outcome: "PLATFORM_OUTAGE",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
   // The void waited for a confirmation, so its 14 days now count from the relabel: the sweep leaves it.
@@ -201,7 +207,9 @@ it("ops relabelling an unconfirmed host void to an outage counts the miss and se
   });
   expect(mockFlush).toHaveBeenCalledTimes(1);
   expect(mockFlush.mock.calls[0][0]).toMatchObject({
-    exitEmailArgs: { appointmentId: cls.appointmentId },
+    emails: expect.arrayContaining([
+      expect.objectContaining({ emailType: "CLASS_SESSION_EXIT_AVAILABLE" }),
+    ]),
   });
   expect(await flags(cls.classId)).toBe(0);
 });

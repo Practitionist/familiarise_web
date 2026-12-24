@@ -1,9 +1,11 @@
 /**
  * Erasure's mailing footprint against real Postgres: the user's newsletter
- * rows are gone, queued email is dead-lettered and redacted, queued batches
- * lose the address, and the suppression entry stays so the address is never
- * mailed again. Rows owned by anyone else are untouched.
+ * rows are gone, queued email is dead-lettered and redacted, sent email loses
+ * its subject and bodies, queued batches lose the address, and the suppression
+ * entry stays so the address is never mailed again. Rows owned by anyone else
+ * are untouched.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../../lib/prisma";
@@ -23,6 +25,11 @@ function message(to: string) {
   };
 }
 
+/** A stored one-click header names the address, as a newsletter message's does. */
+const unsubscribeHeaders = (to: string) => ({
+  "List-Unsubscribe": `<https://familiarise.test/api/newsletter/unsubscribe?email=${encodeURIComponent(to)}&token=t>`,
+});
+
 function queuedEmail(data: {
   recipient: string;
   status: "PENDING" | "RETRY" | "SENT" | "DEAD_LETTER";
@@ -37,6 +44,7 @@ function queuedEmail(data: {
       subject: `For ${data.recipient}`,
       htmlBody: `<p>${data.recipient}</p>`,
       textBody: data.recipient,
+      headers: unsubscribeHeaders(data.recipient),
       emailType: "DB_TIER_TEST",
       ...data,
     },
@@ -62,6 +70,71 @@ function queuedBatch(
 }
 
 describe("erasure mailing footprint", () => {
+  it("matches the address letter for letter, whatever its case, and touches nobody whose address only looks alike", async () => {
+    const run = randomUUID().slice(0, 8);
+    const email = `a_b%c-${run}@db-tier.example.invalid`;
+    const alike = `axbzzc-${run}@db-tier.example.invalid`;
+    await prisma.newsletterMailingListMember.createMany({
+      data: [
+        { email, status: "SUBSCRIBED" },
+        { email: alike, status: "SUBSCRIBED" },
+      ],
+    });
+    const mail = (address: string) =>
+      Promise.all([
+        queuedEmail({ recipient: address, status: "PENDING" }),
+        queuedEmail({
+          recipient: `support-${run}@familiarise.test`,
+          status: "PENDING",
+          entityRef: `contact:${address}`,
+          replyTo: address,
+        }),
+        queuedEmail({
+          recipient: `other-${run}@familiarise.test`,
+          status: "SENT",
+          entityRef: `newsletter:${address}`,
+        }),
+      ]);
+    const theirs = await mail(email.toUpperCase());
+    const others = await mail(alike);
+    const rows = (of: { id: string }[]) =>
+      prisma.emailOutbox.findMany({
+        where: { id: { in: of.map((r) => r.id) } },
+        orderBy: { id: "asc" },
+      });
+    const before = await rows(others);
+    const locked: number[] = [];
+
+    await prisma.$transaction(async (tx) => {
+      await scrubMailFootprintTx(tx, { userId: randomUUID(), email });
+      // Another session may still take every look-alike row: none was locked.
+      locked.push(
+        ...(
+          await prisma.$queryRaw<{ id: string }[]>`
+            SELECT "id" FROM "EmailOutbox" WHERE "id" = ANY(${others.map((r) => r.id)}::uuid[])
+            FOR UPDATE SKIP LOCKED`
+        ).map(() => 1),
+      );
+    });
+
+    expect(locked).toHaveLength(others.length);
+    expect(await rows(others)).toEqual(before);
+    expect(
+      await prisma.newsletterMailingListMember.count({
+        where: { email: { in: [email, alike] } },
+      }),
+    ).toBe(1);
+    for (const row of await rows(theirs)) {
+      expect(row.htmlBody).toBe(REDACTED_ERASED_BODY);
+    }
+    // The contact form's row has nothing left to send.
+    expect((await rows(theirs))[1]).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: "policy:recipient_erased",
+      replyTo: null,
+    });
+  });
+
   it("deletes newsletter rows, scrubs queued and settled mail, and keeps suppression", async () => {
     const { userId } = await seedUser();
     const email = `${userId}@db-tier.example.invalid`;
@@ -124,6 +197,7 @@ describe("erasure mailing footprint", () => {
       recipientsReplaced: 4,
       entityRefsReplaced: 2,
       replyTosCleared: 1,
+      deliveryEventsScrubbed: 0,
       batchesNarrowed: 1,
       batchesDeadLettered: 2,
       settledBatchesScrubbed: 2,
@@ -158,6 +232,7 @@ describe("erasure mailing footprint", () => {
         htmlBody: true,
         textBody: true,
         replyTo: true,
+        headers: true,
       },
     });
     const row = (id: string) => emails.find((e) => e.id === id);
@@ -173,13 +248,19 @@ describe("erasure mailing footprint", () => {
         textBody: null,
       });
     }
-    expect(row(sent.id)).toMatchObject({
-      recipient: marker,
-      entityRef: marker,
-      status: "SENT",
-    });
+    for (const id of [sent.id, dead.id]) {
+      expect(row(id)).toMatchObject({
+        recipient: marker,
+        subject: REDACTED_ERASED_BODY,
+        htmlBody: REDACTED_ERASED_BODY,
+        textBody: null,
+      });
+    }
+    for (const id of [byUser.id, byAddress.id, sent.id, dead.id, contact.id]) {
+      expect(row(id)?.headers).toBeNull();
+    }
+    expect(row(sent.id)).toMatchObject({ entityRef: marker, status: "SENT" });
     expect(row(dead.id)).toMatchObject({
-      recipient: marker,
       status: "DEAD_LETTER",
       lastError: "review:provider_acceptance_unknown",
     });
@@ -196,6 +277,7 @@ describe("erasure mailing footprint", () => {
       recipient: other,
       status: "PENDING",
       htmlBody: `<p>${other}</p>`,
+      headers: unsubscribeHeaders(other),
     });
 
     const batches = await prisma.emailBatchOutbox.findMany({

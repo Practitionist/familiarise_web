@@ -1,6 +1,8 @@
 import type { ErasureStatus, ErasureVendor, Prisma } from "@prisma/client";
 import type { Db, PrismaLike, Tx } from "@/lib/prisma";
+import type { RunReport } from "@/lib/email/send-report";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
+import { sendNotice, stageCompletionNoticeTx } from "./notices";
 
 /** A request still open to processing; COMPLETED and REJECTED are terminal. */
 export const OPEN_ERASURE_STATUSES: ErasureStatus[] = [
@@ -34,23 +36,46 @@ export const SETTLED_ERASURE_WHERE = {
 
 /**
  * Completes an IN_PROGRESS request in one conditional write that also requires
- * every outbox step to be SENT; returns false while any step is still owed.
+ * every outbox step to be SENT, and stages the completion notice with it; returns
+ * false while any step is still owed. The notice is sent after the commit; a
+ * sweep passes its `report` so its notices reach Sentry once per run.
  */
 export async function completeErasureRequestIfSettled(
-  db: PrismaLike,
+  db: Db,
   erasureRequestId: string,
   now: Date,
   notes?: string,
+  report?: RunReport,
 ): Promise<boolean> {
-  const { count } = await db.erasureRequest.updateMany({
-    where: { id: erasureRequestId, status: "IN_PROGRESS", ...NOTHING_OWED },
-    data: {
-      status: "COMPLETED",
-      completedAt: now,
-      ...(notes ? { notes } : {}),
-    },
+  const done = await db.$transaction(async (tx) => {
+    const request = await tx.erasureRequest.findUnique({
+      where: { id: erasureRequestId },
+      select: { noticeEmail: true },
+    });
+    if (!request) return null;
+    const { count } = await tx.erasureRequest.updateMany({
+      where: {
+        id: erasureRequestId,
+        status: "IN_PROGRESS",
+        noticeEmail: request.noticeEmail,
+        ...NOTHING_OWED,
+      },
+      data: {
+        status: "COMPLETED",
+        completedAt: now,
+        noticeEmail: null,
+        ...(notes ? { notes } : {}),
+      },
+    });
+    if (count === 0) return null;
+    const notice = request.noticeEmail
+      ? await stageCompletionNoticeTx(tx, erasureRequestId, request.noticeEmail)
+      : null;
+    return { notice };
   });
-  return count > 0;
+  if (!done) return false;
+  await sendNotice(done.notice, report);
+  return true;
 }
 
 /** Whether another request of theirs is open or owes a step, which needs the account row's id. */

@@ -6,6 +6,7 @@
  * a nav item must never appear for a role whose guard would then reject it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   BACKOFFICE_PERMISSIONS,
   hasBackofficePermission,
@@ -39,7 +40,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.read",
       "disputes.read",
       "invoices.read",
-      "subscriptions.read",
+      "mentorships.read",
       "payouts.read",
     ] as BackofficeSurface[]) {
       expect(hasBackofficePermission("STAFF", surface)).toBe(true);
@@ -52,7 +53,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.manage",
       "disputes.manage",
       "invoices.manage",
-      "subscriptions.manage",
+      "mentorships.manage",
       "payouts.manage",
       "approvalPayments.manage",
       "tds.read",
@@ -180,6 +181,7 @@ describe("buildBackofficeNav", () => {
       "support",
       "moderation",
       "verification",
+      "blog-submissions",
       "compliance",
     ]);
     expect(paths("Customers")).toEqual([
@@ -250,9 +252,9 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 24 items for an admin and 17 for staff", () => {
-    expect(flatten(nav("admin"))).toHaveLength(24);
-    expect(flatten(nav("staff"))).toHaveLength(17);
+  it("counts 25 items for an admin and 18 for staff", () => {
+    expect(flatten(nav("admin"))).toHaveLength(25);
+    expect(flatten(nav("staff"))).toHaveLength(18);
   });
 
   it("lists System health first under Platform for staff, who are shown its Incidents tab", () => {
@@ -358,12 +360,21 @@ describe("buildBackofficeNav", () => {
     ).toBe(false);
   });
 
-  it("is the final sidebar: every group's items by name, at most 24 for an admin", () => {
+  it("is the final sidebar: every group's items by name, at most 25 for an admin", () => {
     const named = (tree: BackofficeTree) =>
       nav(tree).map((g) => [g.label ?? "", g.items.map((i) => i.name)]);
     expect(named("admin")).toEqual([
       ["", ["Home"]],
-      ["Queues", ["Support inbox", "Moderation", "Verification", "Compliance"]],
+      [
+        "Queues",
+        [
+          "Support inbox",
+          "Moderation",
+          "Verification",
+          "Blog submissions",
+          "Compliance",
+        ],
+      ],
       ["Customers", ["Users", "Organizations", "Appointments", "Recordings"]],
       [
         "Money",
@@ -389,9 +400,12 @@ describe("buildBackofficeNav", () => {
         ],
       ],
     ]);
-    expect(flatten(nav("admin")).length).toBeLessThanOrEqual(24);
+    expect(flatten(nav("admin")).length).toBeLessThanOrEqual(25);
     expect(named("staff")).toEqual([
-      ["Queues", ["Support inbox", "Moderation", "Verification"]],
+      [
+        "Queues",
+        ["Support inbox", "Moderation", "Verification", "Blog submissions"],
+      ],
       ["Customers", ["Users", "Appointments", "Recordings"]],
       [
         "Money",

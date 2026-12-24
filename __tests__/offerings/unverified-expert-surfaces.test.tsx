@@ -4,31 +4,32 @@
  * link that would 404, a hidden plan's checkout says it isn't available rather
  * than a raw status, and a verification flip purges the program listings.
  */
+import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 // The share attribution reads the signed-in session, which this render has none of.
-jest.mock("@/hooks/useExpertShareHref", () => ({
+vi.mock("@/hooks/useExpertShareHref", () => ({
   appendExpertShareAttribution: (href: string) => href,
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: null, isPending: false }),
 }));
-const mockRevalidateTag = jest.fn();
-jest.mock("next/cache", () => ({
+const mockRevalidateTag = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({
   revalidateTag: (tag: string) => mockRevalidateTag(tag),
-  revalidatePath: jest.fn(),
+  revalidatePath: vi.fn(),
 }));
 
 import { OfferingCard } from "@/components/offerings/list/OfferingCard";
 import { buildOfferingRows } from "@/components/offerings/list/offering-rows";
 import { planLoadError } from "@/app/checkout/plans/adapters/shared";
 import { LoadError } from "@/app/checkout/plans/components/PlanCheckoutShell";
-import { consultantNavWithPublicPage } from "@/lib/dashboard/nav/consultant";
+import { expertNavWithPublicPage } from "@/lib/dashboard/nav/expert";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { useOfferingsListed } from "@/hooks/useVerificationStatus";
 
@@ -46,7 +47,7 @@ const row = buildOfferingRows({
       },
     } as never,
   ],
-  subscriptionPlans: [],
+  mentorshipPlans: [],
   webinars: [],
   classes: [],
   participantCounts: {},
@@ -113,7 +114,7 @@ describe("the planner's listing state", () => {
         latestRequest: null,
       },
     };
-    global.fetch = jest.fn(() =>
+    global.fetch = vi.fn(() =>
       verificationStatus === null
         ? new Promise(() => {})
         : Promise.resolve({ ok: true, json: async () => body }),
@@ -174,7 +175,7 @@ it("keeps Go back alone and the generic title for a load failure", () => {
 
 describe("the expert header's public-page link", () => {
   const nav = (status: string | null | undefined) =>
-    consultantNavWithPublicPage("cp-1", "/explore/experts/cp-1?via=t", status);
+    expertNavWithPublicPage("cp-1", "/explore/experts/cp-1?via=t", status);
 
   it("keeps the link and copies the share link for a verified expert", () => {
     expect(nav("VERIFIED").pinnedCta).toMatchObject({

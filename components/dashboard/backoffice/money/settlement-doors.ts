@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import type { Door } from "./DoorDialog";
 
 const planExpiryAnswer = z.object({
@@ -87,5 +88,8 @@ export function refundMissedSessionDoor(occurrenceId: string): Door {
     confirm: "Refund seats",
     body: { occurrenceId },
     success: missedSessionRefundToast,
+    typed: TYPED_CONFIRM_WORDS.refund,
+    warning:
+      "If the 14 days have passed with no make-up, every seat that held this session is refunded one session's price. A session that was made up refunds nobody. A refund cannot be undone.",
   };
 }

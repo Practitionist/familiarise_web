@@ -2,6 +2,16 @@
  * A pin, unpin or hide moves rows across the paging offset; the sidebar re-reads
  * its loaded rows so no conversation is skipped and none is listed twice.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -29,59 +39,58 @@ function dm(id: string, name: string, lastMessageAt: string) {
     },
     initialized: true,
     countUnread: () => 0,
-    markRead: jest.fn(() => Promise.resolve()),
-    watch: jest.fn(() => Promise.resolve()),
+    markRead: vi.fn(() => Promise.resolve()),
+    watch: vi.fn(() => Promise.resolve()),
     on: () => ({ unsubscribe: () => undefined }),
   };
 }
 type Row = ReturnType<typeof dm>;
 
-const handlers = new Set<Handler>();
-const mockClient = {
+const handlers = vi.hoisted(() => new Set<Handler>());
+const mockClient = vi.hoisted(() => ({
   userID: "me",
-  queryChannels: jest.fn(),
-  channel: jest.fn(),
+  queryChannels: vi.fn(),
+  channel: vi.fn(),
   on: (...args: unknown[]) => {
     if (typeof args[0] === "function") handlers.add(args[0] as Handler);
     return { unsubscribe: () => undefined };
   },
   off: (handler: Handler) => handlers.delete(handler),
-};
+}));
 
-jest.mock("stream-chat-react", () => ({
-  useChatContext: () => ({ client: mockClient, setActiveChannel: jest.fn() }),
+vi.mock("stream-chat-react", () => ({
+  useChatContext: () => ({ client: mockClient, setActiveChannel: vi.fn() }),
 }));
-jest.mock("../../components/chat/ChatPaneContext", () => ({
-  useChatPane: () => ({ openConversation: jest.fn() }),
+vi.mock("../../components/chat/ChatPaneContext", () => ({
+  useChatPane: () => ({ openConversation: vi.fn() }),
 }));
-let mockScope: { kind: string; orgId?: string } = { kind: "personal" };
-jest.mock("../../hooks/useOrgScope", () => ({
+let mockScope: { kind: string; orgId?: string } = vi.hoisted(() => ({
+  kind: "personal",
+}));
+vi.mock("../../hooks/useOrgScope", () => ({
   useOrgScope: () => ({ scope: mockScope }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { role: "LEARNER" } } }),
 }));
-jest.mock("../../components/dashboard/ServerUserId", () => ({
+vi.mock("../../components/dashboard/ServerUserId", () => ({
   useServerSessionFacts: () => ({ role: "LEARNER" }),
 }));
-jest.mock("next/navigation", () => ({ useSearchParams: () => null }));
-jest.mock("../../components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("next/navigation", () => ({ useSearchParams: () => null }));
+vi.mock("../../components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../components/chat/ChannelSearch", () => ({
+vi.mock("../../components/chat/ChannelSearch", () => ({
   ChannelSearch: () => null,
 }));
-jest.mock("../../components/chat/CreateChannelDialog", () => ({
+vi.mock("../../components/chat/CreateChannelDialog", () => ({
   CreateChannelDialog: () => null,
 }));
-jest.mock("../../components/chat/InitializeUserChannelsButton", () => ({
-  InitializeUserChannelsButton: () => null,
-}));
-jest.mock("../../components/chat/DebugDialog", () => ({
+vi.mock("../../components/chat/DebugDialog", () => ({
   DebugDialog: () => null,
 }));
-let mockOpened: unknown = null;
-jest.mock("../../components/chat/NewMessageDialog", () => ({
+let mockOpened: unknown = vi.hoisted(() => null);
+vi.mock("../../components/chat/NewMessageDialog", () => ({
   NewMessageDialog: ({ onOpened }: { onOpened: (c: unknown) => void }) => (
     <button type="button" onClick={() => onOpened(mockOpened)}>
       open-new
@@ -155,7 +164,7 @@ function serveInbox(recentCount: number, { withOldPin = true } = {}) {
     all.find((row) => row.cid === `${type}:${id}`),
   );
   let clock = Date.UTC(2026, 10, 3);
-  global.fetch = jest.fn(async (_url: string, init: { body: string }) => {
+  global.fetch = vi.fn(async (_url: string, init: { body: string }) => {
     const { channelId, action } = JSON.parse(init.body);
     // A server clock that always ticks, so pins processed back to back never tie.
     if (action === "pin")
@@ -365,7 +374,7 @@ function holdMessagingReads() {
 /** A hide the server refuses, which starts the silent undo refresh. */
 function failHides() {
   const answer = global.fetch;
-  global.fetch = jest.fn((url: string, init: { body: string }) =>
+  global.fetch = vi.fn((url: string, init: { body: string }) =>
     JSON.parse(init.body).action === "hide"
       ? Promise.resolve({ ok: false, json: async () => ({}) })
       : answer(url, init),
@@ -373,9 +382,9 @@ function failHides() {
 }
 
 describe("when a re-read fails or lands out of order", () => {
-  let errors: jest.SpyInstance;
+  let errors: MockInstance;
   beforeEach(() => {
-    errors = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
   afterEach(() => errors.mockRestore());
 
@@ -494,7 +503,7 @@ describe("when a re-read fails or lands out of order", () => {
     const { container } = await mount();
     const answer = global.fetch;
     const queued: Array<() => void> = [];
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       (url: string, init: { body: string }) =>
         new Promise((resolve) => queued.push(() => resolve(answer(url, init)))),
     ) as unknown as typeof fetch;

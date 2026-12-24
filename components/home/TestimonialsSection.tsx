@@ -1,15 +1,18 @@
 "use client";
 
-import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Star } from "lucide-react";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import type { TPublicConsultantReview } from "@/types/review";
+import type { PublicReviewCard } from "@/schemas/public-reviews";
+import { avatarInitial } from "@/lib/data/review-privacy";
+import { Marquee } from "./Marquee";
 
-function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
+/** Quotes the learner's own words, so a review without any has no card. */
+function TestimonialCard({ review }: { review: PublicReviewCard }) {
+  if (!review.reviewDescription?.trim()) return null;
   return (
     <Card className="w-[350px] flex-shrink-0 mx-3 border border-zinc-800 bg-zinc-900/50 backdrop-blur-sm">
       <CardContent className="p-6">
@@ -23,18 +26,13 @@ function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
         </div>
         <p className="text-zinc-300 mb-6 line-clamp-4 leading-relaxed">
           &ldquo;
-          {review.reviewDescription ||
-            "Great experience working with this expert!"}
+          {review.reviewDescription}
           &rdquo;
         </p>
         <div className="flex items-center gap-3">
           <Avatar className="w-10 h-10 border border-zinc-700">
-            <AvatarImage
-              src={review.learnerProfile?.user?.image ?? ""}
-              alt={review.learnerProfile?.user?.name || "Consultee"}
-            />
             <AvatarFallback className="bg-zinc-800 text-zinc-300 text-sm">
-              {review.learnerProfile?.user?.name?.charAt(0) ?? "U"}
+              {avatarInitial(review.learnerProfile?.user?.name ?? "") || "U"}
             </AvatarFallback>
           </Avatar>
           <div>
@@ -60,7 +58,7 @@ function TestimonialLoadingSkeleton() {
 }
 
 interface TestimonialsSectionProps {
-  reviews: TPublicConsultantReview[];
+  reviews: PublicReviewCard[];
   isLoading: boolean;
 }
 
@@ -68,11 +66,20 @@ export function TestimonialsSection({
   reviews,
   isLoading,
 }: TestimonialsSectionProps) {
-  // Duplicate once per row (2x per row, 4x total across both rows) for seamless CSS marquee loop
-  const marqueeReviews = useMemo(() => [...reviews, ...reviews], [reviews]);
+  const cards = (list: PublicReviewCard[]) =>
+    isLoading
+      ? Array.from({ length: 4 }).map((_, i) => (
+          <TestimonialLoadingSkeleton key={i} />
+        ))
+      : list.map((review) => (
+          <TestimonialCard key={review.id} review={review} />
+        ));
 
   return (
-    <section className="py-20 md:py-32 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black overflow-hidden relative">
+    <section
+      aria-labelledby="selected-reviews-heading"
+      className="py-20 md:py-32 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black overflow-hidden relative"
+    >
       <div className="absolute inset-0 grid-pattern opacity-20" />
 
       {/* Glow accents */}
@@ -93,60 +100,33 @@ export function TestimonialsSection({
           >
             Reviews
           </Badge>
-          <h2 className="text-fluid-4xl font-bold text-white mb-4 tracking-tight">
-            What <span className="text-zinc-400">learners say</span>
+          <h2
+            id="selected-reviews-heading"
+            className="text-fluid-4xl font-bold text-white mb-4 tracking-tight"
+          >
+            Selected reviews
           </h2>
           <p className="text-lg text-zinc-400 max-w-2xl mx-auto">
-            Reviews from learners who attended a session on Familiarise
+            The newest reviews of 4 stars and up from learners who attended a
+            session. Every review is on the expert&apos;s profile.
           </p>
         </motion.div>
       </div>
 
-      {/* First marquee row - left to right */}
-      <div className="relative mb-8">
-        <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-zinc-950 to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-zinc-950 to-transparent z-10" />
-
-        <div className="flex animate-marquee">
-          {isLoading ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <TestimonialLoadingSkeleton key={i} />
-            ))
-          ) : (
-            <>
-              {marqueeReviews.map((review, i) => (
-                <TestimonialCard
-                  key={`ltr-${review.id}-${i}`}
-                  review={review}
-                />
-              ))}
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Second marquee row - right to left */}
-      <div className="relative">
-        <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-zinc-950 to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-zinc-950 to-transparent z-10" />
-
-        <div className="flex animate-marquee-reverse">
-          {isLoading ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <TestimonialLoadingSkeleton key={i} />
-            ))
-          ) : (
-            <>
-              {[...marqueeReviews].reverse().map((review, i) => (
-                <TestimonialCard
-                  key={`rtl-${review.id}-${i}`}
-                  review={review}
-                />
-              ))}
-            </>
-          )}
-        </div>
-      </div>
+      <Marquee
+        label="reviews"
+        fadeClassName="from-zinc-950"
+        buttonClassName="border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
+        rows={[
+          { key: "forward", items: cards(reviews) },
+          {
+            key: "reverse",
+            items: cards([...reviews].reverse()),
+            reverse: true,
+            decorative: true,
+          },
+        ]}
+      />
     </section>
   );
 }

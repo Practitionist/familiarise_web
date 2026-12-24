@@ -325,7 +325,7 @@ Available on all paid Chat plans (Start, Elevate, Enterprise).
 | ---------------------- | ---------------- |
 | Per 1,000 translations | **$2.00** (₹181) |
 
-**Familiarise use case:** Relevant when expanding beyond English-speaking consultants/consultees. Not needed at launch — defer until international expansion.
+**Familiarise use case:** Relevant when expanding beyond English-speaking experts/learners. Not needed at launch — defer until international expansion.
 
 **Example:** 1,000 messages/day × 30 days × 20% needing translation = 6,000 translations/month = $12.00/month.
 
@@ -399,7 +399,7 @@ Which Stream tier Familiarise is on, the projected monthly cost at each stage, a
 
 Upgrade from Start → Elevate when **any** of these are needed:
 
-- **HIPAA compliance** (healthcare consultants handling PHI)
+- **HIPAA compliance** (healthcare experts handling PHI)
 - **Multi-Tenancy / Teams** (enterprise clients needing isolated workspaces)
 - **Advanced Search** (message search across large history)
 - **Message Translations** (international user base)

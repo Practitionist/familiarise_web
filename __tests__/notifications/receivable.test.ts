@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * those switches are the only channel control, workspace operators included.
  */
 
-const mockFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
@@ -46,7 +47,7 @@ const sorted = (set: ReadonlySet<string>) => [...set].sort();
 describe("receivableSwitches", () => {
   it.each([
     ["LEARNER", false, PERSONAL],
-    ["CONSULTANT", false, PERSONAL],
+    ["EXPERT", false, PERSONAL],
     ["LEARNER", true, [...PERSONAL, ...ORG]],
     ["ORG_OPERATOR", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
     ["STAFF", false, Object.values(EMAIL_CATEGORY_COLUMN)],
@@ -192,7 +193,7 @@ describe("alwaysSentNotices", () => {
     });
     expect(list).toEqual([
       "Account and security notices and moderation decisions",
-      "Payment receipts and invitations you must answer, by email",
+      "Invitations you must answer, by email",
     ]);
   });
 });

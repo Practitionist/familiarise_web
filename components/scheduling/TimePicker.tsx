@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { DesktopOnlyNotice } from "@/components/scheduling/DesktopOnlyNotice";
 import { MobileDayListPicker } from "@/components/scheduling/MobileDayListPicker";
 import { SafeUnifiedCalendar } from "@/components/scheduling/SafeUnifiedCalendar";
+import { UnsavedPicksGuard } from "@/components/scheduling/UnsavedPicksGuard";
 import { CalendarGridSkeleton } from "@/components/scheduling/CalendarSkeletons";
 import {
   groupReleasableSessions,
@@ -50,7 +51,7 @@ import { createSubmissionKeys } from "@/lib/api/submission-key";
 
 /**
  * The one surface for choosing times, shared by allocation, both reschedule
- * roles, incident rebooking and a consultant's own event timings. Differences
+ * roles, incident rebooking and an expert's own event timings. Differences
  * live in the policy object (`time-picker-policy.ts`), not in branches here.
  *
  * Picking one or a few times works on any screen: below `md` the heat map is
@@ -216,7 +217,7 @@ export function TimePicker({
     [focusAt, subject, openedAt],
   );
 
-  // A subscription whose sessions span two plan weeks starts with the next
+  // A mentorship whose sessions span two plan weeks starts with the next
   // week's sessions picked: a release moves one week at a time.
   const [initialRelease] = React.useState(() => {
     const plan = subject.rescheduleEntitlement;
@@ -246,6 +247,15 @@ export function TimePicker({
   const [timeOfDay, setTimeOfDay] = React.useState<string>(NO_PREFERENCE);
   const [days, setDays] = React.useState<string>(NO_PREFERENCE);
   const [blocked, setBlocked] = React.useState(false);
+  const [unsavedPicks, setUnsavedPicks] = React.useState(false);
+  const [picksKept, setPicksKept] = React.useState(false);
+  const handleUnsavedPicks = React.useCallback(
+    (unsaved: boolean, kept: boolean) => {
+      setUnsavedPicks(unsaved);
+      setPicksKept(kept);
+    },
+    [],
+  );
 
   const isSelectMode = policy.calendarMode === "select";
   const wide = useWideViewport();
@@ -363,13 +373,13 @@ export function TimePicker({
     [movingSessions],
   );
   const isRecurring =
-    subject.eventType === "subscription" || subject.eventType === "class";
+    subject.eventType === "mentorship" || subject.eventType === "class";
   const dayCap = React.useMemo(
     () =>
       isRecurring
         ? {
             perDay: maxSessionsPerDayFor(
-              subject.eventType === "class" ? "class" : "subscription",
+              subject.eventType === "class" ? "class" : "mentorship",
             ),
             zone: subject.schedulingTimezone ?? listZone,
           }
@@ -377,7 +387,7 @@ export function TimePicker({
     [isRecurring, subject.eventType, subject.schedulingTimezone, listZone],
   );
 
-  // A subscription move may only target the plan week the server would place
+  // A mentorship move may only target the plan week the server would place
   // into once these sessions are released; outside it the pick is dropped.
   const allowed = React.useMemo((): { start?: Date; end?: Date } => {
     const input = subject.rescheduleEntitlement;
@@ -386,8 +396,8 @@ export function TimePicker({
     }
     return rescheduleWindow(input, releasingIds);
   }, [subject, releasingIds]);
-  const showConsultantLegend =
-    policy.kind === "RESCHEDULE_CONSULTANT" ||
+  const showExpertLegend =
+    policy.kind === "RESCHEDULE_EXPERT" ||
     policy.kind === "MANAGE_TIMINGS" ||
     policy.kind === "ALLOCATE";
 
@@ -435,12 +445,14 @@ export function TimePicker({
   const grid = (
     <SafeUnifiedCalendar
       className="min-h-0 flex-1"
-      consultantId={subject.expertProfileId}
+      // Picking new times scrolls the page as one; the allocate grid keeps its frame.
+      pageScroll={isSelectMode}
+      expertId={subject.expertProfileId}
       eventType={subject.eventType}
       eventId={subject.eventId}
-      consulteeUserId={subject.counterpartUserId}
+      learnerUserId={subject.counterpartUserId}
       mode={policy.calendarMode}
-      showConsultantLegend={showConsultantLegend}
+      showExpertLegend={showExpertLegend}
       sessionDurationInHours={subject.sessionDurationInHours}
       durationInHours={subject.durationInHours}
       sessionsPerWeek={subject.sessionsPerWeek}
@@ -453,7 +465,7 @@ export function TimePicker({
       focus={focus}
       viewerZone={listZone}
       showZoneSwitch={false}
-      zoneSlot={zoneLine}
+      zoneSwitch={display}
       contextChips={gridContextChips}
       warnings={warnings}
       requestedSlots={requestedSlots}
@@ -472,11 +484,13 @@ export function TimePicker({
           : undefined
       }
       showAllocationButtons={!isSelectMode}
+      outsideHoursAllowed={policy.placesOutsideHours}
       onSlotsSelected={handleSlotsSelected}
       onAllocationComplete={handleAllocationComplete}
       onAllocationConflict={policy.onConflict}
       onRequestRefresh={onRequestRefresh}
       onBlockingIssueChange={setBlocked}
+      onUnsavedPicksChange={handleUnsavedPicks}
       onClose={onCancel}
     />
   );
@@ -493,14 +507,18 @@ export function TimePicker({
           mobileAction={
             policy.kind === "ALLOCATE" &&
             subject.eventId &&
-            (subject.eventType === "subscription" ||
+            (subject.eventType === "mentorship" ||
               subject.eventType === "consultation") ? (
               <MobileAutoSchedule
                 eventType={subject.eventType}
                 eventId={subject.eventId}
+                expertId={subject.expertProfileId}
+                zone={listZone}
+                entitlement={subject.entitlement}
+                releasing={subject.hasReleasedSlots}
                 initialAllocation={!subject.hasReleasedSlots}
                 topUp={
-                  subject.eventType === "subscription" &&
+                  subject.eventType === "mentorship" &&
                   !subject.hasReleasedSlots &&
                   (subject.slots ?? []).some((slot) => !slot.isTentative)
                 }
@@ -517,10 +535,10 @@ export function TimePicker({
       return (
         <MobileDayListPicker
           className="min-h-0 flex-1"
-          consultantId={subject.expertProfileId}
-          consulteeUserId={subject.counterpartUserId}
+          expertId={subject.expertProfileId}
+          learnerUserId={subject.counterpartUserId}
           mentorshipId={
-            subject.eventType === "subscription" ? subject.eventId : undefined
+            subject.eventType === "mentorship" ? subject.eventId : undefined
           }
           releasingIds={releasingIds}
           dayCap={dayCap}
@@ -566,8 +584,8 @@ export function TimePicker({
           </span>
         )}
         {/* The allocate page has no separate heading, so the hint names the client. */}
-        {policy.kind === "ALLOCATE" && subject.consulteeName
-          ? `Choose the times for ${subject.consulteeName}'s booking. Green is free for both of you; anything else is already taken.`
+        {policy.kind === "ALLOCATE" && subject.learnerName
+          ? `Choose the times for ${subject.learnerName}'s booking. Green is free for both of you; anything else is already taken.`
           : movingShortNotice && policy.shortNoticeHint
             ? policy.shortNoticeHint
             : policy.pickerHint}
@@ -587,54 +605,49 @@ export function TimePicker({
       )}
 
       {picker}
+      {/* Mounted only while the allocate grid holds picks that are not saved. */}
+      {unsavedPicks && <UnsavedPicksGuard active picksKept={picksKept} />}
+
+      {/* "Any time, but ideally these": ranks candidates, never rules any out. */}
+      {isSelectMode && canStatePreference && picked.length === 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">Ideally</span>
+          <Select value={timeOfDay} onValueChange={setTimeOfDay}>
+            <SelectTrigger
+              className="h-9 w-[9.5rem]"
+              aria-label="Preferred time of day"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TIME_OF_DAY_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={days} onValueChange={setDays}>
+            <SelectTrigger className="h-9 w-[8rem]" aria-label="Preferred days">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DAYS_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       {/* Only "select" needs a footer — the allocate grid renders its own. */}
       {isSelectMode && (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {/* "Any time, but ideally these": ranks candidates, never rules any out. */}
-          {canStatePreference && picked.length === 0 && (
-            <div className="mr-auto flex flex-wrap items-center gap-2">
-              <span className="text-sm text-muted-foreground">Ideally</span>
-              <Select value={timeOfDay} onValueChange={setTimeOfDay}>
-                <SelectTrigger
-                  className="h-9 w-[9.5rem]"
-                  aria-label="Preferred time of day"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TIME_OF_DAY_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={days} onValueChange={setDays}>
-                <SelectTrigger
-                  className="h-9 w-[8rem]"
-                  aria-label="Preferred days"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DAYS_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-
-          {/* The grid's session tray already counts its picks. */}
-          {useDayList && picked.length > 0 && (
-            <p className="mr-auto text-sm text-muted-foreground">
-              {pickedTimes} of {sessionsBeingMoved}{" "}
-              {sessionsBeingMoved === 1 ? "time" : "times"} picked.
-            </p>
-          )}
+        <div className="sticky bottom-0 z-40 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-background py-3">
+          <p className="mr-auto text-sm text-muted-foreground">
+            {`${pickedTimes} of ${sessionsBeingMoved} ${sessionsBeingMoved === 1 ? "time" : "times"} picked`}
+          </p>
 
           {onCancel && (
             <Button

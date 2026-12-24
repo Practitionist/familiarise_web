@@ -1,6 +1,15 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   act,
   fireEvent,
@@ -10,10 +19,10 @@ import {
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
+vi.mock("@/lib/navigation/history", () => ({ replaceUrl: vi.fn() }));
 import AdvancedFilters from "@/app/explore/programs/components/AdvancedFilters";
 import ResultsToolbar from "@/app/explore/programs/components/ResultsToolbar";
 import { useProgramsFilters } from "@/app/explore/programs/hooks/useProgramsFilters";
@@ -37,11 +46,11 @@ type FilterProps = ComponentProps<typeof AdvancedFilters>;
 function renderFilters(overrides: Partial<FilterProps> = {}) {
   const props: FilterProps = {
     filters: {},
-    onFiltersChange: jest.fn(),
+    onFiltersChange: vi.fn(),
     localSearch: "",
-    onLocalSearchChange: jest.fn(),
+    onLocalSearchChange: vi.fn(),
     selectedLevel: "all",
-    onLevelChange: jest.fn(),
+    onLevelChange: vi.fn(),
     uniqueLevels: [],
     languages: ["English", "Hindi"],
     topics: TOPICS,
@@ -114,9 +123,9 @@ describe("ResultsToolbar", () => {
     hasMore: true,
     isLoading: false,
     sort: undefined,
-    onSortChange: jest.fn(),
+    onSortChange: vi.fn(),
     viewMode: "list" as const,
-    onViewModeChange: jest.fn(),
+    onViewModeChange: vi.fn(),
   };
 
   it("counts what is loaded, with a plus while more is coming", () => {
@@ -169,12 +178,12 @@ describe("useProgramsFilters view mode", () => {
 });
 
 describe("useProgramsFilters search debounce", () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   const advance = (ms: number) =>
     act(() => {
-      jest.advanceTimersByTime(ms);
+      vi.advanceTimersByTime(ms);
     });
 
   it("mirrors keystrokes at once but queries only after typing pauses", () => {

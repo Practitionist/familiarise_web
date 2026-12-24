@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,7 @@
  *
  * `end-call` is granted to `call_member` on the live `default` call type, and
  * the join route hands `call_member` to every participant. So `call.endCall()`
- * from a consultee's devtools ended the consultation for everyone; the only
+ * from a learner's devtools ended the consultation for everyone; the only
  * barrier was `EndCallButton` not rendering for them, which is a React
  * conditional over call data.
  *
@@ -16,28 +16,30 @@
  * not touched at all unless the caller resolves as the hosting side.
  */
 
-const mockGetSession = jest.fn();
-const mockResolveMeetingAccess = jest.fn();
-const mockEnd = jest.fn();
-const mockVideoCall = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockResolveMeetingAccess = vi.hoisted(() => vi.fn());
+const mockEnd = vi.hoisted(() => vi.fn());
+const mockVideoCall = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth", () => ({
+vi.mock("../../lib/auth", () => ({
   auth: { api: { getSession: (...a: unknown[]) => mockGetSession(...a) } },
 }));
 
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
+  cookies: undefined,
   headers: async () => new Headers(),
 }));
 
-jest.mock("../../lib/meetings/access", () => ({
+vi.mock("../../lib/meetings/access", () => ({
   resolveMeetingAccess: (...a: unknown[]) => mockResolveMeetingAccess(...a),
 }));
 
 // Same shape as the join gate's: the error class has to be built inside the
-// factory (jest.mock is hoisted above every const) and read back below, or the
+// factory (vi.mock is hoisted above every const) and read back below, or the
 // route's `instanceof` will not match what the test throws.
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
   StreamUnavailableError: class StreamUnavailableError extends Error {
     constructor() {
       super("Stream is unavailable");
@@ -45,39 +47,39 @@ jest.mock("../../lib/stream-client", () => ({
     }
   },
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
-  getStreamVideoClient: jest.fn(() => ({
-    video: {
-      // #1270 review — the arguments are the assertion. This used to discard
-      // them, so the route could have ended `slot-abc` instead of the id the
-      // Meeting actually points at and every test still passed.
-      call: (...a: unknown[]) => {
-        mockVideoCall(...a);
-        return { end: (...b: unknown[]) => mockEnd(...b) };
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        // The arguments are asserted: the route must end the call the Meeting points at.
+        call: (...a: unknown[]) => {
+          mockVideoCall(...a);
+          return { end: (...b: unknown[]) => mockEnd(...b) };
+        },
       },
-    },
-  })),
+    };
+  }),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-const mockRecordEndedSync = jest.fn();
-jest.mock("../../lib/stream/session-handlers", () => ({
+const mockRecordEndedSync = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/session-handlers", () => ({
   recordMeetingEndedSynchronously: (...a: unknown[]) =>
     mockRecordEndedSync(...a),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingControlLimiter: {},
   meetingQaLimiter: {},
   applyRateLimit: async () => null,
@@ -100,7 +102,7 @@ const granted = (role: "host" | "participant") => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "user_1", banned: false } });
   mockResolveMeetingAccess.mockResolvedValue(granted("host"));
   mockEnd.mockResolvedValue({});

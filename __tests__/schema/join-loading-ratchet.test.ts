@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,6 +19,7 @@
  * stale, so converting a read means deleting its comment in the same PR.
  */
 
+import { expect, it } from "vitest";
 import { readFileSync, readdirSync } from "fs";
 import { join, relative, sep } from "path";
 import ts from "typescript";

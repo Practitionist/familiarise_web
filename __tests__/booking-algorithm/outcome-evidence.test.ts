@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import type { OccurrenceOutcome } from "@prisma/client";
 
 import { judgeOutcomeEvidence } from "@/lib/booking/outcome-evidence";

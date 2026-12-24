@@ -1,4 +1,4 @@
-// The allocator's event read (consultant, config, org context) and the CAS
+// The allocator's event read (expert, config, org context) and the CAS
 // status write that lands the event once its times exist.
 
 import type { Tx, PrismaLike } from "@/lib/prisma";
@@ -10,7 +10,7 @@ import {
 import { addMonths } from "date-fns";
 import {
   EventType,
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
 } from "@/utils/scheduling-engine/types";
 import {
@@ -20,6 +20,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import { isVoidRequestRow } from "@/lib/booking/allocation/counts";
 import { isLiveCheckoutHold } from "@/lib/booking/request-cohort";
+import { transitionParticipant } from "@/lib/booking/participants";
 import { assertUnpaidApprovalFits } from "@/lib/booking/lead-time";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
@@ -27,7 +28,7 @@ import {
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { formatDateLabel } from "@/lib/time/display";
 import { agreedConsultationPricePaise } from "@/lib/booking/sold-terms";
@@ -35,17 +36,17 @@ import {
   ALLOCATION_APPROVABLE_FROM,
   transitionClassEvent,
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
-import { subscriptionUnpaidError } from "@/lib/booking/booking-rule-error";
+import { mentorshipUnpaidError } from "@/lib/booking/booking-rule-error";
 import { assertUnpaidApprovalVerified } from "@/lib/booking/approval-verification";
 import {
   SETTLED_CONSULTATION,
-  SETTLED_SUBSCRIPTION,
+  SETTLED_MENTORSHIP,
   UNPAID_CONSULTATION,
-  UNPAID_SUBSCRIPTION,
+  UNPAID_MENTORSHIP,
   type ApprovalOutcome,
 } from "@/lib/booking/approve-request";
 import {
@@ -141,6 +142,25 @@ export async function approveByMoney<
 }
 
 /**
+ * A 1:1 approved with nothing left to pay confirms the seats its request held;
+ * one awaiting payment keeps them held until its capture confirms them.
+ */
+async function confirmHeldSeats(
+  tx: Tx,
+  appointment: { consultationId: string } | { mentorshipId: string },
+  outcome: ApprovalOutcome,
+): Promise<ApprovalOutcome> {
+  if (outcome === "approved") {
+    await transitionParticipant(
+      tx,
+      { appointment, status: "HELD" },
+      "CONFIRMED",
+    );
+  }
+  return outcome;
+}
+
+/**
  * A class's stored scheduling period starts at its first live session and
  * reaches at least its last, so every reader of the period agrees with the sessions.
  */
@@ -207,42 +227,50 @@ export async function updateEventStatus(
     // its live link (self-edge), it is never re-stamped APPROVED.
     case "consultation":
       await assertUnpaidApprovalVerified(tx, "consultation", eventId);
-      return approveByMoney(
-        eventId,
-        (args) => transitionConsultationRequest(tx, args),
-        SETTLED_CONSULTATION,
-        UNPAID_CONSULTATION,
-        undefined,
-        approvableFrom,
-        // The client pays before the session: refuse a too-close first one.
-        () => assertUnpaidApprovalFits(firstSlot),
-        { reason, actorUserId },
+      return confirmHeldSeats(
+        tx,
+        { consultationId: eventId },
+        await approveByMoney(
+          eventId,
+          (args) => transitionConsultationRequest(tx, args),
+          SETTLED_CONSULTATION,
+          UNPAID_CONSULTATION,
+          undefined,
+          approvableFrom,
+          // The client pays before the session: refuse a too-close first one.
+          () => assertUnpaidApprovalFits(firstSlot),
+          { reason, actorUserId },
+        ),
       );
 
     // #1775 C-1 — a plan is paid at purchase: an unpaid one is refused,
     // never parked in APPROVED_PENDING_PAYMENT.
-    case "subscription":
-      await assertUnpaidApprovalVerified(tx, "subscription", eventId);
-      return approveByMoney(
-        eventId,
-        (args) => transitionSubscriptionRequest(tx, args),
-        SETTLED_SUBSCRIPTION,
-        async () => {
-          const unpaid = await tx.mentorship.count({
-            where: {
-              id: eventId,
-              status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
-              ...UNPAID_SUBSCRIPTION,
-            },
-          });
-          if (unpaid > 0) {
-            throw subscriptionUnpaidError();
-          }
-        },
-        undefined,
-        approvableFrom,
-        undefined,
-        { reason, actorUserId },
+    case "mentorship":
+      await assertUnpaidApprovalVerified(tx, "mentorship", eventId);
+      return confirmHeldSeats(
+        tx,
+        { mentorshipId: eventId },
+        await approveByMoney(
+          eventId,
+          (args) => transitionMentorshipRequest(tx, args),
+          SETTLED_MENTORSHIP,
+          async () => {
+            const unpaid = await tx.mentorship.count({
+              where: {
+                id: eventId,
+                status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
+                ...UNPAID_MENTORSHIP,
+              },
+            });
+            if (unpaid > 0) {
+              throw mentorshipUnpaidError();
+            }
+          },
+          undefined,
+          approvableFrom,
+          undefined,
+          { reason, actorUserId },
+        ),
       );
 
     case "webinar": {
@@ -312,7 +340,7 @@ export async function updateEventStatus(
 }
 
 /**
- * Fetch event data including consultant and config
+ * Fetch event data including expert and config
  */
 export async function fetchEventData(
   // #908 — accepts the base client so event/config reads can run OUTSIDE the
@@ -321,9 +349,9 @@ export async function fetchEventData(
   eventType: EventType,
   eventId: string,
 ): Promise<{
-  consultant: ConsultantAllocationData;
+  expert: ExpertAllocationData;
   config: EventConfig;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   requestedSlots?: Date[];
   /**
    * Org context for any Appointment rows created by this allocation.
@@ -342,7 +370,7 @@ export async function fetchEventData(
 } | null> {
   // Only rows that can still host a slot: every path refuses a past slot, so a
   // custom row that has ended can never contain one.
-  const consultantProfileSelect = {
+  const expertProfileSelect = {
     select: {
       user: { select: { id: true, timezone: true } },
       scheduleType: true,
@@ -362,14 +390,14 @@ export async function fetchEventData(
     | {
         user: { id: string; timezone?: string | null };
         scheduleType: "WEEKLY" | "CUSTOM";
-        availabilityWindowsWeekly: ConsultantAllocationData["availabilityWindowsWeekly"];
-        availabilityWindowsCustom: ConsultantAllocationData["availabilityWindowsCustom"];
+        availabilityWindowsWeekly: ExpertAllocationData["availabilityWindowsWeekly"];
+        availabilityWindowsCustom: ExpertAllocationData["availabilityWindowsCustom"];
         _count?: { availabilityWindowsCustom: number };
       }
     | null
     | undefined;
   let config: EventConfig;
-  let consulteeUserId: string | undefined;
+  let learnerUserId: string | undefined;
   let requestedSlots: Date[] | undefined;
   // #768 Comment 5
   let organizationId: string | null = null;
@@ -389,7 +417,7 @@ export async function fetchEventData(
             select: {
               durationInHours: true,
               pricePaise: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -440,7 +468,7 @@ export async function fetchEventData(
             ? event.consultationPlan?.durationInHours
             : bookedMinutes / 60,
       };
-      consulteeUserId = event.requestedBy?.user?.id;
+      learnerUserId = event.requestedBy?.user?.id;
       // #1319 — atom STARTS, not one entry per row. The approval gate counts
       // covered half-hour atoms and `validateConsultation` compares against
       // `getSlotsPerCall`, so a legacy 60-minute row offered as one requested
@@ -453,7 +481,7 @@ export async function fetchEventData(
       break;
     }
 
-    case "subscription": {
+    case "mentorship": {
       // join-loading: allow shared helper whose client can be a transaction
       const event = await db.mentorship.findUnique({
         where: { id: eventId },
@@ -471,7 +499,7 @@ export async function fetchEventData(
               sessionsPerWeek: true,
               durationInMonths: true,
               sessionDurationInHours: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -509,7 +537,7 @@ export async function fetchEventData(
       );
       // #1766 — one counter: the frozen entitlement and the current cycle
       // decide how many sessions this run may place and in which window.
-      const entitlement = subscriptionEntitlement({
+      const entitlement = mentorshipEntitlement({
         ...soldTermsOf(event),
         occurrences: event.appointment?.occurrences ?? [],
         schedulingPeriodStartsAt: event.schedulingPeriodStartsAt,
@@ -536,7 +564,7 @@ export async function fetchEventData(
         schedulingPeriodEndsAt: entitlement.cycle.windowEnd,
         schedulingTimezone: event.schedulingTimezone ?? undefined,
       };
-      consulteeUserId = event.requestedBy?.user?.id;
+      learnerUserId = event.requestedBy?.user?.id;
       // #1319 — same coverage rule as the consultation arm above.
       requestedSlots = event.appointment?.occurrences
         .filter((s) => !isVoidRequestRow(s))
@@ -560,7 +588,7 @@ export async function fetchEventData(
             select: {
               durationInHours: true,
               organizationId: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
         },
@@ -592,7 +620,7 @@ export async function fetchEventData(
               sessionsPerWeek: true,
               totalSessions: true,
               organizationId: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
         },
@@ -628,7 +656,7 @@ export async function fetchEventData(
   }
 
   if (!expertProfile) {
-    throw new AllocationNotFoundError("Consultant profile not found");
+    throw new AllocationNotFoundError("Expert profile not found");
   }
 
   // FIX: Validate date ordering for events with scheduling periods
@@ -648,7 +676,7 @@ export async function fetchEventData(
   }
 
   return {
-    consultant: {
+    expert: {
       userId: expertProfile.user.id,
       scheduleType: expertProfile.scheduleType,
       availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
@@ -659,7 +687,7 @@ export async function fetchEventData(
       timezone: expertProfile.user.timezone ?? undefined,
     },
     config,
-    consulteeUserId,
+    learnerUserId,
     requestedSlots,
     organizationId,
     planId,

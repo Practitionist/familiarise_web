@@ -3,6 +3,7 @@
  * Verifies that module augmentation works correctly for v9 SDK
  */
 
+import { describe, expect, it } from "vitest";
 import "../../types/stream-chat.d.ts";
 import type {
   StreamChannelType,
@@ -47,9 +48,9 @@ describe("Stream Chat Types", () => {
       expect(eventType).toBe("consultation");
     });
 
-    it("should support subscription event type", () => {
-      const eventType: EventChannelType = "subscription";
-      expect(eventType).toBe("subscription");
+    it("should support mentorship event type", () => {
+      const eventType: EventChannelType = "mentorship";
+      expect(eventType).toBe("mentorship");
     });
 
     it("should properly type array of event types", () => {
@@ -57,7 +58,7 @@ describe("Stream Chat Types", () => {
         "webinar",
         "class",
         "consultation",
-        "subscription",
+        "mentorship",
       ];
       expect(eventTypes).toHaveLength(4);
     });
@@ -84,7 +85,7 @@ describe("Stream Chat Types", () => {
 
     // NOTE: the two blocks below are the same decoy shape — they assert against
     // locally-declared lambdas rather than production code. Left as-is only
-    // because neither `getChannelId` (private to event-channel.action.ts) nor
+    // because neither an event channel id builder nor
     // the type-inference logic has an exported equivalent to call. Anything
     // relying on them for regression cover should not.
     it("should generate event channel IDs", () => {
@@ -100,8 +101,8 @@ describe("Stream Chat Types", () => {
       expect(generateEventChannelId("consultation", "xyz")).toBe(
         "consultation-xyz",
       );
-      expect(generateEventChannelId("subscription", "456")).toBe(
-        "subscription-456",
+      expect(generateEventChannelId("mentorship", "456")).toBe(
+        "mentorship-456",
       );
     });
   });
@@ -129,7 +130,7 @@ describe("Stream Chat Types", () => {
     it("maps every application role, operators included, to Stream user", () => {
       expect(mapRoleToStream("ADMIN")).toBe("user");
       expect(mapRoleToStream("STAFF")).toBe("user");
-      expect(mapRoleToStream("CONSULTANT")).toBe("user");
+      expect(mapRoleToStream("EXPERT")).toBe("user");
       expect(mapRoleToStream("LEARNER")).toBe("user");
       expect(mapRoleToStream(null)).toBe("user");
     });

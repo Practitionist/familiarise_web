@@ -8,27 +8,35 @@
  *  - a live plan still gets its extension and no cash.
  * Real Postgres, a refund door that writes Refund rows.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { declareOver } from "./harness-incident";
 import { refundOnRows, refundedPaise } from "./harness-refunds";
 
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
 import { incidentRefundKey } from "../../../lib/booking/incident-keys";
 import { refundIncidentSeat } from "../../../lib/payments/operations/incident-refunds";
 
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockImplementation(refundOnRows);
@@ -54,8 +62,8 @@ async function seedDeliveredPlanSession(
   window: { startsAt: Date; endsAt: Date },
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
-  const booking = await seedOneToOne("subscription", host, buyer, window, {
+  const buyer = await seedLearner();
+  const booking = await seedOneToOne("mentorship", host, buyer, window, {
     status,
     isTentative: false,
     completionStatus: "COMPLETED",
@@ -124,6 +132,7 @@ describe("an incident after the plan was settled", () => {
       userId: buyer.userId,
       paymentId,
       trialId: null,
+      oneSession: true,
     };
     await expect(refundIncidentSeat(seat)).resolves.toEqual({
       kind: "done",

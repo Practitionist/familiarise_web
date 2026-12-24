@@ -1,9 +1,9 @@
-// Which prior subscription a renewal may anchor to, and when a plan starts.
+// Which prior mentorship a renewal may anchor to, and when a plan starts.
 
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   firstCycleWindow,
-  subscriptionPlanEnd,
+  mentorshipPlanEnd,
   type EntitlementPlanShape,
 } from "@/lib/booking/entitlement";
 import { PaymentError } from "@/lib/payments/core/types";
@@ -49,28 +49,25 @@ export function resolvePlanStart(
 }
 
 /**
- * #1743 — only an active or completed subscription may be renewed; a PENDING /
+ * only an active or completed mentorship may be renewed; a PENDING /
  * APPROVED_PENDING_PAYMENT / SCHEDULED request has not run yet and cannot
  * anchor a successor cycle.
  */
-export const RENEWABLE_SUBSCRIPTION_STATUSES: ReadonlySet<AppointmentStatus> =
+export const RENEWABLE_MENTORSHIP_STATUSES: ReadonlySet<AppointmentStatus> =
   new Set([AppointmentStatus.APPROVED, AppointmentStatus.COMPLETED]);
 
 /** The renewable prior plan's end, or null when there is none to anchor to. */
 export async function resolvePriorPlanEnd(
   tx: Pick<Tx, "mentorship">,
-  renewsSubscriptionId: string | undefined,
+  renewsMentorshipId: string | undefined,
   learnerProfileId: string,
   planId: string,
 ): Promise<Date | null> {
-  if (
-    !renewsSubscriptionId ||
-    typeof tx.mentorship?.findUnique !== "function"
-  ) {
+  if (!renewsMentorshipId || typeof tx.mentorship?.findUnique !== "function") {
     return null;
   }
   const priorSub = await tx.mentorship.findUnique({
-    where: { id: renewsSubscriptionId },
+    where: { id: renewsMentorshipId },
     select: {
       ...PLAN_END_SELECT,
       status: true,
@@ -84,11 +81,11 @@ export async function resolvePriorPlanEnd(
     priorSub?.deletedAt !== null ||
     priorSub.requestedById !== learnerProfileId ||
     priorSub.mentorshipPlanId !== planId ||
-    !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSub.status)
+    !RENEWABLE_MENTORSHIP_STATUSES.has(priorSub.status)
   ) {
     return null;
   }
-  return subscriptionPlanEnd(priorSub);
+  return mentorshipPlanEnd(priorSub);
 }
 
 /** A renewal that blocks another: not deleted, and not cancelled, rejected or expired. */
@@ -104,16 +101,18 @@ export function isLiveRenewal(child: {
   );
 }
 
-export async function resolvePriorSubscriptionForRenewal(
+export async function resolvePriorMentorshipForRenewal(
   tx: Tx,
-  renewsSubscriptionId: string | undefined,
+  renewsMentorshipId: string | undefined,
   learnerProfileId: string,
   planId: string,
+  /** The buyer's own renewals this checkout is about to release; they never block it. */
+  replacedMentorshipIds: readonly string[] = [],
 ) {
-  if (!renewsSubscriptionId) return null;
+  if (!renewsMentorshipId) return null;
 
-  const priorSubscription = await tx.mentorship.findUnique({
-    where: { id: renewsSubscriptionId },
+  const priorMentorship = await tx.mentorship.findUnique({
+    where: { id: renewsMentorshipId },
     select: {
       id: true,
       mentorshipPlanId: true,
@@ -128,25 +127,26 @@ export async function resolvePriorSubscriptionForRenewal(
   });
 
   if (
-    !priorSubscription ||
-    priorSubscription?.deletedAt !== null ||
-    priorSubscription.requestedById !== learnerProfileId ||
-    priorSubscription.mentorshipPlanId !== planId ||
-    !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSubscription.status)
+    !priorMentorship ||
+    priorMentorship?.deletedAt !== null ||
+    priorMentorship.requestedById !== learnerProfileId ||
+    priorMentorship.mentorshipPlanId !== planId ||
+    !RENEWABLE_MENTORSHIP_STATUSES.has(priorMentorship.status)
   ) {
     throw Object.assign(
       new Error(
-        "The subscription being renewed was not found or cannot be renewed.",
+        "The mentorship being renewed was not found or cannot be renewed.",
       ),
       { httpStatus: 400, code: "INVALID_RENEWAL_SOURCE" },
     );
   }
 
-  if (priorSubscription.renewal) {
-    const child = priorSubscription.renewal;
+  if (priorMentorship.renewal) {
+    const child = priorMentorship.renewal;
     if (isLiveRenewal(child)) {
+      if (replacedMentorshipIds.includes(child.id)) return priorMentorship;
       throw Object.assign(
-        new Error("This subscription has already been renewed."),
+        new Error("This mentorship has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },
       );
     }
@@ -173,7 +173,7 @@ export async function resolvePriorSubscriptionForRenewal(
     if (cleared.count !== 1) {
       throw Object.assign(
         new PaymentError(
-          "This subscription has already been renewed.",
+          "This mentorship has already been renewed.",
           "ALREADY_RENEWED",
         ),
         { httpStatus: 409 },
@@ -181,30 +181,30 @@ export async function resolvePriorSubscriptionForRenewal(
     }
   }
 
-  return priorSubscription;
+  return priorMentorship;
 }
 
 /**
- * The first cycle a subscription checkout books, in the expert's zone, or null
+ * The first cycle a mentorship checkout books, in the expert's zone, or null
  * when the request names neither a start nor a plan it renews.
  */
-export async function resolveSubscriptionCheckoutPeriod(
+export async function resolveMentorshipCheckoutPeriod(
   tx: Tx,
   input: {
     schedulingPeriodStartsAt: string | undefined;
-    renewsSubscriptionId: string | undefined;
+    renewsMentorshipId: string | undefined;
     learnerProfileId: string;
     plan: EntitlementPlanShape & { id: string };
     schedulingTimezone: string;
     now?: Date;
   },
 ): Promise<{ startsAt: Date; endsAt: Date } | null> {
-  if (!input.schedulingPeriodStartsAt && !input.renewsSubscriptionId) {
+  if (!input.schedulingPeriodStartsAt && !input.renewsMentorshipId) {
     return null;
   }
   const priorPlanEnd = await resolvePriorPlanEnd(
     tx,
-    input.renewsSubscriptionId,
+    input.renewsMentorshipId,
     input.learnerProfileId,
     input.plan.id,
   );

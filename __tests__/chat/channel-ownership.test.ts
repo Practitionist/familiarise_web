@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * that file and was wrong both times, which is why it now lives in one place.
  */
 
+import { describe, expect, it } from "vitest";
 import { viewerOwnsChannel } from "../../components/chat/utils/channelUtils";
 
 describe("viewerOwnsChannel", () => {

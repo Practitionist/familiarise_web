@@ -9,6 +9,7 @@
  *  - A ₹8,000 seat with an earlier ₹2,000 refund that records no purpose is left
  *    to a person, as it is once session 1 has ended.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -31,7 +32,7 @@ import {
 } from "./harness-seat-leave-route";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const NONE_DELIVERED: ClassShape = {
   price: 800_000,
