@@ -19,7 +19,7 @@ Every test outside the browser journeys runs under Vitest.
 - The whole unit suite: `npm test`
 - Database suites on a disposable Postgres: `scripts/dev/db-tier-local.sh <log-file> [files]`. With no file it runs the whole tier.
 - By name: `-t "suite > test"`. Vitest joins names with `" > "`.
-- Coverage: `npx vitest run --coverage`. The thresholds in `vitest.config.mts` apply only to such a run; CI's unit-test job does not collect coverage.
+- Coverage: `npx vitest run --coverage __tests__/<folder>`. No threshold is set and CI does not collect coverage. A whole-suite `--coverage` run runs out of memory on a 15 GB machine, so measure one folder at a time.
 
 ## Setup
 
