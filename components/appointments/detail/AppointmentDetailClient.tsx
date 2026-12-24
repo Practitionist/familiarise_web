@@ -101,7 +101,6 @@ import {
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
 import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
-import { classSeriesMovable } from "@/lib/appointments/class-series-move";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -154,6 +153,7 @@ const PARTICIPANTS_PREVIEW = 5;
 
 /** Overflow actions that change when sessions happen; they sit with the sessions. */
 const SCHEDULE_KEYS = new Set([
+  SERIES_MOVE_KEY,
   "reschedule",
   "new-time",
   "place-remaining",
@@ -609,7 +609,7 @@ export function AppointmentDetailClient({
         item.key !== "reschedule-proposal" &&
         item.key !== "report" &&
         // This page has the move itself.
-        item.key !== SERIES_MOVE_KEY,
+        (item.key !== SERIES_MOVE_KEY || item.disabled),
     )
     .filter(
       (item) => item.key !== "cancel" || postApproval || role === "learner",
@@ -801,7 +801,7 @@ export function AppointmentDetailClient({
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
-  // The banner's "Schedule the next N" already leads to the allocate page.
+  // The banner's "Set times" already leads to the allocate page.
   if (nextAction.kind === "ALLOCATE") coveredKeys.add("place-remaining");
   const placed = overflow.filter((item) => !coveredKeys.has(item.key));
   const chatItems = placed.filter((item) => item.chat && !item.destructive);
@@ -831,17 +831,28 @@ export function AppointmentDetailClient({
         </Button>
       );
     }
-    return (
+    const reasonId = item.blockedBecause ? `why-${item.key}` : undefined;
+    const button = (
       <Button
         key={item.key}
         variant="outline"
         size="sm"
         disabled={item.disabled}
+        aria-describedby={reasonId}
         onClick={clickOf(item)}
         className={className}
       >
         {item.label}
       </Button>
+    );
+    if (!item.blockedBecause) return button;
+    return (
+      <div key={item.key} className="space-y-1">
+        {button}
+        <p id={reasonId} className="max-w-xs text-xs text-muted-foreground">
+          {item.blockedBecause}
+        </p>
+      </div>
     );
   };
   const scheduleActions =
@@ -954,11 +965,13 @@ export function AppointmentDetailClient({
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
   // Move every session 24 h or more away to a new weekly pattern: a sold class
-  // with one to move. An unsold class is re-planned with Timings.
+  // with one to move. An unsold class is planned again with Set times.
   const seriesMove =
     role === "expert" &&
     classControls &&
-    classSeriesMovable(vm, detail.appointment.occurrences, now) &&
+    adapter
+      .overflowItems(vm)
+      .some((item) => item.key === SERIES_MOVE_KEY && !item.disabled) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton

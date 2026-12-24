@@ -23,7 +23,7 @@ const MovableSchema = z.object({
 });
 
 /**
- * "Move upcoming sessions" for a sold class's host: a new weekly pattern for
+ * "Move" for a sold class's host: a new weekly pattern for
  * every session at least 24 hours away, moved in one step. Learners are told
  * and may leave with a full refund for a while; nobody's sessions are
  * cancelled, so no miss is recorded.
@@ -68,12 +68,12 @@ export function ClassSeriesRetimeButton({
         onClick={() => setOpen(true)}
       >
         <CalendarClock className="mr-2 h-4 w-4" />
-        Move upcoming sessions
+        Move
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] max-w-3xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Move upcoming sessions</DialogTitle>
+            <DialogTitle>Move the upcoming sessions</DialogTitle>
             <DialogDescription>
               Pick a new weekly pattern. Every session at least 24 hours away
               moves to it; anything sooner keeps its time. Learners are told,

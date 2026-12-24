@@ -223,7 +223,7 @@ describe("the host's own draft class or webinar", () => {
     draft: true,
   };
   const NOTE =
-    "Draft class: not published yet, and its sessions hold your time. Move them from its Timings page, or delete the draft under Group programs.";
+    "Draft class: not published yet, and its sessions hold your time. Change them with Set times, or delete the draft under Group programs.";
   const draftCell = (startMs: number, extra: Partial<ServerCell> = {}) =>
     booked(startMs, { overlappingAppointments: [DRAFT], ...extra });
   const atomAt = (cell: ServerCell) =>

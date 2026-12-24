@@ -1,4 +1,4 @@
-/** "Move upcoming sessions" on a class whose series was already moved twice says to cancel, and shows no pattern. */
+/** "Move" on a class whose series was already moved twice says to cancel, and shows no pattern. */
 import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -35,9 +35,7 @@ const open = (movesLeft: number) => {
       />
     </QueryClientProvider>,
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Move upcoming sessions" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
 };
 
 it("offers no pattern after two moves", async () => {
