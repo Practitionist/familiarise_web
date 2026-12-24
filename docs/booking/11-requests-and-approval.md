@@ -119,7 +119,7 @@ sequenceDiagram
 | 409, payment not yet on an appointment | The capture is still being processed; approve again after the reconciliation sweep |
 | 502 `PAYMENT_LINK_FAILED`              | The approval stands. Approving again reuses the same order                         |
 
-If less than 30 minutes of pay window would be left, the approval is lapsed `EXPIRED` and the learner told. An expert can "remind" (re-send the live link once in 24 hours) or "withdraw approval", which ends it `CANCELLED` and not `EXPIRED`, because the expert ended a link that was still payable.
+A free approval confirms the booking and sends the booked notice in the same commit, and every decline tells the buyer. If less than 30 minutes of pay window would be left, the approval is lapsed `EXPIRED` and the learner told. An expert can "remind" (re-send the live link once in 24 hours) or "withdraw approval", which ends it `CANCELLED` and not `EXPIRED`, because the expert ended a link that was still payable.
 
 **Declining** releases the held times in the same transaction and tells the waiting list. A declined request that was already paid (a plan, or a direct checkout) is refunded in full: a refusal is the expert's act and nothing was delivered. The refund is stamped owed in the decline's commit (`rejection:<requestId>:<paymentId>`).
 
