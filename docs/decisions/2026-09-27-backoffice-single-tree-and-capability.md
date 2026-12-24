@@ -60,4 +60,4 @@ The two API namespaces (`/api/admin/**` and `/api/staff/**`) were kept as-is bey
 - #1527 decision 13 — the original "merge admin and staff, keep two true API twins" call this ADR fulfils.
 - PR #1842 — the implementation.
 - `lib/auth/backoffice-permissions.ts` — the underlying `BackofficeSurface` permission table that `can()` reads from.
-- `docs/decisions/2026-09-27-org-role-matrix.md` — the equivalent capability-matrix approach applied to the organization dashboard.
+- `docs/enterprise/00-foundations/04-roles-and-permissions.md` — the equivalent capability-matrix approach applied to the organization dashboard.

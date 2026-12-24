@@ -74,16 +74,16 @@ paths are disabled.
 
 ## 3. Edge and handler limiters
 
-| Scope                         | Route                                            | Budget               | Where   |
-| ----------------------------- | ------------------------------------------------ | -------------------- | ------- |
-| `enterprise.sso-domain-check` | `GET /api/auth/sso/domain-check`                 | 1000 / hour per IP   | Edge    |
-| `enterprise.invite-accept`    | `POST /api/organizations/invitations/accept`     | 60 / hour per IP     | Edge    |
-| session management            | `/api/user/sessions*` except `/current`          | 120 / 15 min per IP  | Edge    |
-| session management, per user  | same                                             | 60 / 15 min per user | Handler |
-| `platform.staff-create`       | `POST /api/admin/team/members`, `.../setup-link` | 20 / hour per ADMIN  | Handler |
-| re-authentication             | `POST /api/user/reauthenticate`                  | 5 / 15 min per user  | Handler |
-| second-factor recovery        | `POST /api/auth/two-factor-recovery/request`     | 3 / 24 h per account | Plugin  |
-| referral check                | `GET /api/referrals/code/check/[code]`           | 10 / min per IP      | Handler |
+| Scope                          | Route                                            | Budget               | Where   |
+| ------------------------------ | ------------------------------------------------ | -------------------- | ------- |
+| `enterprise.sso-domain-check`  | `GET /api/auth/sso/domain-check`                 | 1000 / hour per IP   | Edge    |
+| `enterprise.org-invite-accept` | `POST /api/organizations/invitations/accept`     | 60 / hour per IP     | Edge    |
+| session management             | `/api/user/sessions*` except `/current`          | 120 / 15 min per IP  | Edge    |
+| session management, per user   | same                                             | 60 / 15 min per user | Handler |
+| `platform.staff-create`        | `POST /api/admin/team/members`, `.../setup-link` | 20 / hour per ADMIN  | Handler |
+| re-authentication              | `POST /api/user/reauthenticate`                  | 5 / 15 min per user  | Handler |
+| second-factor recovery         | `POST /api/auth/two-factor-recovery/request`     | 3 / 24 h per account | Plugin  |
+| referral check                 | `GET /api/referrals/code/check/[code]`           | 10 / min per IP      | Handler |
 
 The referral check keys on `getClientIp` (the middleware-stamped IP) and
 answers only `valid` and the referrer's first name, so it cannot be used to
@@ -95,9 +95,6 @@ window, Redis prefix). Account keys there are
 at rest. These limiters also fail open.
 
 `/api/user/sessions/current` is exempt: every open tab calls it on focus.
-
-The invite-accept policy also declares a 20 / hour per-invitation budget, but
-no handler spends it yet (open item).
 
 ## 4. Breached passwords (`lib/auth/password-policy.ts`)
 
