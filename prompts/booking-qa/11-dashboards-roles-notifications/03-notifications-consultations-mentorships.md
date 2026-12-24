@@ -1,6 +1,6 @@
-# 11-c · Notifications: consultations and subscriptions, event by event
+# 11-c · Notifications: consultations and mentorships, event by event
 
-**Needs:** the journeys in 03-consultations and 04-subscriptions; run each case right after the matching journey step (named per case) so the rows are fresh. `[local]` where money moves. `[sweep]` cases are NEEDS-OWNER-RUN off production.
+**Needs:** the journeys in 03-consultations and 04-mentorships; run each case right after the matching journey step (named per case) so the rows are fresh. `[local]` where money moves. `[sweep]` cases are NEEDS-OWNER-RUN off production.
 **Personas:** H1 (IST), B1 (IST), B2 (London), B3 (LA), ST.
 **Docs under test:** `lib/novu/templates/b2c.ts` (bell subject, body and recipients), `lib/novu/service.ts` (payload per zone), `lib/email/senders/booking.ts` and `lib/email/index.ts` (email subjects), `lib/novu/resolve-href.ts` (links), `lib/novu/policy.ts` (preferences).
 
@@ -81,7 +81,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Trigger:** CO-36 (the approved link lapses; `cleanup-abandoned-payments` or `expire-stale-requests`).
 
-**Expect:** one expiry notice to B1 (the code's `notifyConsulteeRequestExpired`), one to H1 or none (record). Re-running the job adds nothing.
+**Expect:** one expiry notice to B1 (the code's `notifyLearnerRequestExpired`), one to H1 or none (record). Re-running the job adds nothing.
 
 **Probe further:** quote the expiry copy. Does it tell B1 how to ask again (Home has **Request again**)?
 
@@ -107,7 +107,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 ## DB-39 — A move that confirms at once
 
-**Trigger:** CO-46 (consultee picks a free time).
+**Trigger:** CO-46 (learner picks a free time).
 
 **Expect:** `outcome MOVED` to both: "Your consultation for <plan> moved from <old> to <new>." Email "Your consultation has moved".
 
@@ -115,11 +115,11 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 ## DB-40 — "Any time works": a release
 
-**Trigger:** CO-51 (consultee releases without times).
+**Trigger:** CO-51 (learner releases without times).
 
 **Expect:** `outcome RELEASED` to both: "The consultation for <plan> on <old> was released. You will be told once a new time is set." Email "Your consultation time was released".
 
-**Probe further:** H1 is the one who must set the time, yet H1's copy says "You will be told once a new time is set." For RELEASED the payload's `newDateTime` fallback is "a new time your consultant will confirm", sent to the consultant as well. Report **COPY** (P2): the expert is told to wait for themselves. Does H1 get a Home item to place the session?
+**Probe further:** H1 is the one who must set the time, yet H1's copy says "You will be told once a new time is set." For RELEASED the payload's `newDateTime` fallback is "a new time your expert will confirm", sent to the expert as well. Report **COPY** (P2): the expert is told to wait for themselves. Does H1 get a Home item to place the session?
 
 ## DB-41 — Decline, withdraw and expiry of a proposal
 
@@ -148,7 +148,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 **Expect:**
 
 - `APPOINTMENT_CANCELLED` to both: "<B1 name> cancelled the consultation for <plan> on <time>. Reason: <label or 'No reason given'>."
-- `REFUND_REQUESTED` to the consultant and ops (template description); `REFUND_PROCESSED` to B1 when the gateway confirms ("Your refund of ₹500.00 for the session with <H1> has been processed. Banks usually post it within 5–7 working days.").
+- `REFUND_REQUESTED` to the expert and ops (template description); `REFUND_PROCESSED` to B1 when the gateway confirms ("Your refund of ₹500.00 for the session with <H1> has been processed. Banks usually post it within 5–7 working days.").
 - Emails: "Your session on <when> was cancelled" to both (B1's with the refund line); refund processed to B1.
 
 **Probe further:** H1's bell says "<B1> cancelled". B1's says "<B1> cancelled" too (the payload names the person, not "You"). Judge it. A mock payment may never get a gateway confirmation; record whether `REFUND_PROCESSED` fires for mock refunds.
@@ -157,20 +157,20 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Trigger:** CO-81 (paid, under 2 h) and CO-82 (free).
 
-**Expect:** `APPOINTMENT_CANCELLED` "<H1 name> cancelled …" to both; B1's refund line says the full amount; no refund rows on the free one. Reason label from `CANCELLATION_REASON_LABEL` (for example "the consultant was unavailable"), never the raw enum.
+**Expect:** `APPOINTMENT_CANCELLED` "<H1 name> cancelled …" to both; B1's refund line says the full amount; no refund rows on the free one. Reason label from `CANCELLATION_REASON_LABEL` (for example "the expert was unavailable"), never the raw enum.
 
 **Probe further:** the strike is the expert's business. Does any bell or email to B1 mention reliability or strikes? (It shouldn't.) Does H1 get told the strike was recorded?
 
-## DB-45 — A subscription is bought and waits for times `[local]`
+## DB-45 — A mentorship is bought and waits for times `[local]`
 
 **Trigger:** SU-23 (purchase), then the unscheduled-plan nudge (`[sweep]`; the bell carries `nudgeHours`).
 
 **Expect:**
 
-- B1: `SUBSCRIPTION_STARTED` "Subscription active" / "Your subscription to <plan> with <H1> is now active." (record whether it fires at payment or only on approval; the code sends it from the approval route).
-- H1: `NEW_BOOKING_REQUEST` with `nudgeHours`: "Waiting for session times" / "<B1>'s subscription for <plan> is waiting for session times — Nh since payment. Schedule cycle 1 within 48h or the buyer is refunded in full." Email "<B1>'s subscription is waiting for session times".
+- B1: `SUBSCRIPTION_STARTED` "Mentorship active" / "Your mentorship to <plan> with <H1> is now active." (record whether it fires at payment or only on approval; the code sends it from the approval route).
+- H1: `NEW_BOOKING_REQUEST` with `nudgeHours`: "Waiting for session times" / "<B1>'s mentorship for <plan> is waiting for session times — Nh since payment. Schedule cycle 1 within 48h or the buyer is refunded in full." Email "<B1>'s mentorship is waiting for session times".
 
-**Probe further:** the writer report (04–06) found the checkout toast says "now active" while the subscription is still PENDING. Is "active" true before a single session has a time? The nudge copy writes "48h" with no space; elsewhere "48 h". **COPY** (P3).
+**Probe further:** the writer report (04–06) found the checkout toast says "now active" while the mentorship is still PENDING. Is "active" true before a single session has a time? The nudge copy writes "48h" with no space; elsewhere "48 h". **COPY** (P3).
 
 ## DB-46 — Sessions placed, all or some
 
@@ -194,7 +194,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Expect:**
 
-- Cancel: `SUBSCRIPTION_CANCELLED` to both: "The subscription to <plan> has been cancelled." plus refund bells.
-- Unscheduled refund: `SUBSCRIPTION_UNALLOCATED_REFUNDED` to both: "<plan> was not scheduled within 48 h of payment, so <B1> is refunded in full."
+- Cancel: `MENTORSHIP_CANCELLED` to both: "The mentorship to <plan> has been cancelled." plus refund bells.
+- Unscheduled refund: `MENTORSHIP_UNALLOCATED_REFUNDED` to both: "<plan> was not scheduled within 48 h of payment, so <B1> is refunded in full."
 
 **Probe further:** the cancel bell doesn't say who cancelled or how much comes back. **MISSED-OPPORTUNITY** (P3). The unallocated copy names B1 in the third person in B1's own bell.

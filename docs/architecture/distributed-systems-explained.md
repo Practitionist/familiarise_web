@@ -46,7 +46,7 @@ When multiple users try to book the same consultation slot simultaneously, you n
 │                           UPSTASH REDIS                                      │
 │                        (Global Edge Network)                                 │
 │                                                                              │
-│   Key: "slot-booking:consultant123:2024-01-15T10:00:00Z"                    │
+│   Key: "slot-booking:expert123:2024-01-15T10:00:00Z"                    │
 │   Value: "uuid-a1b2c3d4"  ◄── User A's unique token                        │
 │   TTL: 60 seconds                                                           │
 │                                                                              │
@@ -98,13 +98,13 @@ When multiple users try to book the same consultation slot simultaneously, you n
 │                         │     │    APPROVAL LOCK        │
 │ Key Pattern:            │     │                         │
 │ slot-booking:           │     │ Key Pattern:            │
-│   {consultantId}:       │     │ consultation-approval:  │
+│   {expertId}:       │     │ consultation-approval:  │
 │   {slotTimeUTC}         │     │   {consultationId}      │
 │                         │     │                         │
 │ TTL: 60 seconds         │     │ TTL: 60 seconds         │
 │                         │     │                         │
 │ Prevents:               │     │ Prevents:               │
-│ Two users booking       │     │ Consultant approving    │
+│ Two users booking       │     │ Expert approving    │
 │ same slot               │     │ while payment pending   │
 └─────────────────────────┘     └─────────────────────────┘
 
@@ -114,13 +114,13 @@ When multiple users try to book the same consultation slot simultaneously, you n
 │                         │     │                         │
 │ Key Pattern:            │     │ Key Pattern:            │
 │ subscription-approval:  │     │ event-checkout:         │
-│   {subscriptionId}      │     │   {eventType}:          │
+│   {mentorshipId}      │     │   {eventType}:          │
 │                         │     │   {eventId}             │
 │ TTL: 60 seconds         │     │                         │
 │                         │     │ TTL: 60 seconds         │
 │ Prevents:               │     │                         │
 │ Double approval of      │     │ Prevents:               │
-│ subscription            │     │ Race in webinar/class   │
+│ mentorship            │     │ Race in webinar/class   │
 └─────────────────────────┘     │ registration            │
                                 └─────────────────────────┘
 
@@ -593,7 +593,7 @@ BOTH APPS SHARE SAME BACKEND:
 │ - No need for version checking                                               │
 │                                                                              │
 │ When you might need it later:                                                │
-│ - If consultants edit profiles simultaneously                               │
+│ - If experts edit profiles simultaneously                               │
 │ - If users update their profiles from multiple devices                      │
 │ - For now: Not a priority                                                    │
 │                                                                              │
@@ -612,7 +612,7 @@ BOTH APPS SHARE SAME BACKEND:
 │ What you need:                                                               │
 │ - Move Stream cache to Redis (shared across servers)                         │
 │ - Add Redis cache for frequently accessed data:                              │
-│   - Consultant profiles (high read, low write)                               │
+│   - Expert profiles (high read, low write)                               │
 │   - Pricing plans (almost never changes)                                     │
 │   - Availability slots (moderate churn)                                      │
 │                                                                              │
@@ -631,7 +631,7 @@ BOTH APPS SHARE SAME BACKEND:
 │                                                                              │
 │ Why needed:                                                                  │
 │ - DDoS protection (malicious traffic floods)                                 │
-│ - Prevent abuse (scraping consultant data)                                   │
+│ - Prevent abuse (scraping expert data)                                   │
 │ - Protect expensive operations (checkout, payment)                           │
 │                                                                              │
 │ What to implement:                                                           │

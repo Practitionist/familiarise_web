@@ -15,14 +15,14 @@ last-reviewed: 2026-11-29
 - A host starts and stops a live recording by hand inside the call (`app/api/stream/recordings/start` and `stop`). Stream's webhooks then create a `Recording` row as `READY`, and `transfer-recordings` copies the file to R2 and sets `AVAILABLE` on `PLATFORM` storage.
 - `Recording.meetingId` is required. A `Meeting` row is created lazily on the first room visit (`createDbMeeting` in `actions/stream/meetings/meeting.action.ts`), so a session held off the platform has none.
 - Consent: nobody is recorded without their own yes ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)). An answer is a `RecordingConsent` row, one per person per meeting, `GRANTED` or `DECLINED`, and only an answer to the current notice version counts as a yes.
-- Retention: 90 days for 1:1 sessions and trials, 90 days after the end of a subscription, and 365 days for webinars and classes (`RECORDING_RETENTION_SCHEDULE` in `lib/stream/recording-retention-schedule.ts`). An organisation can only shorten these (`recordingRetentionDeadline` in `lib/stream/recording-retention.ts`).
+- Retention: 90 days for 1:1 sessions and trials, 90 days after the end of a mentorship, and 365 days for webinars and classes (`RECORDING_RETENTION_SCHEDULE` in `lib/stream/recording-retention-schedule.ts`). An organisation can only shorten these (`recordingRetentionDeadline` in `lib/stream/recording-retention.ts`).
 - A host who held a session off the platform, or whose live recording failed, can add the recording afterwards by uploading it. The upload becomes another part of the session: a `Recording` row on the same `Meeting` with `origin = UPLOAD`, which then follows the same playback, retention, host delete and erasure paths as a live recording.
 
 Vocabulary: a _session_ here is one `AppointmentOccurrence`. A _batch_ is one `Class`; a _run_ is one `Webinar`. The _ordinal_ is the session's position in the plan (session 3). A _probe_ is the read of the file's headers described in the multipart page. A _CAS_ ("compare and swap") is an update that names the status it expects and requires exactly one row to change.
 
 ## The host upload
 
-The routes live under `app/api/stream/recordings/uploads/`. `[uploadId]` is the id of the upload session (`MultipartUpload`). Every route needs a signed-in user with a consultant profile and is rate limited by `streamApiLimiter` (`authorizeUploadCaller` in `lib/stream/recording-upload-route.ts`). A route that names a session finds it by id and uploader together, so another host's id answers 404.
+The routes live under `app/api/stream/recordings/uploads/`. `[uploadId]` is the id of the upload session (`MultipartUpload`). Every route needs a signed-in user with an expert profile and is rate limited by `streamApiLimiter` (`authorizeUploadCaller` in `lib/stream/recording-upload-route.ts`). A route that names a session finds it by id and uploader together, so another host's id answers 404.
 
 | Route                       | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -45,7 +45,7 @@ In the interface, `components/recordings/RecordingTimeline.tsx` shows a host "Up
 
 The gates are checked when the upload opens and read again on `tx` at verify, under the appointment lock, so a host who loses access or a session that is cancelled in between cannot complete an upload. `uploadGateRefusal` in `lib/stream/recording-upload.ts` answers the first gate the session fails, in this order.
 
-1. **Who may upload** (`FORBIDDEN`). The caller passes the same ownership check as starting a live recording: `getMeetingOwnershipInfo` in `lib/stream/recording-utils.ts`, which accepts the plan owner, the consultant assigned to the session and an accepted co-presenter. Crew cannot.
+1. **Who may upload** (`FORBIDDEN`). The caller passes the same ownership check as starting a live recording: `getMeetingOwnershipInfo` in `lib/stream/recording-utils.ts`, which accepts the plan owner, the expert assigned to the session and an accepted co-presenter. Crew cannot.
 2. **The plan allows recording** (`RECORDING_NOT_ENABLED`). The plan has `recordingEnabled`.
 3. **The session was held** (`SESSION_NOT_HELD`). The occurrence is not deleted, tentative or host-cancelled, its booking is not deleted, its completion status is not `CANCELLED` or `RESCHEDULED`, and its outcome is not `HOST_ABSENT`, `LEARNER_ABSENT` or `NOBODY_JOINED`.
 4. **The session has ended** (`SESSION_NOT_ENDED`). Its end time is in the past.
@@ -66,7 +66,7 @@ flowchart TD
     K -- "Webinar or class" --> A{"Is attested true?"}
     A -- "Yes" --> G["Gate passes. uploadAttestedAt is stored at verify"]
     A -- "No" --> NA["Refused: the host must attest"]
-    K -- "1:1 consultation, subscription or trial" --> M{"Does a Meeting row exist?"}
+    K -- "1:1 consultation, mentorship or trial" --> M{"Does a Meeting row exist?"}
     M -- "No" --> NM["Refused: the learner must have agreed to recording in the lobby"]
     M -- "Yes" --> D{"Has a learner DECLINED?"}
     D -- "Yes" --> ND["Refused: declined"]

@@ -9,7 +9,7 @@
 1. [API Overview](#api-overview)
 2. [Approval Lock API](#approval-lock-api)
    - [lockConsultationApproval](#lockconsultationapproval)
-   - [lockSubscriptionApproval](#locksubscriptionapproval)
+   - [lockMentorshipApproval](#lockmentorshipapproval)
    - [unlockApproval](#unlockapproval)
 3. [Slot Booking Lock API](#slot-booking-lock-api)
    - [lockSlotBooking](#lockslotbooking)
@@ -45,7 +45,7 @@
 // Approval locks (primary API)
 import {
   lockConsultationApproval,
-  lockSubscriptionApproval,
+  lockMentorshipApproval,
   unlockApproval,
   ApprovalLock,
   LockRetryConfig,
@@ -87,25 +87,25 @@ import { withCircuitBreaker, checkRedisHealth } from "@/lib/redis";
 
 ### Quick Reference
 
-| Function                   | Purpose                                 | Default TTL                                                                                                | Returns                        |
-| -------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `lockConsultationApproval` | Lock consultation approval              | 60s                                                                                                        | `ApprovalLock`                 |
-| `lockSubscriptionApproval` | Lock subscription approval              | 60s                                                                                                        | `ApprovalLock`                 |
-| `unlockApproval`           | Release any approval lock               | N/A                                                                                                        | `void`                         |
-| `lockSlotBooking`          | Lock time slot for booking              | 60s                                                                                                        | `ApprovalLock`                 |
-| `unlockSlotBooking`        | Release slot booking lock               | N/A                                                                                                        | `void`                         |
-| `lockEventCheckout`        | Lock event for checkout                 | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | `ApprovalLock`                 |
-| `lockAutoAllocate`         | Lock auto-allocation (consultant-level) | 30s                                                                                                        | `ApprovalLock`                 |
-| `unlockAutoAllocate`       | Release auto-allocate lock              | N/A                                                                                                        | `void`                         |
-| `unlockEventCheckout`      | Release event checkout lock             | N/A                                                                                                        | `void`                         |
-| `acquireEventSlot`         | Reserve slot (semaphore)                | 5min                                                                                                       | `EventSlotReservation \| null` |
-| `releaseEventSlot`         | Release semaphore slot                  | N/A                                                                                                        | `void`                         |
-| `confirmEventSlot`         | Confirm slot after payment              | N/A                                                                                                        | `void`                         |
-| `getEventSlotCount`        | Get current reservation count           | N/A                                                                                                        | `number`                       |
-| `extendLock`               | Extend lock TTL (heartbeat)             | +30s                                                                                                       | `boolean`                      |
-| `lockAppointment`          | Lock appointment (legacy)               | 5min                                                                                                       | `ApprovalLock`                 |
-| `unlockAppointment`        | Release appointment lock                | N/A                                                                                                        | `void`                         |
-| `isAppointmentLocked`      | Check appointment lock status           | N/A                                                                                                        | `boolean`                      |
+| Function                   | Purpose                             | Default TTL                                                                                                | Returns                        |
+| -------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `lockConsultationApproval` | Lock consultation approval          | 60s                                                                                                        | `ApprovalLock`                 |
+| `lockMentorshipApproval`   | Lock mentorship approval            | 60s                                                                                                        | `ApprovalLock`                 |
+| `unlockApproval`           | Release any approval lock           | N/A                                                                                                        | `void`                         |
+| `lockSlotBooking`          | Lock time slot for booking          | 60s                                                                                                        | `ApprovalLock`                 |
+| `unlockSlotBooking`        | Release slot booking lock           | N/A                                                                                                        | `void`                         |
+| `lockEventCheckout`        | Lock event for checkout             | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | `ApprovalLock`                 |
+| `lockAutoAllocate`         | Lock auto-allocation (expert-level) | 30s                                                                                                        | `ApprovalLock`                 |
+| `unlockAutoAllocate`       | Release auto-allocate lock          | N/A                                                                                                        | `void`                         |
+| `unlockEventCheckout`      | Release event checkout lock         | N/A                                                                                                        | `void`                         |
+| `acquireEventSlot`         | Reserve slot (semaphore)            | 5min                                                                                                       | `EventSlotReservation \| null` |
+| `releaseEventSlot`         | Release semaphore slot              | N/A                                                                                                        | `void`                         |
+| `confirmEventSlot`         | Confirm slot after payment          | N/A                                                                                                        | `void`                         |
+| `getEventSlotCount`        | Get current reservation count       | N/A                                                                                                        | `number`                       |
+| `extendLock`               | Extend lock TTL (heartbeat)         | +30s                                                                                                       | `boolean`                      |
+| `lockAppointment`          | Lock appointment (legacy)           | 5min                                                                                                       | `ApprovalLock`                 |
+| `unlockAppointment`        | Release appointment lock            | N/A                                                                                                        | `void`                         |
+| `isAppointmentLocked`      | Check appointment lock status       | N/A                                                                                                        | `boolean`                      |
 
 ---
 
@@ -249,42 +249,42 @@ async function approveWithRetry(consultationId: string, maxAttempts = 3) {
 
 ---
 
-### lockSubscriptionApproval()
+### lockMentorshipApproval()
 
-Acquires a distributed lock for preventing concurrent subscription approval attempts. Identical to `lockConsultationApproval()` but for subscriptions.
+Acquires a distributed lock for preventing concurrent mentorship approval attempts. Identical to `lockConsultationApproval()` but for mentorships.
 
 #### Signature
 
 ```typescript
-async function lockSubscriptionApproval(
-  subscriptionId: string,
+async function lockMentorshipApproval(
+  mentorshipId: string,
   ttl: number = 60000,
 ): Promise<ApprovalLock>;
 ```
 
 #### Parameters
 
-| Parameter        | Type     | Required | Default | Description                                       |
-| ---------------- | -------- | -------- | ------- | ------------------------------------------------- |
-| `subscriptionId` | `string` | Yes      | -       | Unique subscription identifier                    |
-| `ttl`            | `number` | No       | `60000` | Time-to-live in milliseconds (60 seconds default) |
+| Parameter      | Type     | Required | Default | Description                                       |
+| -------------- | -------- | -------- | ------- | ------------------------------------------------- |
+| `mentorshipId` | `string` | Yes      | -       | Unique mentorship identifier                      |
+| `ttl`          | `number` | No       | `60000` | Time-to-live in milliseconds (60 seconds default) |
 
 #### Usage Example
 
 ```typescript
 import {
-  lockSubscriptionApproval,
+  lockMentorshipApproval,
   unlockApproval,
 } from "@/utils/appointmentlock";
 
-export async function approveSubscription(subscriptionId: string) {
+export async function approveMentorship(mentorshipId: string) {
   let lock;
   try {
-    lock = await lockSubscriptionApproval(subscriptionId, 30000);
+    lock = await lockMentorshipApproval(mentorshipId, 30000);
 
-    // Protected: create subscription payment
-    const payment = await createSubscriptionPaymentIntent(subscriptionId);
-    await sendSubscriptionEmail(payment);
+    // Protected: create mentorship payment
+    const payment = await createMentorshipPaymentIntent(mentorshipId);
+    await sendMentorshipEmail(payment);
 
     return { success: true, payment };
   } catch (error) {
@@ -309,9 +309,9 @@ async function unlockApproval(lock: ApprovalLock): Promise<void>;
 
 #### Parameters
 
-| Parameter | Type           | Required | Description                                                                        |
-| --------- | -------------- | -------- | ---------------------------------------------------------------------------------- |
-| `lock`    | `ApprovalLock` | Yes      | Lock object returned from `lockConsultationApproval` or `lockSubscriptionApproval` |
+| Parameter | Type           | Required | Description                                                                      |
+| --------- | -------------- | -------- | -------------------------------------------------------------------------------- |
+| `lock`    | `ApprovalLock` | Yes      | Lock object returned from `lockConsultationApproval` or `lockMentorshipApproval` |
 
 #### Behavior
 
@@ -387,7 +387,7 @@ async function lockSlotBooking(
 
 | Parameter         | Type     | Required | Default | Description                                                        |
 | ----------------- | -------- | -------- | ------- | ------------------------------------------------------------------ |
-| `expertProfileId` | `string` | Yes      | -       | The consultant's profile ID                                        |
+| `expertProfileId` | `string` | Yes      | -       | The expert's profile ID                                            |
 | `startsAt`        | `string` | Yes      | -       | Slot start time in ISO format (e.g., `"2025-01-15T10:00:00.000Z"`) |
 | `ttl`             | `number` | No       | `60000` | Time-to-live in milliseconds (60 seconds default)                  |
 
@@ -445,7 +445,7 @@ async function unlockSlotBooking(lock: ApprovalLock): Promise<void>;
 
 ### lockEventCheckout()
 
-Acquires a distributed lock for preventing concurrent event checkout attempts. Used for webinars, classes, and subscription scheduling.
+Acquires a distributed lock for preventing concurrent event checkout attempts. Used for webinars, classes, and mentorship scheduling.
 
 #### Signature
 
@@ -462,7 +462,7 @@ async function lockEventCheckout(
 | Parameter         | Type     | Required | Default | Description                                                  |
 | ----------------- | -------- | -------- | ------- | ------------------------------------------------------------ |
 | `appointmentType` | `string` | Yes      | -       | Type of appointment (`"WEBINAR"`, `"CLASS"`, `"MENTORSHIP"`) |
-| `eventOrPlanId`   | `string` | Yes      | -       | Event ID or subscription plan ID                             |
+| `eventOrPlanId`   | `string` | Yes      | -       | Event ID or mentorship plan ID                               |
 | `ttl`             | `number` | No       | `60000` | Time-to-live in milliseconds (60 seconds default)            |
 
 #### Usage Example
@@ -1031,7 +1031,7 @@ Format: {resource-type}-{operation}:{resource-id}
 
 ```
 consultation-approval:clx123abc     # Consultation approval lock
-subscription-approval:clx456def     # Subscription approval lock
+subscription-approval:clx456def     # Mentorship approval lock
 appointment-lock:clx789ghi          # Appointment booking lock
 ```
 
@@ -1042,15 +1042,15 @@ Redis Namespace
 ├── consultation-approval:*             # lockConsultationApproval
 │   ├── consultation-approval:clx123
 │   └── consultation-approval:clx456
-├── subscription-approval:*             # lockSubscriptionApproval
+├── subscription-approval:*             # lockMentorshipApproval
 │   ├── subscription-approval:sub123
 │   └── subscription-approval:sub456
 ├── slot-booking:*                      # lockSlotBooking
-│   └── slot-booking:{consultantProfileId}:{slotStartISO}
+│   └── slot-booking:{expertProfileId}:{slotStartISO}
 ├── event-checkout:*                    # lockEventCheckout
 │   └── event-checkout:{TYPE}:{eventOrPlanId}
-├── auto-allocate:*                     # lockAutoAllocate (consultant-level)
-│   └── auto-allocate:{consultantProfileId}
+├── auto-allocate:*                     # lockAutoAllocate (expert-level)
+│   └── auto-allocate:{expertProfileId}
 ├── lock:payout_batch_creation          # payout-service.ts — createPayoutBatch cron
 ├── lock:payout_processing              # payout-service.ts — processPayouts cron
 ├── org:*:payout-batch                  # org-payout-service.ts — createOrgPayoutBatch (60s)
@@ -1063,18 +1063,18 @@ Redis Namespace
 
 ### TTL Defaults
 
-| Lock Type                 | Default TTL                                                                                                | Effective TTL (after 1% drift) | Use Case                            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------ | ----------------------------------- |
-| Consultation Approval     | 60 seconds                                                                                                 | 59.4 seconds                   | Payment link generation             |
-| Subscription Approval     | 60 seconds                                                                                                 | 59.4 seconds                   | Subscription processing             |
-| Slot Booking              | 60 seconds                                                                                                 | 59.4 seconds                   | Time slot allocation                |
-| Event Checkout            | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | varies                         | Webinar/class/subscription checkout |
-| Auto-Allocate             | 30 seconds (`ALLOCATION_GRANT_TTL_MS`: the request budget plus 8 s; consultant-level)                      | ~29.7 seconds                  | Auto-allocation serialization       |
-| Event Slot (Semaphore)    | 5 minutes                                                                                                  | 4.95 minutes                   | Multi-participant payment window    |
-| Appointment Lock (Legacy) | 5 minutes                                                                                                  | 4.95 minutes                   | Complex time slot allocation        |
-| Payout Batch Creation     | 2 minutes (`lock:payout_batch_creation`)                                                                   | ~1.98 minutes                  | Consultant payout batch cron        |
-| Payout Processing         | 5 minutes (`lock:payout_processing`)                                                                       | 4.95 minutes                   | Consultant payout disbursement      |
-| Org Payout Batch          | 60 seconds (`org:{orgId}:payout-batch`)                                                                    | 59.4 seconds                   | Per-org payout batch creation       |
+| Lock Type                 | Default TTL                                                                                                | Effective TTL (after 1% drift) | Use Case                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------ | --------------------------------- |
+| Consultation Approval     | 60 seconds                                                                                                 | 59.4 seconds                   | Payment link generation           |
+| Mentorship Approval       | 60 seconds                                                                                                 | 59.4 seconds                   | Mentorship processing             |
+| Slot Booking              | 60 seconds                                                                                                 | 59.4 seconds                   | Time slot allocation              |
+| Event Checkout            | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | varies                         | Webinar/class/mentorship checkout |
+| Auto-Allocate             | 30 seconds (`ALLOCATION_GRANT_TTL_MS`: the request budget plus 8 s; expert-level)                          | ~29.7 seconds                  | Auto-allocation serialization     |
+| Event Slot (Semaphore)    | 5 minutes                                                                                                  | 4.95 minutes                   | Multi-participant payment window  |
+| Appointment Lock (Legacy) | 5 minutes                                                                                                  | 4.95 minutes                   | Complex time slot allocation      |
+| Payout Batch Creation     | 2 minutes (`lock:payout_batch_creation`)                                                                   | ~1.98 minutes                  | Expert payout batch cron          |
+| Payout Processing         | 5 minutes (`lock:payout_processing`)                                                                       | 4.95 minutes                   | Expert payout disbursement        |
+| Org Payout Batch          | 60 seconds (`org:{orgId}:payout-batch`)                                                                    | 59.4 seconds                   | Per-org payout batch creation     |
 
 #### TTL Selection Guidelines
 

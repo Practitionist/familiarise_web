@@ -35,7 +35,7 @@ error as is.
 | `requireBackofficeSurface(surface)` | Roles granted `surface` in `BACKOFFICE_PERMISSIONS`        | 403 `FORBIDDEN`                  |
 | `isPrivileged(role)`                | Boolean: `ADMIN` or `STAFF`, for a branch inside a handler | caller decides                   |
 | `requireOrgAccess(orgId, opts)`     | Active member holding `opts.permission`                    | 403, 404, 409 (see §3)           |
-| `authorizeEventAccess(...)`         | Event consultant, consultee, collaborator, operator        | returns a 403 response or `null` |
+| `authorizeEventAccess(...)`         | Event expert, learner, collaborator, operator              | returns a 403 response or `null` |
 | `checkOwnership(...)`               | Boolean profile-id match                                   | caller decides                   |
 
 `requireBackofficeSurface` and `requireOrgAccess` call `requireApiAuth()` first,

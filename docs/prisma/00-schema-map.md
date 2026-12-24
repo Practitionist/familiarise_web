@@ -11,20 +11,20 @@ Each diagram covers one domain. Use the table of contents to jump to any section
 1. [Master Domain Map](#1-master-domain-map)
 2. [User Identity & Auth](#2-user-identity--auth)
 3. [User Role Profiles](#3-user-role-profiles)
-4. [Consultant Domain Taxonomy](#4-consultant-domain-taxonomy)
+4. [Expert Domain Taxonomy](#4-consultant-domain-taxonomy)
 5. [Professional Background](#5-professional-background)
 6. [Service Plans](#6-service-plans)
 7. [Plan Curriculum Content](#7-plan-curriculum-content)
 8. [Availability & Slots](#8-availability--slots)
-9. [Bookings — Consultation & Subscription](#9-bookings--consultation--subscription)
+9. [Bookings — Consultation & Mentorship](#9-bookings--consultation--mentorship)
 10. [Bookings — Webinar & Class](#10-bookings--webinar--class)
 11. [Appointment — The Pivot Model](#11-appointment--the-pivot-model)
 12. [Session Infrastructure](#12-session-infrastructure)
-13. [Documents & Consultant Verification](#13-documents--consultant-verification)
+13. [Documents & Expert Verification](#13-documents--consultant-verification)
 14. [Collaboration System](#14-collaboration-system)
 15. [Payment System](#15-payment-system)
 16. [Referral System](#16-referral-system)
-17. [Consultant Payouts & Tax](#17-consultant-payouts--tax)
+17. [Expert Payouts & Tax](#17-consultant-payouts--tax)
 18. [Enterprise Core — Org & Membership](#18-enterprise-core--org--membership)
 19. [Enterprise Billing & Programs](#19-enterprise-billing--programs)
 20. [Enterprise Invoicing & Org Payouts](#20-enterprise-invoicing--org-payouts)
@@ -284,8 +284,8 @@ erDiagram
         string userId
     }
 
-    User ||--o| ExpertProfile : "is consultant"
-    User ||--o| LearnerProfile : "is consultee"
+    User ||--o| ExpertProfile : "is expert"
+    User ||--o| LearnerProfile : "is learner"
     User ||--o| StaffProfile : "is staff"
     User ||--o| AdminProfile : "is admin"
     User ||--o| OrgWorkspaceProfile : "is org operator"
@@ -293,9 +293,9 @@ erDiagram
 
 ---
 
-## 4. Consultant Domain Taxonomy
+## 4. Expert Domain Taxonomy
 
-How consultants categorise their expertise and how plans are tagged.
+How experts categorise their expertise and how plans are tagged.
 
 ```mermaid
 erDiagram
@@ -346,7 +346,7 @@ erDiagram
 
 ## 5. Professional Background
 
-All consolidated at `User` level (not profile level) for DRY principle. `Achievement` is consultant-only.
+All consolidated at `User` level (not profile level) for DRY principle. `Achievement` is expert-only.
 
 ```mermaid
 erDiagram
@@ -397,7 +397,7 @@ erDiagram
     User ||--o{ Certification : "certifications"
     User ||--o{ Education : "education"
     ExpertProfile ||--o{ Achievement : "portfolio"
-    User ||--o| ExpertProfile : "is consultant"
+    User ||--o| ExpertProfile : "is expert"
 ```
 
 ---
@@ -525,9 +525,9 @@ erDiagram
 
 ## 7. Plan Curriculum Content
 
-Session-by-session curriculum outline for Subscription and Class plans.
+Session-by-session curriculum outline for Mentorship and Class plans.
 
-The two tables are deliberately kept separate rather than collapsed into one polymorphic model: a class module is a unit of syllabus delivered to a cohort while a subscription session is one appointment in a 1:1 engagement, and the two are free to diverge as the products do. Both carry the same shape today, including `sectionLabel` — the free-text "Week 1" / "Sprint 2" heading that groups adjacent items under one label while `order` still drives sequence. See [ADR 24](../enterprise/70-design-decisions/24-offering-content-model.md).
+The two tables are deliberately kept separate rather than collapsed into one polymorphic model: a class module is a unit of syllabus delivered to a cohort while a mentorship session is one appointment in a 1:1 engagement, and the two are free to diverge as the products do. Both carry the same shape today, including `sectionLabel` — the free-text "Week 1" / "Sprint 2" heading that groups adjacent items under one label while `order` still drives sequence. See [ADR 24](../enterprise/70-design-decisions/24-offering-content-model.md).
 
 ```mermaid
 erDiagram
@@ -576,7 +576,7 @@ erDiagram
 
 ## 8. Availability & Slots
 
-How consultant availability windows become booked appointment slots.
+How expert availability windows become booked appointment slots.
 
 ```mermaid
 erDiagram
@@ -639,7 +639,7 @@ erDiagram
 
 ---
 
-## 9. Bookings — Consultation & Subscription
+## 9. Bookings — Consultation & Mentorship
 
 The request-to-approval-to-payment state machine for 1-on-1 services.
 
@@ -723,7 +723,7 @@ erDiagram
 
 ## 10. Bookings — Webinar & Class
 
-Group sessions. Many consultees share one Appointment row (many-to-one booking).
+Group sessions. Many learners share one Appointment row (many-to-one booking).
 
 ```mermaid
 erDiagram
@@ -904,7 +904,7 @@ erDiagram
 
 ---
 
-## 13. Documents & Consultant Verification
+## 13. Documents & Expert Verification
 
 ```mermaid
 erDiagram
@@ -1144,7 +1144,7 @@ erDiagram
 
 ---
 
-## 17. Consultant Payouts & Tax
+## 17. Expert Payouts & Tax
 
 Earnings lifecycle from payment → hold → payout → TDS deduction → bank transfer.
 
@@ -1164,7 +1164,7 @@ erDiagram
         string payoutId
         int grossAmount
         int platformFee
-        int consultantShare
+        int expertShare
         int refundedShareAmount
         EarningRole role
         float sharePercentage
@@ -1269,7 +1269,7 @@ erDiagram
 
 ## 18. Enterprise Core — Org & Membership
 
-An Organization can sponsor employees (`canSponsor`) and/or host consultants (`canHost`). `OrgMembership` is the only membership table.
+An Organization can sponsor employees (`canSponsor`) and/or host experts (`canHost`). `OrgMembership` is the only membership table.
 
 ```mermaid
 erDiagram
@@ -1879,7 +1879,7 @@ erDiagram
 
 Every enum in the schema and its values.
 
-Every enum value is stored under its own name, with no `@map`, except the lowercase labels of `MeetingEndReason` and the resolutions of `VideoResolution`. `LEARNER` is a value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole`; `EXPERT` is a value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`; `PlatformRole` keeps `CONSULTANT`. The values `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE` (`LedgerAccountKind`), `EXPERT_UNAVAILABLE`, `EXPERT_EMERGENCY`, `EXPERT_ISSUE` (`CancellationReason`) and `EXPERT_NO_SHOW`, `EXPERT_LATE`, `WRONG_EXPERT` (`SupportIssueType`) are stored under their `CONSULTANT_` and `WRONG_CONSULTANT` spellings until the cutover.
+Every enum value is stored under its own name, with no `@map`, except the lowercase labels of `MeetingEndReason` and the resolutions of `VideoResolution`. `LEARNER` is a value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole`; `EXPERT` is a value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`; `PlatformRole` keeps `EXPERT`. The values `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE` (`LedgerAccountKind`), `EXPERT_UNAVAILABLE`, `EXPERT_EMERGENCY`, `EXPERT_ISSUE` (`CancellationReason`) and `EXPERT_NO_SHOW`, `EXPERT_LATE`, `WRONG_EXPERT` (`SupportIssueType`) are stored under their `EXPERT_` and `WRONG_EXPERT` spellings until the cutover.
 
 | Enum                                | Values                                                                                                                                                                                |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

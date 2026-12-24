@@ -1,10 +1,10 @@
-# 04-a · Subscriptions: plan editor, cadence and length
+# 04-a · Mentorships: plan editor, cadence and length
 
 **Needs:** F-AV1, F-AV2, F-PL1 (weeks and months plans). Preview OK (no money moves).
 **Personas:** H1 (IST), H2 (IST), B1 (IST) for the public view, B2 (Europe/London) for one buyer-side check.
-**Docs under test:** `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md` (decision 7), `docs/booking/16-recurring-events-journey.md` §2a, `schemas/plans.ts` (`PlanCadenceSchema`), `lib/booking/entitlement.ts` (`subscriptionPlanTotals`, `planLengthLabel`, `purchaseTermsOf`).
+**Docs under test:** `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md` (decision 7), `docs/booking/16-recurring-events-journey.md` §2a, `schemas/plans.ts` (`PlanCadenceSchema`), `lib/booking/entitlement.ts` (`mentorshipPlanTotals`, `planLengthLabel`, `purchaseTermsOf`).
 
-The editor lives at `/dashboard/consultant/[cid]/offerings/subscription/new` and `…/offerings/subscription/[planId]/edit`. The "Pricing & cadence" section holds **Sessions per week**, **Session duration (hours)** and **Plan length**. Every new plan is a **weeks** plan (presets 4, 8, 12, 26, 52 weeks, or a custom 1–52). A plan already sold in months shows **Duration (months)** instead.
+The editor lives at `/dashboard/expert/[cid]/offerings/mentorship/new` and `…/offerings/mentorship/[planId]/edit`. The "Pricing & cadence" section holds **Sessions per week**, **Session duration (hours)** and **Plan length**. Every new plan is a **weeks** plan (presets 4, 8, 12, 26, 52 weeks, or a custom 1–52). A plan already sold in months shows **Duration (months)** instead.
 
 Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2) after each successful save.
 
@@ -16,7 +16,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 **Steps:**
 
-1. As H1, open `/dashboard/consultant/[H1 cid]/offerings/subscription/new`.
+1. As H1, open `/dashboard/expert/[H1 cid]/offerings/mentorship/new`.
 2. Title `qa-SU-01 weeks plan`, any description, price ₹1,200, Sessions per week `3`, Session duration `1`.
 3. In **Plan length**, click each preset in turn (4, 8, 12, 26, 52 weeks) and read the hint under the buttons after each click.
 4. Leave **4 weeks** pressed. Save as published.
@@ -24,7 +24,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 **Expect:**
 
 - UI: the hint reads `4 weeks · 12 sessions. The price is for the whole plan.` for 4 weeks, and `8 weeks · 24 sessions.`, `12 weeks · 36 sessions.`, `26 weeks · 78 sessions.`, `52 weeks · 156 sessions.` for the others. The pressed preset has `aria-pressed="true"`; the others `false`.
-- API: `POST /api/plans/subscriptions` → 201; body has `feasibilityWarnings: []` (H1's hours fit 6 a week, which is at least 1.25 × 3).
+- API: `POST /api/plans/mentorships` → 201; body has `feasibilityWarnings: []` (H1's hours fit 6 a week, which is at least 1.25 × 3).
 - DB (R-02): `durationInWeeks = 4`, `durationInMonths = 1` (derived: round(28 ÷ 30.44)), `totalSessions = 12`, `sessionsPerWeek = 3`, `sessionDurationInHours = 1`, `status = PUBLISHED`. `totalHours = 12` if you select it.
 
 **Cross-check:** as B1, open `/explore/experts/[H1 cid]`: the plan card reads "4 weeks · 12 sessions" (or equivalent) and ₹1,200 for the whole plan, not per month or per week. As B2 (London) the same card shows the same numbers.
@@ -40,7 +40,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 **Why it matters:** a 0-week or 60-week plan would be sold with nonsense totals.
 
-**Setup:** start a new subscription plan as H1, Sessions per week `2`.
+**Setup:** start a new mentorship plan as H1, Sessions per week `2`.
 
 **Steps:**
 
@@ -68,7 +68,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 **Steps:**
 
-1. In a new H1 subscription plan, type Sessions per week `0`, save. Then `8`. Then `2.5`. Then `-1`.
+1. In a new H1 mentorship plan, type Sessions per week `0`, save. Then `8`. Then `2.5`. Then `-1`.
 2. Read the field description.
 
 **Expect:**
@@ -97,21 +97,21 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 **Probe further:**
 
-- The description never says "30-minute steps" for subscriptions while the class editor's does (`Hours per session, in 30-minute steps, up to 4.`). Report the inconsistency as **COPY** (P3) and note the stale comment above `sessionDurationField` in `components/offerings/editor/manifests.ts` claiming subscriptions have no 30-minute refine.
+- The description never says "30-minute steps" for mentorships while the class editor's does (`Hours per session, in 30-minute steps, up to 4.`). Report the inconsistency as **COPY** (P3) and note the stale comment above `sessionDurationField` in `components/offerings/editor/manifests.ts` claiming mentorships have no 30-minute refine.
 - Type `1.25`: what message appears, and does it match `0.75`'s?
 
 ## SU-05 — The API door enforces the same cadence (POST and PUT)
 
 **Why it matters:** a guard that lives only in the form is no guard.
 
-**Setup:** signed in as H1. Note H1's `consultantProfileId` from R-01 and the id of SU-01's plan.
+**Setup:** signed in as H1. Note H1's `expertProfileId` from R-01 and the id of SU-01's plan.
 
 **Steps (all with `evaluate_script` fetches, each a separate call):**
 
-1. `POST /api/plans/subscriptions` with the SU-01 body but `sessionsPerWeek: 2.5`.
+1. `POST /api/plans/mentorships` with the SU-01 body but `sessionsPerWeek: 2.5`.
 2. Same with `sessionsPerWeek: 0`, then `8`.
 3. Same with `sessionDurationInHours: 0.75`.
-4. `PUT /api/plans/subscriptions/[SU-01 id]` with `{ "sessionsPerWeek": 2.5 }`, then `{ "sessionDurationInHours": 0.75 }`.
+4. `PUT /api/plans/mentorships/[SU-01 id]` with `{ "sessionsPerWeek": 2.5 }`, then `{ "sessionDurationInHours": 0.75 }`.
 5. `POST` with `durationInWeeks: 53`, then `durationInWeeks: 0`.
 
 **Expect:**
@@ -123,7 +123,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 - Does the 400 carry a `code`? (It returns `error` + `details` only.) Note it for 13-copy.
 - `POST` with `sessionsPerWeek` missing entirely: 400, or a plan with a default? Report the outcome.
-- As B1 (no consultant profile), POST with H1's `expertProfileId` → expect 403 "You do not have permission to create plans for this consultant profile".
+- As B1 (no expert profile), POST with H1's `expertProfileId` → expect 403 "You do not have permission to create plans for this expert profile".
 
 ## SU-06 — Months plan (sold in months) shows months and keeps months × 4 maths
 
@@ -152,11 +152,11 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 **Why it matters:** switching the unit under existing buyers would change what they were sold.
 
-**Setup:** the months plan from F-PL1 has at least one `Subscription` row (from 07's trial conversion or an earlier buy). If not, use SU-01's weeks plan after SU-23 buys it.
+**Setup:** the months plan from F-PL1 has at least one `Mentorship` row (from 07's trial conversion or an earlier buy). If not, use SU-01's weeks plan after SU-23 buys it.
 
 **Steps:**
 
-1. As H1, `PUT /api/plans/subscriptions/[sold plan id]` with `{ "durationInWeeks": 8 }` (months → weeks), via `evaluate_script`.
+1. As H1, `PUT /api/plans/mentorships/[sold plan id]` with `{ "durationInWeeks": 8 }` (months → weeks), via `evaluate_script`.
 2. For the weeks plan: `PUT` with `{ "durationInWeeks": null, "durationInMonths": 2 }`.
 3. Repeat step 1 on an unsold months plan you create via API (`durationInWeeks` omitted).
 
@@ -187,7 +187,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 - UI: the section description reads `1 active client keeps their current terms. Changes apply to new buyers only.` before saving.
 - API: `PUT` → 200 with `activeClients: 1`, `notice` = the same sentence, `feasibilityWarnings` array.
-- DB: plan `sessionsPerWeek = 2`, `totalSessions = 8`; B1's `Subscription` still `sessionsPerWeek = 3`, `sessionsTotal = 12`, `sessionMinutes = 60` (R-06). If those columns were null before, the edit froze them to the old terms.
+- DB: plan `sessionsPerWeek = 2`, `totalSessions = 8`; B1's `Mentorship` still `sessionsPerWeek = 3`, `sessionsTotal = 12`, `sessionMinutes = 60` (R-06). If those columns were null before, the edit froze them to the old terms.
 - Allocate heading for B1 still counts 3 a week and 12 total (e.g. `… · 3 of 12 booked`).
 
 **Cross-check:** B1's detail page still shows 12 sessions. A new buyer (B2) checking out sees 2 a week and 8 sessions.
@@ -206,18 +206,18 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 1. As H1, create `qa-SU-09 draft` (2/week, 1 h, 4 weeks) and save it as a **draft** (find the draft control; record its label).
 2. As B1, open `/explore/experts/[H1 cid]`. Look for the plan.
-3. As B1, open `/checkout/plans/subscription/[draft id]` directly, pick a start date and try to pay.
+3. As B1, open `/checkout/plans/mentorship/[draft id]` directly, pick a start date and try to pay.
 
 **Expect:**
 
 - DB: `status = DRAFT`.
 - UI: the draft is absent from the expert page. Direct checkout either shows a not-available page or refuses on submit.
-- API: `POST /api/checkout` → 409 `PLAN_NOT_PUBLISHED`, error "Subscription plan isn't available to book right now." (the label part may differ; record it). No `Subscription` or `Payment` row.
+- API: `POST /api/checkout` → 409 `PLAN_NOT_PUBLISHED`, error "Mentorship plan isn't available to book right now." (the label part may differ; record it). No `Mentorship` or `Payment` row.
 
 **Probe further:**
 
 - Does the checkout page render the draft's price and title before refusing? That leaks unpublished details; report as **SECURITY** (P2) if so.
-- `GET /api/plans/subscriptions/[draft id]` as B1: 404, or the plan? Record it.
+- `GET /api/plans/mentorships/[draft id]` as B1: 404, or the plan? Record it.
 
 ## SU-10 — No monthly pacing anywhere
 

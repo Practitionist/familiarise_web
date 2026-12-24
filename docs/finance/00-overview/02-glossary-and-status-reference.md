@@ -113,7 +113,7 @@ enum EarningStatus {
   READY // Ready for payout
   BATCHED
   PAID // Cash actually disbursed (payout COMPLETED + UTR)
-  REFUNDED // Refunded to consultee
+  REFUNDED // Refunded to learner
   PENDING_TRUST
 }
 
@@ -128,7 +128,7 @@ enum PayoutStatus {
 }
 ```
 
-The edges between these values are drawn in [earnings lifecycle](../40-payouts/02-earnings-lifecycle.md) and [consultant payouts](../40-payouts/03-consultant-payouts.md).
+The edges between these values are drawn in [earnings lifecycle](../40-payouts/02-earnings-lifecycle.md) and [expert payouts](../40-payouts/03-consultant-payouts.md).
 
 ### 2.5 EarningsHoldReason
 

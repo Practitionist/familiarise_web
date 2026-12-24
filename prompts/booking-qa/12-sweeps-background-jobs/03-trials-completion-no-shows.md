@@ -4,7 +4,7 @@
 **Personas:** B1, B2, B3, H1, H2, ST.
 **Docs under test:** `scripts/trials/expire-unpaid-trials.ts`, `scripts/appointments/auto-complete-appointments.ts`, `scripts/appointments/detect-consultant-no-shows.ts`, `lib/booking/session-outcome-sweep.ts`, `lib/booking/misses.ts`, `docs/booking/09-trials.md`.
 
-From code: `auto-complete-appointments` classifies each past `SCHEDULED` session 1 h after its end from meeting presence: nobody joined → `UNVERIFIED` (`NOBODY_JOINED`); host absent → `VOIDED` (`HOST_ABSENT`); unclear → `UNVERIFIED` (`INCONCLUSIVE`); delivered → `COMPLETED`. A paid `UNVERIFIED` session waits for ops ("needs human") and holds the earning; a free one completes. `detect-consultant-no-shows` owns paid consultations the consultant never joined, 120 minutes after the end (`NO_SHOW_GRACE_MINUTES`). Needs-human items alert at 72 h and escalate after 7 days, once per new id per day; no money moves until ops decides.
+From code: `auto-complete-appointments` classifies each past `SCHEDULED` session 1 h after its end from meeting presence: nobody joined → `UNVERIFIED` (`NOBODY_JOINED`); host absent → `VOIDED` (`HOST_ABSENT`); unclear → `UNVERIFIED` (`INCONCLUSIVE`); delivered → `COMPLETED`. A paid `UNVERIFIED` session waits for ops ("needs human") and holds the earning; a free one completes. `detect-consultant-no-shows` owns paid consultations the expert never joined, 120 minutes after the end (`NO_SHOW_GRACE_MINUTES`). Needs-human items alert at 72 h and escalate after 7 days, once per new id per day; no money moves until ops decides.
 
 ## SW-18 — An unpaid trial hold lapses: cancelled, tombstoned, pair freed `[sweep]`
 
@@ -67,7 +67,7 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Probe further:** the same inside a declared platform incident: no strike.
 
-## SW-21 — A consultant no-show is proposed, then cancelled, refunded in full and struck once confirmed `[sweep]`
+## SW-21 — An expert no-show is proposed, then cancelled, refunded in full and struck once confirmed `[sweep]`
 
 **Why it matters:** the buyer showed up; the expert didn't.
 
@@ -77,7 +77,7 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Steps:** NEEDS-OWNER-RUN `auto-complete-appointments` (it must leave this one alone) and `detect-consultant-no-shows`; then B2 files "The expert never showed up" on the session (or, owner-approved, move the proposal's `outcomeAt` back 49 hours); run `auto-complete-appointments` again, then both jobs once more.
 
-**Expect:** auto-complete doesn't complete it; the no-show job only proposes it (the session `UNVERIFIED`, outcome `HOST_ABSENT`, `outcomeConfirmedAt` empty, the booking still `APPROVED`, no refund, no strike, the row on the needs-human list). The next window-close pass after B2's agreement (or the window's close) cancels it, refunds 100 % under `consultant-no-show:<paymentId>`, records one `CONSULTANT_NO_SHOW` strike for H1 and stamps the session confirmed. A session ended 100 minutes ago (inside the 120-minute grace) is not touched, and neither is one whose call ended less than six hours ago (its record is not read yet). Run 2: no second refund or strike. Multi-session bookings (partial refunds) are excluded from this job: record what happens to a subscription session with the same shape (expected: needs-human, not auto-refunded).
+**Expect:** auto-complete doesn't complete it; the no-show job only proposes it (the session `UNVERIFIED`, outcome `HOST_ABSENT`, `outcomeConfirmedAt` empty, the booking still `APPROVED`, no refund, no strike, the row on the needs-human list). The next window-close pass after B2's agreement (or the window's close) cancels it, refunds 100 % under `consultant-no-show:<paymentId>`, records one `CONSULTANT_NO_SHOW` strike for H1 and stamps the session confirmed. A session ended 100 minutes ago (inside the 120-minute grace) is not touched, and neither is one whose call ended less than six hours ago (its record is not read yet). Run 2: no second refund or strike. Multi-session bookings (partial refunds) are excluded from this job: record what happens to a mentorship session with the same shape (expected: needs-human, not auto-refunded).
 
 **Dispute first (its own fixture):** a second paid B2 consultation set up the same way, proposed by the same detector run. Before any confirmation trigger (no report from B2, `outcomeAt` not moved), H1 files "I was there" (`provider_attended`) on that session. Owner-approved: move this proposal's `outcomeAt` back 49 hours, and move H1's report's `flowReasonAt` into the shifted window, to one hour after the booked end (a report counts only between the booked end and the shifted `outcomeAt` plus 48 hours), then NEEDS-OWNER-RUN `auto-complete-appointments` twice. **Expect:** this booking stays `APPROVED`, the session `UNVERIFIED` with `outcomeConfirmedAt` empty, no `Refund` and no owed marker on its payment, no strike for H1, and the session on the needs-human list with a "Disputed by the expert" badge.
 

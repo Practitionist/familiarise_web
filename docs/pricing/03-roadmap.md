@@ -34,7 +34,7 @@ Every pricing item with its priority and phase. Priority runs P0 (blocks launch)
 | 14  | One early-bird price and a real deadline per webinar or class plan              | P2       | post-launch | open issue | An order minted after the deadline is charged the list price.                                              |
 | 15  | Discount codes on digital products and replays                                  | P2       | post-launch | open issue | A code applied to a digital product reduces the charge in the preview and at the mint.                     |
 | 16  | Post-sale discounts as credit notes on organisation invoices (section 15(3)(b)) | P3       | post-launch | open issue | A post-sale discount produces a credit note that reduces the taxable value.                                |
-| 17  | Subscription duration tiers                                                     | P3       | post-launch | open issue | A longer subscription term lists a lower per-month price from one plan.                                    |
+| 17  | Mentorship duration tiers                                                       | P3       | post-launch | open issue | A longer mentorship term lists a lower per-month price from one plan.                                      |
 
 ## Deferred and not planned
 

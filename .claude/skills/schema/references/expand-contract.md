@@ -131,8 +131,8 @@ The way to keep it safe is to make the old name keep working through a view.
 
 ```sql
 -- Deploy 1: rename, and leave a view behind under the old name.
-ALTER TABLE "ConsultantReview" RENAME TO "Review";
-CREATE VIEW "ConsultantReview" AS SELECT * FROM "Review";
+ALTER TABLE "ExpertReview" RENAME TO "Review";
+CREATE VIEW "ExpertReview" AS SELECT * FROM "Review";
 ```
 
 Old instances read and — for a simple single-table view, which PostgreSQL makes

@@ -1,10 +1,10 @@
-# 04-b · Subscriptions: publish-time feasibility
+# 04-b · Mentorships: publish-time feasibility
 
 **Needs:** F-AV2 (H2), F-AV4 (H4), F-AV1 (H1). Preview OK.
 **Personas:** H2 (IST), H4 (Asia/Kathmandu), H1 (IST), B2 (Europe/London) for the GET endpoint.
-**Docs under test:** decision 6 in `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/feasibility.ts` (`assessFeasibility`, `planPublishFeasibility`, `buyerFeasibilityNotice`); `app/api/plans/subscriptions/[subscriptionPlanId]/feasibility/route.ts`.
+**Docs under test:** decision 6 in `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/feasibility.ts` (`assessFeasibility`, `planPublishFeasibility`, `buyerFeasibilityNotice`); `app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route.ts`.
 
-**How the gate counts (so you can predict every number):** the expert's published hours for the next 4 plan weeks, cut on the expert's zone days, snapped inward to the UTC half hour, at most **1 session per day** for a subscription. Existing bookings are **ignored** when publishing (they are counted at checkout). `impossible` → 422 on publish; `tight` → saved with warnings.
+**How the gate counts (so you can predict every number):** the expert's published hours for the next 4 plan weeks, cut on the expert's zone days, snapped inward to the UTC half hour, at most **1 session per day** for a mentorship. Existing bookings are **ignored** when publishing (they are counted at checkout). `impossible` → 422 on publish; `tight` → saved with warnings.
 
 | Host | Published hours (local) | On the lattice | Max 60-min sessions a week | Longest window |
 | --- | --- | --- | --- | --- |
@@ -22,18 +22,18 @@ Every case: after a refusal, R-02 shows **no** new plan row; after a save, recor
 
 **Steps:**
 
-1. As H2, new subscription plan `qa-SU-11`: 6 sessions/week, 1 h, 4 weeks, ₹1,000. Publish.
+1. As H2, new mentorship plan `qa-SU-11`: 6 sessions/week, 1 h, 4 weeks, ₹1,000. Publish.
 2. Read the error shown in the editor (toast or inline). Check the network response.
 
 **Expect:**
 
-- API: `POST /api/plans/subscriptions` → 422 `PLAN_NOT_FEASIBLE`; `reasons[0].code = "TOO_FEW_OPEN_HOURS"`, message "The plan needs 6 sessions a week (at most 1 a day), but the published hours fit at most 5 in any week."
+- API: `POST /api/plans/mentorships` → 422 `PLAN_NOT_FEASIBLE`; `reasons[0].code = "TOO_FEW_OPEN_HOURS"`, message "The plan needs 6 sessions a week (at most 1 a day), but the published hours fit at most 5 in any week."
 - UI: the editor shows the full `error` text in plain words, keeps the form filled, and offers a way to save as draft.
 - DB: no plan row.
 
 **Probe further:**
 
-- Is "at most 1 a day" explained anywhere else in the editor? An expert may not know subscriptions cap at one session a day. **MISSED-OPPORTUNITY** if the editor doesn't say so before they publish.
+- Is "at most 1 a day" explained anywhere else in the editor? An expert may not know mentorships cap at one session a day. **MISSED-OPPORTUNITY** if the editor doesn't say so before they publish.
 - Does the editor scroll to or highlight a field? Which one would you change?
 
 ## SU-12 — Session longer than any published window → 422
@@ -151,7 +151,7 @@ Every case: after a refusal, R-02 shows **no** new plan row; after a save, recor
 
 **Steps:**
 
-1. As H1, `PUT /api/plans/subscriptions/[SU-01 id]` with `{ "sessionsPerWeek": 7 }` from the editor (change the field and save).
+1. As H1, `PUT /api/plans/mentorships/[SU-01 id]` with `{ "sessionsPerWeek": 7 }` from the editor (change the field and save).
 
 **Expect:**
 
@@ -167,10 +167,10 @@ Every case: after a refusal, R-02 shows **no** new plan row; after a save, recor
 
 **Steps (as B2, signed in, via `evaluate_script`):**
 
-1. `GET /api/plans/subscriptions/[SU-01 id]/feasibility`.
+1. `GET /api/plans/mentorships/[SU-01 id]/feasibility`.
 2. Same with `?startsAt=` + an ISO time 10 days ahead.
 3. Same with `?startsAt=tomorrow`.
-4. `GET /api/plans/subscriptions/does-not-exist/feasibility`.
+4. `GET /api/plans/mentorships/does-not-exist/feasibility`.
 5. Sign out; repeat step 1.
 
 **Expect:**
@@ -193,7 +193,7 @@ Every case: after a refusal, R-02 shows **no** new plan row; after a save, recor
 
 **Steps:**
 
-1. As B2, `GET /api/plans/subscriptions/[qa-SU-14 id]/feasibility`.
+1. As B2, `GET /api/plans/mentorships/[qa-SU-14 id]/feasibility`.
 2. As H2, re-save `qa-SU-14`'s title (no terms change).
 
 **Expect:**

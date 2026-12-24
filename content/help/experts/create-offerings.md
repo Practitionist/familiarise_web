@@ -11,9 +11,9 @@ order: 7
 
 ## Create and publish
 
-Open any Sell page, choose New, and pick a 1-on-1 consultation, a subscription, a webinar, or a class. Each editor asks for a title, description, topics, learning outcomes, prerequisites, who it is for, what is included, and a price, plus the scheduling details its type needs.
+Open any Sell page, choose New, and pick a 1-on-1 consultation, a mentorship, a webinar, or a class. Each editor asks for a title, description, topics, learning outcomes, prerequisites, who it is for, what is included, and a price, plus the scheduling details its type needs.
 
-Save draft keeps an offering private while you work on it: drafts never appear on your public page. Publish makes it bookable. A published consultation or subscription can be taken back to draft, while a published webinar or class cannot.
+Save draft keeps an offering private while you work on it: drafts never appear on your public page. Publish makes it bookable. A published consultation or mentorship can be taken back to draft, while a published webinar or class cannot.
 
 ## Duplicate, archive, or delete
 
