@@ -1,408 +1,146 @@
 ---
-title: Funding sources and programs
-type: reference
+title: Funding sources and programmes
+type: explanation
 band: 00-foundations
-audience: sde1
+audience: sde2
 status: live
-last-reviewed: 2026-10-17
+last-reviewed: 2026-12-24
 ---
 
-# Funding sources and programs
+# Funding sources and programmes
 
-Sponsor-side orgs (`canSponsor=true`) attach exactly one `BillingAccount`
-row. The account carries a `fundingSource` enum that controls how
-sessions are paid for. Most commercial variations (seat caps, overage
-behaviour, session rollover) live one layer below, on `Program` rows
-hanging off `Contract`s.
+Who pays for a sponsored booking, what a programme meters, and what happens at the cap. The first is set by one field on the sponsor's billing account, `BillingAccount.fundingSource`. The other two are set by the `Program` under a `Contract`, and are felt through each member's seat (`ProgramAssignment`).
 
-## `FundingSource` enum (schema.prisma)
+Organisation-funded bookings (`WALLET`, `INVOICE`, `LICENSE`) are refused while the platform is not GST-registered, so every example here assumes `PLATFORM_GSTIN` is set. [The overview](01-overview.md#why-organisations-buy-only-after-gst-registration) says why.
 
-```prisma
-enum FundingSource {
-  PERSONAL // learner pays own card; Payment.organizationId tagged only
-  LICENSE // flat enterprise license (was PREPAID_UNLIMITED)
-  WALLET // credit pool (was SEAT_PACK)
-  INVOICE // NET-X postpaid (was INVOICED_MONTHLY)
-}
-```
+## Who pays
 
-The `PROJECT` value was dropped from the enum — it never modelled a real
-arrangement and carried no config. Per-engagement fixed-fee / hourly
-billing, if it ever ships, lands as a `Program` subtype, not a funding
-source.
+Only a sponsor (an organisation with `canSponsor`) has a billing account, and it has one funding source at a time. A host-only organisation has none. A sponsor that also hosts pays in the same way and earns its host share separately, on the same payment. Hosting needs `ENABLE_HOST_ORGS`, without which creating a host is refused with `HOST_ORGS_GATED` ([feature flags](../30-programs-and-lifecycle/06-feature-flags-and-rollout.md)).
 
-Labels and taglines come from `FUNDING_SOURCE_LABEL` and
-`FUNDING_SOURCE_TAGLINE` in `lib/labels/org-labels.ts`.
-
-## Mapping from the old billing modes
-
-The table below maps each retired `OrgBillingMode` value in the left column to the
-`FundingSource` that replaced it, with a note on what changed in the move.
-
-| Old `OrgBillingMode` | New `FundingSource` | Notes                                                                              |
-| -------------------- | ------------------- | ---------------------------------------------------------------------------------- |
-| `TAG_ONLY`           | `PERSONAL`          | Members pay at checkout; the org is attribution-only.                              |
-| `SEAT_PACK`          | `WALLET`            | Credits live as paise on `BillingAccount.walletBalancePaise`.                      |
-| `INVOICED_MONTHLY`   | `INVOICE`           | Roll-up invoice at month-end; `PaymentLeg.source=INVOICE_ACCRUAL`.                 |
-| `PREPAID_UNLIMITED`  | `LICENSE`           | Flat fee contract; `coveredEngagementsPerCycle=null` on the LICENSED_SEAT Program. |
-
-## Funding-source matrix
-
-The table below reads one funding source per row and shows, across the columns,
-which `BillingAccount` money columns it uses, which `PaymentLeg.source` a single
-booking writes under it, and whether any invoice cron runs on its behalf.
-
-| FundingSource | Wallet column         | Credit limit column                        | Per-booking leg (`PaymentLeg.source`)          | Invoice rhythm                                                    |
-| ------------- | --------------------- | ------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------- |
-| `PERSONAL`    | `null`                | `null`                                     | `CARD` (on the learner's card)                 | None                                                              |
-| `WALLET`      | `Int` paise (balance) | `null`                                     | `WALLET` (debit from balance)                  | None                                                              |
-| `INVOICE`     | `null`                | `Int` paise (optional, `null` = unlimited) | `INVOICE_ACCRUAL` (rolled up)                  | Cron rolls `Payment`s into one `OrganizationInvoice` at month-end |
-| `LICENSE`     | `null`                | `null`                                     | `LICENSE` (no money moves; Program absorbs it) | None (flat fee already paid)                                      |
-
-Pre-launch verified: the "unmetered" experience of a LICENSE org is not
-a separate funding model — it's a `LICENSED_SEAT` Program with
-`coveredEngagementsPerCycle = null`. The old PREPAID_UNLIMITED enum value
-pretended the two were distinct; they are not.
-
-Each funding source determines which ledger account a sponsored booking debits (via its `PaymentLeg.source` → the `BOOKING` posting; see [payment legs](../../finance/20-ledger/03-payment-legs.md) and [ledger & postings](../../finance/20-ledger/04-postings.md)):
+Look for where a booking is refused, and which funding leg (`PaymentLeg.source`, the record of what paid) the others write.
 
 ```mermaid
-flowchart LR
-  PERSONAL["PERSONAL → CARD leg"] --> CASH[(CASH)]
-  WALLET["WALLET → WALLET leg"] --> W[("WALLET(org)")]
-  INVOICE["INVOICE → INVOICE_ACCRUAL leg"] --> AR[("ORG_RECEIVABLE(org)")]
-  LICENSE["LICENSE → LICENSE leg (0)"] --> NONE["no money — Program absorbs"]
+flowchart TD
+  accTitle: From funding source and seat to the funding leg
+  accDescr: A personal booking is paid by the learner's card. Wallet, invoice and licence bookings need a learner with a covering seat, a GST registration and room under the cap, and then write a wallet, invoice accrual or zero licence leg.
+  A["Checkout with an organisation"] --> B{"fundingSource"}
+  B -->|"PERSONAL"| P["CARD leg,<br/>the learner pays"]
+  B -->|"the other three"| S{"Learner with a<br/>covering seat?"}
+  S -->|"no"| X1["409 refused"]
+  S -->|"yes"| G{"GST registered?"}
+  G -->|"no"| X2["403 refused"]
+  G -->|"yes"| C{"Past the cap<br/>under BLOCK?"}
+  C -->|"yes"| X3["402 refused"]
+  C -->|"no"| R{"fundingSource"}
+  R -->|"WALLET"| W["WALLET leg,<br/>balance debited"]
+  R -->|"INVOICE"| I["INVOICE_ACCRUAL leg,<br/>billed monthly"]
+  R -->|"LICENSE"| L["LICENSE leg of 0"]
 ```
 
-## One worked example per funding source
+The wallet also refuses a short balance (402, `WALLET_INSUFFICIENT_FUNDS`) and a frozen wallet (409). The full gate list, the invoice credit limit among them, is in [funding rails](../../finance/50-b2b/01-funding-rails-and-permutations.md#the-gates-checkout-applies).
 
-Paise integers throughout (₹1 = 100 paise). Three of these are seeded; the
-LICENSE case is hypothetical (no LICENSE org is seeded — it's a
-`LICENSED_SEAT` program with `coveredEngagementsPerCycle = null`).
+### One booking under each funding source
 
-- **`PERSONAL` — a learner pays their own card.** A student outside any
-  sponsored program books a ₹2,000 consultation. `Payment.amountPaise = 2_00_000`
-  paise; the single leg is `CARD` (`sourceRef` = gateway `pay_…`); the org,
-  if tagged at all, is attribution-only. Booking posts `Dr CASH`. No wallet,
-  no invoice, no cron. (Arjun, the seeded solo expert, sells into exactly
-  this flow on the _host_ side — his learners pay PERSONAL.)
-- **`WALLET` — IIT Madras pre-funds a credit pool.** The seed tops up
-  3 × ₹5,00,000 = ₹15,00,000 (`WalletTopUp` CONFIRMED, each posting
-  `Dr CASH / Cr WALLET`) and debits 5 × ₹5,000 against it
-  (`Dr WALLET / Cr PLATFORM_FEE`), leaving `walletBalancePaise = 147_500_000`
-  paise (₹14,75,000). The seeded IIT Madras booking in `14c` then debits one
-  more ₹5,000, so the seeded database ends at `147_000_000` paise (₹14,70,000).
-  A student booking debits the `WALLET` leg; when the
-  balance crosses `minBalancePaise` the auto-top-up (#779) refills it. The
-  cache is asserted against `balance(WALLET)` by the reconcile cron — the
-  journal is the truth, the column is the fast path.
-- **`INVOICE` — Wipro books now, pays NET-60.** Wipro's `BillingAccount`
-  carries a ₹1 Cr `creditLimitPaise` backed by a ₹50,00,000 PO.
-  Each sponsored booking writes an `INVOICE_ACCRUAL` leg
-  (`Dr ORG_RECEIVABLE`); the month-end roll-up cron groups accruals into one
-  `OrganizationInvoice` (the seed ships a DRAFT `INV-WIP-2026-0001`:
-  subtotal ₹1,00,000 + IGST ₹18,000 = ₹1,18,000, `irpStatus = PENDING`).
-  Payment posts `Dr CASH / Cr ORG_RECEIVABLE`. This is the headline
-  design-partner fit (see [design-partner-customer-set](../60-scenarios-and-verdicts/03-design-partner-customer-set.md)).
-- **`LICENSE` — a flat-fee enterprise deal (hypothetical, TCS-style).** A
-  services enterprise pre-pays a flat annual fee for unmetered coaching. Its
-  `LICENSED_SEAT` program sets `coveredEngagementsPerCycle = null`, so every
-  booking writes a `LICENSE` leg with `amountPaise = 0` — no money moves at
-  booking time because the cost was sunk at contract signing. The leg exists
-  only so every `Payment` still has ≥1 leg and reconciliation can prove the
-  booking was lawfully fulfilled without a gateway charge.
+A learner books a consultation listed at ₹3,000.00 (300,000 paise). GST adds ₹540.00 (54,000 paise), so `Payment.amountPaise` is 354,000 (₹3,540.00) in all four cases. What differs is the leg and the account the `booking:<paymentId>` journal debits.
 
-### LICENSE vs WALLET vs INVOICE — when a buyer picks which, and what it costs us
+| Funding source | Leg written       | Leg amount                | Journal debit                       | When the money moves                   |
+| -------------- | ----------------- | ------------------------- | ----------------------------------- | -------------------------------------- |
+| `PERSONAL`     | `CARD`            | 354,000 paise (₹3,540.00) | `GATEWAY_CLEARING`                  | At capture, from the learner's card    |
+| `WALLET`       | `WALLET`          | 354,000 paise (₹3,540.00) | `WALLET(org)`                       | Earlier, at the top-up                 |
+| `INVOICE`      | `INVOICE_ACCRUAL` | 354,000 paise (₹3,540.00) | `ORG_RECEIVABLE(org)`               | When the organisation pays the invoice |
+| `LICENSE`      | `LICENSE`         | 0 paise                   | `DISCOUNT`, 300,000 paise (no cash) | With the licence fee's own invoice     |
 
-(`PERSONAL` is excluded — it's the no-sponsorship default, zero org
-operational load.)
+A licensed booking still posts a journal, because the expert has earned a share although this booking brought in no money. It books no GST (`taxAmountPaise` is 0), since the licence invoice carries the tax. The three sponsored rows never call the payment gateway: the payment is written `SUCCEEDED` in the checkout transaction.
 
-|                                | `LICENSE`                                                                                           | `WALLET`                                                                                                            | `INVOICE`                                                                                                                           |
-| ------------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Buyer picks it when            | usage is high + predictable; wants one flat number, no per-seat metering                            | wants prepaid control + a hard spend ceiling (pool can't be overdrawn)                                              | wants to book freely now and reconcile later on NET terms (classic AP)                                                              |
-| Money timing                   | paid up front, sunk at signing                                                                      | prepaid, drawn down per booking                                                                                     | postpaid, settled after the invoice                                                                                                 |
-| Per-booking leg                | `LICENSE` (₹0)                                                                                      | `WALLET` (`Dr WALLET`)                                                                                              | `INVOICE_ACCRUAL` (`Dr ORG_RECEIVABLE`)                                                                                             |
-| What it costs us operationally | least: no per-booking money movement; risk is _us_ over-delivering against a flat fee               | top-up reconciliation + the `walletBalancePaise` cache must stay ==`balance(WALLET)`; auto-top-up mandate to manage | most: AR carrying risk, the month-end roll-up cron, dunning when a NET-60 invoice goes `OVERDUE`, and IRN/GST e-invoice obligations |
-| Failure mode that bites        | margin erosion if usage spikes (cap it with a `LICENSED_SEAT` engagement ceiling instead of `null`) | a _captured-but-uncredited_ top-up stranding money — the bug #785 fixed (`ca6e9073`)                                | silent stuck money: a stuck `CHARGE_MEMBER` or an unpaid invoice — the dunning + timeout work #779 §D added (`59482e83`)            |
+`PERSONAL` is the no-sponsorship case. The organisation is a reporting tag, a seat is optional, and the member may spend their own referral credits. Those payments are listed in the organisation's reimbursements view, so it can repay members outside the platform.
 
-Operational claims here are grounded in the money-band docs:
-[wallet-and-topups](../../finance/50-b2b/02-wallet-and-top-ups.md) (cache vs
-journal, auto-top-up), [invoicing](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)
-(roll-up, GST, dunning, IRN), and [payout-pipeline](../../finance/40-payouts/05-org-payouts-and-clawbacks.md).
+### Choosing and changing the source
 
-## Programs layer
+- A new organisation can choose `PERSONAL` (the default), `WALLET` or `LICENSE`. `INVOICE` is credit, so only the platform can grant it (`INVOICE_FUNDING_PLATFORM_ONLY`). For the same reason an organisation may lower its credit limit but not raise it. On an `ACTIVE` organisation an empty `creditLimitPaise` means no limit.
+- Changing the source needs the `billing.fundingSource.switch` permission. It is refused while a wallet holds a balance, a shortfall or an unpaid member overage, and while an invoice is `ISSUED` or `OVERDUE`, so no money is left behind in the old mode.
+- The same source can be changed later, so a sponsor may start on `PERSONAL` and move to a wallet.
+- A new wallet account starts with a low-balance floor of ₹2,000.00 (200,000 paise). The floor only sends an alert; nothing charges the organisation automatically ([wallet](../../finance/50-b2b/02-wallet-and-top-ups.md)).
+- A contract on a `LICENSE` account must record its fee as a `BillingSubscription`, or it is refused with `LICENSE_ECONOMICS_REQUIRED`. Without it the sessions would be free and never invoiced. A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does: `flatFeePaise` for `FLAT_FEE`, or active seats times its own `ratePerSeatPaise` for `PER_SEAT` ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
 
-A `Contract` holds commercial terms. A `Program` sits under the contract
-and defines the per-booking rules. Two subtypes ship:
+## Programmes
 
-```prisma
-enum ProgramType {
-  LICENSED_SEAT
-  CREDIT_POOL
-}
-```
+A programme sits under a contract and states what each seat may book. A seat gives one member that allowance between `periodStart` and `periodEnd`. There are two types, and every funding source accepts both.
 
-`PROJECT` + `RETAINER` are NOT enum values yet — they're named in the
-schema header comment as conceptually reserved, but the enum carries only
-the two shipped subtypes (and only those two have config tables). Adding
-them later is a non-destructive enum extension, so nothing is pre-stamped.
+| Type            | Meters                                   | Cap field, on the type's config table                              |
+| --------------- | ---------------------------------------- | ------------------------------------------------------------------ |
+| `LICENSED_SEAT` | Sessions booked (`engagementsUsed`)      | `coveredEngagementsPerCycle`; empty means unlimited                |
+| `CREDIT_POOL`   | Money booked, in paise (`consumedPaise`) | `creditBudgetPaise`, a whole number of rupees; one credit is ₹1.00 |
 
-Each subtype has its own config table:
+An uncapped seat programme on a `LICENSE` account puts the usage risk on the platform: the fee is flat, and every session still pays an expert. Set `coveredEngagementsPerCycle` to bound it. Billing by engagement (a fixed fee or by the hour) does not exist; it would be a third programme type, not a funding source.
 
-```prisma
-model LicensedSeatConfig {
-  programId                  String          @id
-  ratePerSeatPaise           Int
-  cycle                      BillingCycle    // MONTHLY | QUARTERLY | ANNUAL
-  coveredEngagementsPerCycle Int?            // null = unlimited (LICENSE)
-  overageBehavior            OverageBehavior @default(BLOCK)
-  activeSeatCount            Int             @default(0)
-  priceCapPerEngagementPaise Int?
-  overageSurchargeBps        Int?            // #775 bps markup on the overage marginal
-  maxOveragePerCyclePaise    Int?            // #768 circuit breaker: cumulative cap, then BLOCK
-}
+Both config tables also carry `cycle` (`MONTHLY`, `QUARTERLY`, `ANNUAL`), `overageBehavior`, `priceCapPerEngagementPaise`, `overageSurchargeBps` and `maxOveragePerCyclePaise`. `LicensedSeatConfig` adds `ratePerSeatPaise`. The meter covers the seat's own dates; `cycle` sets the length of the next period when the [cycle engine](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md) rolls a seat.
 
-model CreditPoolConfig {
-  programId               String          @id
-  cycle                   BillingCycle    // when does the pool reset?
-  creditBudgetPaise            BigInt          // hard cap, in paise
-  minimumCreditsPerPeriod Int?            // optional commitment minimum
-  overageBehavior         OverageBehavior @default(BLOCK) // #775 parity with LicensedSeatConfig
-  overageSurchargeBps     Int?            // #775 bps markup on the over-budget marginal
-  maxOveragePerCyclePaise Int?            // #768 circuit breaker (see LicensedSeatConfig)
-}
-```
+`coveredPlanTypes` limits a programme to some of `CONSULTATION`, `CLASS`, `WEBINAR` and `MENTORSHIP`; an empty list covers all four. Trials are never funded by an organisation. A second active programme on the same contract with overlapping coverage is refused (`PROGRAM_COVERAGE_OVERLAP`) unless the caller forces it, because checkout could pick either. A programme that has had seats is archived rather than deleted.
 
-`CreditPoolConfig` gained the same overage trio as `LicensedSeatConfig`
-(#775): `overageBehavior` + `overageSurchargeBps` + `maxOveragePerCyclePaise`.
-The pool's money cap is `creditBudgetPaise` paise; bookings past it
-route per `overageBehavior` (BLOCK / CHARGE_MEMBER / CHARGE_ORG), with the
-optional bps surcharge and a cumulative-overage ceiling that falls back to
-BLOCK once exceeded. The surcharge is applied to the real pass-through
-engagement price — consulting rates are heterogeneous, so there's no flat
-per-unit tier, just this one bps knob.
+### What is metered, and when
 
-`CREDIT_POOL` was simplified post-Arch-4: 1 credit is fixed at ₹1
-(100 paise). The dormant `premiumMultiplier` field was dropped and
-`creditValuePaise` was retired in favor of the fixed mapping —
-finance, audit, and reconciliation all read in rupees end-to-end with
-no translation layer. Per-tier rate adjustments live on a Program
-rate-card override rather than as JSON escape hatches.
+| Booking       | Units metered                  | When                         |
+| ------------- | ------------------------------ | ---------------------------- |
+| Consultation  | 1                              | At checkout                  |
+| Webinar       | 1                              | At checkout                  |
+| Class         | One for each session bought    | At enrolment                 |
+| Mentorship    | One for each session scheduled | When the expert schedules it |
+| Extra session | None, because it is free       | Never                        |
 
-## Config lock, archive & 1-click Amend & Supersede
+A credit pool meters what a consultation, webinar or class is charged, **GST included**, so a ₹3,000.00 listing uses ₹3,540.00 of budget. A mentorship is different: each session draws the list price divided by the plan's sessions, without GST.
 
-A Program's money config is editable in place only while nothing rides on it.
-`Program.configLockedAt` is stamped in the same transaction that creates
-the **first** `ProgramAssignment` (not at program-create, so a typo on a
-brand-new program is still fixable). Once non-null, the
-`LOCKED_PROGRAM_FIELDS` set in `lib/enterprise/config-lock.ts` —
-`type` (`subType`), `coveredPlanTypes`, `ratePerSeatPaise`,
-`coveredEngagementsPerCycle`, `creditBudgetPaise`, `overageBehavior`,
-`overageSurchargeBps`, `priceCapPerEngagementPaise`,
-`maxOveragePerCyclePaise` — is read-only on that row. A retroactive money edit
-would rewrite bookings already settled at the old terms, so locked rows are
-never mutated in place.
+The meter moves in one conditional write inside the booking transaction, so under `BLOCK` two bookings cannot both take the last unit.
 
-Instead of forcing admins to manually archive and re-enroll every learner,
-operators use **1-click Program Amend & Supersede** (`POST /api/organizations/[orgId]/programs/[programId]/supersede`): in a single `Serializable`
-transaction, the server archives the locked program (`archivedAt = now()`,
-`status = CANCELLED`), creates the replacement `Program` with the amended
-`LicensedSeatConfig` or `CreditPoolConfig`, and migrates all active
-`ProgramAssignment`s to the new program (carrying over current-cycle
-`engagementsUsed` / `consumedPaise` and linking via `rolledToAssignmentId`).
-`Program.archivedAt` is the soft-delete: once `configLockedAt` is set the
-program is never hard-deleted (financial history rides on it), so archiving
-hides it from active lists while preserving the audit trail. Contract terms lock
-and supersede on the same principle — see
-[contract-lifecycle](../30-programs-and-lifecycle/07-contract-lifecycle.md).
+**A mentorship's cap is checked late.** The organisation pays the whole plan at checkout, but the meter runs as sessions are scheduled. Under `BLOCK`, scheduling a session past the cap fails (402, `PROGRAM_CAP_EXHAUSTED`) although the plan is already paid for. A refund gives the units back to the seat.
 
-## Unlocked 7-Axis Permutation Engine & `OverageBehavior`
+## What happens at the cap
 
-The enterprise engine supports **every** combination across the 7 commercial axes
-(`Capability × FundingSource × ProgramType × OverageBehavior × overageSurchargeBps × CoveredPlanType × Caps`)
-**without backend HTTP 400 refusal walls**. Rather than rejecting non-default
-combinations in API routes, the backend settles every permutation deterministically
-while the dashboard UI guides buyers using a **3-Tier UI Motivation & Progressive
-Disclosure model** (`RECOMMENDED`, `ADVANCED`, `DISCOURAGED`).
+`overageBehavior` decides. When a new programme does not say, an `INVOICE` sponsor's programme defaults to `CHARGE_ORG`, so the extra rides the invoice it already pays, and every other source defaults to `BLOCK` (`defaultOverageBehaviorForFunding`). Both charging behaviours require a positive `maxOveragePerCyclePaise` when a programme is saved through the API, and an unlimited seat cap accepts no overage settings. No pairing of source, type and behaviour is refused; the admin screens only label some as advanced or discouraged ([guidance tiers](../../finance/50-b2b/01-funding-rails-and-permutations.md#every-combination-is-accepted)). Before paying, the payer picker previews the outcome (`GET /api/organizations/[orgId]/checkout/overage-preview`), which is advice; checkout decides.
 
-### How every `(FundingSource × ProgramType)` pair settles in the engine
+| Behaviour       | What happens to an over-cap booking on a sponsored source                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BLOCK`         | Checkout refuses it (402, `PROGRAM_SESSION_CAP_REACHED`). Nothing is written.                                                                                       |
+| `CHARGE_ORG`    | It goes through and the organisation owes the over-cap part: on its next invoice, or, from a wallet that already paid the price, only the surcharge and its GST.    |
+| `CHARGE_MEMBER` | **Accepted today.** It goes through, the member gets a separate card payment for the over-cap part, and the expert's earnings are held until that charge is closed. |
 
-| `FundingSource × ProgramType`               | Tier          | How it works in the engine                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WALLET × CREDIT_POOL`                      | `RECOMMENDED` | Default prepaid motion. Pool budget is `creditBudgetPaise` paise; each booking debits `BillingAccount.walletBalancePaise` (`Dr WALLET(org)`) and increments `ProgramAssignment.consumedPaise`.                                                                                                                                        |
-| `INVOICE × CREDIT_POOL`                     | `RECOMMENDED` | Postpaid credit budget. Bookings write an `INVOICE_ACCRUAL` leg (`Dr ORG_RECEIVABLE(org)`), increment `consumedPaise`, and roll into the monthly `OrganizationInvoice`.                                                                                                                                                               |
-| `INVOICE × LICENSED_SEAT`                   | `RECOMMENDED` | Postpaid seat-pack. Assignment meters `engagementsUsed` against `coveredEngagementsPerCycle`; each booking writes an `INVOICE_ACCRUAL` leg (`Dr ORG_RECEIVABLE(org)`).                                                                                                                                                                |
-| `LICENSE × LICENSED_SEAT`                   | `RECOMMENDED` | Flat-fee prepaid license (`BillingSubscription`). In-cap bookings write a `LICENSE` leg (`amountPaise = 0`) while incrementing `engagementsUsed` (or unmetered when `coveredEngagementsPerCycle = null`).                                                                                                                             |
-| `WALLET × LICENSED_SEAT`                    | `ADVANCED`    | Prepaid wallet paired with engagement-count seat caps. The learner's `ProgramAssignment` meters `engagementsUsed` against `coveredEngagementsPerCycle`, while checkout debits the session price (capped by `priceCapPerEngagementPaise`) from `BillingAccount.walletBalancePaise` (`Dr WALLET(org)`).                                 |
-| `LICENSE × CREDIT_POOL`                     | `DISCOURAGED` | Flat-fee annual/quarterly license paired with a per-learner rupee credit allowance (`creditBudgetPaise` paise). In-cap bookings write a `LICENSE` (`amountPaise = 0`) leg while metering `ProgramAssignment.consumedPaise` against the learner's credit pool.                                                                         |
-| `PERSONAL × (CREDIT_POOL \| LICENSED_SEAT)` | `ADVANCED`    | Org-negotiated rate & allowance tracking on a learner-paid card. Checkout collects via a `CARD` leg (`Dr CASH`) while enforcing `priceCapPerEngagementPaise`, metering `ProgramAssignment` utilization (`consumedPaise` or `engagementsUsed`), and surfacing the booking in `/reimbursements` for off-platform payroll reimbursement. |
+On `PERSONAL` funding the meter and `BLOCK` still apply to a member who holds a seat. Under either charging behaviour the booking simply goes through: the card has paid the full price, and checkout records no overage charge.
 
-### `OverageBehavior` across all funding rails
+Three settings shape the charge. The over-cap part is a slice of the real price rather than a flat per-session fee, because consulting rates differ.
 
-`OverageBehavior` drives what happens when a booking breaches a `ProgramAssignment`'s
-per-cycle cap (`coveredEngagementsPerCycle` for `LICENSED_SEAT` or
-`creditBudgetPaise` for `CREDIT_POOL`). Each overage materialises an
-`OverageEvent` row carrying `basePaise` (the over-cap pass-through portion, where
-`coveredPaise + basePaise == booking price`), `surchargePaise`
-(`floor(basePaise × overageSurchargeBps / 10000)`), and `marginalPaise`
-(`basePaise + surchargePaise + GST on the surcharge`). Two circuit breakers bound exposure:
-`priceCapPerEngagementPaise` caps the per-engagement pass-through price, and
-`maxOveragePerCyclePaise` caps cumulative tax-exclusive overage (`basePaise + surchargePaise`) within the cycle (falling
-back to `BLOCK` once exceeded).
+- **Price cap.** On a seat programme it matters only past the cap: it limits how much of one over-cap session is treated as overage. On a credit pool, a booking dearer than the price cap counts as over it even with budget to spare.
+- **Surcharge.** `overageSurchargeBps` marks the over-cap part up, and GST is added on the surcharge alone, because the rest of the price already carries its tax. The payer decides the rate: an organisation's own country for `CHARGE_ORG`, the consumer country for `CHARGE_MEMBER`. In India it is 18 %.
+- **Ceiling.** When the period's over-cap total, surcharge included and tax excluded, would pass `maxOveragePerCyclePaise`, the booking is refused (402, `PROGRAM_CAP_EXHAUSTED`) whatever the behaviour, and no row is written.
 
-| `OverageBehavior × Rail`                            | Tier                                           | Engine Settlement Mechanics                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BLOCK` (any rail)                                  | `RECOMMENDED`                                  | Checkout refuses over-cap bookings with HTTP 402 `PROGRAM_CAP_EXHAUSTED` (`ProgramAssignmentLimitError`). Zero unexpected spend for either org or learner.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `INVOICE × CHARGE_ORG` (`overageSurchargeBps >= 0`) | `RECOMMENDED` (0 bps) / `ADVANCED` (>0 bps)    | Carves `basePaise` out of the base `INVOICE_ACCRUAL` leg and writes `marginalPaise` (`basePaise + surchargePaise + GST on the surcharge`) as a distinct `OVERAGE_INVOICE_ACCRUAL` leg (`@@unique([paymentId, source])` safe). `surchargePaise` is credited to `PLATFORM_FEE` and its 18% GST to `GST_PAYABLE`, matching the monthly `OrganizationInvoice` rollup.                                                                                                                                                                                                                                                                                                                     |
-| `WALLET × CHARGE_ORG` (`overageSurchargeBps >= 0`)  | `RECOMMENDED` (0 bps) / `DISCOURAGED` (>0 bps) | The booking's `walletDebit()` takes the full price in one `WALLET` leg; when a surcharge applies, a second `walletDebit()` takes `surchargePaise` plus its 18% GST and adds it to that leg. The `OverageEvent` is born `CHARGED` (`settledAt = now()`) linked to `paymentId`, and the `BOOKING` journal credits `surchargePaise` to `PLATFORM_FEE` and surcharge GST to `GST_PAYABLE`.                                                                                                                                                                                                                                                                                                |
-| `LICENSE × CHARGE_ORG` (`overageSurchargeBps >= 0`) | `DISCOURAGED`                                  | In-cap portion writes a `LICENSE` leg (`amountPaise = 0`); the over-cap `marginalPaise` (`basePaise + surchargePaise + GST on the surcharge`) mints a child accrual `Payment` (`OVERAGE_INVOICE_ACCRUAL` leg, `Dr ORG_RECEIVABLE(org) / Cr PLATFORM_FEE / Cr GST_PAYABLE`) and an `OverageEvent(PENDING)` that rolls into a monthly `OrganizationInvoice` at cycle close.                                                                                                                                                                                                                                                                                                             |
-| `CHARGE_MEMBER` — Side-Payment with Earnings Hold   | `ADVANCED`                                     | At checkout, `recordMemberOverageCharge` carves `basePaise` out of the org leg (`WALLET` or `INVOICE_ACCRUAL`; `LICENSE` remains `0`), creates a parent-linked child side-`Payment` (`parentPaymentId`) for `marginalPaise` (`basePaise + surchargePaise + GST on the surcharge`) payable via `/dashboard/overage` (born with its own `CARD` leg; the gateway order is created when the member opens resume-checkout), and places an **earnings hold** (`EarningStatus.HELD`) on the over-cap share of `ExpertEarnings` / `OrganizationEarnings` until the member's side-charge transitions to `CHARGED` (preventing an unsecured write-off if the 14-day member pay window expires). |
+A member charge that was never taken to the gateway is marked `FAILED` after 7 days, and any charge still unpaid after 14 days. The over-cap amount then returns to the organisation's account. On a licensed booking there is nothing to return it to, so the earnings stay held until an admin settles it. The legs under each funding source are in [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap).
 
-### 3-Tier UI Motivation & Progressive Disclosure (`<MotivationBanner />` & `<AdvancedPermutationGate />`)
+## Changing a programme's terms
 
-Instead of hard-failing valid commercial configurations in `lib/enterprise/reachable-paths.ts`,
-the permutation classifier (`getPermutationGuidance`) assigns every `(FundingSource × ProgramType × OverageBehavior × overageSurchargeBps)`
-tuple to one of three progressive-disclosure tiers rendered in the Program and Billing UIs:
+The first seat stamps `Program.configLockedAt`, in the same transaction. From then on the money fields and `coveredPlanTypes` are read-only (409, `PROGRAM_CONFIG_LOCKED`), while the name, status and archive flag stay editable. The list is `LOCKED_PROGRAM_FIELDS` in `lib/enterprise/config-lock.ts`.
 
-1. **`RECOMMENDED` (Golden Path — Default Visible)**:
-   - Shown as the primary configurations (`WALLET × CREDIT_POOL × (BLOCK | CHARGE_ORG @ 0 bps)`, `INVOICE × (CREDIT_POOL | LICENSED_SEAT) × (BLOCK | CHARGE_ORG @ 0 bps)`, `LICENSE × LICENSED_SEAT × BLOCK`).
-   - Renders a subtle green/neutral `<MotivationBanner />` summarizing why this path has the lowest operational friction for both finance and learners.
-2. **`ADVANCED` (Guided Friction — Progressive Disclosure)**:
-   - Covers `WALLET × LICENSED_SEAT`, `PERSONAL × Program`, `INVOICE × CHARGE_ORG` with `overageSurchargeBps > 0`, and `CHARGE_MEMBER` (learner side-payment with earnings hold).
-   - Tucked behind `<AdvancedPermutationGate />`. When selected, `<MotivationBanner />` explains the exact ledger/billing mechanics and offers guidance toward the closest `RECOMMENDED` preset.
-3. **`DISCOURAGED` (High-Friction Confirmation — Never a Backend 400)**:
-   - Covers `LICENSE × CREDIT_POOL`, `LICENSE × CHARGE_ORG`, `PERSONAL × CHARGE_ORG`, and `WALLET × CHARGE_ORG` with `overageSurchargeBps > 0`.
-   - Requires checking an explicit confirmation acknowledgement inside `<AdvancedPermutationGate />`, which warns the admin about hybrid billing or prepaid surcharge deductions before saving. Once confirmed, the API saves and executes the configuration without error.
+### Why a programme's money settings lock
 
-## `CoveredPlanType`
+A retroactive edit would reprice bookings already settled under the old terms. Holding a pending change until the next cycle was considered and removed: changing the terms means a new programme, as with rate cards and contracts.
 
-`Program.coveredPlanTypes: CoveredPlanType[]` enumerates which product
-lines a Program applies to. Values: `CONSULTATION`, `CLASS`, `WEBINAR`,
-`MENTORSHIP`. An empty array means "any plan type" (wildcard).
+To amend, supersede: `POST /api/organizations/[orgId]/programs/[programId]/supersede`. In one Serializable transaction it cancels and archives the old programme, creates its replacement with the new config and the same expert allowlist, and moves live seats across with their dates and usage. Passing `migrateAssignments: false` cancels the old seats and creates no new ones, so those members are refused at checkout until someone assigns them again. Contract terms change by [supersession](../30-programs-and-lifecycle/07-contract-lifecycle.md) too.
 
-## `BillingCycle` and `BillingSubscription`
+## Where in code
 
-When a Program sits on a subscription billing cadence, a single
-`BillingSubscription` row hangs off the Contract and tracks:
+| Concern                            | File                                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| Gates and funding resolution       | `lib/payments/checkout/org-funding.ts`, `lib/payments/checkout/orchestrate.ts`                |
+| Leg, wallet debit, meter           | `lib/payments/checkout/commit/org-utilization.ts`, `lib/api/organizations/program-helpers.ts` |
+| Mentorship metering                | `lib/booking/allocation/commit/mentorship-cap.ts`                                             |
+| Overage arithmetic and settlement  | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-settlement.ts`               |
+| Programme create, edit, supersede  | `app/api/organizations/[orgId]/programs/`                                                     |
+| Accepted pairs, defaults, guidance | `lib/enterprise/reachable-paths.ts`                                                           |
+| Funding source switch              | `app/api/organizations/[orgId]/billing-account/route.ts`                                      |
+| Labels shown to people             | `lib/labels/org-labels.ts`                                                                    |
 
-- `model`: `SubscriptionModel` (`FLAT_FEE | PER_SEAT`) — the discriminator
-- `cycle`: `MONTHLY | QUARTERLY | ANNUAL`
-- `ratePerSeatPaise` or `flatFeePaise` (mutually exclusive via `model`)
-- `activeSeatCount` (aggregated across programs)
-- `currentCycleStart`, `currentCycleEnd`, `nextInvoiceAt`
+Programme and seat states are on [programmes](../30-programs-and-lifecycle/02-programs.md).
 
-The job that walks active subscriptions and emits invoices is implemented
-and scheduled (`jobs/billing/generate-subscription-invoices.ts`, #681 —
-daily at 01:00 UTC / 06:30 IST via
-`.github/workflows/generate-subscription-invoices.yml`, amount =
-`flatFeePaise` for FLAT_FEE or `activeSeatCount × ratePerSeatPaise` for
-PER_SEAT, claimed via a conditional `nextInvoiceAt` advance). The
-workflow carries a `concurrency` group (#813) so two overlapping runs
-queue rather than double-bill. The INVOICE-funding month-end roll-up is a
-separate cron — `jobs/billing/settle-invoice-accruals.ts` runs monthly on
-the 1st at 04:00 UTC / 09:30 IST via
-`.github/workflows/settle-invoice-accruals.yml`, gated by
-`ENABLE_CONSOLIDATED_INVOICE`; it absorbed the retired
-`consolidated-invoice-rollup` job (#813), reads the accrual set inside a
-Serializable transaction so overlapping runs can't double-issue, and is
-itself behind a `concurrency` group. (Crons are GitHub Actions invoking
-`jobs/**`, not Netlify functions.) The hand-rolled
-`POST /api/organizations/[orgId]/billing-account/invoices` still exists as
-an operator escape hatch.
+## Deprecated & Superseded Approaches
 
-Per-cycle entitlement reset is a separate concern: `ProgramAssignment`s
-are advanced (ROLLED to a fresh period or CLOSED) by the nightly cycle
-engine — see [cycle-engine-and-rollover](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md).
-
-## Capability × funding combinations
-
-The sell-supported matrix — capability (`canSponsor`/`canHost`, see [organization-types](02-organization-types.md)) × funding source. The create call sets the booleans + (for sponsors) `fundingSource`; checkout writes the leg shown (→ which ledger account it debits, see [payment-legs](../../finance/20-ledger/03-payment-legs.md)). Worked end-to-end cases: [scenarios-and-examples](../60-scenarios-and-verdicts/01-scenarios-and-examples.md).
-
-| Capability | Funding   | Create (key fields)                                                     | Checkout leg → ledger                                                        | Cron                               |
-| ---------- | --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------- |
-| SPONSOR    | PERSONAL  | `canSponsor:true, fundingSource:PERSONAL`                               | `CARD` → Dr CASH                                                             | none                               |
-| SPONSOR    | WALLET    | `…WALLET` (`walletBalancePaise=0`)                                      | `WALLET` → Dr WALLET(org); top-up posts `Dr CASH / Cr WALLET`                | none (top-up is webhook-driven)    |
-| SPONSOR    | INVOICE   | `…INVOICE, requiresPO?, paymentTermsDays`                               | `INVOICE_ACCRUAL` → Dr ORG_RECEIVABLE; pay → `Dr CASH / Cr ORG_RECEIVABLE`   | invoice roll-up + accrual settle   |
-| SPONSOR    | LICENSE   | `…LICENSE` + `LICENSED_SEAT` program, `coveredEngagementsPerCycle=null` | `LICENSE` (`amountPaise=0`) → no money moves                                 | subscription invoice (flat fee)    |
-| HYBRID     | any above | `canSponsor:true, canHost:true`                                         | sponsor leg as above **plus** an `OrganizationEarnings` row on the host side | + payout cron                      |
-| HOST       | —         | `canHost:true` + `OrganizationPayoutAccount`                            | no sponsor leg; earns `OrganizationEarnings` on member bookings              | payout cron (`orgpayout:` posting) |
-
-`ENABLE_HOST_ORGS` (renamed from the dead `ENABLE_PROVIDER_ORGS`) gates the entire host side: while false (the pre-MVP default) creating an org with `canHost=true` is rejected with a 400 `HOST_ORGS_GATED` response and `role=EXPERT` is likewise rejected at create, the host routes (`payouts`/`payout-account`/`earnings`/`rate-cards`) stay gated, and the earnings split in `lib/payments/payouts/earnings-service.ts` takes the sponsor-only path. The org-create wizard also hides the host capability entirely while the flag is off, so the 400 gate is a backstop rather than the first thing a user sees. The sponsor-side funding sources above are unaffected by the flag. See [feature-flags-and-rollout](../30-programs-and-lifecycle/06-feature-flags-and-rollout.md).
-
-## Valid and refused funding, program and overage combinations
-
-When an organization has `canSponsor = true` (`SPONSOR` or `HYBRID`), its commercial setup is the cross-product of **Capability × `FundingSource` × `ProgramType` × `OverageBehavior`**. The platform enforces a strict **10-tuple reachable funding allowlist** (`REACHABLE_ORG_FUNDING_PATHS`) plus configuration-time overage guards (`overageConfigRefusals()`), which leave BLOCK on every rail and CHARGE_ORG on the INVOICE rail as the only sellable overage shapes:
-
-```mermaid
-flowchart LR
-  subgraph Capability["1. Capability"]
-    C_SP["SPONSOR (Wipro, Acmeware)"]
-    C_HY["HYBRID (IIT Madras)"]
-    C_HO["HOST (LearnPro, Acme Advisory)"]
-  end
-
-  subgraph Funding["2. BillingAccount.fundingSource"]
-    F_PER["PERSONAL (Tag-only, Learner Card pays)"]
-    F_WAL["WALLET (Prepaid Balance)"]
-    F_INV["INVOICE (Postpaid Monthly Accrual)"]
-    F_LIC["LICENSE (Flat-Fee Contract)"]
-  end
-
-  subgraph Program["3. Program.type"]
-    P_NONE["No Program (Attribution Only)"]
-    P_POOL["CREDIT_POOL (Metered by consumedPaise vs creditBudgetPaise)"]
-    P_SEAT["LICENSED_SEAT (Metered by engagementsUsed vs coveredEngagementsPerCycle)"]
-  end
-
-  subgraph Overage["4. OverageBehavior (at Cap)"]
-    O_BLK["BLOCK (HTTP 402 at cap)"]
-    O_ORG["CHARGE_ORG (Org absorbs marginal)"]
-    O_MEM["CHARGE_MEMBER (Refused at config)"]
-  end
-
-  C_SP & C_HY --> F_PER --> P_NONE
-  C_SP & C_HY --> F_WAL --> P_POOL
-  C_SP & C_HY --> F_INV --> P_POOL & P_SEAT
-  C_SP & C_HY --> F_LIC --> P_SEAT
-
-  P_POOL -->|"If WALLET"| O_BLK
-  P_POOL -->|"If INVOICE"| O_BLK & O_ORG
-  P_SEAT -->|"If INVOICE"| O_BLK & O_ORG
-  P_SEAT -->|"If LICENSE"| O_BLK
-```
-
-### Exhaustive Matrix of Valid vs Refused Enterprise Combinations
-
-|   #    | Capability           | `FundingSource`             | `ProgramType`   | `OverageBehavior`              | `overageSurchargeBps` | Status                                                     | Why / How It Works at Checkout & Settlement                                                                                                                                                                                                                                                                                            |
-| :----: | :------------------- | :-------------------------- | :-------------- | :----------------------------- | :-------------------- | :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1**  | `SPONSOR` / `HYBRID` | `PERSONAL` (`PERSONAL_TAG`) | `null` (None)   | N/A                            | N/A                   | ✅ **Valid**                                               | Learner pays via `CARD` (`Dr CASH`). `Payment.organizationId` is stamped for analytics only. Personal referral credits ARE allowed.                                                                                                                                                                                                    |
-| **2**  | `SPONSOR` / `HYBRID` | `WALLET`                    | `CREDIT_POOL`   | `BLOCK`                        | `0` / `null`          | ✅ **Valid** (Default for `WALLET`)                        | **IIT Madras seed shape**. `walletDebit()` atomically decrements `walletBalancePaise` (`Dr WALLET(org)`). Breaching `creditBudgetPaise` returns `402 ProgramAssignmentLimitError`.                                                                                                                                                     |
-| **3**  | `SPONSOR` / `HYBRID` | `WALLET`                    | `CREDIT_POOL`   | `CHARGE_ORG`                   | `0` / `null`          | ❌ **Refused at Config (`WALLET_CHARGE_ORG_RETIRED`)**     | A wallet programme stops bookings at its cap. Programmes saved before the refusal still settle: the wallet debit already took the full price, so their `OverageEvent` is born `CHARGED` and no extra leg is written.                                                                                                                   |
-| **4**  | Any                  | Any                         | Any             | Any                            | **`> 0`**             | ❌ **Refused at Config (`OVERAGE_SURCHARGE_UNSUPPORTED`)** | Interim: a surcharge is booked as platform fee but no invoice charges GST on it, so every new surcharge is refused until that tax is invoiced. Programmes saved with one keep settling.                                                                                                                                                |
-| **5**  | `SPONSOR` / `HYBRID` | `WALLET`                    | `LICENSED_SEAT` | Any                            | Any                   | ❌ **Refused (`!isReachableOrgFundingPath`)**              | `WALLET` is already a money pool (`CREDIT_POOL`); per-seat licensing uses `INVOICE` or `LICENSE`.                                                                                                                                                                                                                                      |
-| **6**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `LICENSED_SEAT` | `CHARGE_ORG`                   | `0` / `null`          | ✅ **Valid** (Default for `INVOICE`)                       | **Wipro Limited seed shape**. Within cap: `INVOICE_ACCRUAL` leg (`Dr ORG_RECEIVABLE`). Past cap: carves `basePaise` out of `INVOICE_ACCRUAL` and writes `OVERAGE_INVOICE_ACCRUAL = base + surcharge` (`surcharge` credited to `PLATFORM_FEE`). Capped by `maxOveragePerCyclePaise` circuit breaker (`402 PROGRAM_CAP_EXHAUSTED`).      |
-| **7**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `LICENSED_SEAT` | `BLOCK`                        | N/A                   | ✅ **Valid**                                               | Within cap: `INVOICE_ACCRUAL`. At cap: `402 ProgramAssignmentLimitError`.                                                                                                                                                                                                                                                              |
-| **8**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `CREDIT_POOL`   | `CHARGE_ORG`                   | `0` / `null`          | ✅ **Valid**                                               | **Acmeware shape**. Metered by `consumedPaise` against `creditBudgetPaise`. Straddling booking splits into `INVOICE_ACCRUAL` (covered remainder) + `OVERAGE_INVOICE_ACCRUAL` (over-cap base + surcharge).                                                                                                                              |
-| **9**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `CREDIT_POOL`   | `BLOCK`                        | N/A                   | ✅ **Valid**                                               | Within budget: `INVOICE_ACCRUAL`. Over budget: `402 ProgramAssignmentLimitError`.                                                                                                                                                                                                                                                      |
-| **10** | `SPONSOR` / `HYBRID` | `LICENSE`                   | `LICENSED_SEAT` | `BLOCK`                        | `null`                | ✅ **Valid**                                               | Flat-fee annual/quarterly contract (`BillingSubscription`). Writes `PaymentLeg(source=LICENSE, amountPaise=0)`. No `BOOKING` ledger posting needed (₹0 moved).                                                                                                                                                                         |
-| **11** | `SPONSOR` / `HYBRID` | `LICENSE`                   | `LICENSED_SEAT` | `CHARGE_ORG` / `CHARGE_MEMBER` | Any                   | ❌ **Refused at Config (`400 INVALID_OVERAGE_CONFIG`)**    | `LICENSE` leg is ₹0 and only exempt from `payment_legs_sum_to_amount` when it is the **sole** funding leg; adding an overage leg crashes COMMIT.                                                                                                                                                                                       |
-| **12** | `SPONSOR` / `HYBRID` | `LICENSE`                   | `CREDIT_POOL`   | Any                            | Any                   | ❌ **Refused (`!isReachableOrgFundingPath`)**              | `LICENSE` only pairs with `LICENSED_SEAT`.                                                                                                                                                                                                                                                                                             |
-| **13** | Any                  | Any                         | Any             | `CHARGE_MEMBER`                | Any                   | ❌ **Refused at Config**                                   | Refused on all rails for new programs (`CHARGE_MEMBER_NEEDS_EARNINGS_HOLD`) because the member pays via a post-checkout side-`Payment` (`overage:<parentId>`) that can time out after 14 days while expert earnings were already recognized on the full price. (Legacy programs still settle existing `OVERAGE_MEMBER` side-payments). |
-| **14** | `HOST`               | `null`                      | `null`          | N/A                            | N/A                   | ✅ **Valid**                                               | **LearnPro Academy** / **Acme Advisory**. Never sponsors; earns `OrganizationEarnings` via `RateCard` when its `EXPERT`s are booked.                                                                                                                                                                                                   |
-
-## Related docs
-
-The [wallet-and-topups](../../finance/50-b2b/02-wallet-and-top-ups.md) doc covers
-wallet top-ups, debits, and refunds, while
-[invoicing](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md) covers invoice generation, GST,
-and the purchase-order three-way match. The
-[programs](../30-programs-and-lifecycle/02-programs.md) doc is the deeper dive into
-`Program`, `ProgramAssignment`, `BookingUtilization`, and `OverageEvent`, and
-[payment-legs](../../finance/20-ledger/03-payment-legs.md) documents the
-`PaymentLeg` model that carries the per-source breakdown of every payment. For the
-commercial lifecycle,
-[contract-lifecycle](../30-programs-and-lifecycle/07-contract-lifecycle.md) explains
-how contract terms lock, the supersession chain, auto-renew, and the expiry
-cascade, and
-[cycle-engine-and-rollover](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)
-explains the per-cycle `ProgramAssignment` roll-or-close engine.
+- The billing modes `TAG_ONLY`, `SEAT_PACK`, `INVOICED_MONTHLY` and `PREPAID_UNLIMITED` became `PERSONAL`, `WALLET`, `INVOICE` and `LICENSE`. Unlimited is now a seat programme with no cap.
+- The `PROJECT` funding source, the `premiumMultiplier` and `creditValuePaise` fields, the `creditBudgetPerCycle` request key and the `minimumCreditsPerPeriod` and auto-top-up mandate fields are gone.
+- An allowlist that refused some combinations (wallet or licence overage, `CHARGE_MEMBER`) was replaced by guidance tiers. The unused `CHARGE_MEMBER_NEEDS_EARNINGS_HOLD` message is a leftover.
+- GitHub Actions no longer runs the billing jobs; the [ticker](../../finance/70-operations/01-scheduled-jobs.md) does.

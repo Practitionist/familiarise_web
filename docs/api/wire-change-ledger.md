@@ -803,7 +803,7 @@ The platform's validation library moves from zod 3 to zod 4. No request field, r
 
 ### 6.20 The organisation membership model (`refactor/org-membership`)
 
-The record is `docs/decisions/2026-12-12-org-membership-rename.md`. The model `Membership` is `OrgMembership`, and each key that is a column's name or a Prisma relation field's name moves with it. A key a handler builds by hand to describe the concept does not move. There is no alias: an old key is ignored or refused.
+The reason is in `docs/enterprise/00-foundations/04-roles-and-permissions.md` ("Why the model is OrgMembership"). The model `Membership` is `OrgMembership`, and each key that is a column's name or a Prisma relation field's name moves with it. A key a handler builds by hand to describe the concept does not move. There is no alias: an old key is ignored or refused.
 
 | Route or reader                                                                                                   | Dir      | Old                                       | New                                             |
 | ----------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------- | ----------------------------------------------- |

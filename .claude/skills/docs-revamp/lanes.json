@@ -185,10 +185,7 @@
         "docs/enterprise/README.md"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/06-typed-membership-over-betterauth-member.md",
-        "docs/enterprise/70-design-decisions/18-open-b2b-b2c-boundary.md",
-        "docs/decisions/2026-12-11-individuals-first-organisations-after-gst.md",
-        "docs/decisions/2026-12-12-org-membership-rename.md"
+        "docs/decisions/2026-12-11-individuals-first-organisations-after-gst.md"
       ]
     },
     {
