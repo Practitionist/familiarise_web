@@ -64,10 +64,9 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
       <p className="text-sm text-zinc-500">
         Each booking payment is split three ways. Percentages must sum to{" "}
-        <strong>100%</strong> (10,000 basis points). You can adjust these later
-        from organization settings — changes create a new rate card effective
-        from the change date, so historical earnings stay at their original
-        split.
+        <strong>100%</strong> (10,000 basis points). A rate card can be set only
+        once a platform admin approves your organization, so set this split
+        then, under Payouts, Rate cards &amp; routing.
       </p>
 
       <div className="space-y-4">

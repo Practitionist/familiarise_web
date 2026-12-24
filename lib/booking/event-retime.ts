@@ -25,6 +25,7 @@ import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
+import { stageNoticesForFreedWindows } from "./backup-interest";
 import { BookingRuleError } from "./booking-rule-error";
 import { isTooSoonFor, RESCHEDULE_MIN_LEAD_HOURS } from "./lead-time";
 import { transitionOccurrenceCompletion } from "./transitions";
@@ -293,6 +294,15 @@ export async function retimeWebinar(args: {
                   : retimeLeaveUntil(now, startsAt),
               );
               await recomputeEarningsHold(tx, appointmentId);
+              for (const profileId of profiles) {
+                await stageNoticesForFreedWindows(
+                  tx,
+                  profileId,
+                  [session],
+                  [{ startsAt, endsAt }],
+                  now,
+                );
+              }
               // The bells commit with the move; a crash after commit loses none.
               const groups = splitByClash(
                 seatUserIds.filter((id) => id !== args.actorUserId),

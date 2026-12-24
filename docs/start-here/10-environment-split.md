@@ -44,7 +44,7 @@ Four rows surprise people.
 - **Stream is one app until launch**, on purpose, because every Stream user before launch is a mock account. A call started on a preview lands in the same app as production's. At go-live production gets a new app and this one becomes the development app, so previews and laptops change nothing (planned, [go-live checklist](../finance/70-operations/07-go-live-checklist.md#part-9-dev-and-production-use-separate-vendor-accounts)).
 - **Razorpay is on test keys everywhere, production included.** The client refuses a test key on production at boot unless `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=true`, and that variable must be deleted when the live keys go in (`lib/payments/core/razorpay.ts`).
 - **Email is held for everyone outside the allowlist.** With `EMAIL_DELIVERY_MODE` unset, `lib/email/delivery-guard.ts` lets mail through only to `familiarisenow.com` addresses and `EMAIL_ALLOWLIST`; the rest is stored as a dead letter marked `held:pre-launch` ([email](../email/README.md)).
-- **Never put a Turnstile test key on production.** The captcha then verifies every token against an always-fail secret, so sign-up, password reset and code resends answer 403 until the real keys are back. Each cold start logs `AUTH_CAPTCHA_TEST_KEYS_IN_PRODUCTION`. With the keys unset there is no captcha at all, and the log says `AUTH_CAPTCHA_DISABLED`.
+- **Never put a Turnstile test key on production.** The captcha then verifies every token against an always-fail secret, so sign-up, password reset and code resends answer 403 until the real keys are back. Each cold start logs `AUTH_CAPTCHA_TEST_KEYS_IN_PRODUCTION`. With the keys unset the auth pages run without a captcha and the log says `AUTH_CAPTCHA_DISABLED`, while on a deployed build the contact form refuses every submission.
 
 ## 3. Why real operators keep 2FA on previews
 
@@ -58,8 +58,8 @@ Every seeded operator is on `qa.familiarise.invalid`. `.invalid` is reserved and
 
 | Account                                                | Second factor                              | Use it for                                                                 |
 | ------------------------------------------------------ | ------------------------------------------ | -------------------------------------------------------------------------- |
-| `qa-admin-2`, `qa-staff-1`, `qa-staff-3`, `qa-staff-4` | None off production (exempt, not enrolled) | Everyday back-office QA on local, previews and the branch deploy           |
-| `qa-admin-1`, `qa-admin-3`, `qa-staff-2`               | TOTP, enrolled by the seed                 | Testing the 2FA flows (challenge, backup codes, step-up) and production QA |
+| `qa-staff-1`, `qa-staff-3`, `qa-staff-4`               | None off production (exempt, not enrolled) | Everyday back-office QA on local, previews and the branch deploy           |
+| `qa-admin-1`, `qa-staff-2`, `qa-staff-5`, `qa-staff-6` | TOTP, enrolled by the seed                 | Testing the 2FA flows (challenge, backup codes, step-up) and production QA |
 
 For a TOTP account, print the current code:
 
@@ -74,7 +74,7 @@ The code is derived from `BETTER_AUTH_SECRET`, so it must be the same secret as 
 
 ## 5. Traps that look like a broken app
 
-- **A 500 on the TOTP step, with `invalid tag` in the function log,** means the stored row was sealed with another secret. Previews, the branch deploy and local checkouts share the dev database, so one seed or repair with the wrong secret breaks all three operators. The fix is the repair script, run by the owner with the main `.env` ([staff onboarding](../authentication/staff-onboarding.md#how-the-seed-enrols-the-totp-operators)). Production holds no QA operator.
+- **A 500 on the TOTP step, with `invalid tag` in the function log,** means the stored row was sealed with another secret. Previews, the branch deploy and local checkouts share the dev database, so one seed or repair with the wrong secret breaks every TOTP operator. The fix is the repair script, run by the owner with the main `.env` ([staff onboarding](../authentication/staff-onboarding.md#how-the-seed-enrols-the-totp-operators)). Production holds no QA operator.
 - **Email codes cannot be read back.** The database stores them hashed, and a held outbox mail carries a placeholder body, so a QA brief must not tell an agent to read a code from either.
 - **The seed refuses production** outright, and on a Supabase URL it needs `SEED_TARGET_CONFIRM` to equal the project ref in `DATABASE_URL`, so a seed cannot be pointed at the wrong project.
 - **Writing QA rows.** An agent may run data writes on `familiarise-dev` through the Supabase tooling without a prompt. Schema changes never go that way (`prisma/AGENTS.md`).

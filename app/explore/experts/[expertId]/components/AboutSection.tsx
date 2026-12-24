@@ -2,6 +2,7 @@
 
 import { User } from "@prisma/client";
 import type { ExpertDetailData } from "../types";
+import { webHref } from "@/schemas/url";
 import {
   User2,
   Sparkles,
@@ -27,19 +28,6 @@ const isRealDescription = (
   if (!trimmed) return false;
   return !/^(none|n\/?a|na|null|nil|tbd|-+|\.+)$/i.test(trimmed);
 };
-
-/** The profile field accepts any URL scheme; only a web address may become a link. */
-function webUrl(value: string | null | undefined): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 function SectionTitle({
   icon: Icon,
@@ -77,8 +65,10 @@ export function AboutSection({
   expertDetails,
 }: AboutSectionProps) {
   // An uploaded intro video plays here; a pasted URL is the fallback link.
-  const uploadedVideo = webUrl(expertDetails.videoIntroPath);
-  const introVideo = uploadedVideo ? null : webUrl(expertDetails.videoIntroUrl);
+  const uploadedVideo = webHref(expertDetails.videoIntroPath);
+  const introVideo = uploadedVideo
+    ? null
+    : webHref(expertDetails.videoIntroUrl);
   const tags = expertDetails.tags ?? [];
   const tools = (expertDetails.toolsAndTechnologies ?? []).filter(Boolean);
   const mentoringStyle = isRealDescription(expertDetails.mentoringStyle)

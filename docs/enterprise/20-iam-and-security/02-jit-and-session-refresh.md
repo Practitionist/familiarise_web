@@ -1,207 +1,159 @@
 ---
-title: JIT auto-join & session refresh
-band: 20-iam-and-security
-audience: sde3
+title: Joining and sessions
+type: explanation
+audience: engineers changing invitations, SSO joining or what a signed-in member can reach
 status: live
-last-reviewed: 2026-10-10
+last-reviewed: 2026-12-24
 ---
 
-# JIT auto-join & session refresh
+# Joining and sessions
 
-This document explains how organization memberships materialize when a
-user signs in through an org's IdP for the very first time (Just-In-Time
-auto-join), and how a role change propagates to an already-active session
-without forcing the user to log out. It is written for engineers touching
-`lib/sso/jit-membership.ts`, `lib/auth.ts:customSession`,
-`lib/api/organizations/membership-transitions.ts`,
-the `/api/organizations/[orgId]/members` route family, or the
-`OrganizationSSOSettings` model. The companion docs are
-[`sso-and-authentication`](01-sso-and-authentication.md), which covers the
-SSO enforcement chain, and [`rate-limiting`](03-rate-limiting.md), which
-covers the limiter posture.
+How a person gets into an organisation, and when a change to their membership reaches their session. The membership states, what accepting needs and what a removal does are in [organisation lifecycle](../00-foundations/05-organization-lifecycle.md#membership-status). Setting SSO up is in [single sign-on](01-sso-and-authentication.md).
 
----
+## Two doors
 
-## §1 — JIT (Just-In-Time) auto-join
+There is no direct add: `POST /api/organizations/[orgId]/members` answers 405 `USE_INVITATIONS`.
 
-The sso() plugin (`@better-auth/sso` 1.7.30) calls our `provisionUser` hook
-(`lib/sso/plugin-options.ts`) after the OIDC callback has created or found
-the user, linked the account and created the session, but before it sets the
-session cookie. The hook first runs the IdP claim checks
-(`lib/sso/idp-claims.ts`: `email_verified`, Google `hd`, Entra `xms_edov`);
-a refusal deletes the account link this login made and fails the callback.
-It then calls `provisionSsoMembership` (`lib/sso/jit-membership.ts`), which
-writes the typed `OrgMembership` directly, and stamps `SsoProvider.provenAt` on
-the first SSO login by an active OWNER (`lib/sso/provider-proof.ts`). There is no BetterAuth
-organization plugin and no `Member` table. Users created by SSO are
-`emailVerified=true`.
+| Question               | Invitation                                                        | SSO sign-in                                                       |
+| ---------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Who starts it          | An operator with `invitations.manage` (also "Add people", import) | The person, through the organisation's identity provider          |
+| Role and persona       | The invitation's                                                  | A pending invitation for that email, else `MEMBER` with `LEARNER` |
+| A removed member       | The same row is reactivated                                       | Never reactivated, and neither is a suspended one                 |
+| Expert with no profile | Refused (`NOT_AN_EXPERT`)                                         | A profile is created, awaiting platform verification              |
+| Consent                | Recorded as they accept                                           | Asked on the first dashboard visit                                |
 
-Concretely: a new graduate student signs in to **IIT Madras** via the campus
-IdP for the first time. The IdP asserts their identity, BetterAuth creates
-the User + Account + Session, and `provisionUser` mints a `LEARNER`
-membership (the locked `defaultPersonaForAutoJoin`) before the redirect, or the
-role of a pending invitation for that email, which it marks accepted. No
-admin touched anything. Before the dashboard, `lib/auth-guard.ts` sends a
-user with an active membership who has not finished onboarding to
-`/onboarding/gate` (date of birth, 18+, and consent), never to the consumer
-wizard. (IIT Madras is a seeded org; the IdP wiring is the
-operator-configured shape, not part of the seed.)
+The SSO settings route accepts no default other than `LEARNER` (`JitDefaultPersonaSchema`), and the role is always `MEMBER`. To give someone more, invite them with the role first, or change it on the Members page after they join. A platform profile is otherwise created only by the person's own action; SSO joining is the exception, because the identity provider has vouched for them.
+
+## An SSO join
+
+Every SSO sign-in runs this, so a join that was skipped goes through later once the cause is gone. Look for the two places a sign-in can fail, and the skips that still sign the person in.
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  actor S as New IIT student
-  participant IdP as Campus IdP
-  participant BA as BetterAuth (SSO plugin)
-  participant JIT as provisionSsoMembership
-  participant DB as Postgres
-  S->>IdP: first SSO sign-in
-  IdP-->>BA: code → token exchange, ID token verified
-  BA->>DB: create User + Account + Session
-  BA->>JIT: provisionUser({ user, token, provider })
-  JIT->>JIT: assertIdpClaims (email_verified, hd, xms_edov)
-  JIT->>DB: OrgMembership exists for (userId, provider.organizationId)?
-  Note over JIT,DB: yes → no-op (REMOVED / SUSPENDED rows are left alone)
-  JIT->>DB: org status gate (SUSPENDED / DEACTIVATED refused)
-  JIT->>DB: Serializable tx — lock the User row (refused if erased),<br/>seat cap (PENDING_VERIFICATION) +<br/>applyMembershipPersonaEffects + OrgMembership.create
-  Note over JIT,DB: P2002 = a concurrent login already joined;<br/>any other error fails the callback
-  BA-->>S: session cookie + redirect ✅
+  accTitle: SSO sign-in and just-in-time joining
+  accDescr: The identity is checked before any session exists. Then the membership is looked up. An active member is left alone, an erased account is refused, several conditions skip the join while still signing the person in, and otherwise one transaction creates the membership and accepts a pending invitation.
+  participant P as Person
+  participant A as BetterAuth
+  participant J as provisionSsoMembership
+  participant D as Postgres
+  P->>A: identity provider callback
+  A->>A: domain check on a new link, claim checks
+  alt identity refused
+    A-->>P: error code, no session
+  else identity accepted
+    A->>A: create session (SSO veto, 24 h cap)
+    A->>J: provisionUser
+    J->>D: membership in the provider's organisation?
+    alt ACTIVE
+      J-->>A: nothing to do
+    else ERASED
+      J-->>P: 404 USER_NOT_FOUND, no cookie
+    else removed or suspended, organisation closed, capability missing, cap reached
+      J-->>A: skip
+    else no row
+      J->>D: Serializable transaction to lock, create and accept
+    end
+    A-->>P: session cookie
+  end
 ```
 
-`provisionUserOnEveryLogin` is on, so the claim checks run on every login,
-a user who already had a password account and links SSO still gets the
-membership, and a join refused by the seat cap succeeds once a seat frees up.
-The existing-row check keeps the repeat to one indexed lookup.
+The transaction is Serializable, retried on a conflict, so that two joins cannot both take the last capped place. It locks the `User` row first, so an account erased during its own callback is refused. It claims a pending, unexpired invitation by compare-and-set, creates the membership and the persona's profile, writes `INVITE_ACCEPTED` or `MEMBER_ADDED`, and queues a `member.added` webhook. A concurrent login that already joined is treated as done. Any other error fails the callback before the cookie is set, so nobody is signed in without the membership the sign-in should have created.
 
-### Invariant 1 — Role floor is LEARNER
+| Skip                            | When                                                                                                                        | Trace              |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `PROVIDER_WITHOUT_ORGANIZATION` | The provider names no organisation                                                                                          | `SSO` system event |
+| `ORGANIZATION_NOT_FOUND`        | It names a missing one                                                                                                      | `SSO` system event |
+| `ORGANIZATION_INACTIVE`         | Suspended or deactivated                                                                                                    | `SSO` system event |
+| `MEMBERSHIP_NOT_ACTIVE`         | A removed, suspended or old `PENDING` row exists, so SSO never undoes an operator's decision                                | None               |
+| `ROLE_NOT_SUPPORTED`            | The persona needs a capability the organisation lacks, so a host-only one gives no default join. An invitation stays unused | `SSO` system event |
+| `SEAT_CAP_REACHED`              | The organisation is pending verification and already has 5 active members (`UNVERIFIED_ORG_SEAT_CAP`)                       | `SSO` system event |
 
-`OrganizationSSOSettings.defaultPersonaForAutoJoin` is locked at
-`z.literal("LEARNER")` (`lib/labels/org-labels.ts:JitDefaultRoleSchema`),
-so an uninvited SSO user can never land above the bottom of the ladder.
+A person who joined this way has no consent rows, so the first dashboard visit goes to `/onboarding/gate` (date of birth, 18 or over, and consent) and never to the consumer wizard.
 
-The PATCH handler at `app/api/organizations/[orgId]/sso/route.ts`
-rejects any other value with 400. The settings UI shows a locked
-"Learner" label.
+## Invitations sent again
 
-If an org needs a new SSO user above LEARNER, the admin either invites
-that email with the role first (JIT applies a pending invitation's role
-and logs `INVITE_ACCEPTED`) or promotes them via
-`/dashboard/organization/[orgId]/members` after first sign-in
-(`MEMBER_ROLE_CHANGED`).
+An invitation is valid for 14 days unless the sender chooses otherwise (1 to 30). An organisation sends at most 30 invitation emails in any rolling 24 hours, and the invite and "Send again" routes also share [20 requests an hour](03-rate-limiting.md). Delivery, the daily limit and a sending pause are in [organisation invitations](../../email/README.md#organisation-invitations).
 
-### Invariant 2 — Governance gates run once, at sign-in
+### Why "Send again" keeps an open link and replaces an expired one
 
-A SUSPENDED or DEACTIVATED org is refused, and a PENDING_VERIFICATION org
-admits at most `UNVERIFIED_ORG_SEAT_CAP` ACTIVE members, counted in the same
-Serializable transaction as the insert (retried on P2034 via
-`withSerializableRetry`). Each skip writes an `SSO` system event.
+**Decided** 22 December 2026 by the owner. **Enforced by** `issueInvitation` (`lib/enterprise/invitations.ts`), which locks the row and moves the expiry only while it is still ahead on the database clock. Neither the page nor the route before it decides. `__tests__/db/enterprise/invitation-replaced-link.db.test.ts` and `invitation-email-limit.db.test.ts` hold it on real Postgres.
 
-### Invariant 3 — No half-provisioned sign-in
+A second email must never turn the first one into a dead end, and 14 days must still be a limit.
 
-The catch only swallows `P2002` on `(userId, organizationId)`. Any other
-error propagates out of `provisionUser`, so the plugin fails the callback
-before the cookie is set: the user is never signed in without the membership
-the IdP promised, the transaction leaves no partial profile or membership
-behind, and the next login retries.
+```mermaid
+flowchart TB
+  accTitle: Send again
+  accDescr: An accepted, revoked or replaced invitation is refused. A re-send over the daily email limit writes nothing. An invitation still open keeps its link and moves its expiry. An expired one is closed and a new invitation with a new link is created.
+  A{"Pending, or expired<br/>with no newer one?"}
+  R["409 INVITATION_<br/>NOT_PENDING"]
+  B{"30 emails used<br/>in 24 hours?"}
+  L["429, nothing written"]
+  C{"Pending and not yet<br/>past its expiry?"}
+  K["Same link, expiry<br/>14 days out"]
+  N["Old one EXPIRED,<br/>new link for 14 days"]
+  A -->|"no"| R
+  A -->|"yes"| B
+  B -->|"yes"| L
+  B -->|"no"| C
+  C -->|"yes"| K
+  C -->|"no"| N
+```
 
-An account erased while its own callback runs is refused the same way: the
-transaction's first statement locks the `User` row (`lockUnerasedUserTx`), waits
-for an erasure under way, and throws `USER_NOT_FOUND`, so the callback answers
-404 with no cookie and no membership. A returning member's row then reads
-`ERASED`, which throws the same error. Their new session is already gone
-([authentication architecture, section 3.4](../../authentication/architecture.md#34-access-log-cert-in)).
+"Send all unsent", and "Add people" or an import for the same address, keep or replace the link by the same rule. An invitation the daily cleanup has already marked `EXPIRED` can be sent again. Accepting checks the expiry inside its claim, so a request that read the old link just before it expired or was replaced is refused. The button, its message, the API (`newLink`) and the `INVITE_RESENT` audit row (`newLink`, `replacesInvitationId`) all say which of the two happened.
 
----
+| Considered                                       | Why not                                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Always a new link                                | A second email would break the first while both are in the person's inbox         |
+| Extend the old link after it expired             | The 14 days would not be a limit: a link shared long ago could become valid again |
+| Refuse, and ask the manager to invite them again | The same result with more clicks                                                  |
 
-## §2 — Session refresh after role / membership changes
+## When a change reaches a signed-in member
 
-### Sessions are read from the database on every request
+BetterAuth's cookie cache is off (`session.cookieCache` in `lib/auth.ts`), so every server read of the session loads the memberships from the database, and route gates read `OrgMembership` themselves. The cost is a database read on every signed-in request. With the cache on, a demoted or removed member would keep the old memberships until the cookie refreshed.
 
-BetterAuth's cookie cache is off (`session.cookieCache.enabled: false` in
-`lib/auth.ts`), so every server session read re-runs `customSession`, which
-loads the user's memberships from the database. A promotion, demotion or
-removal applies on the user's next request, with no forced logout and no
-marker to bump. The cost is one memberships query per authenticated request.
-Turning the cookie cache back on would let a demoted or removed member keep
-the old `organizationMemberships[]` snapshot until the cookie refreshed.
+| Change                                                              | Takes effect | Sessions                                                                                                                                     |
+| ------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Role or persona change                                              | Next request | Kept, with no new sign-in                                                                                                                    |
+| Removal or suspension by an operator                                | Next request | All end too, when their email is on one of the organisation's verified domains                                                               |
+| Leaving                                                             | Next request | Kept                                                                                                                                         |
+| Enforcement turned on, or a domain verified or added while it is on | At once      | Everyone on those domains is signed out, [except the person making the change](../../authentication/sso.md#3-enforcement-and-deprovisioning) |
 
-The read is tri-state. `getSession()` (`lib/auth-server.ts`) and
-`lookupSession()` (`lib/auth-session-lookup.ts`) return a session or null,
-and throw `SessionLookupFailedError` when the lookup itself failed; API
-routes answer that with `503 SESSION_LOOKUP_FAILED` and `Retry-After: 2`, and
-`/api/auth/get-session` answers the same 503, so an outage never signs anyone
-out.
+People can also end their own sessions from the device list, and staff can from the back office (`lib/auth/session-revoke.ts`). Lifetimes, including the 24-hour cap on an enforced SSO sign-in, are in [lifetimes](../../authentication/architecture.md#31-lifetimes).
 
-Human-initiated revokes (the user's device list, the staff Team page) still
-hard-revoke sessions through `lib/auth/session-revoke.ts`.
+A failed session lookup is not read as signed out. `getSession()` and `lookupSession()` report it as a failure, which answers `503 SESSION_LOOKUP_FAILED` with `Retry-After: 2`, so a database fault signs nobody out ([read path](../../authentication/architecture.md#32-session-read-path)).
 
-### Lifetimes
+## Worked example
 
-`lib/auth/session-lifetime.ts` sets the lifetime when the session is created
-and clamps it on every refresh:
+Charlotte Anderson, `OWNER` of IIT Madras, invites Olivia Anderson as a `MANAGER` with the `LEARNER` persona. Assume Olivia's invited address is on a domain the campus identity provider covers.
 
-| Session                                 | Lifetime                                          |
-| --------------------------------------- | ------------------------------------------------- |
-| Consumer                                | 30 days, sliding (`updateAge` 1 day)              |
-| SSO sign-in for an enforced domain      | 24 hours absolute from sign-in                    |
-| Operator (STAFF/ADMIN) with 2FA enabled | 12 hours absolute from sign-in, 2-hour idle limit |
-| Operator without 2FA                    | 1 hour, enough to enrol                           |
+| When (IST, 2027)  | What happens                       | Result                                                        |
+| ----------------- | ---------------------------------- | ------------------------------------------------------------- |
+| Mon 1 Feb, 09:00  | Charlotte invites her              | Link A, valid to 15 Feb 09:00                                 |
+| Wed 10 Feb, 09:00 | Send again                         | Still link A, now valid to 24 Feb 09:00                       |
+| Thu 25 Feb, 10:00 | Send again, after it expired       | Old row `EXPIRED`, link B valid to 11 Mar 10:00               |
+| Fri 26 Feb, 09:30 | Olivia signs in through campus SSO | She joins as `MANAGER`, and the invitation is marked accepted |
 
-The full design is
-[ADR 34](../70-design-decisions/34-user-session-visibility-and-revocation.md).
+## Failure modes
 
----
+| What you see                                   | Likely cause                                      | What to do                                                                             |
+| ---------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| The SSO callback fails and there is no session | The join transaction failed                       | Read the server log. The next sign-in tries again                                      |
+| Signed in through SSO, but not a member        | One of the skips above                            | Look for the `SSO` system event. A removed or suspended row writes none; check Members |
+| `SSO_EMAIL_NOT_VERIFIED`                       | The identity provider did not vouch for the email | [Set up the claim](01-sso-and-authentication.md#turn-sso-on)                           |
+| A promoted member still acts in the old role   | The cookie cache was turned back on               | Set `session.cookieCache.enabled` to `false`                                           |
+| "Couldn't confirm your session", 503           | The session lookup failed                         | Transient. Check database health if it persists                                        |
 
-## §3 — Code anchors
+## Where in code
 
-- **Fresh memberships per request:** `lib/auth.ts` `customSession` (cookie cache off)
-- **Tri-state read:** `lib/auth-server.ts:getSession`, `lib/auth-session-lookup.ts:lookupSession`, `lib/auth/session-lookup-error.ts`
-- **Lifetimes:** `lib/auth/session-lifetime.ts`
-- **IdP claim checks:** `lib/sso/idp-claims.ts:assertIdpClaims`
-- **JIT auto-join:** `lib/sso/jit-membership.ts:provisionSsoMembership`, wired as the sso() `provisionUser` hook in `lib/sso/plugin-options.ts`
-- **Role floor schema:** `lib/labels/org-labels.ts:JitDefaultRoleSchema`
-- **API gate on settings:** `app/api/organizations/[orgId]/sso/route.ts:PatchBodySchema`
-
----
-
-## §4 — Operator-facing rules
-
-- After enabling SSO, a user who signs in for the first time becomes a
-  LEARNER in the org, unless a pending invitation for their email names
-  another role. Admins promote anyone else explicitly via the Members page.
-- Removing or suspending a member whose email is on one of the org's
-  verified domains ends their sessions immediately.
-- Role changes propagate to active sessions on the next request.
-  No "please re-log-in" message; the user just sees their new
-  capabilities appear.
-- Member removal takes effect on the next request. The removed user
-  doesn't have to be told to log out; their `organizationMemberships`
-  array drops the org silently.
-
----
-
-## §5 — Failure modes + how to detect them
-
-The table below maps the symptoms you are most likely to observe back to their probable cause and the fix for each.
-
-| Symptom                                                                | Likely cause                                                                                   | Fix                                                                                                        |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| SSO callback fails with a server error and no session cookie           | JIT auto-join transaction failed (non-P2002 error). Check server logs for the thrown error.    | Investigate root cause — DB connection, RLS, FK. The narrowed catch surfaces it; the next sign-in retries. |
-| New SSO user signs in but has no org membership                        | A gate skipped the join: org SUSPENDED / DEACTIVATED, or PENDING_VERIFICATION at the seat cap. | Look for the `SSO` category `JIT auto-join skipped` system event for the org.                              |
-| User keeps acting as old role after promotion, across several requests | The cookie cache was turned back on in `lib/auth.ts`.                                          | Set `session.cookieCache.enabled: false`.                                                                  |
-| SSO callback refused with `SSO_EMAIL_NOT_VERIFIED`                     | The IdP did not vouch for the email (Entra: `xms_edov` missing).                               | Add `xms_edov` as an optional ID-token claim in the app registration.                                      |
-| Users see "couldn't confirm your session" and a 503                    | The session lookup failed (database fault or cold start); `SESSION_LOOKUP_FAILED`.             | Transient; clients retry after 2 s. Check database health if it persists.                                  |
-| Settings page shows a role dropdown for `defaultPersonaForAutoJoin`    | A regression of the LEARNER lock. Schema must be `z.literal("LEARNER")`.                       | Re-check `JitDefaultRoleSchema` + the SSO settings page UI block.                                          |
-
----
+- `lib/sso/jit-membership.ts`, `plugin-options.ts`, `account-claims.ts`, `account-domain.ts`, `idp-claims.ts`
+- `lib/enterprise/invitations.ts`, `invitation-sends.ts`, `invitation-email.ts`, `governance.ts`
+- `app/api/organizations/[orgId]/invitations/`, `app/api/organizations/invitations/accept/route.ts`
+- `lib/api/organizations/membership-transitions.ts`, `lib/auth.ts` (`customSession`, `databaseHooks`)
+- `lib/auth-server.ts`, `lib/auth-session-lookup.ts`, `lib/auth-guard.ts`, `lib/auth/session-lifetime.ts`
 
 ## Deprecated & Superseded Approaches
 
-- **`sessionGeneration` counter and `bumpUserSessionGeneration`.** Mutation
-  paths bumped a per-user counter so a cached cookie would refresh. Removed:
-  nothing read it once the cookie cache was off.
-- **Any non-privileged `defaultPersonaForAutoJoin`.** The field once accepted
-  roles up to `OWNER`, so the first SSO user could become co-owner. Replaced by
-  the `LEARNER` lock.
-- **Two-valued session reads (`getSession(true)`, `getCachedSession`).** A
-  failed lookup read as signed out. Replaced by the tri-state read above.
+- **A per-user `sessionGeneration` counter** that told a cached cookie to refresh. Nothing reads one now that the cookie cache is off.
+- **Any role as the SSO default.** The first SSO user could once become a co-owner.
+- **Two-valued session reads** (`getSession(true)`, `getCachedSession`), where a failed lookup read as signed out.
+- **Claim checks in `provisionUser`,** after the account and session rows were written. They run in the account hooks.

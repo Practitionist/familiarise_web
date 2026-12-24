@@ -44,30 +44,16 @@
         "docs/pricing/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/04-batch-payouts-over-streaming.md",
-        "docs/enterprise/70-design-decisions/08-gapless-invoice-counters.md",
-        "docs/enterprise/70-design-decisions/11-live-payout-submission-freeze.md",
         "docs/enterprise/70-design-decisions/12-pending-trust-earnings-parking.md",
-        "docs/enterprise/70-design-decisions/26-gst-principal-model.md",
         "docs/decisions/2026-09-25-class-series-money-rules.md",
         "docs/decisions/2026-10-26-launch-sweep-observability-and-money-holds.md",
-        "docs/decisions/2026-11-01-dunning-atomic-notices.md",
         "docs/decisions/2026-11-09-tax-compliance-and-pricing-levers.md",
         "docs/decisions/2026-11-11-cfo-csmo-levers.md",
         "docs/decisions/2026-11-12-bug-hunt-money-doors.md",
-        "docs/decisions/2026-11-20-invoice-dates-in-india-time.md",
-        "docs/decisions/2026-11-21-refund-idempotency-key-binding.md",
-        "docs/decisions/2026-12-05-discount-codes-seller-and-platform-funded.md",
         "docs/decisions/2026-12-11-launch-in-india-in-rupees.md",
         "docs/decisions/2026-12-11-payout-bank-details-wait-48-hours.md",
         "docs/decisions/2026-12-12-hand-refunded-capture-ends-refunded.md",
-        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md",
-        "docs/decisions/2026-12-12-mismatched-topup-capture-never-credited.md",
-        "docs/decisions/2026-12-12-payout-account-name-matches-pan.md",
-        "docs/decisions/2026-12-12-payout-approval-gates-and-controls.md",
-        "docs/decisions/2026-12-12-refunded-mismatched-topup-closes.md",
-        "docs/decisions/2026-12-15-payout-failures-and-expert-debts.md",
-        "docs/decisions/2026-12-22-outage-session-refunded-when-the-plan-closes.md"
+        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md"
       ]
     },
     {
@@ -91,53 +77,21 @@
         "docs/booking/01-architecture.md",
         "docs/booking/02-event-types-and-validation.md",
         "docs/booking/03-interval-math-and-calculations.md",
-        "docs/booking/04-api-reference.md",
         "docs/booking/05-troubleshooting-and-changelog.md",
         "docs/booking/09-trials.md",
         "docs/booking/10-checkout-payment-integration.md",
-        "docs/booking/11-dependency-graphs.md",
-        "docs/booking/12-concurrency-and-locking.md",
         "docs/booking/13-cron-jobs-and-background-tasks.md",
         "docs/booking/14-local-development-and-testing.md",
         "docs/booking/15-checklist.md",
         "docs/booking/16-recurring-events-journey.md",
-        "docs/booking/17-org-funded-checkout.md",
         "docs/booking/19-dst-and-timezone-posture.md",
-        "docs/booking/20-availability-grid-cost.md",
         "docs/booking/21-schema-reference.md",
         "docs/booking/22-explore-booking-dialog.md",
         "docs/booking/23-allocator-objective-earliest-fit.md",
         "docs/booking/README.md",
-        "docs/booking/research/01-v2a-booking-product-and-system-review.md",
-        "docs/booking/research/02-v2a-appendix-a-requests-reschedule-cancel.md",
-        "docs/booking/research/03-v2a-appendix-b-heatmap.md",
-        "docs/booking/research/04-v2a-appendix-c-allocation-multiweek-naming.md",
-        "docs/booking/research/05-v2a-appendix-d-competitors.md",
-        "docs/booking/research/06-v2b-retention-conversion-lifecycle.md",
-        "docs/booking/research/README.md",
         "docs/calendar/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/13-postgres-native-concurrency.md",
-        "docs/enterprise/70-design-decisions/16-slot-freshness-without-realtime.md",
-        "docs/enterprise/70-design-decisions/17-timezone-pinned-to-ist-for-launch.md",
-        "docs/enterprise/70-design-decisions/24-offering-content-model.md",
-        "docs/enterprise/70-design-decisions/33-booking-mode-pay-link-window-and-request-caps.md",
-        "docs/decisions/2026-09-27-offering-plan-draft-status.md",
-        "docs/decisions/2026-11-03-booking-v2-direction.md",
-        "docs/decisions/2026-11-04-booking-v2-train-b.md",
-        "docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md",
-        "docs/decisions/2026-11-12-booking-follow-up-train.md",
-        "docs/decisions/2026-11-13-product-lifecycles.md",
-        "docs/decisions/2026-11-13-subscription-demand-bounds.md",
-        "docs/decisions/2026-11-13-trial-and-public-booking-surfaces.md",
-        "docs/decisions/2026-11-14-booking-states-and-demand-guidance.md",
-        "docs/decisions/2026-11-15-trial-history-many-per-pair.md",
-        "docs/decisions/2026-11-19-booking-audit-decisions.md",
-        "docs/decisions/2026-11-19-schedule-switch-blockers.md",
-        "docs/decisions/2026-11-21-unverified-experts-cannot-be-booked.md",
-        "docs/decisions/2026-12-23-a-class-is-created-without-a-calendar.md"
-      ]
+      "decisions": []
     },
     {
       "id": "booking-changes",
@@ -147,6 +101,10 @@
       "needs": ["booking"],
       "notes": "Follow the plan the owner approved on the booking lane.",
       "files": [
+        "docs/booking/04-api-reference.md",
+        "docs/booking/12-concurrency-and-locking.md",
+        "docs/booking/17-org-funded-checkout.md",
+        "docs/booking/20-availability-grid-cost.md",
         "docs/booking/06-booking-lifecycle.md",
         "docs/booking/07-rescheduling-flow.md",
         "docs/booking/08-cancellation-flow.md",
@@ -154,23 +112,15 @@
         "docs/booking/24-late-joiners.md"
       ],
       "decisions": [
+        "docs/enterprise/70-design-decisions/13-postgres-native-concurrency.md",
+        "docs/enterprise/70-design-decisions/16-slot-freshness-without-realtime.md",
+        "docs/enterprise/70-design-decisions/33-booking-mode-pay-link-window-and-request-caps.md",
+        "docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md",
+        "docs/decisions/2026-11-13-subscription-demand-bounds.md",
+        "docs/decisions/2026-11-14-booking-states-and-demand-guidance.md",
         "docs/enterprise/70-design-decisions/28-typed-versioned-cancellation-policy.md",
-        "docs/decisions/2026-09-25-session-outcomes.md",
-        "docs/decisions/2026-11-05-reallocation-keeps-held-seats.md",
-        "docs/decisions/2026-11-12-bug-hunt-booking.md",
-        "docs/decisions/2026-11-14-allocation-reschedule-and-short-notice-moves.md",
-        "docs/decisions/2026-11-15-conduct-removal.md",
         "docs/decisions/2026-11-17-train-7.md",
-        "docs/decisions/2026-11-18-free-seat-rejoin.md",
-        "docs/decisions/2026-11-22-session-outcomes-from-settled-stream-record.md",
-        "docs/decisions/2026-11-23-session-outcome-report-window.md",
-        "docs/decisions/2026-11-24-parked-sessions-hold-the-booking-status.md",
-        "docs/decisions/2026-11-25-plans-and-classes-when-life-changes.md",
-        "docs/decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md",
-        "docs/decisions/2026-12-22-a-session-taken-back-is-not-charged-again.md",
-        "docs/decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md",
-        "docs/decisions/2026-12-23-free-extra-sessions.md",
-        "docs/decisions/2026-12-23-how-often-a-host-may-move-an-event.md"
+        "docs/decisions/2026-11-23-session-outcome-report-window.md"
       ]
     },
     {
@@ -185,10 +135,7 @@
         "docs/enterprise/README.md"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/06-typed-membership-over-betterauth-member.md",
-        "docs/enterprise/70-design-decisions/18-open-b2b-b2c-boundary.md",
-        "docs/decisions/2026-12-11-individuals-first-organisations-after-gst.md",
-        "docs/decisions/2026-12-12-org-membership-rename.md"
+        "docs/decisions/2026-12-11-individuals-first-organisations-after-gst.md"
       ]
     },
     {
@@ -202,10 +149,7 @@
         "docs/enterprise/30-programs-and-lifecycle/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md",
-        "docs/decisions/2026-09-27-org-role-matrix.md",
-        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md",
-        "docs/decisions/2026-12-22-sending-an-invitation-again.md"
+        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md"
       ]
     },
     {
@@ -218,11 +162,7 @@
         "docs/enterprise/40-compliance-and-data/",
         "docs/enterprise/50-operations/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/09-webhook-rotation-grace.md",
-        "docs/decisions/2026-11-19-org-billing-drafts-and-account-pages.md",
-        "docs/decisions/2026-12-12-org-tax-country-and-address-country-unchecked-at-launch.md"
-      ]
+      "decisions": []
     },
     {
       "id": "stream",
@@ -232,18 +172,7 @@
       "needs": ["finance"],
       "files": ["docs/stream/"],
       "decisions": [
-        "docs/decisions/2026-07-11-moderation-enforcement-and-peer-chat-block.md",
-        "docs/decisions/2026-08-13-meeting-access-returns-what-it-loaded.md",
-        "docs/decisions/2026-08-13-mid-session-recording-decline.md",
-        "docs/decisions/2026-08-15-chat-eligibility-and-client-channel-creation.md",
-        "docs/decisions/2026-08-30-moderation-truthfulness.md",
-        "docs/decisions/2026-08-30-server-side-call-creation.md",
-        "docs/decisions/2026-11-02-group-room-fulfilled-entitlement.md",
-        "docs/decisions/2026-11-05-stream-user-allowlist.md",
-        "docs/decisions/2026-11-06-shared-stream-app-until-launch.md",
-        "docs/decisions/2026-11-14-event-membership-follows-seats.md",
-        "docs/decisions/2026-12-12-erasure-chat-freeze-holds.md",
-        "docs/decisions/2026-12-16-chat-channel-table-and-reconciler.md"
+        "docs/decisions/2026-11-06-shared-stream-app-until-launch.md"
       ]
     },
     {
@@ -255,24 +184,10 @@
       "notes": "`experiments/` holds almost 7,000 lines of pasted source: keep the conclusions and the measured numbers.",
       "files": ["docs/jobs/"],
       "decisions": [
-        "docs/enterprise/70-design-decisions/05-github-actions-crons.md",
         "docs/enterprise/70-design-decisions/14-async-queue-posture.md",
-        "docs/enterprise/70-design-decisions/22-queue-posture-revisited-with-measurements.md",
         "docs/enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md",
         "docs/enterprise/70-design-decisions/37-owed-refund-backoff-and-the-job-queue.md",
-        "docs/decisions/2026-10-31-gpt-issue-triage.md",
-        "docs/decisions/2026-10-31-job-runtime-experiments.md",
-        "docs/decisions/2026-10-31-ticker-scale-path-and-queue.md",
-        "docs/decisions/2026-11-01-admin-run-requests.md",
-        "docs/decisions/2026-11-01-ticker-skip-idle-targets.md",
-        "docs/decisions/2026-11-02-job-freshness-from-schedule.md",
-        "docs/decisions/2026-11-02-reliable-jobs-digest-and-release-lag.md",
-        "docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md",
-        "docs/decisions/2026-12-07-lease-abort-and-tick-evidence.md",
-        "docs/decisions/2026-12-07-redrives-page-once-per-failure.md",
-        "docs/decisions/2026-12-08-no-message-broker.md",
-        "docs/decisions/2026-12-08-outbox-and-drainer-renames.md",
-        "docs/decisions/2026-12-08-outbox-status-unification.md"
+        "docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md"
       ]
     },
     {
@@ -286,15 +201,7 @@
         "docs/authorization/",
         "docs/onboarding/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/10-session-generation-clock.md",
-        "docs/enterprise/70-design-decisions/34-user-session-visibility-and-revocation.md",
-        "docs/enterprise/70-design-decisions/35-auth-schema-freeze.md",
-        "docs/decisions/2026-04-08-drop-admin-level.md",
-        "docs/decisions/2026-11-05-environment-split-auth.md",
-        "docs/decisions/2026-11-13-access-rules-after-the-bug-hunt.md",
-        "docs/decisions/2026-12-08-role-split-platform-role-persona.md"
-      ]
+      "decisions": []
     },
     {
       "id": "compliance",

@@ -256,7 +256,7 @@ What keeps the old word: organisation billing (`BillingSubscription`), newslette
 
 Nothing on the wire changed in that pull request. The session and JSON `role` keys carry values and keep their names, and the in-process `userRole` argument that route handlers pass to the scope parser is not a wire key. `UserRoleEnum` in `schemas/user.ts` is a local Zod export, not the Prisma type, and keeps its name until the post-cutover sweep.
 
-This is only the rename. The two axes are still entangled with personas. The owner accepted the split on 8 December 2026, to land before the cutover: `PlatformRole` becomes `USER`, `ORG_OPERATOR`, `STAFF` and `ADMIN`, the expert and learner personas come from the profiles a user holds, and `OrgRole` keeps the management roles with a `MEMBER` floor and a `persona` on the membership. It is not built here; the design, the decisions and the implementation order are [the role split record](2026-12-08-role-split-platform-role-persona.md).
+This is only the rename. The two axes are still entangled with personas. The owner accepted the split on 8 December 2026, to land before the cutover: `PlatformRole` becomes `USER`, `ORG_OPERATOR`, `STAFF` and `ADMIN`, the expert and learner personas come from the profiles a user holds, and `OrgRole` keeps the management roles with a `MEMBER` floor and a `persona` on the membership. It is not built here; the design, the decisions and the implementation order are [kinds of account](../onboarding/02-identity-and-org-permutations.md).
 
 ## Word 4: the expert
 

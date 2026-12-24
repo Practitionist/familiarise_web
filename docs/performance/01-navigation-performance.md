@@ -23,7 +23,7 @@ None of these changes alter business logic, money handling, or authorization. Th
 | Client-router cache tuning and pending affordances                                     | Hover-prefetching strategy — see [`02-dashboard-prefetching.md`](./02-dashboard-prefetching.md)                    |
 | Bundle composition: package-import optimization, lazy loading, dead-dependency removal | Real-time dashboard caching strategy                                                                               |
 | Bounded dashboard-home queries and additive indexes                                    | Schema design and migration mechanics — see [`../prisma/01-migrations-guide.md`](../prisma/01-migrations-guide.md) |
-| Prisma slow-query observability                                                        | Stream SDK internals — see [`../stream/01-architecture.md`](../stream/01-architecture.md)                          |
+| Prisma slow-query observability                                                        | Stream SDK internals — see [Stream architecture](../stream/00-overview/01-architecture.md)                         |
 
 ## 3. Perceived Performance
 
@@ -92,7 +92,7 @@ Several dependencies are barrel libraries: a single entry point re-exports hundr
 
 The Stream chat and video SDKs, together with their two stylesheets, were previously linked statically into any route that mounted the provider, which meant they shipped on first load even for users who never opened a chat or a call. This round splits the provider in two. [`providers/StreamProvider.tsx`](../../providers/StreamProvider.tsx) is now an SDK-free shell that uses `next/dynamic(..., { ssr: false })` to load [`providers/StreamProviderImpl.tsx`](../../providers/StreamProviderImpl.tsx), and the SDK plus its stylesheets now ship only inside that lazily loaded chunk.
 
-The complication is that other code — notably the navbar and several dashboards — needed to reach the shared Stream client to disconnect it, and importing the provider for that purpose would have statically re-linked the SDK and defeated the split. A new SDK-free module, [`lib/stream/disconnect.ts`](../../lib/stream/disconnect.ts), now owns the shared client references and the `disconnectStreamClients` function, so callers that only need to tear down the connection can import that module without pulling in the SDK. See [`../stream/01-architecture.md`](../stream/01-architecture.md) for the broader provider design.
+The complication is that other code — notably the navbar and several dashboards — needed to reach the shared Stream client to disconnect it, and importing the provider for that purpose would have statically re-linked the SDK and defeated the split. A new SDK-free module, [`lib/stream/disconnect.ts`](../../lib/stream/disconnect.ts), now owns the shared client references and the `disconnectStreamClients` function, so callers that only need to tear down the connection can import that module without pulling in the SDK. See [Stream architecture](../stream/00-overview/01-architecture.md) for the broader provider design.
 
 ### 4.3 Recharts Lazy Loading
 
@@ -166,7 +166,7 @@ The second is adopting `framer-motion`'s `LazyMotion` to defer the animation run
 - Issues: [#734](https://github.com/) (TTFB bounding and indexes), [#636](https://github.com/) and [#639](https://github.com/) (client bundle), [#450](https://github.com/), [#248](https://github.com/), [#309](https://github.com/), [#696](https://github.com/) (indexes), [#383](https://github.com/) (slow-query observability).
 - [`00-optimization-checklist.md`](./00-optimization-checklist.md) — the React Query migration and the broader dashboard optimization history.
 - [`02-dashboard-prefetching.md`](./02-dashboard-prefetching.md) — hover-based route prefetching, which complements the loading boundaries described here.
-- [`../stream/01-architecture.md`](../stream/01-architecture.md) — Stream provider architecture, relevant to the SDK lazy-load split in [Section 4.2](#42-stream-sdk-lazy-loading).
+- [Stream architecture](../stream/00-overview/01-architecture.md) — Stream provider architecture, relevant to the SDK lazy-load split in [Section 4.2](#42-stream-sdk-lazy-loading).
 - [`../deployment/netlify.md`](../deployment/netlify.md) — deployment environment that serves the optimized bundle.
 - [`../prisma/01-migrations-guide.md`](../prisma/01-migrations-guide.md) — migration conventions and the rules around `CREATE INDEX CONCURRENTLY`.
 

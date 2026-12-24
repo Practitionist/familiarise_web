@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions of 2026-11-01). Decisions 1 to 8 ship in the pull request that adds this record, except the Better Stack alerts themselves, which are owner steps in the [Better Stack setup guide](../maintenance/00-betterstack-setup.md). Decisions 9 to 15 change no code.
 - **Date**: 2026-11-01
 - **Author**: Platform engineering
-- **Related**: [Observability ownership](2026-11-01-observability-ownership.md) (amended here on per-item history), [Ownership of Sentry and Better Stack](../observability/01-ownership-sentry-betterstack.md), [Job-runtime experiments](2026-10-31-job-runtime-experiments.md), [Sentry escalations only](2026-10-31-sentry-escalations-only.md), [Money go-live checklist](../finance/70-operations/07-go-live-checklist.md), issues #2424, #2491, #2492, #2493, #2496 and #2503
+- **Related**: [Observability ownership](2026-11-01-observability-ownership.md) (amended here on per-item history), [Ownership of Sentry and Better Stack](../observability/01-ownership-sentry-betterstack.md), [why the ticker at launch](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options), [Sentry escalations only](2026-10-31-sentry-escalations-only.md), [Money go-live checklist](../finance/70-operations/07-go-live-checklist.md), issues #2424, #2491, #2492, #2493, #2496 and #2503
 
 ## Context
 

@@ -154,7 +154,10 @@ export function InviteTeamStep({ onNext, onBack, initialData }: StepProps) {
             {SELF_SERVICE_MEMBER_ROLES.map((r) => (
               <SelectItem key={r} value={r}>
                 {r === "MEMBER"
-                  ? memberRoleLabel(r, "LEARNER")
+                  ? memberRoleLabel(
+                      r,
+                      (initialData.canSponsor ?? true) ? "LEARNER" : "EXPERT",
+                    )
                   : MEMBER_ROLE_LABEL[r]}
               </SelectItem>
             ))}

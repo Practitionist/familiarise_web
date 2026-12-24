@@ -54,7 +54,7 @@ My library (`library`) is the expert's buyer Library: the shared `LibraryPage` w
 | Recording details     | `/dashboard/expert/[expertId]/appointments/[appointmentId]/recordings` | Sessions, parts, player, manage sheet                       |
 | File viewer (new tab) | `/files/documents/[documentId]`, `/files/materials/[materialId]`       | Same-origin viewer that signs on every load                 |
 
-Collaborators and co-hosts see only appointments they are a party to. See [session documents](../documents/README.md#pages-and-routes-per-role) and [recordings](../stream/19-recordings-lifecycle-and-access.md#the-recording-details-page).
+Collaborators and co-hosts see only appointments they are a party to. See [session documents](../documents/README.md#pages-and-routes-per-role) and [who may watch a recording](../stream/30-recordings/03-who-may-watch.md).
 
 ## The Availability page
 

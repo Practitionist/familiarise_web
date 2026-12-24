@@ -1,76 +1,184 @@
 ---
 title: Identity and organisation permutations
-band: onboarding
-audience: sde1
+type: explanation
+audience: engineers who check or write a role, a persona or a profile
 status: live
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-24
 ---
 
 # Identity and organisation permutations
 
-Four independent facts decide what a signed-in person can do on the platform, and most onboarding defects come from a combination nobody wrote down. This document names the four axes, lists every combination the code allows or refuses with the code that decides it, and lists every path that writes one of them. The design is [the role split record](../decisions/2026-12-08-role-split-platform-role-persona.md).
+Which kinds of account exist, and how does one gain a side? Four separate facts decide what a signed-in person can do. None implies another, so a check that needs two asks both. What each organisation role may then do is in [roles and permissions](../enterprise/00-foundations/04-roles-and-permissions.md).
 
-## The four axes
+## 1. The four axes
 
-The table below defines the axes and where each is stored. No axis implies another; a check that needs two asks both.
+Look for who writes each one.
 
-| Axis                       | Values                                                                 | Stored on                                                      | Set by                                                                                                                                                  |
-| -------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Platform role              | `USER` (the default), `ORG_OPERATOR`, `STAFF`, `ADMIN`                 | `User.role`, one value per account                             | Sign-up writes `USER`; `POST /api/organizations` writes `ORG_OPERATOR` with the first organisation; `createBackofficeUser()` writes `STAFF` and `ADMIN` |
-| Persona                    | `EXPERT`, `LEARNER`, both or neither                                   | The `ExpertProfile` and `LearnerProfile` rows, keyed by userId | The onboarding path, the add mode, the first booking (`ensureLearnerProfile`) and a membership persona (`applyMembershipPersonaEffects`)                |
-| Organisation role          | `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT`, `MEMBER` | `OrgMembership.role`, one per (user, organisation)             | Organisation create (the `OWNER` row), invitation accept, member edit, SSO just-in-time join                                                            |
-| Persona in an organisation | `EXPERT`, `LEARNER` or none                                            | `OrgMembership.persona`, with the matching profile link        | The same writers, through `applyMembershipPersonaEffects()`                                                                                             |
+```mermaid
+flowchart LR
+  accTitle: The four identity axes
+  accDescr: The platform role is stored on the user. Personas are the expert and learner profile rows. The organisation role and the persona there are stored on each membership. Each has its own writers.
+  S["Sign-up,<br/>org creation,<br/>operator creation"] --> R["Platform role<br/>User.role"]
+  P["Onboarding,<br/>add mode,<br/>first booking"] --> X["Personas<br/>profile rows"]
+  M["Org creation, invite,<br/>member edit,<br/>SSO join"] --> O["Org role<br/>OrgMembership.role"]
+  M --> Q["Persona there<br/>OrgMembership.persona"]
+  Q -->|"may create the profile"| X
+```
 
-`personasOf()` (`lib/auth/personas.ts`) derives the session's `personas` from the two profile ids, expert first, and `session.user.organizationMemberships[]` carries each membership's `role` and `persona`. A `STAFF` or `ADMIN` account holds no persona: every profile creator reads the account's role on its own transaction and refuses with `BACKOFFICE_HOLDS_NO_PERSONA` before the write (`lib/profiles/backoffice-persona.ts`).
+| Axis              | Values                                                                 | Scope            |
+| ----------------- | ---------------------------------------------------------------------- | ---------------- |
+| Platform role     | `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`                               | The account      |
+| Persona           | `EXPERT`, `LEARNER`, both or neither                                   | The account      |
+| Organisation role | `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT`, `MEMBER` | One organisation |
+| Persona there     | `EXPERT`, `LEARNER` or none                                            | One organisation |
 
-## Organisation role × persona
+## 2. Platform role
 
-Any rung may hold one persona, and `MEMBER` must hold one. Two CHECK constraints in the migration history enforce it: `org_membership_member_has_persona` refuses a `MEMBER` row without a persona, and `org_membership_persona_matches_profile` refuses a row whose profile link does not match its persona.
+`User.role` says only what the account may do on the platform itself.
 
-| Organisation role                                            | No persona                                            | Persona `EXPERT`                                                                      | Persona `LEARNER`                                                                                    |
-| ------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT` | A manager only; both profile links are null           | Manages and delivers here, for example an owner who teaches; links the expert profile | Manages and learns here; links the learner profile. Cannot assign themselves a program seat (`SELF`) |
-| `MEMBER`                                                     | Refused by the CHECK and by `MEMBER_REQUIRES_PERSONA` | Delivers sessions here                                                                | The usual B2B learner                                                                                |
+| Value          | Means                                               | Written by                                                                    |
+| -------------- | --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `USER`         | An ordinary account                                 | Every sign-up (the column default)                                            |
+| `ORG_OPERATOR` | May create organisations and has the workspace home | Organisation creation that also completes onboarding                          |
+| `STAFF`        | Back office                                         | `createBackofficeUser()` ([operators](../authentication/staff-onboarding.md)) |
+| `ADMIN`        | Back office, including irreversible actions         | `createBackofficeUser()`                                                      |
 
-The persona gates follow the organisation's capability: `EXPERT` needs `canHost` (`EXPERT_REQUIRES_CANHOST`) and `LEARNER` needs `canSponsor` (`LEARNER_REQUIRES_CANSPONSOR`), at invitation issue, at accept and on a member edit. A persona never switches between `EXPERT` and `LEARNER` in place, and a persona with history here (bookings, seats or earnings, `countMemberHistory()`) is changed by removing and re-inviting (`lib/enterprise/membership-guards.ts`).
+An account holds one value. A list of roles was rejected: every check would become a set test, and the back-office session rules would have to reason about mixed sets.
 
-## Organisation capability × persona
+`ORG_OPERATOR` gives no back-office surface, no operator second-factor rule and no role inside any organisation; the `OWNER` membership does that. BetterAuth's `/admin/set-role` is disabled, and no back-office screen changes a platform role.
 
-The table below shows which personas an organisation can give; operator rungs are allowed on every organisation.
+**Who may create an organisation** (`POST /api/organizations`): an `ORG_OPERATOR`, an `ADMIN`, or a `USER` who is not yet onboarded and sends the onboarding block. An onboarded `USER` answers 403. Experts and learners join organisations by invitation.
 
-| Capability   | Persona `EXPERT`               | Persona `LEARNER`                  |
+### Why an ordinary account is `USER` and not empty
+
+**Decided** 8 December 2026 by the owner. **Enforced by** the column default and the `PlatformRole` enum.
+
+The BetterAuth admin plugin writes a default role on every sign-up. An empty role was rejected because the plugin would fall back to a string that is not in the enum and break sign-up.
+
+**Example.** Priya signs up and has role `USER` and no profile. Onboarding as a learner adds her `LearnerProfile`, and her session reads `role: "USER"`, `personas: ["LEARNER"]`.
+
+### Why `ORG_OPERATOR` is stored
+
+**Decided** 8 December 2026 by the owner.
+
+Creating a tenant is a right that must exist before the first organisation does. Deriving it from the workspace profile was rejected, because every check would then need a join. The names `ORG_ADMIN` and `ORG_OWNER` were rejected: one reads as a kind of `ADMIN`, the other is already a fact about one organisation.
+
+**Example.** Grace creates her first organisation and becomes `ORG_OPERATOR` in that transaction; her next one passes the stored check.
+
+## 3. Personas come from profiles
+
+A persona is the existence of a profile row, never a role value. `personasOf()` (`lib/auth/personas.ts`) reads the two profile ids, expert first. The session reads them from the profile rows in its one statement; `User` holds no copy.
+
+| Persona   | Created by                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `EXPERT`  | The expert path, add mode, or an SSO join that takes up a pending `EXPERT` invitation (a placeholder profile)          |
+| `LEARNER` | The learner path, the first booking, request or trial (`ensureLearnerProfile`), or a membership with persona `LEARNER` |
+
+- **Both at once** is allowed, and an expert may book another expert.
+- **Back-office accounts hold none.** Every profile creator reads the role on its own transaction and refuses with `403 BACKOFFICE_HOLDS_NO_PERSONA` (`lib/profiles/backoffice-persona.ts`), so a support agent cannot handle a case about their own booking.
+- **A persona is not permission.** Whether an expert can be booked depends on [verification](./04-verification-lifecycle.md), and checkout has its own self-deal guard.
+- **Deleting a profile** is the owner's act, with the refusals below.
+
+| Delete                                                                      | Answer                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Either profile with active or upcoming bookings                             | `400 ACTIVE_APPOINTMENTS_BLOCK_DELETE`                                               |
+| Expert profile with booking or money history, even if a membership holds it | Deactivated, not deleted; it still counts as the persona and the membership keeps it |
+| Expert profile with no history, held by a membership                        | `409 PROFILE_IN_MEMBERSHIP`                                                          |
+| Expert profile booked while it is being deleted                             | `409 BOOKING_HISTORY_BLOCKS_DELETE`                                                  |
+| Learner profile with payments                                               | `400 MONEY_HISTORY_BLOCKS_DELETE`                                                    |
+| Learner profile held by a membership                                        | `409 PROFILE_IN_MEMBERSHIP`                                                          |
+| Learner profile with booking requests                                       | `409 BOOKING_HISTORY_BLOCKS_DELETE`                                                  |
+
+**Where a person lands** from `/dashboard` (`resolveDashboardLanding`), first match wins:
+
+1. `ADMIN` and `STAFF`: the back office.
+2. `ORG_OPERATOR`: the workspace's default organisation while still an active member of it, else the workspace home, else `/dashboard/organization`.
+3. Anyone else: the expert home, then the learner home, then a workspace home they hold, then their highest-ranked organisation, then the wizard.
+
+### Why personas are profile rows and not copies
+
+**Decided** 8 December 2026 by the owner.
+
+The `User` row once copied each profile id, and the copies drifted: an expert with a profile could read as not being one.
+
+| Considered                                        | Why not                                                        |
+| ------------------------------------------------- | -------------------------------------------------------------- |
+| Persona words in `User.role`                      | One value forces a person who teaches and learns to choose     |
+| Keeping the copies with a reconciliation job      | A second source for a fact the database already records        |
+| A stored "active persona" or last-used preference | A third source; each persona already has its own dashboard URL |
+
+**Example.** Andrew owns an `ExpertProfile`, so his session says `personas: ["EXPERT"]` with nothing else to keep in step.
+
+## 4. Organisation role and persona there
+
+One person has one `OrgMembership` per organisation: a **role** (what they manage) and at most one **persona** (which side of a session they sit on). The database holds two rules (`prisma/migrations`):
+
+| Rule                                                 | Enforcer                                                             |
+| ---------------------------------------------------- | -------------------------------------------------------------------- |
+| A `MEMBER` must hold a persona, invitations included | `org_membership_member_has_persona`, `invitation_member_has_persona` |
+| The profile link matches the persona, or neither     | `org_membership_persona_matches_profile`                             |
+
+Any role may hold a persona. The organisation's capabilities limit which persona it can give, at invitation, at accept and on a member edit:
+
+| Organisation | Persona `EXPERT`               | Persona `LEARNER`                  |
 | ------------ | ------------------------------ | ---------------------------------- |
-| Sponsor only | No — `EXPERT_REQUIRES_CANHOST` | Yes                                |
-| Host only    | Yes                            | No — `LEARNER_REQUIRES_CANSPONSOR` |
+| Sponsor only | No (`EXPERT_REQUIRES_CANHOST`) | Yes                                |
+| Host only    | Yes                            | No (`LEARNER_REQUIRES_CANSPONSOR`) |
 | Both         | Yes                            | Yes                                |
-| Neither      | No                             | No                                 |
+| Neither      | Cannot exist                   | Cannot exist                       |
 
-## Organisation status × what a member can do
+Creating and editing an organisation refuse one with neither capability.
 
-An organisation is created `PENDING_VERIFICATION` and an admin moves it through `VERIFY` / `REJECT` / `SUSPEND` / `REACTIVATE` / `DEACTIVATE` with a CAS on the current status (`app/api/admin/organizations/[orgId]/verify/route.ts`). `PENDING_VERIFICATION` gates SSO, invoiced billing and bulk invites, and caps INVOICE-funded checkout at the credit limit; it does not block invitation accept. `SUSPENDED` and `DEACTIVATED` block accept (`isOnboardingBlocked`).
+A persona never flips between `EXPERT` and `LEARNER` in place, and nobody assigns themselves a sponsored seat; the rules are in [roles and permissions](../enterprise/00-foundations/04-roles-and-permissions.md#one-person-both-sides). Organisation status matters too: `SUSPENDED` and `DEACTIVATED` refuse new members, while an organisation awaiting verification can still be joined up to a cap ([lifecycle](../enterprise/00-foundations/05-organization-lifecycle.md)).
 
-## Entry paths that change identity
+### Why roles and personas are shaped this way
 
-The table below lists every path that writes a platform role, a profile or a membership persona, so a new path can be checked against it.
+**Decided** 8 December 2026 by the owner.
 
-| Path                                     | Writes                                                                                                                         | Guard                                                                                                                                         |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `processOnboardingData` (wizard submit)  | DOB, consent, `onboardingCompleted`, then the chosen path's profile; never `User.role`                                         | Self only; CAS claim first; the path is `EXPERT` or `LEARNER`; a `STAFF` or `ADMIN` account is refused before the profile write               |
-| `POST /api/organizations` + `onboarding` | `role = ORG_OPERATOR`, DOB, consent, organisation, `OWNER` membership, `OrgWorkspaceProfile` — one tx                          | Not yet onboarded `USER` or `ORG_OPERATOR` only; CAS claim first; lost claim → 409 `ALREADY_ONBOARDED`                                        |
-| Onboarding gate (`/onboarding/gate`)     | DOB, consent, `onboardingCompleted`; never a role or a profile                                                                 | Active membership or pending invitation to the verified email; DOB 18+; CAS claim                                                             |
-| `addExpertIdentity` (add mode)           | A new `ExpertProfile`; never `User.role`, never another profile                                                                | Self only; `canAddExpertIdentity` (onboarded, not back office, no expert persona); the user-row lock refuses a second concurrent add          |
-| Invitation accept                        | `OrgMembership` with the invitation's role and persona; lazily a `LearnerProfile` for persona `LEARNER`                        | Onboarded caller only (`403 ONBOARDING_REQUIRED` → gate), email match, org not blocked, `NOT_A_EXPERT` for persona `EXPERT` without a profile |
-| SSO just-in-time join                    | `OrgMembership` as `MEMBER` with `defaultPersonaForAutoJoin` (locked to `LEARNER`), or a pending invitation's role and persona | Approved provider, verified domain claim, IdP claim checks (`lib/sso/idp-claims.ts`)                                                          |
+| Considered                         | Why not                                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| Only `MEMBER` holds a persona      | An owner who teaches would need a second account                                        |
+| Two meanings of "operator"         | A reader would treat `ORG_OPERATOR` as back office; the prefix alone does not stop that |
+| Custom roles for each organisation | No organisation has asked for them                                                      |
 
-`isFullyOnboarded()` (`utils/onboarding-shared.ts`) reads the completion flag, and the staff profile for a `STAFF` account: every completion writes its profile in the same transaction as the flag, and the invite gate completes onboarding with no profile.
+**Example.** An owner of LearnPro Academy who also teaches there is `OWNER` with persona `EXPERT`, on one account.
 
-## Known gaps
+### Why the field is called `persona`
 
-The capability re-check at accept time now runs inside the accept transaction for the persona. A profile with no money history can be hard-deleted by its owner, but not while a membership holds it as its persona: both membership profile links are `Restrict`, and the delete routes answer 409 `PROFILE_IN_MEMBERSHIP` until the persona is removed. Deleting the whole account cascades through both. A `MEMBER` invitation must name its persona, enforced by the `invitation_member_has_persona` CHECK.
+**Decided** 8 December 2026 by the owner.
+
+The account and the membership ask the same question, so they share one word and one enum. It is a column with a check, not derived from which profile link is set, which would let one row hold both. `seat` was rejected, because it already means a booking place and a licensed programme place; `side` would have needed an enum of its own.
+
+**Example.** At IIT Madras, which hosts and sponsors, an owner who teaches is `OWNER` with persona `EXPERT`. Giving Priya persona `EXPERT` at Wipro Limited, which only sponsors, answers `400 EXPERT_REQUIRES_CANHOST`.
+
+**Look again when** one person must both learn and teach in the same organisation.
+
+## 5. How an account gains a side
+
+| Path                                  | Writes                                                                              | Guard                                                                                            |
+| ------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Wizard submit                         | Date of birth, consent, the flag, the path's profile; never `User.role`             | Own account; path `EXPERT` or `LEARNER`; not back office                                         |
+| Organisation creation with onboarding | `ORG_OPERATOR`, the organisation, the `OWNER` membership, the workspace profile     | Not yet onboarded                                                                                |
+| [Gate](./01-system-reference.md)      | Date of birth, consent, the flag; no role, no profile                               | Active membership or pending invitation to the verified address                                  |
+| Add mode                              | An `ExpertProfile`                                                                  | Onboarded, not back office, no expert profile                                                    |
+| Invitation accept                     | The membership with the invitation's role and persona; a `LearnerProfile` if needed | Onboarded, address matches, organisation open. Persona `EXPERT` needs an existing expert profile |
+| SSO first sign-in                     | `MEMBER` with persona `LEARNER`, or a pending invitation's role and persona         | [SSO](../authentication/sso.md)                                                                  |
+
+**The two ways in differ for an expert.** Accepting an `EXPERT` invitation without a profile is refused with `NOT_AN_EXPERT`, because an expert identity needs a field, rates, verification and payout details that one click cannot supply. The person opens add mode, then accepts. An SSO sign-in that takes up the same invitation creates a placeholder expert profile instead, unverified and so unlisted. The default join persona is locked to `LEARNER`, so only a pending `EXPERT` invitation reaches that path.
+
+**Example.** Grace is invited to LearnPro Academy, a host, as `MEMBER` with persona `EXPERT`. She is new, so the gate onboards her. Accept answers `NOT_AN_EXPERT`, and the invitation page links her to `/form/onboarding?add=EXPERT`. After submitting it she accepts; her account then holds the expert side and her membership links it.
+
+## Where in code
+
+- `lib/auth/personas.ts`, `lib/auth/session-profiles.ts`, `lib/profiles/`
+- `lib/api/organizations/membership-transitions.ts` (persona effects), `lib/enterprise/membership-guards.ts`
+- `app/api/organizations/route.ts`, `app/api/organizations/invitations/accept/route.ts`, `lib/sso/jit-membership.ts`
+- `prisma/schema.prisma`: `PlatformRole`, `Persona`, `OrgRole`
+- Tests: `__tests__/enterprise/platform-role-persona-pin.test.ts` refuses a persona read from `User.role`
 
 ## Deprecated & Superseded Approaches
 
-- **Personas as platform-role values (`CONSULTANT`, `LEARNER`) and `ORG_OPERATOR`.** One value per account forced a person who teaches and learns to pick one. Replaced by the profile rows and `ORG_OPERATOR`; the add mode no longer flips the role, and `?add=EXPERT` is `?add=EXPERT`.
-- **`EXPERT` and `LEARNER` as organisation roles.** A member could not both manage and deliver. Replaced by `MEMBER` plus `OrgMembership.persona`.
-- **The five `User` profile-id columns.** They drifted from the profile rows; the session reads the rows in its one statement.
-- **`STAFF` / `ADMIN` wizard branches and `POST /api/user/staff`.** Removed; `createBackofficeUser()` is the only writer.
+- Persona values in `PlatformRole` (the retired expert and learner words) and a workspace value that "books nothing": replaced by profile rows and `ORG_OPERATOR`.
+- `EXPERT` and `LEARNER` as organisation roles: replaced by `MEMBER` plus a persona.
+- The five profile-id columns on `User`.
+- Adding an expert profile flipping the platform role.

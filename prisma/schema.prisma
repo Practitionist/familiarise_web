@@ -1399,7 +1399,7 @@ model OrgMembership {
   rateCardOverrideId String? @db.Uuid
   rateCardOverride   RateCard?       @relation("OrgMembershipRateCardOverride", fields: [rateCardOverrideId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
-  /// ADR 18 — org-declared exclusivity for internal experts (pairs with
+  /// Org-declared exclusivity for internal experts (pairs with
   /// payoutRecipient=ORGANIZATION). ENFORCED at checkout (#982): while an ACTIVE
   /// membership sets this flag, the expert's independent (non-org-owned)
   /// plans cannot be booked — see lib/payments/checkout/pricing.ts. The "hide" half (filtering those
@@ -1794,7 +1794,7 @@ model Program {
 
   assignments ProgramAssignment[]
 
-  /// ADR 18 — optional curated panel, ENFORCED at checkout (#971); empty = open network.
+  /// Optional curated panel, enforced at checkout; empty = open network.
   expertAllowlist ProgramExpertAllowlist[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -1962,10 +1962,10 @@ model BookingUtilization {
   @@index([programAssignmentId, createdAt])
 }
 
-/// ADR 18 — optional curated expert panel for a Program. ENFORCED at
-/// checkout (#971): a Program with zero rows keeps the sponsor network open;
+/// Optional curated expert panel for a Program. ENFORCED at
+/// checkout: a Program with zero rows keeps the sponsor network open;
 /// once rows exist, an org-sponsored booking's expert must be listed or
-/// the checkout is rejected under the distributed lock (see the ADR-18
+/// the checkout is rejected under the distributed lock (see the
 /// allowlist block in lib/payments/checkout/revalidate.ts).
 model ProgramExpertAllowlist {
   id              String        @id @default(uuid(7)) @db.Uuid
@@ -2532,7 +2532,7 @@ model OrgCreditNoteCounter {
 }
 
 /// #1365 — the statutory tax invoice a personal (B2C) buyer is owed for a
-/// single Payment. The platform bills as PRINCIPAL supplier (ADR 26), so every
+/// single Payment. The platform bills as PRINCIPAL supplier, so every
 /// consumer supply is our outward supply and needs its own Rule 46 document.
 ///
 /// This is deliberately NOT a nullable-FK variant of OrganizationInvoice.
@@ -3233,7 +3233,7 @@ model ExpertProfile {
 
   trials Trial[]
 
-  // ADR 18 — program curated panels this expert is listed on (enforced at checkout, #971)
+  // Program curated panels this expert is listed on (enforced at checkout)
   programAllowlists ProgramExpertAllowlist[]
 
   // Note: Professional background (workExperiences, certifications, education)
@@ -7995,7 +7995,7 @@ model ExpertProfileVerification {
   feedbackDetails String? @db.Text // Detailed feedback (e.g., "12th certificate appears to be forged")
 
   // Day-7 reminder stamp for an unanswered NEEDS_INFO; the day-14 sweep closes it.
-  // See docs/onboarding/05-schema-reference.md.
+  // See docs/onboarding/04-verification-lifecycle.md.
   reminderSentAt DateTime? @db.Timestamptz(3)
 
   documents ProfileVerificationDocument[]

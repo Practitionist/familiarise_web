@@ -4,7 +4,7 @@
  * The four types are parallel by design; these builders keep them from being
  * parallel COPIES — every shared rule lives here once:
  *   - the rupee→paise conversion at the API edge (#780 money model),
- *   - the ADR-24 positioning fields,
+ *   - the positioning fields,
  *   - the #1134 P1-6 recording opt-in.
  */
 
@@ -29,7 +29,7 @@ interface PositioningPlan {
 }
 
 /**
- * ADR 24 positioning content. The endpoints validate and persist these (see
+ * Positioning content. The endpoints validate and persist these (see
  * the nested faqs create in crud-with-plan); the services historically never
  * sent them, so authoring through the planner produced a plan with no
  * subtitle, audience, inclusions or FAQ no matter what was typed.

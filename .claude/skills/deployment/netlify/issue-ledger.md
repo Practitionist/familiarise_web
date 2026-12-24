@@ -38,7 +38,7 @@ The `netlify-vary` header keyed the durable cache on two query parameters, so ot
 
 ## 6. Sub-hourly scheduling and the absence of a queue
 
-Issues: #866 (closed, superseded by #1390 and ADR 27), #1010 (open), #1517 (open, PR #1631), #1411 (closed), #1634 (open).
+Issues: #866 (closed, superseded by #1390 and the state-in-Postgres queue), #1010 (open), #1517 (open, PR #1631), #1411 (closed), #1634 (open).
 
 Found on 2026-09-13 while exercising the twins: `CRON_SECRET` existed on Netlify only in the `deploy-preview` context, so from the day the ticker shipped (2026-09-04) every production tick failed to authenticate and every HTTP twin answered 401 on production; GitHub Actions kept running the jobs directly, so nothing stopped, but the five-minute cadence never existed. The secret was set for `production` and `branch-deploy` and production redeployed the same day; the first live ticks then exposed three routes that fail every tick (`reconcile-refunds` 500, `reconcile-payment-status` 500, `reconcile-orphaned-confirmations` over the 6 s per-route budget with all channel ensures failing), tracked on #1634. A keys-only drift check against production cannot see a preview-only secret; the per-context presence recipe in `.claude/skills/jobs/references/netlify-env-sync.md` can.
 

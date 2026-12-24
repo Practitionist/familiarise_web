@@ -47,7 +47,7 @@ Tests that mock `@sentry/nextjs` and assert captures also mock `@sentry/core` wi
 The existing retention core scrubs SENT payloads after seven days, deletes SENT
 outbox rows after thirty days and DEAD_LETTER rows after ninety days. Active
 PENDING/RETRY obligations survive. Each phase is bounded and rechecks eligibility
-at its final mutation; see [job history and messaging retention](../jobs/messaging-retention.md)
+at its final mutation; see [job history and messaging retention](../jobs/housekeeping-bounds.md#job-history-and-messaging-prune-system-job-executions)
 for deadlines, replay races, continuation and the configured scheduler owner.
 
 ## Deprecated & Superseded Approaches

@@ -62,4 +62,4 @@ The table below lists the files the reviews subsystem is built from.
 
 - [ADR 29 — a review belongs to a relationship and a product, a group event votes once, and the reviewed expert can answer](../enterprise/70-design-decisions/29-two-track-reputation-and-the-right-of-reply.md) is the decision this folder implements, except scoring, which [2026-12-18-single-review-score](../decisions/2026-12-18-single-review-score.md) replaced.
 - [ADR 25 — per-session reviews and the published score](../enterprise/70-design-decisions/25-per-session-reviews-and-published-score.md) is superseded on the anchor and still live on the CSAT/review separation and on suppressing a score below a minimum sample.
-- [ADR 20 — organisations see session metadata, never session content](../enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md) is why a public review is a different object from a private rating.
+- [what an organisation sees](../enterprise/20-iam-and-security/05-what-organisations-see.md) is why a public review is a different object from a private rating.

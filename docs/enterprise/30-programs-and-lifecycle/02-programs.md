@@ -1,493 +1,186 @@
 ---
-title: Programs, assignments, and booking utilization
+title: Programs, seats and usage
+type: explanation
 band: 30-programs-and-lifecycle
-audience: sde2
+audience: engineers changing programmes, seats, metering or reversal
 status: live
-last-reviewed: 2026-06-05
+last-reviewed: 2026-12-24
 ---
 
-# Programs, assignments, and booking utilization
+# Programs, seats and usage
 
-`Program` is the commercial primitive inside the enterprise layer. Every sponsored booking is attributed to a `ProgramAssignment`, the per-member entitlement row, and every successful booking leaves a `BookingUtilization` row alongside a `UsageLedgerEntry` twin.
+How is an allowance metered, passed and given back? A **programme** says what a sponsor covers, a **seat** (`ProgramAssignment`) is one member's share of it for one period, and every sponsored booking moves the seat's meter. Who pays, which programme types exist and what they default to are on [funding and programmes](../00-foundations/03-funding-and-programs.md). Organisation-funded bookings are refused while `PLATFORM_GSTIN` is unset, so every sponsored example assumes it is set.
 
-The full chain is wired up in code: the schema, the helpers (`recordBookingUtilization`, `claimProgramAssignment`, `reverseBookingUtilization`), the management APIs, and the live checkout path all exist and run. Cap counting is done in engagement units, which the next section explains.
+## The tables
 
-## The programs domain at a glance
-
-Before the field-level detail, the entity-relationship diagram below shows how the six models in this domain relate. A `Program` hangs off one `Contract` and carries exactly one of two sibling config rows (`LicensedSeatConfig` or `CreditPoolConfig`). A member draws against a per-cycle `ProgramAssignment`, each covered booking writes a `BookingUtilization`, and a booking that crosses the cap writes an `OverageEvent`. A `RateCard` supplies the bps split that settlement snapshots onto each utilization.
+Look for the two rows a sponsored booking writes: a per-payment summary and an append-only log.
 
 ```mermaid
 erDiagram
-  Contract ||--o{ Program : "has"
-  Contract }o--o| RateCard : "default split"
+  accTitle: Programme tables
+  accDescr: A contract holds programmes. A programme has one of two settings rows and many seats. A seat has usage summaries, usage log rows and overage events.
+  Contract ||--o{ Program : holds
   Program ||--o| LicensedSeatConfig : "if LICENSED_SEAT"
   Program ||--o| CreditPoolConfig : "if CREDIT_POOL"
-  Program ||--o{ ProgramAssignment : "entitles"
-  OrgMembership ||--o{ ProgramAssignment : "holds"
-  ProgramAssignment ||--o{ BookingUtilization : "records"
-  ProgramAssignment ||--o{ OverageEvent : "over-cap"
-  ProgramAssignment ||--o| ProgramAssignment : "rolledTo (successor)"
-  BookingUtilization ||--o| OverageEvent : "may emit"
-  Program {
-    string id PK
-    string contractId FK
-    enum type
-    enum status
-    datetime configLockedAt
-    datetime archivedAt
-  }
+  Program ||--o{ ProgramAssignment : seats
+  ProgramAssignment ||--o{ BookingUtilization : "one per payment"
+  ProgramAssignment ||--o{ UsageLedgerEntry : "one per change"
+  ProgramAssignment ||--o{ OverageEvent : "past the cap"
+  BookingUtilization ||--o{ OverageEvent : "one per batch"
   ProgramAssignment {
-    string id PK
     int engagementsUsed
-    int consumedPaise
+    bigint consumedPaise
     int overageCount
-    enum status
-    datetime rolledAt
-  }
-  OverageEvent {
-    string id PK
-    int marginalPaise
-    enum chargeStatus
   }
 ```
 
-## Counting model — engagements, not bookings, not slots
+`BookingUtilization` is unique per payment and holds what that booking has drawn. `UsageLedgerEntry` gets one signed row for every draw and every give-back, and the database refuses to change or delete one (`usage_ledger_entry_immutable`). The three counters on the seat are caches of that log, checked by `reconcile-ledgers`.
 
-The cap on a `LicensedSeatConfig` is denominated in engagements, where one engagement is one `Appointment` row, that is, one calendar occurrence regardless of its duration. Counting this way avoids two failure modes. Counting whole bookings would under-charge multi-session plans, because a 12-call MENTORSHIP purchased once at signup would burn a single cap unit and let the remaining eleven escape — the bug that issue #710 fixed. Counting slots, on the other hand, is commercially incoherent, because orgs do not sell "8 slots per cycle", they sell occurrences, and per-occurrence price is governed separately by `priceCapPerEngagementPaise`. The table below shows how each plan type maps onto cap units.
+## Assigning a seat
 
-| Plan type            | Cap units consumed                 | Debited at      |
-| -------------------- | ---------------------------------- | --------------- |
-| 30-min CONSULTATION  | 1                                  | checkout        |
-| 4-hour CONSULTATION  | 1 (price cap polices the duration) | checkout        |
-| WEBINAR (any length) | 1                                  | checkout        |
-| 8-week CLASS         | 8 (one per class day enrolment)    | checkout        |
-| 12-call MENTORSHIP   | 1 per expert allocation (lazy)     | slot allocation |
+`POST .../programs/[programId]/assignments` takes one member or up to 100, a `periodStart` and a later `periodEnd`. It needs `programs.assign`, an `ACTIVE` sponsor and an `ACTIVE` programme. One refusal refuses the whole batch.
 
-The term **engagement** was picked to avoid collision with BetterAuth
-`Session` and Stream's `Meeting` (which is a video-call record,
-not a billing unit).
+| Refusal                     | When                                                   |
+| --------------------------- | ------------------------------------------------------ |
+| 409 `SPONSOR_SELF`          | An operator assigning themself                         |
+| 409 `SPONSOR_SEAT_ROLE`     | The member's persona is not `LEARNER`                  |
+| 409 `MEMBERSHIP_NOT_ACTIVE` | The membership is not `ACTIVE`                         |
+| 400 `MEMBERSHIP_FOREIGN`    | The membership belongs to another organisation         |
+| 409 `ASSIGNMENT_OVERLAP`    | The member already has an active seat on these dates   |
+| 409 `ASSIGNMENT_NOT_ACTIVE` | A seat from the same start date has ended or is paused |
 
-## Booking → cap → overage
+A new seat locks the programme's money settings, adds one to the billed count (`BillingSubscription.activeSeatCount`, which a per-seat licence invoices and `reconcile-ledgers` checks), tells the member and sends a `program.assigned` webhook. Assigning an active seat again from the same start date makes no new seat, so a retry is never billed twice. A cancelled seat [comes back](08-cycle-engine-and-rollover.md#cancelling-changing-and-bringing-back-a-seat).
+
+**The Programs page's checklist lists the people the route accepts:** active members with the `LEARNER` persona, whatever their role, except the person assigning. It shows the first 100 by name. The dialog's own dates run from today to a month ahead, at 00:00 UTC.
+
+## What is metered
+
+The unit is one **engagement**: one scheduled session, whatever its length.
+
+| Booking                   | Units                          | Written                                                       |
+| ------------------------- | ------------------------------ | ------------------------------------------------------------- |
+| Consultation, webinar     | 1                              | At checkout (`recordCheckoutUtilization()`)                   |
+| Class                     | One for each session bought    | At enrolment, the same way                                    |
+| Mentorship                | One for each session scheduled | When the expert schedules (`recordMentorshipAllocationCap()`) |
+| Trial, free extra session | None                           | Never                                                         |
+
+A `LICENSED_SEAT` seat counts `engagementsUsed` against `coveredEngagementsPerCycle`, where empty means unlimited. A `CREDIT_POOL` seat meters `consumedPaise` against `creditBudgetPaise`, and counts sessions as well. A pool takes what a consultation, webinar or class is charged, GST included. A pool mentorship takes, per session, the list price divided by the plan's sessions, without GST.
+
+The meter is written in the booking transaction. Under `BLOCK` it is one conditional update (`engagementsUsed <= cap - n`, or the paise equivalent), so two bookings cannot both take the last unit ([concurrency](01-concurrency-and-idempotency.md)). The write also records the session ids, so the same session is never counted twice. A mentorship session that is deleted and scheduled again is swapped in without a new charge, and one removed for good is given back.
+
+At the checkout that takes a meter across 80 %, the member, the owners and the maintainers are warned once. A `BLOCK` refusal at the cap tells them too. The warning changes nothing, and mentorship scheduling never triggers it.
+
+### Why the unit is a session
+
+**Enforced by** `recordBookingUtilization()`, which counts the session ids it is given.
+
+| Considered           | Why not                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| Count bookings       | A twelve-session mentorship bought once would use one unit, and eleven sessions would escape the cap |
+| Count calendar slots | Sponsors sell sessions, not slots. The price of a long session is policed by the price cap           |
+
+**Example.** An eight-session class uses eight units of a seat at enrolment, and a four-hour consultation uses one. The word is "engagement" so that it is not confused with a sign-in session or a video-call record.
+
+## Past the cap
+
+Each programme says what happens past its cap with `overageBehavior`. Look for the two refusals: they come from different limits.
 
 ```mermaid
 flowchart TD
-  PV["Pre-checkout preview (advisory)<br/>previewOverageForBooking — willExceedCap / willBlock / cost"] -.-> BK
-  BK["Booking at checkout (n engagements)"] --> CAP{"engagementsUsed + n &gt; cap?"}
-  CAP -- no --> OK["covered: increment engagementsUsed<br/>+ BookingUtilization + UsageLedgerEntry"]
-  CAP -- yes --> CB{"cycle marginal + this<br/>&gt; maxOveragePerCyclePaise?"}
-  CB -- yes (breaker veto) --> BRK["fallback BLOCK → 402<br/>OverageEvent BLOCKED (no money moves)"]
-  CB -- no --> OB{overageBehavior}
-  OB -- BLOCK --> REJ["402 — ProgramAssignmentLimitError"]
-  OB -- CHARGE_MEMBER --> CM["marginal = base + surcharge markup<br/>member CARD leg, OverageEvent PENDING"]
-  OB -- CHARGE_ORG --> CO["marginal = base + surcharge markup<br/>→ next OrganizationInvoice; OverageEvent PENDING→ACCRUED→CHARGED"]
-  CM --> CMT{"side-payment settles?"}
-  CMT -- yes --> CMOK["OverageEvent CHARGED (instant)"]
-  CMT -- "no (14d)" --> CMTO["timeout cron → OverageEvent FAILED<br/>frees the breaker ceiling, notifies member"]
+  accTitle: A booking against the cap
+  accDescr: A booking within the cap is covered. Past it, BLOCK refuses. Otherwise a per-cycle ceiling can still refuse, and if not the organisation or the member is charged.
+  A["Sponsored booking"] --> B{"Past the cap?"}
+  B -->|"no"| C["Covered"]
+  B -->|"yes"| D{"BLOCK?"}
+  D -->|"yes"| E["402<br/>PROGRAM_SESSION_CAP_REACHED"]
+  D -->|"no"| F{"Past the<br/>ceiling?"}
+  F -->|"yes"| G["402<br/>PROGRAM_CAP_EXHAUSTED"]
+  F -->|"no"| H{"Who pays?"}
+  H -->|"CHARGE_ORG"| I["Organisation charge"]
+  H -->|"CHARGE_MEMBER"| J["Member side charge,<br/>earnings held"]
 ```
 
-The counter increment + ledger twin are written atomically in one transaction; see [concurrency & idempotency](01-concurrency-and-idempotency.md). `CREDIT_POOL` programs apply the same shape with the cap in paise — the meter is `consumedPaise` against `creditBudgetPaise`. The pre-checkout preview (`lib/payments/billing/overage-preview.ts`, route `GET /api/organizations/[orgId]/checkout/overage-preview`) is **advisory only** — it reuses the same `computeOverageForBooking` mapper over the assignment's _current_ usage so preview and the checkout recorder can't drift, then the authoritative `OverageEvent` is persisted at checkout. The `base`/`surcharge` split lives on the `OverageEvent` (`marginalPaise == basePaise + surchargePaise + GST on the surcharge`); the CHARGE_MEMBER timeout wall (14 days → `FAILED`) is the [timeout cron](01-concurrency-and-idempotency.md).
-
-> **MENTORSHIP lazy debit.** MENTORSHIP engagements debit at slot-allocation time (`recordMentorshipAllocationCap` in `lib/booking/allocation/commit/mentorship-cap.ts`). A `CREDIT_POOL` mentorship meters each allocation batch per session: sessions × one session's share of the plan payment (₹12,000 for 12 sessions meters ₹1,000 a session), so the per-engagement price cap and the pool budget see one session at a time. When a batch crosses the cap, `settleMentorshipAllocationOverage` in the same file settles it through `recordOverageAtCheckout`, the same path checkout uses, so that batch gets its own `OverageEvent` (keyed by its `UsageLedgerEntry` id) and its own side-payment or accrual leg.
-
-### The `OverageEvent` charge-status machine
-
-An `OverageEvent` carries a `chargeStatus` field of type `OverageChargeStatus`, and this band owns that state machine. The enum has six values — `PENDING`, `ACCRUED`, `CHARGED`, `BLOCKED`, `REVERSED`, and `FAILED` — and every transition is a guarded `updateMany` whose `where` clause names the legal source states (the guard in `lib/payments/billing/overage-transitions.ts`), so an illegal move simply matches zero rows. A `CHARGE_ORG` overage walks `PENDING → ACCRUED → CHARGED` as it rolls onto an invoice that is then paid; a `CHARGE_MEMBER` overage settles `PENDING → CHARGED` when the side-payment succeeds, or `PENDING → FAILED` (with a retry edge back to `PENDING`) when the member abandons it; a circuit-breaker veto is recorded as `BLOCKED` at creation and moves nowhere; and a refunded booking drives the event to `REVERSED` while it is still uncollected. In that same reversal, a `CHARGE_ORG` event's child accrual `Payment` that is not yet invoiced is voided: a full `OVERAGE_INVOICE_ACCRUAL_REVERSAL` leg nets it out of the rollup, and `overage-accrual-voided:<childPaymentId>` posts the exact mirror of its accrual journal (`lib/payments/billing/overage-accrual-void.ts`). An already-invoiced child stays on its invoice for a credit note, and the reversal records one `OVERAGE_ACCRUAL_INVOICED` system event naming it. `CHARGED` and `REVERSED` are terminal — reversing an already-collected overage needs a real credit note, not a status flip.
-
-```mermaid
-stateDiagram-v2
-  [*] --> PENDING: over-cap booking (CHARGE_MEMBER / CHARGE_ORG)
-  [*] --> BLOCKED: circuit-breaker veto (set at creation only)
-  PENDING --> ACCRUED: CHARGE_ORG rolled onto issued invoice
-  PENDING --> CHARGED: CHARGE_MEMBER side-payment succeeded
-  PENDING --> FAILED: CHARGE_MEMBER abandoned (timeout cron)
-  PENDING --> REVERSED: booking refunded pre-collection
-  ACCRUED --> CHARGED: invoice paid
-  ACCRUED --> REVERSED: booking refunded pre-collection
-  FAILED --> PENDING: member retries the side-charge
-  FAILED --> CHARGED: late capture webhook recovers the charge
-  FAILED --> REVERSED: booking refunded pre-collection
-  CHARGED --> [*]
-  REVERSED --> [*]
-  BLOCKED --> [*]
-```
-
-### Walkthrough A — Wipro's licensed seats hit the cap (CHARGE_ORG)
-
-The seeded Wipro program (`Wipro Engineer Leadership`, `LICENSED_SEAT`,
-`coveredEngagementsPerCycle = 12`, `overageBehavior = CHARGE_ORG`,
-`priceCapPerEngagementPaise = ₹10,000`, no surcharge, ANNUAL) is the canonical
-"flat-fee with a safety valve" shape. Follow one learner's assignment across the
-cap boundary (the seed starts learner #0 at `engagementsUsed = 3`; here we walk
-the same row up to the edge):
-
-| Booking                 | `engagementsUsed` before | Price   | Outcome                  | What gets written                                                                    |
-| ----------------------- | ------------------------ | ------- | ------------------------ | ------------------------------------------------------------------------------------ |
-| 12th covered engagement | 11                       | ₹8,000  | covered (last free seat) | `engagementsUsed → 12`, `BookingUtilization` + `UsageLedgerEntry`, no `OverageEvent` |
-| 13th (1st overage)      | 12                       | ₹12,000 | **CHARGE_ORG**           | `engagementsUsed → 13`, `overageCount → 1`, `OverageEvent`                           |
-
-The 13th is the interesting one. `remainingSeats = max(0, 12 − 12) = 0`, so the
-whole booking is over-cap. The pass-through marginal would be the real ₹12,000,
-but `priceCapPerEngagementPaise` caps what the program will absorb per overage
-engagement at ₹10,000 — so `basePaise = min(₹12,000, 1 × ₹10,000) = ₹10,000`,
-`surchargePaise = 0` (no bps set), `marginalPaise = ₹10,000`,
-`coveredPaise = ₹2,000`. Because Wipro routes `CHARGE_ORG`, the booking
-**proceeds**: an `OverageEvent` (`PENDING`) is stamped and accrues onto the next
-`OrganizationInvoice` cycle (`PENDING → ACCRUED → CHARGED`). The learner pays
-nothing extra at checkout; their employer's AP sees the ₹10,000 on the invoice.
-Had Wipro set `maxOveragePerCyclePaise`, the same 13th booking would instead
-fall back to `BLOCK` once the cycle's cumulative tax-exclusive overage (`basePaise + surchargePaise`)
-crossed that ceiling — the circuit breaker overrides `CHARGE_ORG`.
-
-### Walkthrough B — IIT Madras drains a credit pool (BLOCK)
-
-IIT's seeded program (`IIT Student Coaching Pool`, `CREDIT_POOL`,
-`creditBudgetPaise = 1,000,000` ⇒ ₹10,000/month,
-MONTHLY, `overageBehavior` left at its `@default(BLOCK)`) meters in **paise on
-`consumedPaise`**, not engagement count. Same booking helper, different unit:
-
-| Booking             | `consumedPaise` before | Price  | Remaining budget | Outcome                                 |
-| ------------------- | ---------------------- | ------ | ---------------- | --------------------------------------- |
-| early-month session | ₹0                     | ₹3,000 | ₹10,000          | covered → `consumedPaise → ₹3,000`      |
-| mid-month sessions  | ₹7,000                 | ₹2,000 | ₹3,000           | covered → `consumedPaise → ₹9,000`      |
-| over-budget session | ₹9,000                 | ₹3,000 | ₹1,000           | **402** — `ProgramAssignmentLimitError` |
-
-On the third booking `remaining = ₹10,000 − ₹9,000 = ₹1,000`, the ₹3,000 price
-exceeds it, and because the pool is `BLOCK`, `creditBudgetPaise` is a **hard** cap:
-the guarded `updateMany WHERE consumedPaise <= budget − price` matches zero rows
-and checkout throws a 402 ([the race, drawn](01-concurrency-and-idempotency.md)).
-Nothing is half-written — the student picks a cheaper session or waits for the
-MONTHLY rollover, which mints a fresh assignment with `consumedPaise = 0` (see
-[cycle engine](08-cycle-engine-and-rollover.md)). Flip the same pool to
-`CHARGE_ORG` and the ₹2,000 over-budget portion would accrue to the invoice
-instead; the `creditBudgetPaise` cap becomes _soft_. That single enum value is the
-whole difference between "students get cut off at ₹10,000" and "the dean's
-office eats the overflow."
-
-## Schema
-
-```prisma
-model Program {
-  id         String        @id @default(uuid())
-  contractId String
-  contract   Contract      @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  type       ProgramType
-  name       String
-  status     ProgramStatus @default(ACTIVE)
-
-  coveredPlanTypes CoveredPlanType[]
-
-  licensedSeatConfig LicensedSeatConfig?
-  creditPoolConfig   CreditPoolConfig?
-
-  /// #779 §B — persistent money-config lock. Stamped in the tx that creates the
-  /// FIRST ProgramAssignment (not at program-create, so a typo on a brand-new
-  /// program is still fixable). Non-null ⇒ LOCKED_PROGRAM_FIELDS are read-only.
-  configLockedAt DateTime?
-
-  /// #777 §B — archive/soft-delete. Never hard-delete once configLockedAt is
-  /// set (financial history rides on it); archivedAt hides from active lists.
-  archivedAt DateTime?
-
-  assignments ProgramAssignment[]
-  ...
-}
-```
-
-`ProgramType` is `LICENSED_SEAT | CREDIT_POOL` (the PROJECT/RETAINER subtypes
-are not in the enum today). The subtype is declared by `type`, and the
-corresponding config row is one of two sibling tables. The pre-Arch-4
-`customConfig: Json` escape hatch was removed — bespoke splits live on a
-per-Program rate-card override (see
-`docs/finance/50-b2b/03-rate-cards-and-overage.md`) rather than as JSON blobs that the
-typed config tables can't enforce. `configLockedAt` and `archivedAt` are the
-two #777/#779 lifecycle columns — see [Config lock & archive](#config-lock--archive-)
-and [Cycle engine (summary)](#cycle-engine-summary) below.
-
-## `LicensedSeatConfig`
-
-```prisma
-model LicensedSeatConfig {
-  programId                  String          @id
-  program                    Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
-  ratePerSeatPaise           Int
-  cycle                      BillingCycle
-  coveredEngagementsPerCycle Int?
-  overageBehavior            OverageBehavior @default(BLOCK)
-  activeSeatCount            Int             @default(0)
-  priceCapPerEngagementPaise Int?
-  /// #775 — bps markup applied to the pass-through overage marginal, after
-  /// `priceCapPerEngagementPaise`. Null = no markup (marginal == price).
-  overageSurchargeBps        Int?
-  /// #768 lockdown #14/#15 — circuit breaker on CHARGE_ORG runaway. Null =
-  /// no ceiling. Non-null = cumulative tax-exclusive overage (basePaise + surchargePaise) within
-  /// the current cycle cannot exceed this; subsequent bookings fall back
-  /// to BLOCK regardless of overageBehavior.
-  maxOveragePerCyclePaise    Int?
-}
-```
-
-- `coveredEngagementsPerCycle = null` is the v1 "unlimited" marker —
-  it is the new home for the pre-Arch-4 unlimited billing mode (the
-  `LICENSE` funding source). A LICENSE-funded org typically has exactly one
-  LICENSED_SEAT Program with this column null.
-- `priceCapPerEngagementPaise` limits the grossAmount the program will
-  absorb for a single engagement. If a plan price exceeds the cap, the
-  excess is treated as overage and routed according to
-  `overageBehavior`.
-- `overageSurchargeBps` is the only overage **markup** knob (#775): the
-  marginal passed through is the real over-cap engagement price plus this
-  basis-point markup. Our model passes through the heterogeneous real price
-  rather than a flat per-unit tier, so this is the single surcharge lever.
-- `maxOveragePerCyclePaise` is the **circuit breaker** (#768): once the
-  cycle's cumulative tax-exclusive overage (`basePaise + surchargePaise`) would exceed it, the next
-  booking falls back to `BLOCK` regardless of `overageBehavior`. Caps a
-  CHARGE_ORG runaway at a known ceiling.
-- `activeSeatCount` is the aggregate across non-completed assignments.
-  A follow-up cron reconciles drift nightly.
-
-`CreditPoolConfig` carries the same `overageBehavior` / `overageSurchargeBps`
-/ `maxOveragePerCyclePaise` trio for parity — the credit-pool cap is
-`creditBudgetPaise` paise and bookings past it route the same three ways.
-
-## `CreditPoolConfig`
-
-```prisma
-model CreditPoolConfig {
-  programId               String @id
-  cycle                   BillingCycle
-  creditBudgetPaise            BigInt             // hard cap, in paise
-  minimumCreditsPerPeriod Int?
-}
-```
-
-Pool with a per-cycle credit cap. `creditBudgetPaise` is the hard cap
-when `overageBehavior=BLOCK` (and the soft cap when overage routes
-elsewhere). `minimumCreditsPerPeriod` is an optional commitment
-minimum that rolls into the next invoice if unconsumed.
-
-**The budget is paise; the dashboard shows it as credits at ₹1 = 100 paise, fixed.** The per-credit value + tier
-multiplier columns that an earlier draft carried were dropped before
-launch — they were never branched in checkout and only added a
-translation layer that finance and audit dashboards had to undo at
-read time. Per-tier rate adjustments now live on a Program rate-card
-override (see `booking-to-earnings`).
-
-A credit debit moves money exactly like any other WALLET booking: the
-`BOOKING` `LedgerTransaction` debits the `WALLET(org)` journal account,
-and `walletDebit()` decrements the `BillingAccount.walletBalancePaise`
-_cache_ in the same conditional UPDATE (see
-`ledger-and-postings` / `wallet-and-topups`). The
-CreditPool Program is the _policy_, not the storage.
-
-## `ProgramAssignment`
-
-```prisma
-model ProgramAssignment {
-  id           String     @id @default(uuid())
-  programId    String
-  program      Program    @relation(fields: [programId], references: [id], onDelete: Cascade)
-  orgMembershipId String
-  membership   OrgMembership @relation(fields: [orgMembershipId], references: [id], onDelete: Cascade)
-
-  periodStart DateTime
-  periodEnd   DateTime
-
-  /// Engagements consumed in the current cycle (1 per Appointment).
-  engagementsUsed Int @default(0)
-  /// #775/#753 — CREDIT_POOL money-meter: paise consumed this cycle (1 credit
-  /// = ₹1 = 100 paise). LICENSED_SEAT leaves it 0 (meters by engagement count).
-  consumedPaise   Int @default(0)
-  overageCount    Int @default(0)
-
-  /// #779 §A — explicit assignment lifecycle (was inferred from periodEnd vs
-  /// now). ACTIVE = drawing from cap; ROLLED = cycle advanced, successor minted;
-  /// PAUSED = org-suspend cascade froze it; CLOSED = contract expired/terminated;
-  /// CANCELLED = member removed mid-cycle. The cycle engine drives the moves.
-  status AssignmentStatus @default(ACTIVE)
-
-  /// #779 §A — rollover chain. The cycle engine mints a fresh ACTIVE row for the
-  /// next period and points the closing row here (one self-join for history).
-  rolledToAssignmentId String?            @unique
-  rolledToAssignment   ProgramAssignment? @relation("AssignmentRollover", fields: [rolledToAssignmentId], references: [id], onDelete: SetNull)
-  rolledFromAssignment ProgramAssignment? @relation("AssignmentRollover")
-  /// #779 §A — set when the cycle engine processed this row (idempotency gate).
-  rolledAt DateTime?
-
-  utilizations BookingUtilization[]
-
-  @@unique([programId, orgMembershipId, periodStart])
-  @@index([orgMembershipId, periodEnd])
-  @@index([status, periodEnd])
-}
-```
-
-One row per (Program, OrgMembership, cycle). `claimProgramAssignment()`
-in `lib/api/organizations/program-helpers.ts` inserts via
-`createMany({ skipDuplicates })` (INSERT … ON CONFLICT DO NOTHING) on the
-composite unique, which makes the claim idempotent under concurrent bookings
-and — unlike a caught `P2002` — doesn't poison the surrounding transaction.
-It reports `created` so the caller bumps `activeSeatCount` exactly once.
-
-`engagementsUsed` is incremented atomically by a guarded conditional UPDATE
-inside `recordBookingUtilization()` (`updateMany WHERE engagementsUsed <= cap -
-delta`, so the cap check and the increment can't race); `consumedPaise` is the
-CREDIT_POOL twin (metered against `creditBudgetPaise`). A nightly cron
-reconciles both against the append-only `UsageLedgerEntry` sums, where the
-ledger is the source of truth.
-
-`status` + the `rolledTo…`/`rolledAt` chain are the **cycle-engine** columns —
-they replace the pre-#779 "infer live-ness from `periodEnd < now`" pattern that
-left zombie assignments. The full state machine, the nightly roll-vs-close
-cron, and successor minting live in
-[Cycle engine & rollover](08-cycle-engine-and-rollover.md).
-
-## `BookingUtilization`
-
-```prisma
-model BookingUtilization {
-  id                  String @id @default(uuid())
-  programAssignmentId String
-  paymentId           String @unique
-  engagementsConsumed Int @default(1)
-  priceAtBookingPaise Int
-  wasOverage          Boolean @default(false)
-
-  // Rate-card snapshot (ties to OrganizationEarnings for settlement).
-  platformBpsAtBooking   Int?
-  orgBpsAtBooking        Int?
-  expertBpsAtBooking Int?
-
-  // Reversal marker. Row is never deleted.
-  reversedAt     DateTime?
-  reversalReason String?
-  ...
-}
-```
-
-The rate-card snapshot columns mirror the ones on
-`OrganizationEarnings` (see `booking-to-earnings`). Settlement
-reconciliation compares these two snapshots to detect drift.
-
-`paymentId` is `@unique` — one row per Payment. For MENTORSHIP's
-lazy allocation pattern, `recordBookingUtilization()` upserts and
-_increments_ `engagementsConsumed` on subsequent allocations rather
-than inserting a new row. The append-only `UsageLedgerEntry` still
-gets one row per call, so `sum(ledger.engagementsConsumed)` per
-payment equals the upserted `BookingUtilization.engagementsConsumed`.
-
-### Reversal (refund path)
-
-A refund is not the only exit. Checkout meters the engagement when it mints the order, before the buyer has paid, so every unpaid exit reverses it as well: the buyer cancelling the pending checkout, the abandoned-payments sweep, a payment failure, the payment-status reconcile finding the gateway order dead, a superseded open order (`releaseSupersededHolds`) and an expert declining the request (`releaseDeclinedRequestHold`, through `expirePendingPaymentsInTx`). Before this was true for all of them, the sweep, the failure handler, the reconcile and the superseded-hold path left the engagement counted, so abandoned checkouts consumed a member's programme cap. Example: Rachel Anderson abandons a sponsored checkout; when the sweep expires it, `engagementsUsed` goes back down by one.
-
-`reverseBookingUtilization()` stamps `reversedAt = now()` and appends
-an opposing `UsageLedgerEntry` with negative `engagementsConsumed`.
-The row is never deleted because:
-
-- Partial refunds may run more than once per booking — the original
-  row is still needed.
-- Point-in-time analytics ("who used seats on 2026-04-10?") must
-  still find the row.
-- Audit trail needs the original cap decision.
-
-The `engagementsUsed` counter on the parent assignment is decremented
-at the same time. Every amount is measured against the payment's
-**current sale**: its ledger rows since the previous sale was fully
-reversed. A re-bought event seat reuses its payment id, so this is what
-keeps a refund of the new sale from returning the lapsed sale's credit.
-**Partial** reversal is supported (#776): callers pass
-`engagementsToReverse` to release a fraction, or `refundRatio` alone to
-release the refund's share of the sale's engagements (at least one) and
-reverse `consumedPaise` in proportion to the money refunded (so a 75k
-refund of a 2×100k booking reverses 75k of price even though it releases
-one whole seat). Both clamp to what the sale still holds. `reversedAt` is
-stamped only when the sale is fully reversed; its `OverageEvent`s are
-transitioned to `REVERSED` only on that final exhaustion, and only while
-still uncollected (an already-`CHARGED` overage needs a real refund /
-credit note, not a silent status flip).
-
-A ratio refund of a `CREDIT_POOL` mentorship's plan payment reverses
-refund ÷ plan of the credit metered so far, and later allocations join the
-same sale (owner decision D32).
-
-## `OverageBehavior`
-
-The `overageBehavior` enum on a config row decides what happens when a LICENSED_SEAT assignment exceeds its cap, as the table below sets out.
-
-| Value           | When a LICENSED_SEAT assignment exceeds cap                                        |
-| --------------- | ---------------------------------------------------------------------------------- |
-| `BLOCK`         | Checkout throws `ProgramAssignmentLimitError` → HTTP 402.                          |
-| `CHARGE_MEMBER` | Booking proceeds. Learner pays the overage on their own card. `wasOverage = true`. |
-| `CHARGE_ORG`    | Booking proceeds. Overage is attributed to the next `OrganizationInvoice` cycle.   |
-
-## Config lock & archive 🔒
-
-A program's **money config locks the moment anything rides on it** (#779 §B).
-`Program.configLockedAt` is stamped in the transaction that creates the _first_
-`ProgramAssignment` (not at program-create — a typo on a brand-new program is
-still fixable). Non-null ⇒ the `LOCKED_PROGRAM_FIELDS` (`type`,
-`coveredPlanTypes`, `ratePerSeatPaise`, `coveredEngagementsPerCycle`,
-`creditBudgetPaise`, `overageBehavior`, `overageSurchargeBps`,
-`priceCapPerEngagementPaise`, `maxOveragePerCyclePaise`) are read-only. A
-money-field PATCH on a locked program returns `409 PROGRAM_CONFIG_LOCKED` —
-only `name` / `status` stay editable. The predicate lives
-in `lib/enterprise/config-lock.ts`; `configLockedAt` is authoritative, with a
-belt-and-braces derived count (`assignments|bookings|overageEvents > 0`) as a
-fallback. The `GET` route returns a `locked` boolean so the edit dialog can
-disable the locked inputs without a second round-trip. There is **no
-"applies-next-cycle" pending config** — changing money terms = archive this
-program + create a new one (mirrors the RateCard bump / contract supersession
-immutable pattern).
-
-`Program.archivedAt` is the soft-delete: once `configLockedAt` is set the
-program is never hard-deleted (financial history rides on it); `archivedAt`
-hides it from active lists and the cycle engine **skips** archived programs.
-Because a skipped program would zombie its live allocations, the archive PATCH
-refuses while any `ACTIVE` in-window assignment exists
-(`409 PROGRAM_HAS_ACTIVE_ASSIGNMENTS`) — cancel them or let the cycle end
-first. `DELETE` stays DRAFT-only (no assignments, no historical utilization).
-
-## Cycle engine (summary)
-
-`ProgramAssignment` is per-cycle: `status` (`AssignmentStatus`) plus the
-`rolledToAssignmentId`/`rolledAt` chain make liveness explicit instead of
-inferred from `periodEnd`. A nightly cron rolls each ended ACTIVE period into a
-fresh successor (counters zeroed) while its contract is ACTIVE + auto-renewing
-
-- the successor fits the term, otherwise it closes the assignment. This is the
-  mechanism that kills zombie assignments (#779 §A/§B). The state machine,
-  roll-vs-close decision table, successor minting, and the PAUSED/CANCELLED paths
-  are documented in full in
-  [Cycle engine & rollover](08-cycle-engine-and-rollover.md); the contract states
-  it reads are in [Contract lifecycle](07-contract-lifecycle.md).
-
-## API surface
-
-The program and assignment CRUD routes and their role gates are listed below.
-
-| Route                                                                        | Verbs             | Role              |
-| ---------------------------------------------------------------------------- | ----------------- | ----------------- |
-| `/api/organizations/[orgId]/programs`                                        | `GET`             | any active member |
-| `/api/organizations/[orgId]/programs`                                        | `POST`            | MAINTAINER        |
-| `/api/organizations/[orgId]/programs/[programId]`                            | `GET`             | any active member |
-| `/api/organizations/[orgId]/programs/[programId]`                            | `PATCH`, `DELETE` | MAINTAINER        |
-| `/api/organizations/[orgId]/programs/[programId]/assignments`                | `GET`             | any active member |
-| `/api/organizations/[orgId]/programs/[programId]/assignments`                | `POST`            | MAINTAINER        |
-| `/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]` | `GET`             | any active member |
-| `/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]` | `PATCH`, `DELETE` | MAINTAINER        |
-
-The POST body is a Zod `discriminatedUnion("type", [...])` so a
-`LICENSED_SEAT` body with `creditPoolConfig` fails validation at the
-edge, not at the FK layer. See
-`app/api/organizations/[orgId]/programs/route.ts`. The assignment `PATCH`
-also accepts `{ cancel: true }` — early-cancel an allocation without removing
-the member (claims an `ACTIVE` row → `CANCELLED`, clamps `periodEnd`, frees the
-seat); see [cycle engine](08-cycle-engine-and-rollover.md).
-
-## Related docs
-
-- `funding-and-programs` — funding × program matrix.
-- `booking-to-earnings` — where the bps snapshots feed.
-- `concurrency-and-idempotency` — claim pattern + cycle-engine idempotency anchors.
-- `ledger-and-postings` — UsageLedgerEntry invariants.
-- [`contract-lifecycle`](07-contract-lifecycle.md) — the contract a program hangs off.
-- [`cycle-engine-and-rollover`](08-cycle-engine-and-rollover.md) — assignment lifecycle + rollover.
+Both refusals roll the whole booking back, so nothing is stored. The ceiling is `maxOveragePerCyclePaise`: the over-cap total of this seat, base and surcharge without GST, leaving out reversed and failed charges. A seat carried over by a [programme supersede](#changing-and-retiring-a-programme) with the same start date also counts the old seat's charges. Under `PERSONAL` funding the meter and `BLOCK` still apply, but a charging behaviour just lets the booking through.
+
+The price cap, the surcharge, what each funding rail does, the `OverageEvent` states and the time limits for an unpaid member charge are all on [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md). Checkout shows a preview before Pay, and checkout decides.
+
+## Giving an allowance back
+
+Checkout draws the allowance when it creates the order, before anyone has paid, so **every unpaid exit must give it back**: a failed payment, the abandoned-checkout sweep, the buyer cancelling the pending checkout, the status reconcile finding the order dead, a newer order replacing an open one, and an expert declining the request. Each runs `reverseBookingUtilization()`, as a refund does. A missed path would leave abandoned checkouts eating a member's allowance.
+
+- A full refund returns everything. A partial refund returns the refunded share of the sessions, **rounded up and at least one**, and the same share of the money, **rounded down**. A credit pool can therefore still return money after all its sessions are back.
+- Both are clamped to the payment's **current sale**, meaning the log rows since it was last fully reversed. A re-bought seat on an event reuses its payment id, so this stops a new refund from returning an old sale.
+- The units return to the seat that was drawn, even if it has since rolled.
+- A part refund of a pool mentorship returns that share of what has been metered so far. Sessions scheduled later join the same sale.
+- `BookingUtilization` is never deleted. `reversedAt` is stamped when the whole sale is back, and only then are uncollected overage charges marked `REVERSED`. A collected one is handled by the refund itself.
+- A reversed `CHARGE_ORG` overage that was billed as its own child payment (an invoiced parent, a licence or a card) is voided while it is not yet invoiced. Once invoiced it stays there for a credit note, and one `OVERAGE_ACCRUAL_INVOICED` system event names it.
+- If a counter is smaller than the reversal, nothing is written and the refund fails (`ProgramAssignmentUnderflowError`). Fix the drift first.
+
+**Example.** Olivia Anderson's seat at Wipro has used 3 of 12, as the seed leaves it. She enrols in an eight-session class listed at ₹8,000.00, ₹9,440.00 (944,000 paise) with GST.
+
+| Step                                     | Log row                      | `engagementsUsed` after | `reversedAt` |
+| ---------------------------------------- | ---------------------------- | ----------------------: | ------------ |
+| Enrolment                                | +8, +944,000 paise           |                      11 | empty        |
+| Refund of 30 %, ₹2,832.00 (2.4 sessions) | -3, -283,200 paise           |                       8 | empty        |
+| Refund of the rest, ₹6,608.00 (5.6)      | -5, -660,800 paise (clamped) |                       3 | stamped      |
+
+The second refund would round up to six sessions, but only five are left in the sale. The IIT Madras pool and the Wipro seat going past its cap are worked through in [the B2B examples](../../finance/50-b2b/05-worked-examples.md).
+
+## Changing and retiring a programme
+
+A programme's money settings and `coveredPlanTypes` lock when its first seat is created (409 `PROGRAM_CONFIG_LOCKED`). It also counts as locked when it has any seat, booking or overage event, even if `configLockedAt` is empty. The name, status and archive flag stay editable. A single programme's `GET` returns `locked`. The lock and the reason for it are on [funding and programmes](../00-foundations/03-funding-and-programs.md#changing-a-programmes-terms). The status moves are on [organisation lifecycle](../00-foundations/05-organization-lifecycle.md#programme-status).
+
+- **Archive** hides the programme and stops the cycle job from rolling its seats, so it is refused while an active seat has not ended (409 `PROGRAM_HAS_ACTIVE_ASSIGNMENTS`).
+- **Delete** works only for a programme with no seat and no recorded booking (409 otherwise).
+- **Supersede** (`POST .../programs/[programId]/supersede`) is how locked terms change. In one Serializable transaction it cancels and archives the old programme and creates an `ACTIVE` successor, even if the old one was paused.
+
+| On supersede                | What happens                                                                                         |
+| --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Name, cover, settings       | Taken from the old programme unless the request changes them. The curated expert panel is copied     |
+| Live seats                  | Moved by default, keeping dates and usage. `migrateAssignments: false` cancels them and creates none |
+| `carryOverCyclePeriod`      | `false` starts a fresh period of one cycle from now, with zero counters                              |
+| A seat already past its end | Cancelled and not carried, even if the cycle job had not rolled it yet                               |
+| Billed count                | Unchanged for moved seats                                                                            |
+
+A second supersede of the same programme answers 409 `PROGRAM_ALREADY_CLOSED`.
+
+### A curated expert panel
+
+Rows in `ProgramExpertAllowlist` limit a programme's sponsored bookings to the listed experts, checked under the checkout lock (409 `EXPERT_NOT_ON_PANEL`). With no rows the network is open. No screen or route edits the rows: today they are set in the database, and only supersede copies them.
+
+## Who may call what
+
+All writes need an `ACTIVE` organisation that sponsors. `programs.read` is `OWNER`, `MAINTAINER`, `BILLING_ADMIN` and `MANAGER`; `programs.manage` is `OWNER` and `MAINTAINER`; `programs.assign` adds `MANAGER` to those two.
+
+| Route under `/api/organizations/[orgId]/programs` | Verb                      | Needs                                                                         |
+| ------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------- |
+| list and `[programId]`                            | `GET`                     | Any active member; without `programs.read` only own programmes, with no usage |
+| list                                              | `POST`                    | `programs.manage`                                                             |
+| `[programId]`, `[programId]/supersede`            | `PATCH`, `DELETE`, `POST` | `programs.manage`                                                             |
+| `[programId]/assignments`                         | `GET`                     | `programs.read` sees names, email and spend; others only their own, no spend  |
+| `[programId]/assignments`                         | `POST`                    | `programs.assign`                                                             |
+| `.../assignments/[assignmentId]`                  | `GET`                     | Own seat, or `programs.read`                                                  |
+| `.../assignments/[assignmentId]`                  | `PATCH`, `DELETE`         | `programs.assign`; changing dates needs `programs.seat.period`                |
+
+Creating a programme is also refused for an ended contract (409), for cover that overlaps another active programme on the contract unless forced (409 `PROGRAM_COVERAGE_OVERLAP`), and for a charging behaviour with no ceiling (400 `OVERAGE_BREAKER_REQUIRED`).
+
+## Where in code
+
+| What                               | Where                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| Routes                             | `app/api/organizations/[orgId]/programs/`                                       |
+| Claim, meter, reversal             | `lib/api/organizations/program-helpers.ts`                                      |
+| Who may hold a seat, billing count | `lib/api/organizations/sponsor-seat.ts`, `lib/api/organizations/seat-count.ts`  |
+| Checkout metering and warnings     | `lib/payments/checkout/commit/org-utilization.ts`                               |
+| Mentorship metering                | `lib/booking/allocation/commit/mentorship-cap.ts`                               |
+| Past the cap                       | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-settlement.ts` |
+| Lock and settings checks           | `lib/enterprise/config-lock.ts`, `lib/enterprise/reachable-paths.ts`            |
+| Panel check                        | `lib/payments/checkout/revalidate.ts`                                           |
+
+## Deprecated & Superseded Approaches
+
+- Counting one unit per whole booking. The unit is one scheduled session.
+- A `BLOCKED` overage status. A refused booking is rolled back and no row is written.
+- Rate-card basis points on `BookingUtilization`. The applied split is on the earnings rows.
+- `minimumCreditsPerPeriod`, per-credit values, tier multipliers and program settings held as free JSON. The two typed settings tables are all there is.
+- A draft programme state. Programmes are created `ACTIVE`, and a used one is cancelled or archived, not deleted.

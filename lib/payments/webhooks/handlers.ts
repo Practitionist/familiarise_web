@@ -96,6 +96,7 @@ import {
   HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
+  refusedConfirmationNote,
   notSettledElsewhereWhere,
   settledAutoRefundDescription,
   unreturnedCaptureWhere,
@@ -711,6 +712,7 @@ export async function handlePaymentSuccess(
               outcome: "captured_after_release",
               paymentId: payment.id,
               releasedBy: `payment ${payment.paymentStatus}`,
+              trialNotice: await closeLapsedTrial(tx, payment.appointmentId),
             };
           }
 
@@ -1193,13 +1195,7 @@ export async function handlePaymentSuccess(
               where: { id: payment.id },
               data: {
                 description: autoRefundPendingDescription(
-                  confirmResult.doubleBookingBlocked
-                    ? DOUBLE_BOOKING_BLOCKED_NOTE
-                    : confirmResult.seatReleased
-                      ? "capture landed after the seat was released"
-                      : confirmResult.sessionStarted
-                        ? "capture landed after the session started"
-                        : "capture landed after the booking was cancelled",
+                  refusedConfirmationNote(confirmResult),
                 ),
               },
             });
@@ -3067,7 +3063,10 @@ export async function expireGatewayRefundedOrder(
   );
 }
 
-async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
+export async function cleanupFailedPaymentAppointment(
+  tx: Tx,
+  appointmentId: string,
+) {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
     include: {
@@ -3357,13 +3356,13 @@ export interface TrialClosedAtCapture {
   notice: StagedNotificationBundle | null;
 }
 
-const TRIAL_TIME_TAKEN_REASON = "time taken before payment";
+export const TRIAL_TIME_TAKEN_REASON = "time taken before payment";
 
 /**
  * A trial whose capture cannot book it ends CANCELLED with its session, seats
  * and appointment released, in the transaction that decides the refund.
  */
-async function closeTrialAtCapture(
+export async function closeTrialAtCapture(
   tx: Tx,
   args: { trialId: string; appointmentId: string; reason: string },
 ): Promise<TrialClosedAtCapture> {
@@ -3383,6 +3382,32 @@ async function closeTrialAtCapture(
   }
   await softCancelTrialAppointmentInTx(tx, args.appointmentId);
   return { notice: await stageTrialCaptureCancelledNotice(tx, args.trialId) };
+}
+
+/**
+ * Ends the unpaid trial of a late capture that is being refunded. The payment
+ * now reads SUCCEEDED, so a trial left past its deadline would hold its time again.
+ */
+async function closeLapsedTrial(
+  tx: Tx,
+  appointmentId: string | null,
+): Promise<StagedNotificationBundle | null> {
+  if (!appointmentId) return null;
+  const trial = await tx.trial.findFirst({
+    where: {
+      appointmentId,
+      status: TrialStatus.AWAITING_PAYMENT,
+      paymentDueAt: { lt: new Date() },
+    },
+    select: { id: true },
+  });
+  if (!trial) return null;
+  const { notice } = await closeTrialAtCapture(tx, {
+    trialId: trial.id,
+    appointmentId,
+    reason: "paid after its deadline",
+  });
+  return notice;
 }
 
 /**

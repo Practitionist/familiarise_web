@@ -34,7 +34,7 @@ import {
   duplicateFormValues,
   type OfferingSaveContext,
 } from "./adapters";
-import { OFFERING_MANIFESTS, withFirstSession } from "./manifests";
+import { OFFERING_MANIFESTS } from "./manifests";
 import { OfferingMaterials } from "./OfferingMaterials";
 import {
   commitPlanImage,
@@ -141,10 +141,7 @@ export function OfferingEditorContainer({
   const router = useRouter();
   const queryClient = useQueryClient();
   const adapter = OFFERING_ADAPTERS[type];
-  const asksFirstSession = type === "class" && organizationId !== undefined;
-  const manifest = asksFirstSession
-    ? withFirstSession(OFFERING_MANIFESTS.class)
-    : OFFERING_MANIFESTS[type];
+  const manifest = OFFERING_MANIFESTS[type];
   // Per-action, so only the pressed button spins.
   const [savingAction, setSavingAction] = React.useState<
     "draft" | "publish" | null
@@ -280,7 +277,6 @@ export function OfferingEditorContainer({
   // at its first-render value, so Publish stayed blocked forever after the
   // user supplied the very field it was asking for (#1060).
   const watchedScheduledAt = form.watch("scheduledAt" as never);
-  const watchedStartDate = form.watch("schedulingStartDate" as never);
 
   // The field list and the reason come out of the same branch: the draft path
   // skips exactly the fields publishing is waiting on, and nothing else.
@@ -290,11 +286,6 @@ export function OfferingEditorContainer({
     publishOnlyFields = ["scheduledAt"];
     if (!watchedScheduledAt) {
       publishBlockedReason = "Add a session time before publishing.";
-    }
-  } else if (asksFirstSession) {
-    publishOnlyFields = ["schedulingStartDate"];
-    if (!watchedStartDate) {
-      publishBlockedReason = "Add the first session before publishing.";
     }
   }
 

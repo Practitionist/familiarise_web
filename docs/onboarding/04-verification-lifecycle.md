@@ -1,87 +1,210 @@
 ---
 title: Verification lifecycle
-band: onboarding
-audience: sde1
+type: explanation
+audience: engineers changing uploads, submissions, staff review or what an unverified expert may do
 status: live
-last-reviewed: 2026-11-29
+last-reviewed: 2026-12-24
 ---
 
 # Verification lifecycle
 
-An expert is listed on the marketplace and bookable only once platform staff have verified their identity and credentials (`ExpertProfile.verificationStatus = VERIFIED`; `lib/data/explore-experts.ts` filters on it and every booking door refuses anything else, as [What verification gates](#what-verification-gates) lists). This document is the lifecycle of that verification as rebuilt on 2026-09-18: where documents live and who owns them, the one writer for a submission, the one writer for a decision, how the staff–expert loop is bounded, and what the daily sweep does. The wizard's part (collecting the documents at step 3) is in [01-system-reference.md](01-system-reference.md) §7.
+How does a document become a decision, and what does verification gate? An expert is listed and bookable only once platform staff have verified their identity and credentials. An expert uploads documents, files a request, and staff approve it, reject it or ask for more.
 
-## Two status columns
+## Two statuses
 
-The table below explains the two enums involved, which are often confused.
+| Column                             | Values                                                         | Meaning                                              |
+| ---------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------- |
+| `ExpertProfile.verificationStatus` | `PENDING_VERIFICATION`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED` | The profile's public standing. Reads gate on it      |
+| `ExpertProfileVerification.status` | `PENDING`, `NEEDS_INFO`, `APPROVED`, `REJECTED`, `SUPERSEDED`  | One row per submission. The open one is in the queue |
 
-| Column                             | Values                                                         | Meaning                                                                               |
-| ---------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `ExpertProfile.verificationStatus` | `PENDING_VERIFICATION`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED` | The profile's public standing. Reads gate on it.                                      |
-| `ExpertProfileVerification.status` | `PENDING`, `NEEDS_INFO`, `APPROVED`, `REJECTED`, `SUPERSEDED`  | One request row per submission. The open one is the queue item; the rest are history. |
+First the profile. Look for how a request for more information sends it back.
 
-A decision maps request → profile as `APPROVED → VERIFIED`, `REJECTED → REJECTED`, `NEEDS_INFO → PENDING_VERIFICATION` (`PROFILE_STATUS_FOR_DECISION` in `lib/verification/review.ts`). A submission moves the profile to `UNDER_REVIEW`.
+```mermaid
+stateDiagram-v2
+  accTitle: Profile verification status
+  accDescr: A submission moves a profile to under review. A decision makes it verified, rejected or pending again. A moderation action can reject a verified profile, and a rejected profile can submit again.
+  [*] --> PENDING_VERIFICATION
+  PENDING_VERIFICATION --> UNDER_REVIEW: submit
+  REJECTED --> UNDER_REVIEW: submit again
+  UNDER_REVIEW --> VERIFIED: approved
+  UNDER_REVIEW --> REJECTED: rejected
+  UNDER_REVIEW --> PENDING_VERIFICATION: needs info
+  PENDING_VERIFICATION --> VERIFIED: unanswered request approved
+  PENDING_VERIFICATION --> REJECTED: rejected or 14 days
+  VERIFIED --> REJECTED: moderation reject
+```
+
+Then one request. Look for the two automatic moves on an unanswered one.
+
+```mermaid
+stateDiagram-v2
+  accTitle: Verification request status
+  accDescr: A new request is pending. Staff approve, reject or ask for information. An unanswered question gets a reminder on day seven and is rejected on day fourteen. Filing again supersedes the open request.
+  [*] --> PENDING: submit
+  PENDING --> APPROVED: staff
+  PENDING --> REJECTED: staff
+  PENDING --> NEEDS_INFO: staff, at most 3 rounds
+  NEEDS_INFO --> APPROVED: staff
+  NEEDS_INFO --> REJECTED: staff, or day 14
+  NEEDS_INFO --> SUPERSEDED: expert files again
+  note right of NEEDS_INFO
+    Day 7: one reminder
+  end note
+```
 
 ## Documents
 
-Every upload is two requests: `POST /api/verification/documents/upload-url` mints a signed upload URL for the grant key `verification/<userId>/<uuid>.<ext>` in the private `upload-staging` bucket (under `documents/`), the browser PUTs the file there, and `POST /api/verification/documents/commit` checks a private claim copy of the staged object, copies the claim into the private `documents` bucket under a key minted at commit time (`verification/<userId>/<uuid>.<commitUuid>.<ext>`) and creates a `ProfileVerificationDocument` row naming that key, with `uploadedByUserId` set and `verificationId` null. Before 2026-09-18 an upload made from the wizard created no row at all: nothing owned it, nothing could count it, nothing could delete or sweep it, and the onboarding-completion path linked any document id it was handed (#1224). The row is now the unit of ownership, and a submission links rows to a request only when `uploadedByUserId` is the caller and `verificationId` is still null. Because every upload has a row, the onboarding-completion adapter links server-issued ids and nothing else: a draft saved before the change may still hold an id-less "onboarding upload" entry, and such an entry is simply not persistable, so the completion defers verification and the expert re-uploads from Settings rather than the server minting a row from client-supplied metadata. Where these files sit among all the stores, and the runbook for an erasure that left files, are in the [Files and media high-level design](../start-here/11-files-and-media-hld.md) and [file runbooks](../storage/03-file-runbooks.md).
+A document is uploaded straight to storage in two calls, then exists as a `ProfileVerificationDocument` row that no request owns yet. Look for the two places the limits are checked.
 
-The two routes defend storage in four layers, listed in the order they run: the declared type and the 10 MB size and a pre-flight of the caller's counters before a URL is minted, then at commit the claim's size and first bytes (`verifyDirectUploadedObject` in `lib/documents/storage-verify.ts` reads 4 KB by range — a renamed executable arrives as `application/pdf`, the bytes do not, and the staged object is deleted), then the same counters re-read with the stored size inside the Serializable transaction that inserts the row so a burst of parallel uploads cannot each see "one below the cap". The commit only accepts a grant key under the caller's own `verification/<userId>/` prefix, never a published key, and a commit whose grant uuid starts a key one of the caller's rows holds returns that row before any storage call (`lib/verification/document-upload.ts`). A quota refusal deletes the fresh copy and the staged object; a write of unknown outcome keeps both, so a retry finds the row if it was written and otherwise publishes the staged object again. The counters are a 40 MB lifetime quota per user (the sum of `fileSize` across their rows), at most 5 unlinked uploads outstanding, and at most 10 documents on one request (`lib/verification/documents.ts`). The upload-URL limiter (10 per minute per user) bounds the rate; the quota bounds the total.
+```mermaid
+sequenceDiagram
+  accTitle: Uploading a verification document
+  accDescr: The browser asks for a signed staging link, uploads, then commits. The commit checks the bytes, copies the file to a new private key and inserts a row only if the quota still holds.
+  participant B as Browser
+  participant A as API
+  participant S as Storage
+  participant D as Database
+  B->>A: upload-url (type, size)
+  A->>D: allowed to upload, within limits?
+  A-->>B: signed staging link
+  B->>S: PUT the file
+  B->>A: commit
+  A->>S: claim copy, check first bytes and size
+  alt wrong content
+    A->>S: delete the staged file
+    A-->>B: refused
+  else good
+    A->>S: copy to a new private key
+    A->>D: recheck limits and insert, Serializable
+    alt over a limit
+      A->>S: delete both copies
+      A-->>B: QUOTA_EXCEEDED or TOO_MANY_OUTSTANDING
+    else
+      A-->>B: document id
+    end
+  end
+```
 
-A document is opened through `GET /api/verification/documents/[id]/download`, which checks that the caller is the uploader, the expert whose request it belongs to, or platform ADMIN/STAFF, and then redirects to a 60-second signed link (`serveAuthorizedFile`); anyone else gets 404. `?disposition=inline` (how the review page shows a document and opens it in a new tab) opens a PDF or image in place; any other type, possible for uploads that predate the byte check, is always signed as an attachment, and the signed link is on the storage origin, so a stored HTML or SVG body can never execute on the application origin. The stored `fileUrl` used to be a one-hour signed URL produced at upload time; staff review a request days later, so every stored link had expired by the time anyone clicked it. New rows store the download path; reads of old rows are rewritten to it (`withDownloadUrls` in `lib/verification/review-route.ts`).
+| Rule                                                                                             | Enforced by                                                     |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Who may upload: an expert profile holder, or a person still onboarding or adding the expert side | `canUploadVerificationDoc` (403)                                |
+| PDF, PNG, JPEG or WebP, at most 10 MB, and the bytes must match                                  | The body schema, then `verifyDirectUploadedObject` on the claim |
+| 40 MB per user over all their rows                                                               | `decideUploadAdmission`, before the link and again at commit    |
+| 5 uploads waiting to be submitted                                                                | The same                                                        |
+| A submission names at most 10 documents (carried-over ones are not counted)                      | The submit body schema                                          |
+| 10 upload links and 20 commits a minute                                                          | The rate limiters                                               |
+
+The commit accepts only a key under the caller's own `verification/<userId>/` folder. A commit repeated for an upload the row already holds returns that row before any storage call. A write whose outcome is unknown keeps both copies, so a retry finds the row or publishes again. Where the files sit among all stores is in [files and media](../start-here/11-files-and-media-hld.md).
+
+**Opening a document.** `GET /api/verification/documents/[id]/download` answers the uploader, the expert who owns the request, `ADMIN` and `STAFF` with a 60-second signed redirect, and anyone else with 404. `?disposition=inline` opens a PDF or image in place; other types are always attachments, on the storage origin, so a stored file cannot run on the application's origin. Rows store no URL: links are built when the row is read.
+
+**Removing one.** The uploader may delete a document that is unlinked, or on a `PENDING` or `NEEDS_INFO` request. For a document with no `uploadedByUserId`, the request's profile owner counts as the owner. The owner's delete removes the file first and answers 502 if storage fails. The sweep removes unlinked uploads after 7 days, and the documents of an approved or rejected request 180 days after the decision.
+
+### Why each document has its own row from the upload
+
+**Enforced by** `uploadedByUserId` on the row and the ownership condition when a request links it.
+
+The row is the unit of ownership: it can be counted against a quota, deleted by its owner, swept when abandoned and purged on erasure. Minting rows from the client's description at submission was rejected, because a submission could then name files nobody owns.
+
+| Column             | Why it is there                                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `verificationId`   | Nullable: an upload exists before its request, which is when the wizard uploads. Null means not submitted              |
+| `uploadedByUserId` | The owner, and what the 40 MB sum reads (indexed). Nullable only for old rows with no owner, which cannot be re-linked |
+| `linkedAt`         | When a submission attached it; with `uploadedAt` it shows how long uploads wait                                        |
+| `issue`            | The reason code for an invalid document, so the expert's fix list is fixed sentences and a re-file carries the rest    |
+
+Deleting a request deletes its linked documents, and erasing the uploader takes their uploads. `OTHER` is the reason code for free text; one that keeps recurring under it deserves its own code. `ExpertProfileVerification.reminderSentAt` stamps the day-7 reminder so it is sent once.
+
+**Example.** Hannah uploads three 8 MB scans on Monday 11 January 2027 and submits them that evening. A fourth and a fifth of 10 MB each would take her past 40 MB, so the fifth is refused with `QUOTA_EXCEEDED` until she removes one.
 
 ## Submitting
 
-`lib/verification/submit-request.ts::submitVerificationRequest` is the only writer, called from onboarding completion, `POST /api/verification/submit` and `POST /api/verification/resubmit`. The table below lists what it does inside one Serializable transaction and the refusal each step can produce.
+`submitVerificationRequest()` (`lib/verification/submit-request.ts`) is the only writer, for onboarding completion, `POST /api/verification/submit` and `/resubmit`. All steps run in one Serializable transaction with retry, so any refusal leaves nothing behind.
 
-| Step             | What happens                                                                                                                                         | Refusal                     |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| Claim            | `updateMany` moves the profile from `PENDING_VERIFICATION` or `REJECTED` to `UNDER_REVIEW`. A second concurrent call finds no row to move.           | `NOT_SUBMITTABLE` (409)     |
-| Supersede        | The open `PENDING` / `NEEDS_INFO` request becomes `SUPERSEDED`; a new `PENDING` row is created. History is append-only: a round is a row.            | —                           |
-| Link             | The caller's listed document ids are attached where `uploadedByUserId` matches and `verificationId` is null; a count mismatch rolls everything back. | `DOCUMENTS_NOT_OWNED` (403) |
-| Carry over       | On a re-file, documents of the previous request that staff did not flag are moved onto the new one, so only what was flagged is re-uploaded.         | —                           |
-| Require evidence | A request with no document is refused.                                                                                                               | `NO_DOCUMENTS` (400)        |
+| Step          | What happens                                                                                       | Refusal                     |
+| ------------- | -------------------------------------------------------------------------------------------------- | --------------------------- |
+| Claim         | A conditional update moves the profile from `PENDING_VERIFICATION` or `REJECTED` to `UNDER_REVIEW` | `NOT_SUBMITTABLE` (409)     |
+| Supersede     | The open request becomes `SUPERSEDED` and a new `PENDING` one is created; history only grows       |                             |
+| Link          | The listed documents are attached where the caller uploaded them and nothing owns them yet         | `DOCUMENTS_NOT_OWNED` (403) |
+| Carry over    | On a re-file, documents staff did not flag move to the new request                                 |                             |
+| Need evidence | A request with no document is refused                                                              | `NO_DOCUMENTS` (400)        |
 
-The admin/staff "new application" bells are staged inside the same transaction (`lib/verification/notify-admins.ts`, called by the writer with `tx`), so the queue item and its notice exist together or not at all; the vendor attempts run inside `after()`. If the onboarding-completion path fails to file the request, the profile stays `PENDING_VERIFICATION`, the failure is captured in Sentry under `subsystem: onboarding`, and the response says so; the expert finishes from Settings → Verification (#698 OB-3, no longer silent).
+`/resubmit` is only for a `REJECTED` profile. Both routes refuse a back-office account and are limited to 10 an hour per user. The staff bells for a new application are written in the same transaction, so the queue item and its notice exist together; sending them happens after the response. If onboarding cannot file, the profile stays as it was and the expert submits from Settings.
 
 ## Deciding
 
-`lib/verification/review.ts::reviewVerificationTx` is the only writer, behind `PATCH /api/admin/verification/[id]`, an audited door (`withOpsAction` on `users.verify`, ADMIN or STAFF) that needs a reason for the audit log, which the applicant does not see. The decision and its `OpsActionLog` row (`verification.review`, with the request's status before and after) commit on one Serializable transaction with retry. It CASes the request row from an open state, so an `APPROVED` or `REJECTED` row cannot be decided again (`ALREADY_DECIDED`, 409); `NEEDS_INFO` may be closed with a final decision but not asked again. Every document marked invalid must carry a reason code from `VerificationDocumentIssue` (`UNCLEAR_SCAN`, `EXPIRED`, `NAME_MISMATCH`, `MISSING_PAGE`, `WRONG_TYPE`, `OTHER`) — the door's body schema refuses without one (400 `INVALID_BODY`) and the core repeats the check (`ISSUE_REQUIRED`, 400) — and the expert reads the sentence for each code from `lib/labels/verification-labels.ts`. The profile status follows the decision, the completion score is recomputed, and the expert's bell and `VERIFICATION_DECIDED` email are staged in the same transaction. The bell names the decision (`VERIFIED`, `REJECTED` or `NEEDS_INFO`) rather than the profile enum, because the profile goes back to `PENDING_VERIFICATION` on `NEEDS_INFO` and a bell that said "pending review" would hide the request for more information; the email keeps the profile enum, which its template already renders as that request. The door purges the public surfaces and runs the vendor attempts after commit. The queue (`GET /api/admin/verification`) pages on the server, oldest submission first with an id tie-break, and sends no document `fileUrl`; the review page (`<tree>/verification/<verificationId>`) shows each document through its download route. The page has one message field: it sends the message as the audit reason and, when asking for more or rejecting, as `rejectionReason`, and it sends a marked document's reason code with no note (`docs/dashboard/information-architecture.md`, Back office).
+`reviewVerificationTx()` (`lib/verification/review.ts`) is the only writer, behind `PATCH /api/admin/verification/[verificationId]`, an audited door for `users.verify` (`ADMIN` and `STAFF`) that needs a reason for the log. The decision, the document marks, the profile status, the completion score, the expert's bell, the email and the audit row commit in one Serializable transaction. What the reviewer sees and sends is in [the back office](../dashboard/information-architecture.md).
 
-## Bounding the loop
+| Decision     | Request      | Profile                |
+| ------------ | ------------ | ---------------------- |
+| `APPROVED`   | `APPROVED`   | `VERIFIED`             |
+| `REJECTED`   | `REJECTED`   | `REJECTED`             |
+| `NEEDS_INFO` | `NEEDS_INFO` | `PENDING_VERIFICATION` |
 
-A request for more information is a round. Rounds are counted as request rows since the last `APPROVED` / `REJECTED` decision that carry a `reviewedAt` (a `NEEDS_INFO` the expert answered becomes a `SUPERSEDED` row with a `reviewedAt`; a `SUPERSEDED` row with none was a re-file while still `PENDING`, not a round). After three answered rounds the next staff action must be `APPROVED` or `REJECTED` (`ROUND_CAP`, 409). A `NEEDS_INFO` the expert has not answered gets one reminder email after 7 days (`reminderSentAt` stamps it so it never repeats) and is closed as `REJECTED` after 14 days with a reason the expert can act on; both are the daily sweep's work.
+After the commit the expert's public pages are purged and the notices are sent.
 
-## The sweep
+| Refusal                                | When                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `ALREADY_DECIDED` (409)                | The row is `APPROVED` or `REJECTED`, or `NEEDS_INFO` is asked again                            |
+| `ROUND_CAP` (409)                      | The expert has answered three requests for information, so the next must be final              |
+| `INVALID_BODY` (400)                   | A document is marked invalid without a reason code; the writer checks again (`ISSUE_REQUIRED`) |
+| `NO_DOCUMENTS` (409)                   | Approving a request with no document                                                           |
+| `NOT_FOUND`, `DOCUMENT_NOT_ON_REQUEST` | The request or a marked document is not there                                                  |
 
-`scripts/cleanup/sweep-verification.ts` runs daily at 03:20 UTC on the Netlify ticker (target `sweep-verification`) and through its HTTP twin `POST /api/cleanup/sweep-verification`. Two arms delete documents, each through the same loop (`deleteDocumentsWhere`): the row first, with the arm's own filter repeated in the `deleteMany`, then, when exactly that row was deleted, the object through `deleteAsset`, which calls `removeObjects` and confirms the key is gone. No other row can name the object: every commit copies the staged upload to a key minted for that commit, and a commit takes only a grant key, so a replay of a swept row's grant publishes a new key or, once its staged object is gone, is refused, and the swept key is never named again. A submission or carry-over that links the document after the sweep read it moves the row out of the filter, so the delete misses and row and object both stay. An object storage does not confirm is counted (`objectsNotDeleted`) and left with no row naming it; the storage reconciler's orphan sweep deletes it, since it is past the 7-day grace. Each arm takes at most five pages of 100 a run, and both arms stop starting rows once half the run's 16-second start budget (`startDeadlineShare` in `lib/cron/run-deadline.ts`) is spent, so the reminder and closure steps keep the rest; unstarted rows wait for the next run. Every failure of a run goes into one Sentry event (`sweepVerification.deleteDocuments`), sent even when an arm's read throws.
+A round is a request since the last `APPROVED` or `REJECTED` one that was reviewed and then answered. Reason codes are `UNCLEAR_SCAN`, `EXPIRED`, `NAME_MISMATCH`, `MISSING_PAGE`, `WRONG_TYPE` and `OTHER`, and the expert reads a fixed sentence for each (`lib/labels/verification-labels.ts`). The bell names the decision, including `NEEDS_INFO`, although the profile reads `PENDING_VERIFICATION`, so it cannot hide the question.
 
-| Arm      | Filter                                                                                                                                                                                                                          | Window              |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| Unlinked | `unlinkedUploadWhere`: `verificationId` null                                                                                                                                                                                    | 7 days after upload |
-| Decided  | `decidedDocumentWhere`: the request is `APPROVED` or `REJECTED`, and both `reviewedAt` (the reviewer's decision) and `updatedAt` (moved by the day-14 close, which keeps the reviewer's `reviewedAt`) are older than the window | 180 days            |
+**Example.** On Tuesday 12 January 2027 at 10:00 IST staff mark one of Hannah's scans `EXPIRED` and ask for more. Her profile returns to `PENDING_VERIFICATION`. On Thursday she uploads a new scan and submits: the old request becomes `SUPERSEDED`, the two unflagged scans move to the new one, and that is one round. Had she not answered, the sweep would have reminded her on Wednesday 20 January and rejected the request on Wednesday 27 January.
 
-Example: a request approved on 1 March keeps its documents until 28 August and the run after that deletes them. A request staff asked for more information on 1 March and the sweep closed as `REJECTED` on 15 March is held until 11 September, 180 days after the close. `PENDING`, `NEEDS_INFO` and `SUPERSEDED` requests are never matched; a `SUPERSEDED` request keeps the flagged documents the re-file did not carry over. Nothing needs a decided request's documents afterwards: the booking doors' `assertExpertVerified` reads `ExpertProfile.verificationStatus`, and the review page and the expert's status page only display what is left, so after the window they show the request with no documents. The sweep also sends the day-7 reminder with the `reminderSentAt` stamp and the outbox row committed in one transaction (a stamp without a row would silence the reminder for good), and it closes the day-14 stale requests with the profile update and the decision bell and email staged in the same per-row transaction. It imports the storage leaf module (`lib/supabase-storage-core`) rather than `lib/supabase`, which carries `server-only` and cannot load in a bare Node process (#1270).
+### Why one request is one row and the loop is capped
+
+**Enforced by** `countAnsweredRounds` and `MAX_NEEDS_INFO_ROUNDS`.
+
+A row per submission keeps what was seen and said at each step. Updating a request in place was rejected, along with separate writers for onboarding, submit and resubmit: two concurrent calls could make two open requests. The cap ends a back-and-forth that would otherwise hold an application open indefinitely.
+
+## The daily sweep
+
+The `sweep-verification` job runs daily at 03:20 UTC, 08:50 IST (`scripts/cleanup/sweep-verification.ts`). It does five things, each safe to repeat.
+
+| Work                                       | Selects                                                           | Window   |
+| ------------------------------------------ | ----------------------------------------------------------------- | -------- |
+| Delete unlinked uploads                    | `verificationId` null                                             | 7 days   |
+| Delete decided documents                   | `APPROVED` or `REJECTED`, `reviewedAt` and `updatedAt` both older | 180 days |
+| Remind                                     | `NEEDS_INFO`, no reminder yet                                     | Day 7    |
+| Close                                      | `NEEDS_INFO`, rejected with a reason the expert can act on        | Day 14   |
+| Delete unsubmitted and declined blog files | The same two windows                                              |          |
+
+- **Row first, then the file.** The delete repeats the selecting condition, so a document that was linked meanwhile keeps both row and file. Each commit publishes its own key, so no other row names it. A file that storage does not confirm gone is counted and left for the storage reconciler.
+- **Bounds.** At most 200 reminders and 200 closures a run, five pages of 100 per deletion, and the deletions stop starting rows after half the run's budget, so reminders and closures always run. All failures of a run make one Sentry event.
+- **The job** is `sweep-verification`; running it by hand is under [manual runs](../jobs/03-job-machinery-catalog.md#7-manual-runs). It imports `@/lib/supabase-storage-core`, because the other storage module's `server-only` breaks a bare Node run.
+- **Reminders and closes** commit with their notices, so a stamp can never silence a reminder that was not written. The close keeps the reviewer's `reviewedAt`, which is why the 180-day window also reads `updatedAt`.
+
+**Example.** A request approved on 1 March 2027 keeps its documents until 28 August. One asked for more on 1 March and closed on 15 March keeps them until 11 September. Nothing needs them afterwards: booking checks read the profile status, and the review pages show the request with no documents.
 
 ## What verification gates
 
-An expert who is not verified may build and publish plans and set their hours, so they are bookable the moment staff verify them, but nobody else can see or buy those plans. The rule has one predicate, `isPublicExpertProfile` (verified and not deleted), and its `where` form `publicExpertProfileWhere`, both in `lib/profiles/public-profile.ts`.
+An unverified expert may build plans and set hours, so they can be booked the moment they are verified, but nobody else sees or buys those plans. One predicate decides what is public: `isPublicExpertProfile`, verified and not deleted, with its query form `publicExpertProfileWhere` (`lib/profiles/public-profile.ts`).
 
-| Surface             | What it does for an unverified expert                                                                                                                                                      | Where                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Booking doors       | Checkout, its in-lock re-read, the free and paid trial, the 1:1 request and every approval or trial pay-link mint refuse with 409 `EXPERT_NOT_VERIFIED` and write nothing                  | `assertExpertVerified` in `lib/booking/booking-rule-error.ts`                                          |
-| Plan lists          | The 1:1, mentorship, webinar and class list APIs, `/explore/programs` and the organisation member catalog leave the plans out; the 1:1 and mentorship lists still show them to their owner | `oneOnOnePlanListWhere`, `buildPlanWhereClause`, `lib/data/explore-programs.ts`, `getOrgMemberCatalog` |
-| Plan pages          | A plan page and its by-id API answer 404 to everyone but the owner                                                                                                                         | `isPlanViewable` in `lib/api/plans/visibility.ts`                                                      |
-| Organisation roster | The admin's Members page reads "Waiting for verification"; the browser gets a boolean, never the status                                                                                    | `memberExpertOf` in `lib/data/org-members-query.ts`                                                    |
+| Surface             | For an unverified expert                                                                                  | Enforced by                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Booking doors       | Checkout, its in-lock re-read, trials, one-to-one requests and pay links answer `409 EXPERT_NOT_VERIFIED` | `assertExpertVerified`, `assertExpertStandsInTx` |
+| Unpaid approvals    | An unpaid request cannot be approved; a captured payment is still placed                                  | `assertUnpaidApprovalVerified`                   |
+| Plan lists          | Left out of the public and organisation lists; the owner still sees their own one-to-one plans            | `buildPlanWhereClause`, `oneOnOnePlanListWhere`  |
+| Plan pages          | 404 to everyone but the owner                                                                             | `isPlanViewable`                                 |
+| Organisation roster | The admin reads "Waiting for verification" and gets no status                                             | `memberExpertOf`                                 |
 
-A moderation reject (`PROFILE_UNVERIFIED`) sets the profile to `REJECTED`, so the same gates apply from that moment: new sales stop, plan rows are not unpublished, and paid sessions already booked still run. Right after it commits, the expert's unpaid sales end (`endUnverifiedExpertSales` in `lib/booking/unverified-expert-notices.ts`): the gateway is asked about every open order first, then an approved but unpaid 1:1 or mentorship expires, an unanswered unpaid request is declined, and an unpaid trial hold or group seat is released, each with its open order expired and its checkout's spend returned. A live payment keeps its sale open; each closed order is read again after the commit and a capture found is refunded; each learner is told in neutral words. Sale writers re-read the expert's standing under a share lock (`assertExpertStandsInTx`), so a write in flight is never missed. An unpaid request can no longer be approved for an unverified expert (`assertUnpaidApprovalVerified` in `lib/booking/approval-verification.ts`, 409 `EXPERT_NOT_VERIFIED`), while a booking with a captured payment is still placed. The action route purges the expert's public profile after the commit (`purgeExpertSurfaces`). The owner's decisions are in [the decision record](../decisions/2026-11-21-unverified-experts-cannot-be-booked.md).
+A moderation reject sets the profile to `REJECTED`, so the same gates apply at once: paid sessions still run, and the expert's unpaid sales end. That flow, and why the platform refuses to sell for an unverified expert, is in [offerings](../booking/02-event-types-and-validation.md), section 6.
 
-## Tests
+## Where in code
 
-`__tests__/db/booking/unverified-expert-doors.db.test.ts` and `unverified-expert-plans.db.test.ts` pin what verification gates. `__tests__/verification/sniff-mime.test.ts`, `upload-admission.test.ts`, `submit-request.test.ts` (CAS, ownership, empty request) and `review.test.ts` (reason codes, CAS, round cap) pin the rules above; `__tests__/maintenance/workflow-import-env.test.ts` and `cron-lock-registry.test.ts` keep the sweep loadable and locked. `__tests__/cleanup/sweep-verification-documents.test.ts` pins the document arms' order, the row and object a submit or carry-over keeps, the object another row names, the counted unconfirmed delete and the one Sentry event a run; `__tests__/db/erasure-profile-files.db.test.ts` pins `decidedDocumentWhere` on Postgres (181 days deleted, 179 kept, open, answered and recently closed requests kept).
+- `lib/verification/`: `document-upload.ts`, `documents.ts`, `submit-request.ts`, `review.ts`, `review-route.ts`, `notify-admins.ts`
+- Routes: `app/api/verification/`, `app/api/admin/verification/`
+- Sweep: `scripts/cleanup/sweep-verification.ts`
+- Gates: `lib/profiles/public-profile.ts`, `lib/booking/{booking-rule-error,expert-standing,approval-verification,unverified-expert-notices}.ts`
+- Tests: `__tests__/verification/`, `__tests__/cleanup/sweep-verification-documents.test.ts`, `__tests__/db/booking/unverified-expert-doors.db.test.ts`
 
 ## Deprecated & Superseded Approaches
 
-- **Unlinked uploads deleted row first, unguarded.** The sweep deleted the row, then the object, and only logged a failed object delete, so a failed delete left an object no row named and no later run retried. Row first is kept, now guarded by the arm's filter, with the orphan sweep owning a failed object delete.
-- **A count of other rows before the object delete.** The sweep deleted an object only when no other row named its path. Each commit now publishes its own key, so no two rows share one and the count is gone.
-- **Object first.** Both arms deleted the object, then the row under the arm's filter, so a submission or carry-over that linked the document in between kept its row and lost its file.
-- **Linked documents kept with no end date.** A decided request's documents stayed for as long as the account did; they now go 180 days after the decision.
+- Uploads from the wizard that created no row, and submissions linking any document id they were given.
+- A stored signed URL on each document, which expired before staff opened it.
+- The sweep deleting the file before the row, or counting other rows before deleting a file.
+- Keeping a decided request's documents for as long as the account.
