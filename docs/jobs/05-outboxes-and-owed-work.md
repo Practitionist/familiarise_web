@@ -189,6 +189,8 @@ A broker would sit after the outbox, not in place of it. Every outbox table woul
 
 QStash was rejected because it calls back into our own functions, so each database statement costs the same round trip as before; it is a second scheduler; it would hold money state with a vendor; and in a measured test a 30-second function behind it was retried and wrote three side effects from one message ([runtime options](06-background-job-runtime-options.md)). Managed broker prices: value kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
 
+Circuit breakers stay per instance too (`createCircuitBreaker` in `lib/redis.ts`), so each cold instance finds an outage itself. Sharing their state through Redis was rejected because it would spend Redis commands.
+
 **Example.** Priya's email above. With a broker, the transaction would still need the `EmailOutbox` row, and a publish step would follow the commit. If that publish failed, only the row would remember the email.
 
 **Look again when** one of these is true. The outbox tables stay in every row, and you measure again before adopting anything.
@@ -259,6 +261,8 @@ An account erasure scrubs the person's own rows at once. What other systems hold
 - **`ACCOUNT` runs last.** It waits, looking again each hour, until every other step is done. The account row stays, pseudonymous, when money, tax, support or booking history or somebody else's record hangs off it.
 - **An empty listing is believed only after three hours** (`LATE_WRITE_WINDOW_MS`), counted from the erasure or the last recording it removed. A Supabase signed upload URL lives two hours, and the third hour covers a body still arriving. Until then `STORAGE` stays `PENDING`, the reason is shown to the operator, and waiting spends no attempt.
 - **A listing that fails leaves the step owed,** as does a missing setting.
+- **A missing product bucket is believed only for a product with no file rows.** With any `DigitalProductAsset` row, purged or not, the R2 bucket name is taken as wrong and the step stays owed.
+- **A revocation run does one thing at a time,** because the pool holds one connection and work run side by side times out waiting for it. After the moderation actions it starts Stream revocations for at most 7 seconds, then runs the oldest due vendor step, then the rest of both.
 
 The clean pass proves each place empty by listing it, never by trusting a row that should name a file:
 
@@ -275,6 +279,8 @@ The clean pass proves each place empty by listing it, never by trusting a row th
 | Unfinished multipart uploads                                                                    | Aborts them and deletes their keys                               |
 
 Some things stay by rule: recordings of webinars and classes, materials of plans whose learners can still open them, an organisation's own images, statutory invoices, and files on a support case, which are evidence until the case passes retention ([privacy](../compliance/02-dpdp-and-privacy.md)).
+
+The closing pass does not check two other places. An organisation's data export bundle names its members and expires after seven days. Objects of a never-sold product that was deleted before the erasure have no row left, and `reconcile-digital-product-storage` removes them once they are a day old.
 
 | Considered                                   | Why not                                                                                   |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------- |

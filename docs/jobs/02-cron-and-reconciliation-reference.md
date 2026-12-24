@@ -174,6 +174,8 @@ A windowed target must also be inside its UTC window. A window can name a weekda
 
 The busiest scheduled tick has 11 targets, counted over 400 days of month starts, weekdays and quarter starts. The cadence test keeps one of the 12 places free on every tick, so nothing is deferred today. The free place binds a new job: at every cadence from 5 to 60 minutes, every offset already reaches 11 on some day. A new job therefore needs a calendar window or a rarer slot with room, or another job has to move.
 
+`maintenance-booking-remediation` holds offset 0 every 15 minutes. The email drain (offset 5) and the hourly document purge (offset 25) are phased off those minutes to leave it a place, without changing either cadence, and the cadence test pins it.
+
 ### Why an idle job is not dispatched
 
 **Decided** 1 November 2026. **Enforced by** the required `idle` field of every entry in `lib/cron/cleanup-registry.ts`, `probeTick()` in `lib/cron/idle-probe.ts` and `__tests__/maintenance/idle-probe-drift.test.ts`.
@@ -186,7 +188,7 @@ A job always runs for one of these reasons:
 
 - **A vendor holds the truth, or no row marks the work.** It compares our rows with Razorpay, Stream or a storage bucket, or recomputes over every row.
 - **The window is the work.** A statutory export or a daily digest must go out in its slot whether or not rows are waiting.
-- **A skip would hide a configuration fault.** `irp-uploader`, `process-payouts` and `generate-subscription-invoices` report a missing or broken setting on every run.
+- **A skip would hide a configuration fault.** `irp-uploader`, `process-payouts` and `generate-subscription-invoices` report a missing or broken setting on every run. This reason holds only when always running adds at most 720 calls a month, so `drain-email-outbox` (2,880), which surfaces a missing `RESEND_API_KEY`, stays probed and shows that fault only when mail is waiting.
 - **It is due too rarely to save much.** A weekly or daily job is not worth a probe. Move it to `hasWork` if a cheap probe would save enough.
 
 Every doubt dispatches the job. A wrong skip is a job that does not run; a wrong call costs one invocation.

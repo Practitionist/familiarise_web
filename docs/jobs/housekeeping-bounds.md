@@ -20,7 +20,7 @@ Eight jobs delete old rows, end lapsed records or warn about a legal deadline. T
 | A delete repeats the age and state conditions, not just the ids   | The `WHERE` of each delete                                   |
 | Two copies of one job do not run together                         | A Postgres lease (`withCronLock`)                            |
 
-The default slice is 100 rows and the most is 500. Expired sessions and the access log are the exception: they drain in pages until a page comes back short or the time is spent. The 16 seconds is not a cancellation: a statement already running may still finish, and a row bound does not bound the database's scan. `hasMore` means a backlog remains, and a successful run does not mean the backlog is drained.
+For most of these jobs the default slice is 100 rows and the most is 500. The breach job counts recipients, 5 by default and at most 50. Webhook deletes run in batches of 2,000 until the time is spent, and expired sessions and the access log drain in pages until a page comes back short. The 16 seconds is not a cancellation: a statement already running may still finish, and a row bound does not bound the database's scan. `hasMore` means a backlog remains, and a successful run does not mean the backlog is drained.
 
 A lease with `failMode` `closed` skips the job when the lock table cannot be read; `open` runs it unlocked.
 
@@ -50,7 +50,9 @@ One run does these in order.
 
 Each phase commits on its own and takes at most the slice. A crash leaves the rest to the next run. A sent or dead email whose campaign recipient has not yet copied its outcome is kept until it has.
 
-A **no-op run** is `COMPLETED` with no items, no errors, no log, no checkpoint and no idle skips, started by the ticker rather than an admin, and not the newest completed run of its job. Run history is deleted 1,000 rows at a time until a batch comes back short or the budget ends, so one evening removes tens of thousands of rows against about 3,400 new ones a day. The second tier starts only once the first is empty. An expired dead letter is not kept for replay for ever.
+A **no-op run** is `COMPLETED` with no items, no errors, no log, no checkpoint and no idle skips, started by the ticker rather than an admin, and not the newest completed run of its job. Run history is deleted 1,000 rows at a time until a batch comes back short or the budget ends, so one evening removes tens of thousands of rows against about 3,400 new ones a day. The second tier starts only once the first is empty.
+
+The health probe's evidence lives in these rows. Its longest freshness budget, for the quarterly TDS draft at about 92 days, must stay inside the 180-day run retention, and the 14-day tier must keep each job's newest completed run. An expired dead letter is not kept for replay for ever.
 
 Replaying a dead letter and deleting it can race. Look for why the replay is safe either way.
 
@@ -85,6 +87,8 @@ It takes one slice of each kind a day, so a backlog of expired rows drains at 50
 It also clears, and never deletes, the request signals on old referrals and the payer hashes on old payments: those rows are money and referral records.
 
 `prune-system-events` deletes system events over 400 days old, oldest first, with three exceptions. It keeps the newest event of each key whose readers look at any age, such as a wallet freeze or a double-booking finding. It keeps a refund left to a person that nobody has answered, and a row-failure report that Sentry has not accepted.
+
+`SystemEvent` has no index that starts with `createdAt`, which this prune orders by, so review one before traffic grows.
 
 `archive-webhook-events` deletes finished outbound webhook rows first and then inbound events that were processed or failed. An inbound event with no error is still the sweeper's.
 
