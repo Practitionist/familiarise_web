@@ -10,11 +10,9 @@
  *
  * This sweep finds that orphan class and re-runs confirmExistingAppointment
  * under the same Serializable + retry discipline as the webhook path. The
- * #827 first-confirmed-wins recheck inside it stays in force: a genuine
- * double-booking loser is NOT force-confirmed — it stays tentative with its
- * CONFIRMATION_BLOCKED_DOUBLE_BOOKING system event, and this sweep reports
- * it for the refund path instead of fighting the guard. A trial it refuses is
- * CANCELLED there and then, and its payment marked for retry-auto-refunds.
+ * #827 first-confirmed-wins recheck inside it stays in force and its refusal is
+ * final, as at capture: a booking never confirmed or sold is released (a trial
+ * CANCELLED) and its payment marked for retry-auto-refunds in the same commit.
  */
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
@@ -24,6 +22,7 @@ import {
   TrialStatus,
 } from "@prisma/client";
 import {
+  cleanupFailedPaymentAppointment,
   confirmExistingAppointment,
   scheduleTrialAtCapture,
 } from "@/lib/payments/webhooks/handlers";
@@ -40,6 +39,7 @@ import {
   autoRefundPendingDescription,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   notSettledElsewhereWhere,
+  unreturnedCaptureWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
 import { agreedTrialPricePaise } from "@/lib/booking/sold-terms";
 import { postUnappliedReceipt } from "@/lib/payments/ledger/unapplied-receipts";
@@ -77,6 +77,27 @@ function orphanedConfirmationWhere(
   };
 }
 
+async function hasBookingSale(tx: Tx, paymentId: string): Promise<boolean> {
+  const sale = await tx.ledgerTransaction.findFirst({
+    where: { paymentId, kind: "BOOKING" },
+    select: { id: true },
+  });
+  return sale !== null;
+}
+
+/** True when no session of this booking was ever confirmed and no sale journalled. */
+async function neverBooked(
+  tx: Tx,
+  paymentId: string,
+  appointmentId: string,
+): Promise<boolean> {
+  const confirmed = await tx.appointmentOccurrence.findFirst({
+    where: { appointmentId, isTentative: false },
+    select: { id: true },
+  });
+  return confirmed === null && !(await hasBookingSale(tx, paymentId));
+}
+
 /**
  * Parks the cash of a capture that never became a sale, so its refund returns
  * that cash and reverses no revenue. A payment already journalled as a booking,
@@ -93,11 +114,7 @@ async function parkUnbookedCapture(tx: Tx, paymentId: string): Promise<void> {
   ) {
     return;
   }
-  const sale = await tx.ledgerTransaction.findFirst({
-    where: { paymentId, kind: "BOOKING" },
-    select: { id: true },
-  });
-  if (sale) return;
+  if (await hasBookingSale(tx, paymentId)) return;
   await postUnappliedReceipt(tx, {
     paymentId,
     capturedPaise: payment.amountPaise,
@@ -106,15 +123,15 @@ async function parkUnbookedCapture(tx: Tx, paymentId: string): Promise<void> {
 
 /**
  * Re-runs one confirmation, moving an unpaid trial to SCHEDULED with it. True
- * when it refused a trial: the same commit cancelled it and marked its payment
- * for the auto-refund sweep.
+ * when it refused the booking: the same commit released it and marked its
+ * payment for the auto-refund sweep.
  */
 async function redriveConfirmation(
   payment: { id: string; userId: string },
   appointmentId: string,
   opts?: { holdExpired: boolean },
 ): Promise<boolean> {
-  const { trialClosed } = await withSerializableRetry(() =>
+  const { trialClosed, released } = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
         const now = new Date();
@@ -145,12 +162,17 @@ async function redriveConfirmation(
             paymentId: payment.id,
           });
         }
-        if (result.trialClosed) {
+        const refused =
+          result.trialClosed !== undefined ||
+          (result.doubleBookingBlocked === true &&
+            (await neverBooked(tx, payment.id, appointmentId)));
+        let released = false;
+        if (refused) {
           const marked = await tx.payment.updateMany({
             where: {
               id: payment.id,
               paymentStatus: PaymentStatus.SUCCEEDED,
-              AND: [notSettledElsewhereWhere],
+              AND: [notSettledElsewhereWhere, unreturnedCaptureWhere],
             },
             data: {
               description: autoRefundPendingDescription(
@@ -160,9 +182,16 @@ async function redriveConfirmation(
               ),
             },
           });
-          if (marked.count === 1) await parkUnbookedCapture(tx, payment.id);
+          if (marked.count === 1) {
+            await parkUnbookedCapture(tx, payment.id);
+            // The hold dies with the marker, so no later run confirms it mid-refund.
+            if (!result.trialClosed) {
+              await cleanupFailedPaymentAppointment(tx, appointmentId);
+              released = true;
+            }
+          }
         }
-        return result;
+        return { trialClosed: result.trialClosed, released };
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -177,7 +206,7 @@ async function redriveConfirmation(
       "orphaned-confirmations.trial-cancelled",
     );
   }
-  return trialClosed !== undefined;
+  return trialClosed !== undefined || released;
 }
 
 /** True when a captured payment still waits for its confirmation. */
@@ -262,11 +291,10 @@ async function reconcileOrphanedConfirmationsUnlocked(
           `✅ Re-drove confirmation for appointment ${orphan.appointmentId} (payment ${orphan.id})`,
         );
       } else {
-        // The #827 guard blocked it — a real conflict; the system event it
-        // recorded routes the refund. Count, don't fight.
+        // Refused, but already sold, returned or disputed: left to an operator.
         stillBlocked += 1;
         console.log(
-          `⛔ Appointment ${orphan.appointmentId} still blocked by the double-booking guard — refund path owns it`,
+          `⛔ Appointment ${orphan.appointmentId} still blocked by the double-booking guard — left to an operator`,
         );
       }
     } catch (err) {
@@ -293,8 +321,8 @@ export interface OrphanedPaymentHealResult {
   success: boolean;
   scanned: number;
   linked: number;
-  /** A trial the re-check refused: cancelled, its payment marked for refund. */
-  trialsRefused: number;
+  /** Bookings the re-check refused: released, their payments marked for refund. */
+  refused: number;
   refunded: number;
   escrowed: number;
   nonGatewaySkipped: number;
@@ -426,7 +454,7 @@ async function reconcileOrphanedPaymentsUnlocked(
     success: true,
     scanned: 0,
     linked: 0,
-    trialsRefused: 0,
+    refused: 0,
     refunded: 0,
     escrowed: 0,
     nonGatewaySkipped: 0,
@@ -502,7 +530,7 @@ async function reconcileOrphanedPaymentsUnlocked(
   const orphanExtra = {
     scanned: result.scanned,
     linked: result.linked,
-    trialsRefused: result.trialsRefused,
+    refused: result.refused,
     refunded: result.refunded,
     escrowed: result.escrowed,
     nonGatewaySkipped: result.nonGatewaySkipped,
@@ -542,7 +570,7 @@ async function reconcileOrphanedPaymentsUnlocked(
   result.success = result.stillFailing === 0;
   console.log(
     `orphan payments: scanned=${result.scanned} linked=${result.linked} ` +
-      `trialsRefused=${result.trialsRefused} ` +
+      `refused=${result.refused} ` +
       `refunded=${result.refunded} escrowed=${result.escrowed} ` +
       `nonGateway=${result.nonGatewaySkipped} topup=${result.topupSkipped} ` +
       `failing=${result.stillFailing}`,
@@ -612,7 +640,7 @@ async function healOneOrphan(
     });
     // A lost claim means another runner linked it; never fall through to a
     // refund on a row we did not win.
-    if (won && refused) result.trialsRefused += 1;
+    if (won && refused) result.refused += 1;
     else if (won) result.linked += 1;
     return;
   }

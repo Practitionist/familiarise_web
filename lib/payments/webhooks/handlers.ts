@@ -3068,7 +3068,10 @@ export async function expireGatewayRefundedOrder(
   );
 }
 
-async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
+export async function cleanupFailedPaymentAppointment(
+  tx: Tx,
+  appointmentId: string,
+) {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
     include: {

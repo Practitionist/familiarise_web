@@ -197,7 +197,7 @@ describe("orphan auto-heal", () => {
     const r = await reconcileOrphanedPayments({ limit: 10 });
 
     // A refusal is not a heal.
-    expect(r).toMatchObject({ linked: 0, trialsRefused: 1 });
+    expect(r).toMatchObject({ linked: 0, refused: 1 });
     expect(mockTxPaymentUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "pay_orphan_1" }),
@@ -242,7 +242,7 @@ describe("orphan auto-heal", () => {
       trialClosed: { notice: null },
     });
     const r = await reconcileOrphanedPayments({ limit: 10 });
-    expect(r.trialsRefused).toBe(1);
+    expect(r.refused).toBe(1);
     expect(mockPark).not.toHaveBeenCalled();
   });
 
