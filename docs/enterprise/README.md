@@ -13,7 +13,7 @@ Organisations pay for their members' bookings, host experts who earn through the
 
 New here? Read [the overview](00-foundations/01-overview.md), then the rest of `00-foundations/` in order. For the whole design in one document, read [enterprise system design](../start-here/07-enterprise-system-design.md). For booking and money across individual and organisation buyers, read [booking and money machinery](../start-here/03-booking-and-money-machinery.md).
 
-A page's `status` is `live`, `partial` (some of what it covers is built but not active), or another word the page explains at its top. Where a page and the code disagree, the code is right: fix the page and its `last-reviewed` date in the same pull request as the behaviour change.
+A page's `status` is `live`, `partial` (some of what it covers is built but not active), or another word the page explains at its top. Its `audience` is the most junior level (`sde1` to `sde4`) it is written for. Where a page and the code disagree, the code is right: fix the page and its `last-reviewed` date in the same pull request as the behaviour change.
 
 ## Foundations
 

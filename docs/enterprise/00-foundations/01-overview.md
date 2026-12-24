@@ -176,7 +176,7 @@ A salaried expert (`payoutRecipient = ORGANIZATION`) may still sell independent 
 - **Curated panel.** Rows in `ProgramExpertAllowlist` limit a programme's bookings to the listed experts (`EXPERT_NOT_ON_PANEL`). No rows means the whole marketplace.
 - **Exclusive engagement.** `OrgMembership.isExclusive` on an `ACTIVE` membership blocks bookings of the expert's independent plans (`EXPERT_EXCLUSIVE_ENGAGEMENT`). Plans owned by an organisation stay bookable.
 
-Checkout enforces both, but no route or screen sets either one. Superseding a programme copies its panel rows, and otherwise both are set only in the database. The flag also does not hide the expert's plans from marketplace listings, so no screen may suggest that it does.
+Checkout enforces both, but no route or screen sets either one. Superseding a programme copies its panel rows, and otherwise both are set only in the database. They exist ahead of a screen on purpose, because adding a column after launch costs more than carrying one, so do not remove them as unused. The flag also does not hide the expert's plans from marketplace listings, so no screen may suggest that it does.
 
 One related case is allowed and flagged. When the sponsor's money pays for a session by one of its own owners, the booking is written to the organisation's audit log and marked on its appointment list.
 

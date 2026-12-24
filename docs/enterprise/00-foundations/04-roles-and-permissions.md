@@ -50,7 +50,7 @@ The product will later sell a paid consumer plan that people will call a members
 | Rename the model but keep `membershipId` columns      | The ambiguous word would stay in every index and query               |
 | `@@map("Membership")` on the new model                | A model has no map, and the old table name would stay in the catalog |
 
-Names that are not the model kept the word: visible labels such as "Membership ended", the `/api/user/org-memberships` route and the `/members` pages, the `membership` object that `GET /api/organizations/[orgId]` builds by hand, the `membership:<id>` email references, error codes such as `MEMBERSHIP_SUSPENDED` and `ORG_MEMBERSHIP_REQUIRED`, and helper names. `OrgRole`, `Persona` and `NotificationCategory.ORG_MEMBERSHIP` already said "org". A Prisma `where` or `include` typed as a union is not checked key by key, so a rename like this must search those strings by hand.
+Names that are not the model kept the word: visible labels such as "Membership ended", the `/api/user/org-memberships` route and the `/members` pages, the `membership` object that `GET /api/organizations/[orgId]` builds by hand, the `membership:<id>` email references, the `membership` cursor key that `jobs/stream/wind-down-deactivated-orgs.ts` stores, error codes such as `MEMBERSHIP_SUSPENDED` and `ORG_MEMBERSHIP_REQUIRED`, and helper names. `OrgRole`, `Persona` and `NotificationCategory.ORG_MEMBERSHIP` already said "org". A Prisma `where` or `include` typed as a union is not checked key by key, so a rename like this must search those strings by hand.
 
 ## How a request is authorised
 

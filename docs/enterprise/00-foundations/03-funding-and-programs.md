@@ -56,11 +56,11 @@ A licensed booking still posts a journal, because the expert has earned a share 
 
 ### Choosing and changing the source
 
-- A new organisation can choose `PERSONAL` (the default), `WALLET` or `LICENSE`. `INVOICE` is credit, so only the platform can grant it (`INVOICE_FUNDING_PLATFORM_ONLY`). For the same reason an organisation may lower its credit limit but not raise it.
+- A new organisation can choose `PERSONAL` (the default), `WALLET` or `LICENSE`. `INVOICE` is credit, so only the platform can grant it (`INVOICE_FUNDING_PLATFORM_ONLY`). For the same reason an organisation may lower its credit limit but not raise it. On an `ACTIVE` organisation an empty `creditLimitPaise` means no limit.
 - Changing the source needs the `billing.fundingSource.switch` permission. It is refused while a wallet holds a balance, a shortfall or an unpaid member overage, and while an invoice is `ISSUED` or `OVERDUE`, so no money is left behind in the old mode.
 - The same source can be changed later, so a sponsor may start on `PERSONAL` and move to a wallet.
 - A new wallet account starts with a low-balance floor of ₹2,000.00 (200,000 paise). The floor only sends an alert; nothing charges the organisation automatically ([wallet](../../finance/50-b2b/02-wallet-and-top-ups.md)).
-- A contract on a `LICENSE` account must record its fee as a `BillingSubscription` (flat or per seat), or it is refused with `LICENSE_ECONOMICS_REQUIRED`. Without it the sessions would be free and never invoiced. A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
+- A contract on a `LICENSE` account must record its fee as a `BillingSubscription`, or it is refused with `LICENSE_ECONOMICS_REQUIRED`. Without it the sessions would be free and never invoiced. A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does: `flatFeePaise` for `FLAT_FEE`, or active seats times its own `ratePerSeatPaise` for `PER_SEAT` ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
 
 ## Programmes
 
@@ -70,6 +70,8 @@ A programme sits under a contract and states what each seat may book. A seat giv
 | --------------- | ---------------------------------------- | ------------------------------------------------------------------ |
 | `LICENSED_SEAT` | Sessions booked (`engagementsUsed`)      | `coveredEngagementsPerCycle`; empty means unlimited                |
 | `CREDIT_POOL`   | Money booked, in paise (`consumedPaise`) | `creditBudgetPaise`, a whole number of rupees; one credit is ₹1.00 |
+
+An uncapped seat programme on a `LICENSE` account puts the usage risk on the platform: the fee is flat, and every session still pays an expert. Set `coveredEngagementsPerCycle` to bound it. Billing by engagement (a fixed fee or by the hour) does not exist; it would be a third programme type, not a funding source.
 
 Both config tables also carry `cycle` (`MONTHLY`, `QUARTERLY`, `ANNUAL`), `overageBehavior`, `priceCapPerEngagementPaise`, `overageSurchargeBps` and `maxOveragePerCyclePaise`. `LicensedSeatConfig` adds `ratePerSeatPaise`. The meter covers the seat's own dates; `cycle` sets the length of the next period when the [cycle engine](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md) rolls a seat.
 
@@ -106,7 +108,7 @@ On `PERSONAL` funding the meter and `BLOCK` still apply to a member who holds a 
 Three settings shape the charge. The over-cap part is a slice of the real price rather than a flat per-session fee, because consulting rates differ.
 
 - **Price cap.** On a seat programme it matters only past the cap: it limits how much of one over-cap session is treated as overage. On a credit pool, a booking dearer than the price cap counts as over it even with budget to spare.
-- **Surcharge.** `overageSurchargeBps` marks the over-cap part up, and 18 % GST is added on the surcharge alone, because the rest of the price already carries its tax.
+- **Surcharge.** `overageSurchargeBps` marks the over-cap part up, and GST is added on the surcharge alone, because the rest of the price already carries its tax. The payer decides the rate: an organisation's own country for `CHARGE_ORG`, the consumer country for `CHARGE_MEMBER`. In India it is 18 %.
 - **Ceiling.** When the period's over-cap total, surcharge included and tax excluded, would pass `maxOveragePerCyclePaise`, the booking is refused (402, `PROGRAM_CAP_EXHAUSTED`) whatever the behaviour, and no row is written.
 
 A member charge that was never taken to the gateway is marked `FAILED` after 7 days, and any charge still unpaid after 14 days. The over-cap amount then returns to the organisation's account. On a licensed booking there is nothing to return it to, so the earnings stay held until an admin settles it. The legs under each funding source are in [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap).
