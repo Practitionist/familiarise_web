@@ -101,7 +101,7 @@ export const requestApprovalLimiter = makeLimiter(
   "1 h",
   "rl:request-approval",
 );
-/** 60 per minute — GET /api/user/consultants, GET /api/consultants/search */
+/** 60 per minute — GET /api/user/consultants, GET /api/experts/search */
 export const searchLimiter = makeLimiter(60, "1 m", "rl:search");
 /** 20 per minute — GET /api/trials/check-eligibility */
 export const eligibilityLimiter = makeLimiter(20, "1 m", "rl:eligibility");

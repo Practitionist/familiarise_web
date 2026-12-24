@@ -12,7 +12,7 @@
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { calculateSessionProgress } from "@/app/dashboard/consultant/[expertId]/utils/appointmentHelpers";
+import { calculateSessionProgress } from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";

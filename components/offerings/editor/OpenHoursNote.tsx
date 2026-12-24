@@ -52,7 +52,7 @@ export function OpenHoursNote({
       type === "consultation" ? "durationInHours" : "sessionDurationInHours",
   });
   const sessionMinutes = Math.round(Number(hours) * 60);
-  const base = `/dashboard/consultant/${encodeURIComponent(expertId)}`;
+  const base = `/dashboard/expert/${encodeURIComponent(expertId)}`;
   const { data } = useQuery({
     queryKey: ["open-hours", expertId, sessionMinutes],
     queryFn: async () =>

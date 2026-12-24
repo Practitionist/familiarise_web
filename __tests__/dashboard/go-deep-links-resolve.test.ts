@@ -84,7 +84,7 @@ describe("literal go deep links resolve to real pages", () => {
 
 describe("the email preferences link", () => {
   it.each([
-    ["expertOnly", "/dashboard/consultant/c1/settings/notifications"],
+    ["expertOnly", "/dashboard/expert/c1/settings/notifications"],
     ["clientOnly", "/dashboard/learner/e1/settings/notifications"],
     ["workspace", "/dashboard/org-workspace/w1/settings/notifications"],
   ])("opens a %s viewer's own Notifications settings", (name, expected) => {

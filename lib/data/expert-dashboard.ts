@@ -1,6 +1,6 @@
 /**
  * Shared read for the expert Home dashboard: the API route
- * (`/api/dashboard/consultant/[id]`) and the Home server page both call it,
+ * (`/api/dashboard/expert/[id]`) and the Home server page both call it,
  * so SSR hydration and the client `useQuery` resolve identical payloads. It
  * reads only what Home renders, every read bounded through `runBounded` for
  * the one-connection serverless pool.

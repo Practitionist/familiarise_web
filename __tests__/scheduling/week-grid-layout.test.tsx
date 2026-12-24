@@ -1106,7 +1106,7 @@ describe("UnifiedCalendar ways forward", () => {
       const link = within(tray()).getByRole("link", { name: /^Edit my hours/ });
       expect(link).toHaveAttribute(
         "href",
-        "/dashboard/consultant/consultant-1/availability",
+        "/dashboard/expert/consultant-1/availability",
       );
       expect(link).toHaveAttribute("target", "_blank");
       expect(link.getAttribute("rel")).toContain("noopener");

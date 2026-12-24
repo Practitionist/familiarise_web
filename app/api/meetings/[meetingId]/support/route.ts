@@ -37,11 +37,11 @@ export async function GET(
   const key = caseKeyOf({ kind: "booking", id: appointmentId });
   const tree =
     guard.access.role === "host" && user?.expertProfileId
-      ? `/dashboard/consultant/${user.expertProfileId}`
+      ? `/dashboard/expert/${user.expertProfileId}`
       : user?.learnerProfileId
         ? `/dashboard/learner/${user.learnerProfileId}`
         : user?.expertProfileId
-          ? `/dashboard/consultant/${user.expertProfileId}`
+          ? `/dashboard/expert/${user.expertProfileId}`
           : null;
   if (!tree) {
     return NextResponse.json(

@@ -4,7 +4,7 @@ import { TAppointment } from "@/types/appointment";
 
 /**
  * Types for the expert dashboard API response
- * Matches the API in /api/dashboard/consultant/[expertId]/route.ts
+ * Matches the API in /api/dashboard/expert/[expertId]/route.ts
  *
  * Naming convention: T prefix for types (e.g., TExpertOrgSession)
  */

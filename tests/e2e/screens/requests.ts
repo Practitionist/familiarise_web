@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-/** `/dashboard/consultant/<id>/requests`, the expert's inbox of requests to answer. */
+/** `/dashboard/expert/<id>/requests`, the expert's inbox of requests to answer. */
 export function requestsScreen(page: Page) {
   const row = (planTitle: string) =>
     page.getByRole("main").getByRole("listitem").filter({ hasText: planTitle });

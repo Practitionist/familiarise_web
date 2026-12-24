@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getConsumeeName,
   getUpcomingAppointments,
-} from "@/app/dashboard/consultant/[expertId]/utils/appointmentHelpers";
+} from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { deriveExpertActionItems } from "@/lib/dashboard/action-items";
@@ -210,7 +210,7 @@ describe("Expert group-event counterpart resolution", () => {
           title: "Webinar - Live Webinar Session",
         })),
       ),
-      basePath: "/dashboard/consultant/cp_aarav",
+      basePath: "/dashboard/expert/cp_aarav",
       now: NOW,
     });
 

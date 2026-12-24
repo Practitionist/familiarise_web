@@ -229,10 +229,10 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
 
 describe("#1270 — the surfaces are wired to those predicates", () => {
   const expertAdapter = read(
-    "app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
+    "app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
   );
   const expertHome = read(
-    "app/dashboard/consultant/[expertId]/(features)/home/HomeTab.tsx",
+    "app/dashboard/expert/[expertId]/(features)/home/HomeTab.tsx",
   );
   const timeline = read("components/appointments/SessionTimeline.tsx");
 
@@ -286,7 +286,7 @@ describe("#1270 — there is one join window per role, imported everywhere", () 
     "components/planner/components/EventManagementDashboard.tsx",
     "components/appointments/SessionTimeline.tsx",
     "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
-    "app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
+    "app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
     "lib/data/org-member-program.ts",
     "lib/data/org-member-arrangement.ts",
   ];

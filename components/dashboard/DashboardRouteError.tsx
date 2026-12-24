@@ -27,7 +27,7 @@ import { ErrorState } from "@/components/dashboard/ErrorState";
 export interface DashboardRouteErrorProps {
   error: Error & { digest?: string };
   reset: () => void;
-  /** Log-line scope, e.g. "dashboard/consultant". */
+  /** Log-line scope, e.g. "dashboard/expert". */
   scope: string;
   /** Structured-log event name, e.g. "consultant_dashboard_error". */
   event: string;

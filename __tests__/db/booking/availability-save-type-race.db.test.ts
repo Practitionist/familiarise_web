@@ -9,12 +9,12 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { futureAt, HOUR_MS, seedHost } from "./harness";
 import { nextTransactionHook, sessionUser } from "./harness-edges";
-import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
+import { GET, PUT } from "../../../app/api/user/experts/[id]/route";
 
 /** The digest the settings page loads with the hours it shows. */
 async function loadedDigest(expertProfileId: string): Promise<string> {
   const res = await GET(
-    new NextRequest(`http://localhost/api/user/consultants/${expertProfileId}`),
+    new NextRequest(`http://localhost/api/user/experts/${expertProfileId}`),
     { params: Promise.resolve({ id: expertProfileId }) },
   );
   const { data } = (await res.json()) as {
@@ -32,24 +32,21 @@ async function save(
   digest: string,
 ) {
   const res = await PUT(
-    new NextRequest(
-      `http://localhost/api/user/consultants/${expertProfileId}`,
-      {
-        method: "PUT",
-        body: JSON.stringify({
-          domainId,
-          subDomainIds: [],
-          tagIds: [],
-          availability: {
-            digest,
-            ...(hours.scheduleType === "WEEKLY"
-              ? { weeklyTimezone: "Asia/Kolkata" }
-              : {}),
-            ...hours,
-          },
-        }),
-      },
-    ),
+    new NextRequest(`http://localhost/api/user/experts/${expertProfileId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        domainId,
+        subDomainIds: [],
+        tagIds: [],
+        availability: {
+          digest,
+          ...(hours.scheduleType === "WEEKLY"
+            ? { weeklyTimezone: "Asia/Kolkata" }
+            : {}),
+          ...hours,
+        },
+      }),
+    }),
     { params: Promise.resolve({ id: expertProfileId }) },
   );
   return { status: res.status, body: (await res.json()) as { code?: string } };

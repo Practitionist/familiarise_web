@@ -12,13 +12,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_REQUESTS_RANGE,
   parseMaxOpenRequests,
-} from "@/app/dashboard/consultant/[expertId]/(features)/settings/sections/BookingRequestsSection";
+} from "@/app/dashboard/expert/[expertId]/(features)/settings/sections/BookingRequestsSection";
 import {
   bookingRequestSettingsChange,
   getInitialBookingRequestSettings,
   getInitialFormData,
   saveBookingRequestSettings,
-} from "@/app/dashboard/consultant/[expertId]/(features)/settings/settings";
+} from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
 import type { TExpertProfile } from "@/types/expert";
 
 describe("booking requests settings", () => {
@@ -121,7 +121,7 @@ describe("booking requests settings", () => {
       saveBookingRequestSettings("cp-1", pause),
     ).resolves.toMatchObject({ isAcceptingRequests: false });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/user/consultants/cp-1");
+    expect(url).toBe("/api/user/experts/cp-1");
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body)).toEqual(pause);
 

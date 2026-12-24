@@ -2520,7 +2520,7 @@ export function UnifiedCalendar({
                     </div>
                   )}
                   <a
-                    href={`/dashboard/consultant/${encodeURIComponent(expertId)}/availability`}
+                    href={`/dashboard/expert/${encodeURIComponent(expertId)}/availability`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

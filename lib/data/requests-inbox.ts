@@ -440,10 +440,10 @@ function hrefsFor(
   const cp = encodeURIComponent(expertProfileId);
   return {
     detail: appointmentId
-      ? `/dashboard/consultant/${cp}/appointments/${encodeURIComponent(appointmentId)}`
+      ? `/dashboard/expert/${cp}/appointments/${encodeURIComponent(appointmentId)}`
       : null,
     allocate: type
-      ? `/dashboard/consultant/${cp}/requests/${encodeURIComponent(requestId)}/allocate?type=${type}`
+      ? `/dashboard/expert/${cp}/requests/${encodeURIComponent(requestId)}/allocate?type=${type}`
       : null,
   };
 }

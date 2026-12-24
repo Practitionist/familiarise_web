@@ -53,7 +53,7 @@ describe("resolveDashboardFacets", () => {
     });
     // #1527 — end users read Expert / Learner, B2C as well as B2B.
     expect(f.you.map((x) => [x.label, x.sublabel, x.href])).toEqual([
-      ["Expert", "Your practice", "/dashboard/consultant/cp-1/home"],
+      ["Expert", "Your practice", "/dashboard/expert/cp-1/home"],
       ["Learner", "Your bookings & learning", "/dashboard/learner/ce-1/home"],
     ]);
   });

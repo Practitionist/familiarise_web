@@ -38,8 +38,8 @@ vi.mock("../../components/appointments/NextUpHero", () => ({
 
 import { AppointmentsShell } from "../../components/appointments/AppointmentsShell";
 import { DashboardContextBar } from "../../components/dashboard/DashboardContextBar";
-import { OperatorHomeHeader } from "../../app/dashboard/consultant/[expertId]/(features)/home/OperatorHomeHeader";
-import { settingsSectionGroups } from "../../app/dashboard/consultant/[expertId]/(features)/settings/settings";
+import { OperatorHomeHeader } from "../../app/dashboard/expert/[expertId]/(features)/home/OperatorHomeHeader";
+import { settingsSectionGroups } from "../../app/dashboard/expert/[expertId]/(features)/settings/settings";
 import { personalHomeTitle } from "../../lib/dashboard/operator-view";
 import type { AppointmentActionAdapter } from "../../lib/appointments/adapter";
 

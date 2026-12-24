@@ -48,7 +48,7 @@ vi.mock("@/lib/data/org-details-server", () => ({
 vi.mock("@/lib/dashboard/account-href", () => ({
   accountSettingsHref: () => "/account",
 }));
-vi.mock("@/app/dashboard/consultant/[expertId]/ExpertDashboardLayout", () => ({
+vi.mock("@/app/dashboard/expert/[expertId]/ExpertDashboardLayout", () => ({
   __esModule: true,
   default: () => null,
 }));
@@ -79,7 +79,7 @@ const OWNER = { id: "u1", role: "LEARNER", orgWorkspaceProfileId: "w1" };
 
 const SEGMENTS = [
   {
-    dir: "app/dashboard/consultant/[expertId]",
+    dir: "app/dashboard/expert/[expertId]",
     param: "expertId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
@@ -182,7 +182,7 @@ describe("dashboard role roots 404 from their layout", () => {
       user: { id: "admin", role: "ADMIN" },
     });
     mockExpertProfile.mockResolvedValue({ id: "c1" });
-    const Layout = await load("app/dashboard/consultant/[expertId]");
+    const Layout = await load("app/dashboard/expert/[expertId]");
     await expect(
       Layout({
         children: "kids",
@@ -206,7 +206,7 @@ describe("dashboard role roots 404 from their layout", () => {
   });
 
   it.each([
-    ["app/dashboard/consultant/[expertId]", "expertId"],
+    ["app/dashboard/expert/[expertId]", "expertId"],
     ["app/dashboard/learner/[learnerId]", "learnerId"],
   ])("%s answers an owner from the session alone", async (dir, param) => {
     mockRequireOnboarded.mockResolvedValue({

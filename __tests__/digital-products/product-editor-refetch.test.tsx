@@ -47,7 +47,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { OrgProductEditor } from "@/app/dashboard/organization/[orgId]/catalog/products/[productId]/OrgProductEditor";
-import EditOfferingPage from "@/app/dashboard/consultant/[expertId]/(features)/offerings/[type]/[offeringId]/edit/page";
+import EditOfferingPage from "@/app/dashboard/expert/[expertId]/(features)/offerings/[type]/[offeringId]/edit/page";
 import { digitalProductQueryKey } from "@/components/offerings/editor/load-offering";
 
 const product = vi.hoisted(() => ({

@@ -3783,7 +3783,7 @@ enum AchievementType {
 //
 // Neither model carries a `deletedAt` tombstone. Every removal path HARD-deletes
 // (the per-row DELETE routes, the profile soft-delete sweep in
-// app/api/user/consultants/[id], the onboarding re-save, and the availability
+// app/api/user/experts/[id], the onboarding re-save, and the availability
 // coalescers in utils/scheduling-engine/mergeAdjacentWeeklyRows.ts), so a
 // tombstone could only ever be set on rows nothing reads. `lib/profiles/profile-completion.ts`
 // used to filter `deletedAt: null` on these two `_count`s, which made it look

@@ -26,7 +26,7 @@ import {
   type Mock,
 } from "vitest";
 import { matchesWhere, type Where } from "../fixtures/mem-db";
-import { GET } from "../../app/api/dashboard/consultant/[expertId]/planner/route";
+import { GET } from "../../app/api/dashboard/expert/[expertId]/planner/route";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import {
@@ -303,7 +303,7 @@ interface PayloadSlot {
 async function plannerClasses() {
   const res = await GET(
     new Request(
-      `http://localhost/api/dashboard/consultant/${EXPERT_PROFILE_ID}/planner`,
+      `http://localhost/api/dashboard/expert/${EXPERT_PROFILE_ID}/planner`,
     ) as never,
     { params: Promise.resolve({ expertId: EXPERT_PROFILE_ID }) },
   );
@@ -426,7 +426,7 @@ describe("the planner payload carries what a class join reads", () => {
 
     const res = await GET(
       new Request(
-        `http://localhost/api/dashboard/consultant/${EXPERT_PROFILE_ID}/planner`,
+        `http://localhost/api/dashboard/expert/${EXPERT_PROFILE_ID}/planner`,
       ) as never,
       { params: Promise.resolve({ expertId: EXPERT_PROFILE_ID }) },
     );

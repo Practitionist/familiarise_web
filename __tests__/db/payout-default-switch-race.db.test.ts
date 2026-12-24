@@ -45,11 +45,11 @@ vi.mock("../../lib/payments/payouts/payout-account-change", async () => {
 });
 
 import { NextRequest } from "next/server";
-import { PATCH } from "../../app/api/consultant/payout-accounts/[id]/route";
+import { PATCH } from "../../app/api/expert/payout-accounts/[id]/route";
 
 const makeDefault = (id: string) =>
   PATCH(
-    new NextRequest(`http://localhost/api/consultant/payout-accounts/${id}`, {
+    new NextRequest(`http://localhost/api/expert/payout-accounts/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ isDefault: true }),
     }),

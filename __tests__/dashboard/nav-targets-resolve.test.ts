@@ -174,8 +174,8 @@ describe("personal + workspace nav targets resolve", () => {
     ].map((href) =>
       (href ?? "")
         .replace(
-          "/dashboard/consultant/cp-1",
-          "dashboard/consultant/[expertId]/(features)",
+          "/dashboard/expert/cp-1",
+          "dashboard/expert/[expertId]/(features)",
         )
         .replace(
           "/dashboard/learner/ce-1",

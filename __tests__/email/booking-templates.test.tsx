@@ -164,14 +164,12 @@ it("new request: names the learner, the time and the deadline", async () => {
       appointmentType="consultation"
       requestedAtText={when}
       respondByText={later}
-      reviewUrl="https://app.test/dashboard/consultant/c1/requests"
+      reviewUrl="https://app.test/dashboard/expert/c1/requests"
     />,
   );
   expect(out).toContain("Asha requested a consultation with you");
   expect(out).toContain(later);
-  expect(out).toContain(
-    'href="https://app.test/dashboard/consultant/c1/requests"',
-  );
+  expect(out).toContain('href="https://app.test/dashboard/expert/c1/requests"');
 });
 
 it("trial: confirmed versus held until payment completes", async () => {

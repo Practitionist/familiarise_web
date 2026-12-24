@@ -95,7 +95,7 @@ describe("the new-request bell", () => {
     learnerName: "Ravi",
     planTitle: "Career review",
     appointmentType: "Consultation",
-    dashboardUrl: `${APP}/dashboard/consultant/cp-1/requests`,
+    dashboardUrl: `${APP}/dashboard/expert/cp-1/requests`,
   };
 
   it("opens a personal request in the expert's inbox", () => {

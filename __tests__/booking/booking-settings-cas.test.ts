@@ -26,7 +26,7 @@ vi.mock("../../lib/prisma", () => ({
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { PATCH, PUT } from "@/app/api/user/consultants/[id]/route";
+import { PATCH, PUT } from "@/app/api/user/experts/[id]/route";
 
 const profile = prisma.expertProfile as unknown as {
   findUnique: Mock;
@@ -35,7 +35,7 @@ const profile = prisma.expertProfile as unknown as {
 };
 const params = { params: Promise.resolve({ id: "cp-1" }) };
 const request = (method: "PATCH" | "PUT", body: unknown) =>
-  new NextRequest("http://localhost/api/user/consultants/cp-1", {
+  new NextRequest("http://localhost/api/user/experts/cp-1", {
     method,
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" },

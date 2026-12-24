@@ -126,15 +126,15 @@ vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
 import {
   GET as listAccounts,
   POST as addAccount,
-} from "../../app/api/consultant/payout-accounts/route";
+} from "../../app/api/expert/payout-accounts/route";
 import { readExpertPayoutSetup } from "../../lib/data/expert-payout-setup";
 import { Client } from "pg";
 import { assertDisposableDatabase } from "./guard";
 import { newValidationReservation } from "../../lib/payments/payouts/validation-reservation";
-import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
+import { PATCH as changeAccount } from "../../app/api/expert/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
-import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
-import { POST as evidenceCase } from "../../app/api/consultant/payout-accounts/[id]/evidence-case/route";
+import { PUT as saveTaxInfo } from "../../app/api/expert/tax-info/route";
+import { POST as evidenceCase } from "../../app/api/expert/payout-accounts/[id]/evidence-case/route";
 import { readUser360Section } from "../../lib/backoffice/user-360";
 import {
   GET as listNameChecks,

@@ -61,8 +61,8 @@ import {
   getExpertReviewSummary,
   getExpertReviews,
 } from "@/lib/data/expert-detail";
-import { GET as expertList } from "@/app/api/user/consultants/route";
-import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as expertList } from "@/app/api/user/experts/route";
+import { GET as expertProfile } from "@/app/api/user/experts/[id]/route";
 import { getSession } from "@/lib/auth-server";
 import {
   getCuratedExperts,
@@ -350,7 +350,7 @@ describe("the star samples nested in an expert row", () => {
   const EXPERT = "0190a000-0000-7000-8000-000000000001";
   const predicate = JSON.stringify(PUBLIC_REVIEW_WHERE);
   const readProfile = () =>
-    expertProfile(req(`/api/user/consultants/${EXPERT}`), {
+    expertProfile(req(`/api/user/experts/${EXPERT}`), {
       params: Promise.resolve({ id: EXPERT }),
     });
   const sampleFilters = () =>
@@ -380,7 +380,7 @@ describe("the star samples nested in an expert row", () => {
     ["the default expert page", () => getDefaultExpertsPage("recommended", 10)],
     [
       "the filtered expert list route",
-      () => expertList(req("/api/user/consultants?search=design")),
+      () => expertList(req("/api/user/experts?search=design")),
     ],
     ["the expert profile route, signed out", readProfile],
   ])("%s leave out organisation-only plans", async (_name, read) => {

@@ -50,7 +50,7 @@ vi.mock("../../components/appointments/AppointmentsShell", () => ({
 }));
 
 import { render, screen } from "@testing-library/react";
-import AppointmentsPageClient from "../../app/dashboard/consultant/[expertId]/(features)/appointments/AppointmentsPageClient";
+import AppointmentsPageClient from "../../app/dashboard/expert/[expertId]/(features)/appointments/AppointmentsPageClient";
 
 /** A fresh element each time, so a re-render reads the tick again. */
 const page = () => (

@@ -29,7 +29,7 @@ import { personalSupportLinks, type DashboardNav } from "./types";
  */
 export function buildExpertNav(expertId: string): DashboardNav {
   const publicHref = `/explore/experts/${expertId}`;
-  const basePath = `/dashboard/consultant/${expertId}`;
+  const basePath = `/dashboard/expert/${expertId}`;
   return {
     basePath,
     groups: [

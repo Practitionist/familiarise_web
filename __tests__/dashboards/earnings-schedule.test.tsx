@@ -15,7 +15,7 @@ import {
   deriveEarningsSchedule,
   type EarningsScheduleRow,
 } from "@/lib/dashboard/earnings-schedule";
-import { EarningsScheduleView } from "@/app/dashboard/consultant/[expertId]/(features)/earnings/EarningsSchedule";
+import { EarningsScheduleView } from "@/app/dashboard/expert/[expertId]/(features)/earnings/EarningsSchedule";
 
 // ₹12,000 mentorship, four weeks of one session, 20% fee: ₹9,600 in four ₹2,400 parts.
 const PART = 240_000;

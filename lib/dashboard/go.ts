@@ -63,7 +63,7 @@ function join(base: string, path: readonly string[]): string {
 
 function expertHref(viewer: GoViewer, path: readonly string[]): string | null {
   return viewer.expertProfileId
-    ? join(`/dashboard/consultant/${viewer.expertProfileId}`, path)
+    ? join(`/dashboard/expert/${viewer.expertProfileId}`, path)
     : null;
 }
 

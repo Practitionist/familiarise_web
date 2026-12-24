@@ -18,7 +18,7 @@ it.each([
   [
     "host",
     { expertProfile: { id: "cp-1" }, learnerProfile: null },
-    "/dashboard/consultant/cp-1/support/requests/b_appt-1",
+    "/dashboard/expert/cp-1/support/requests/b_appt-1",
   ],
   [
     "participant",

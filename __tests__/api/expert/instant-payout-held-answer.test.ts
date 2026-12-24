@@ -51,8 +51,8 @@ vi.mock("../../../lib/feature-flags", async () => ({
   ENABLE_LIVE_PAYOUTS: true,
 }));
 
-import { POST } from "../../../app/api/consultant/payouts/instant/route";
-import { GET as preview } from "../../../app/api/consultant/payouts/instant/preview/route";
+import { POST } from "../../../app/api/expert/payouts/instant/route";
+import { GET as preview } from "../../../app/api/expert/payouts/instant/preview/route";
 
 const STOPPED_ROW = {
   id: "singleton",

@@ -31,7 +31,7 @@ vi.mock("../../components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
-  "../../app/dashboard/consultant/[expertId]/(features)/appointments/components/useExpertEventActions",
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
     useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
@@ -93,7 +93,7 @@ vi.mock(
 import type { AppointmentVM } from "../../lib/appointments/view-model";
 import { OPS_HINT_LABEL } from "../../components/appointments/OperatorOpsHint";
 import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
-import { useExpertAppointmentsAdapter } from "../../app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "../../app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
 import LearnerReschedulePage, {
   generateMetadata as learnerRescheduleMetadata,

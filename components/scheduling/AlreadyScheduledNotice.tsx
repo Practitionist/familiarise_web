@@ -16,7 +16,7 @@ export function AlreadyScheduledNotice({
         <p className="mt-1 text-sm text-muted-foreground">
           <a
             className="underline"
-            href={`/dashboard/consultant/${encodeURIComponent(expertId)}/appointments/${encodeURIComponent(appointmentId)}/reschedule`}
+            href={`/dashboard/expert/${encodeURIComponent(expertId)}/appointments/${encodeURIComponent(appointmentId)}/reschedule`}
           >
             Reschedule
           </a>

@@ -105,7 +105,7 @@ function homeRoutes(home: ProductEditorHome) {
     return {
       listHref: sellHomeHref(home.expertId, "digital-product"),
       editHref: (id: string) =>
-        `/dashboard/consultant/${home.expertId}/offerings/digital-product/${id}/edit`,
+        `/dashboard/expert/${home.expertId}/offerings/digital-product/${id}/edit`,
       createUrl: "/api/digital-products",
       listQueryKey: MY_DIGITAL_PRODUCTS_QUERY_KEY,
     };

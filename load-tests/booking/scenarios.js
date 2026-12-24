@@ -307,7 +307,7 @@ export function browse() {
 }
 
 export function search(data) {
-  const res = get("/api/user/consultants?limit=20&page=1", {
+  const res = get("/api/user/experts?limit=20&page=1", {
     cookie: pick(data.buyers, __VU),
     tag: "read_search",
   });

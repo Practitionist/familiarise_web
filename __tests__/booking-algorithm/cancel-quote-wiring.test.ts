@@ -27,7 +27,7 @@ const learnerAdapter = read(
   "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
 );
 const expertAdapter = read(
-  "app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
+  "app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
 );
 const dialog = read(
   "components/appointments/learner/CancelConfirmationDialog.tsx",

@@ -394,7 +394,7 @@ describe("property: every occurrence lands on the row's own wall clock", () => {
 describe("no reader projects through the frozen offset", () => {
   const WRITERS = new Set([
     "app/api/scheduling/availability/weekly/zone/route.ts",
-    "app/api/user/consultants/[id]/route.ts",
+    "app/api/user/experts/[id]/route.ts",
     "lib/scheduling/weeklyUtcOffset.ts",
     "prisma/seedFiles/5a-create-availability-windows.ts",
     "prisma/seedFiles/validation/impossible-cases.ts",

@@ -16,8 +16,8 @@ import {
   EarningsActivity,
   EarningsSummary,
   type EarningsResponse,
-} from "@/app/dashboard/consultant/[expertId]/(features)/earnings/EarningsBuckets";
-import { PayoutWalkBody } from "@/app/dashboard/consultant/[expertId]/(features)/earnings/PayoutWalkSheet";
+} from "@/app/dashboard/expert/[expertId]/(features)/earnings/EarningsBuckets";
+import { PayoutWalkBody } from "@/app/dashboard/expert/[expertId]/(features)/earnings/PayoutWalkSheet";
 import { sumEarningBuckets } from "@/lib/dashboard/earnings-state";
 
 const NOW = new Date("2026-09-20T09:12:00Z");
@@ -152,7 +152,7 @@ it("sums the tiles, shows the hold date and the sponsor, and never a raw enum", 
   expect(html).toContain("Payouts begin at launch");
   expect(html).toContain("Add your bank account to get paid");
   // Straight to the hub section.
-  expect(html).toContain("/dashboard/consultant/c_1/settings/get-paid");
+  expect(html).toContain("/dashboard/expert/c_1/settings/get-paid");
   expect(html).toContain("Lifetime");
   // The tile keeps "Paid out" for its COMPLETED-only sum (QA #1774 case 3).
   expect(html).toContain("Paid out");

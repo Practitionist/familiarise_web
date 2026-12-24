@@ -373,7 +373,7 @@ export function ProfileMediaSection({
           title="Cover image"
           description="The wide banner across the top of your profile. A 4:1 image fits best."
           current={values.coverImage}
-          removeUrl="/api/consultant/cover-image"
+          removeUrl="/api/expert/cover-image"
           onChange={(value) => onChange({ field: "coverImage", value })}
           preview={(src, label) => (
             <div className="relative aspect-[4/1] w-full overflow-hidden rounded-lg bg-muted">

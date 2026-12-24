@@ -73,7 +73,7 @@ import {
   type InboxType,
   type RequestsInboxPayload,
 } from "@/lib/dashboard/requests-inbox-state";
-import RequestsPage from "@/app/dashboard/consultant/[expertId]/(features)/requests/page";
+import RequestsPage from "@/app/dashboard/expert/[expertId]/(features)/requests/page";
 import {
   RequestsInbox,
   type RequestsInboxProps,

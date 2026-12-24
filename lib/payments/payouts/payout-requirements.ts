@@ -258,7 +258,7 @@ export interface PayoutRequirements {
 
 export function payoutSettingsHref(expertProfileId: string): string {
   // The hub section itself.
-  return `/dashboard/consultant/${encodeURIComponent(expertProfileId)}/settings/get-paid`;
+  return `/dashboard/expert/${encodeURIComponent(expertProfileId)}/settings/get-paid`;
 }
 
 const REQUIREMENT_LABEL: Record<RequirementCode, string> = {

@@ -20,7 +20,7 @@ vi.mock("@/hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: "America/New_York", isLoading: false }),
 }));
 
-import { customWindowRefusalMessage } from "@/app/dashboard/consultant/[expertId]/(features)/settings/settings";
+import { customWindowRefusalMessage } from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
 import ExpertReviewForm from "@/app/form/onboarding/components/ExpertReviewForm";
 import { NextUpHero } from "@/components/appointments/NextUpHero";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";

@@ -23,7 +23,7 @@ import {
 } from "../fixtures/expert-projection";
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
-import { GET } from "../../app/api/profiles/consultant/route";
+import { GET } from "../../app/api/profiles/expert/route";
 import {
   EXPERT_PII_FIELDS,
   expertPublicScalars,
@@ -34,9 +34,9 @@ const db = prisma as unknown as {
 };
 
 const publicRequest = () =>
-  new NextRequest("http://localhost/api/profiles/consultant?userId=u-1");
+  new NextRequest("http://localhost/api/profiles/expert?userId=u-1");
 
-describe("GET /api/profiles/consultant", () => {
+describe("GET /api/profiles/expert", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -100,8 +100,8 @@ describe("GET /api/profiles/consultant", () => {
 
 describe("profile sources use explicit projections", () => {
   const files = [
-    "app/api/profiles/consultant/route.ts",
-    "app/api/user/consultants/[id]/route.ts",
+    "app/api/profiles/expert/route.ts",
+    "app/api/user/experts/[id]/route.ts",
     "utils/onboarding-server.ts",
   ];
 
@@ -113,7 +113,7 @@ describe("profile sources use explicit projections", () => {
   });
 
   it("the public route spreads expertPublicScalars and selects no email", () => {
-    const src = read("app/api/profiles/consultant/route.ts");
+    const src = read("app/api/profiles/expert/route.ts");
     expect(src).toContain("...expertPublicScalars");
     expect(src).toContain("expertPublicApiSchema.parse(");
     const start = src.indexOf("user: {");
@@ -125,7 +125,7 @@ describe("profile sources use explicit projections", () => {
   });
 
   it("the owner PUT returns only the id and uncoveredUpcoming", () => {
-    const src = read("app/api/user/consultants/[id]/route.ts");
+    const src = read("app/api/user/experts/[id]/route.ts");
     const put = src.slice(
       src.indexOf("export async function PUT("),
       src.indexOf("export async function PATCH("),

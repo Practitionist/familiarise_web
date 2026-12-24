@@ -112,7 +112,7 @@ export function ExpertSearchInput({
       let found: ExpertResult[] | null = null;
       try {
         const res = await fetch(
-          `/api/consultants/search?${new URLSearchParams({ q: query })}`,
+          `/api/experts/search?${new URLSearchParams({ q: query })}`,
           { signal: controller.signal },
         );
         const parsed = res.ok

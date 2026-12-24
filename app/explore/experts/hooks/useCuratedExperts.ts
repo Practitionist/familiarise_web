@@ -25,7 +25,7 @@ export function useCuratedExperts(sort: SortOption, limit: number = 8) {
   const { data, isLoading } = useQuery<{ data: IExpertCardData[] }>({
     queryKey: ["curated-experts", sort, limit],
     queryFn: () =>
-      fetchExpertsData(`/api/user/consultants?sort=${sort}&limit=${limit}`),
+      fetchExpertsData(`/api/user/experts?sort=${sort}&limit=${limit}`),
     staleTime: 5 * 60 * 1000,
     gcTime: 15 * 60 * 1000,
     retry: 2,

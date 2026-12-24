@@ -35,8 +35,8 @@ vi.mock("../../components/dashboard/account", () => ({
 
 import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 import LearnerAccountPage from "../../app/dashboard/learner/[learnerId]/(features)/settings/account/page";
-import ExpertAccountPage from "../../app/dashboard/consultant/[expertId]/(features)/settings/account/page";
-import { useExpertDemand } from "../../app/dashboard/consultant/[expertId]/(features)/settings/use-expert-demand";
+import ExpertAccountPage from "../../app/dashboard/expert/[expertId]/(features)/settings/account/page";
+import { useExpertDemand } from "../../app/dashboard/expert/[expertId]/(features)/settings/use-expert-demand";
 import { useExpertShareHref } from "../../hooks/useExpertShareHref";
 import { getPersonalViewerZone } from "../../lib/time/viewer-zone-server";
 import { formatForViewer } from "../../lib/time/viewer-zone";

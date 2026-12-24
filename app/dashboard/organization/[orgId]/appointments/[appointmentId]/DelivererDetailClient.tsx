@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { AppointmentDetailClient } from "@/components/appointments/detail/AppointmentDetailClient";
 import { readOnlyAdapter } from "@/lib/appointments/adapter";
 import { EXPERT_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
-import { useExpertAppointmentsAdapter } from "@/app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "@/app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 
 /**
  * The delivering expert's view of one org session (#1527 §7.3). Experts used

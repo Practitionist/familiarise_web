@@ -15,7 +15,7 @@ import { EXPERT_PII_FIELDS } from "@/lib/data/expert-public";
 
 describe("planner sources use explicit expertProfile projections", () => {
   const files = [
-    "app/api/dashboard/consultant/[expertId]/planner/route.ts",
+    "app/api/dashboard/expert/[expertId]/planner/route.ts",
     "lib/data/expert-dashboard.ts",
   ];
 
@@ -27,9 +27,7 @@ describe("planner sources use explicit expertProfile projections", () => {
   });
 
   it("the planner route references PROFILE_OWNER_SELECT for both plan kinds", () => {
-    const src = read(
-      "app/api/dashboard/consultant/[expertId]/planner/route.ts",
-    );
+    const src = read("app/api/dashboard/expert/[expertId]/planner/route.ts");
     expect(src.match(/expertProfile:\s*PROFILE_OWNER_SELECT/g)).toHaveLength(2);
   });
 

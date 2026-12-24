@@ -41,7 +41,7 @@ describe("useHandleApiError consent link", () => {
 
   it("links an expert to their own Account data-consent section", () => {
     expect(consentHrefFor({ role: "EXPERT", expertProfileId: "c1" })).toBe(
-      "/dashboard/consultant/c1/settings/account#data-consent",
+      "/dashboard/expert/c1/settings/account#data-consent",
     );
   });
 

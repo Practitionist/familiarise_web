@@ -28,7 +28,7 @@ import {
   UNTOUCHED_EVENT,
   UNTOUCHED_PLAN,
 } from "@/lib/offerings/delete-guard";
-import { GET as getReviews } from "@/app/api/consultant/reviews/route";
+import { GET as getReviews } from "@/app/api/expert/reviews/route";
 
 // #1846 — the card and the DELETE routes share one guard, so they cannot
 // disagree, and any seat ever held counts (no status filter), released or not.
@@ -51,7 +51,7 @@ it("reads the session's own reviews and ignores any id in the URL", async () => 
     error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
   });
   const denied = await getReviews(
-    new NextRequest("http://x/api/consultant/reviews?expertProfileId=cp-2"),
+    new NextRequest("http://x/api/expert/reviews?expertProfileId=cp-2"),
   );
   expect(denied.status).toBe(401);
   expect(readOwnReviews).not.toHaveBeenCalled();
@@ -60,7 +60,7 @@ it("reads the session's own reviews and ignores any id in the URL", async () => 
   readOwnReviews.mockResolvedValueOnce({ rows: [], nextCursor: null });
   const own = await getReviews(
     new NextRequest(
-      "http://x/api/consultant/reviews?expertProfileId=cp-2&rating=9&needsReply=1",
+      "http://x/api/expert/reviews?expertProfileId=cp-2&rating=9&needsReply=1",
     ),
   );
   expect(own.status).toBe(200);

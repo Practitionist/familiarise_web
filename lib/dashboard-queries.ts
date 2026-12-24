@@ -64,7 +64,7 @@ async function fetchWithErrorHandling<T>(
 export const expertFetchers = {
   dashboard: (expertId: string) =>
     fetchWithErrorHandling<TExpertDashboardResponse>(
-      `/api/dashboard/consultant/${expertId}`,
+      `/api/dashboard/expert/${expertId}`,
       "Dashboard fetch failed",
     ),
 
@@ -99,15 +99,15 @@ export const expertFetchers = {
 
   details: (expertId: string) =>
     fetchWithErrorHandling<TExpertProfile>(
-      `/api/user/consultants/${expertId}`,
+      `/api/user/experts/${expertId}`,
       "Expert details fetch failed",
     ),
 
   planner: (expertId: string, orgScope?: string | null) =>
     fetchWithErrorHandling<PlannerData>(
       orgScope && orgScope !== "personal"
-        ? `/api/dashboard/consultant/${expertId}/planner?orgScope=${encodeURIComponent(orgScope)}`
-        : `/api/dashboard/consultant/${expertId}/planner`,
+        ? `/api/dashboard/expert/${expertId}/planner?orgScope=${encodeURIComponent(orgScope)}`
+        : `/api/dashboard/expert/${expertId}/planner`,
       "Planner fetch failed",
     ),
 };

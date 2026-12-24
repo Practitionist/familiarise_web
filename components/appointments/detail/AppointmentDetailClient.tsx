@@ -667,8 +667,8 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${expertId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
-          requestsHref: `/dashboard/consultant/${expertId}/requests`,
+          allocateHref: `/dashboard/expert/${expertId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
+          requestsHref: `/dashboard/expert/${expertId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({
               queryKey: ["appointment-detail", appointmentId],

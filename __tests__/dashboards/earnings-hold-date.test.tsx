@@ -20,7 +20,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { EarningsSummaryPanel } from "../../app/dashboard/consultant/[expertId]/(features)/earnings/EarningsSummaryPanel";
+import { EarningsSummaryPanel } from "../../app/dashboard/expert/[expertId]/(features)/earnings/EarningsSummaryPanel";
 
 const AT = "2026-09-19T12:00:00.000Z";
 
@@ -98,7 +98,7 @@ beforeEach(() => {
     return {
       ok: true,
       json: async () =>
-        url.startsWith("/api/consultant/earnings/schedule")
+        url.startsWith("/api/expert/earnings/schedule")
           ? { rows: [], livePayoutsEnabled: false }
           : response,
     };

@@ -387,7 +387,7 @@ it.each<Case>([
   ],
   [
     "expert planner",
-    "@/app/api/dashboard/consultant/[expertId]/planner/route",
+    "@/app/api/dashboard/expert/[expertId]/planner/route",
     { expertId: "ep-1" },
     (b) => {
       const { webinars, classes } = B(b).data as Record<string, Row[]>;

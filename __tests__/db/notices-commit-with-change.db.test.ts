@@ -102,7 +102,7 @@ import { POST as requestUploadUrl } from "../../app/api/appointments/[appointmen
 import {
   DELETE as deletePayoutAccount,
   PATCH as patchPayoutAccount,
-} from "../../app/api/consultant/payout-accounts/[id]/route";
+} from "../../app/api/expert/payout-accounts/[id]/route";
 import { DELETE as deleteRecording } from "../../app/api/stream/recordings/[recordingId]/route";
 import { POST as sendFeedback } from "../../app/api/user/feedbacks/route";
 import { POST as reauthenticate } from "../../app/api/user/reauthenticate/route";

@@ -152,7 +152,7 @@ export function DigitalProductList({
           </p>
           <Button asChild size="sm">
             <Link
-              href={`/dashboard/consultant/${expertId}/offerings/digital-product/new`}
+              href={`/dashboard/expert/${expertId}/offerings/digital-product/new`}
             >
               New digital product
             </Link>
@@ -187,7 +187,7 @@ export function DigitalProductList({
                 <div className="mt-auto flex flex-wrap gap-2">
                   <Button asChild size="sm" variant="outline">
                     <Link
-                      href={`/dashboard/consultant/${expertId}/offerings/digital-product/${row.id}/edit`}
+                      href={`/dashboard/expert/${expertId}/offerings/digital-product/${row.id}/edit`}
                     >
                       <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                       Edit

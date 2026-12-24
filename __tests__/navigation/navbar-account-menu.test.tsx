@@ -50,7 +50,7 @@ const FACETS = {
       kind: "expert",
       key: "expert",
       label: "Expert",
-      href: "/dashboard/consultant/c1/home",
+      href: "/dashboard/expert/c1/home",
     },
     {
       kind: "organization",
@@ -96,7 +96,7 @@ describe("Navbar account menu", () => {
       screen.getByRole("status", { name: "Loading dashboards" }),
     ).toBeTruthy();
     expect(href("My library")).toBe("/dashboard/go/library");
-    expect(href("Settings")).toBe("/dashboard/consultant/c1/settings/account");
+    expect(href("Settings")).toBe("/dashboard/expert/c1/settings/account");
     expect(href("Help Center")).toBe("/support");
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(mockSignOut).toHaveBeenCalledWith("/auth/signin");
@@ -110,7 +110,7 @@ describe("Navbar account menu", () => {
     await waitFor(() =>
       expect(href("Acme")).toBe("/dashboard/organization/o1"),
     );
-    expect(href("Expert dashboard")).toBe("/dashboard/consultant/c1/home");
+    expect(href("Expert dashboard")).toBe("/dashboard/expert/c1/home");
     expect(
       screen.queryByRole("status", { name: "Loading dashboards" }),
     ).toBeNull();

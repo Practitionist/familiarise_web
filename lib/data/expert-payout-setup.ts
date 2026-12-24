@@ -1,7 +1,7 @@
 /**
  * The expert "Get paid" read: payout accounts, tax info and
  * the requirements derived from them. The RSC page seeds it and the
- * `/api/consultant/payout-setup` route answers the client refetch with the
+ * `/api/expert/payout-setup` route answers the client refetch with the
  * same function, so the two can never drift.
  *
  * Reads run one after another on the global client, never inside a
@@ -86,7 +86,7 @@ export function expertAccountView(
 
 export type ExpertPayoutAccount = ReturnType<typeof expertAccountView>;
 
-/** Mirrors the shape `GET /api/consultant/tax-info` answers with. */
+/** Mirrors the shape `GET /api/expert/tax-info` answers with. */
 const TAX_INFO_SELECT = {
   panLast4: true,
   panHolderName: true,

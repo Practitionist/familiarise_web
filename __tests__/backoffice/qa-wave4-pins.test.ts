@@ -45,7 +45,7 @@ describe("QA wave 4 (backoffice)", () => {
     expect(core).toContain("Actions run as");
     for (const layout of [
       "app/dashboard/learner/[learnerId]/LearnerDashboardLayout.tsx",
-      "app/dashboard/consultant/[expertId]/ExpertDashboardLayout.tsx",
+      "app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx",
     ]) {
       expect(read(layout)).toContain(
         "profileOwnerName={(profile) => profile?.user?.name}",

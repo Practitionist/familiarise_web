@@ -241,7 +241,7 @@ describe("Find index", () => {
 
     const expert = buildFindIndex({ nav: buildExpertNav("cp-1") });
     const hits = (q: string) => filterFind(expert, q).map((e) => e.href);
-    const base = "/dashboard/consultant/cp-1";
+    const base = "/dashboard/expert/cp-1";
     expect(hits("webinar")).toContain(`${base}/sell/programs`);
     expect(hits("ebooks")).toContain(`${base}/products`);
     expect(hits("replays")).not.toContain(`${base}/products`);

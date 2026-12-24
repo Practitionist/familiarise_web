@@ -72,15 +72,15 @@ import {
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { payoutSetupNeeded } from "@/lib/data/needs-you";
 import { deriveExpertActionItems } from "@/lib/dashboard/action-items";
-import { GetPaidView } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/GetPaidClient";
-import { verifiedAccountMessage } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/ReversePennyDrop";
+import { GetPaidView } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/GetPaidClient";
+import { verifiedAccountMessage } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/ReversePennyDrop";
 import { chequeCaseDefaults } from "@/lib/payments/payouts/evidence-case";
 import {
   CreateSupportCaseObjectSchema,
   refineCreateSupportCaseInput,
 } from "@/lib/support/case-service";
 import { PayoutAccountPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutAccountPanel";
-import type { PayoutSetup } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/get-paid-api";
+import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
 
 const FULL_ACCOUNT = "765432123456789";
 const CP = "cp-1";
@@ -512,7 +512,7 @@ describe("Y2-3 Home needs-you row", () => {
     const base = {
       pendingApprovals: 0,
       upcomingSessions: [],
-      basePath: `/dashboard/consultant/${CP}`,
+      basePath: `/dashboard/expert/${CP}`,
       payoutSetupNeeded: true,
     };
     const off = deriveExpertActionItems({
@@ -523,7 +523,7 @@ describe("Y2-3 Home needs-you row", () => {
     expect(off[0]).toMatchObject({
       key: "payout-setup",
       title: "Add your bank account — payouts begin at launch",
-      ctaHref: `/dashboard/consultant/${CP}/settings/get-paid`,
+      ctaHref: `/dashboard/expert/${CP}/settings/get-paid`,
     });
     expect(
       deriveExpertActionItems({ ...base, livePayoutsEnabled: true })[0].title,
@@ -535,7 +535,7 @@ describe("Y2-2 the server page imports no client-module function", () => {
   it("page.tsx takes only the default component from GetPaidClient.tsx and its key from a directive-free module", () => {
     const dir = path.join(
       process.cwd(),
-      "app/dashboard/consultant/[expertId]/(features)/settings/get-paid",
+      "app/dashboard/expert/[expertId]/(features)/settings/get-paid",
     );
     const page = readFileSync(path.join(dir, "page.tsx"), "utf8");
     const fromClient = page.match(

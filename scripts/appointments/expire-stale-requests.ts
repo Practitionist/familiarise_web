@@ -2003,7 +2003,7 @@ async function nudgeUnscheduledMentorships(
       try {
         const learnerName = sub.requestedBy.user.name ?? "A learner";
         const planTitle = sub.mentorshipPlan.title;
-        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.mentorshipPlan.expertProfile.id}/appointments/${appointment.id}/timings`;
+        const timingsUrl = `${getAppUrl()}/dashboard/expert/${sub.mentorshipPlan.expertProfile.id}/appointments/${appointment.id}/timings`;
         if (!bellDone) {
           // On a transaction, so a write failure throws here instead of reporting per plan.
           const bell = await stageBellQuietly((tx) =>

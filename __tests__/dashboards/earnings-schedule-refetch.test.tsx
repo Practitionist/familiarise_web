@@ -13,7 +13,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { EarningsSchedule } from "../../app/dashboard/consultant/[expertId]/(features)/earnings/EarningsSchedule";
+import { EarningsSchedule } from "../../app/dashboard/expert/[expertId]/(features)/earnings/EarningsSchedule";
 import type { EarningsScheduleRead } from "../../lib/dashboard/earnings-schedule";
 
 const read: EarningsScheduleRead = {

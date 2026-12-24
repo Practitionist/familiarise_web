@@ -202,7 +202,7 @@ export function RequestsInboxPreview({
               </p>
             </div>
             <Link
-              href={`/dashboard/consultant/${expertId}/requests?type=${row.kind}`}
+              href={`/dashboard/expert/${expertId}/requests?type=${row.kind}`}
               className="shrink-0"
             >
               <StatusBadge {...badge} size="sm" />

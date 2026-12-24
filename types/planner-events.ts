@@ -1,7 +1,7 @@
 /**
  * Planner event types.
  *
- * Moved out of `app/dashboard/consultant/[expertId]/(features)/planner/`
+ * Moved out of `app/dashboard/expert/[expertId]/(features)/planner/`
  * because `lib/dashboard-queries.ts` consumes them, and a non-route layer
  * importing through a dynamic route segment inverts the dependency direction:
  * `app/` is the routing layer and should depend on `lib`, `components` and

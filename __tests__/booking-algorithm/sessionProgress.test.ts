@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { calculateSessionProgress } from "@/app/dashboard/consultant/[expertId]/utils/appointmentHelpers";
+import { calculateSessionProgress } from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 
 const HOUR = 60 * 60 * 1000;
 

@@ -104,7 +104,7 @@ describe("where a save leads", () => {
     ["only a removed session", saved([{ deletedAt: "2026-01-01" }])],
   ])("sends a class with %s to Manage timings", (_label, event) => {
     expect(next("class", event)).toBe(
-      "/dashboard/consultant/ep-1/appointments/unscheduled-class-cls-1/timings?from=editor",
+      "/dashboard/expert/ep-1/appointments/unscheduled-class-cls-1/timings?from=editor",
     );
   });
 

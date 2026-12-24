@@ -20,7 +20,7 @@ import {
   getAppointmentTypeAndPlan,
   getConsumeeName,
   getTodayAppointments,
-} from "@/app/dashboard/consultant/[expertId]/utils/appointmentHelpers";
+} from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import type { TAppointment } from "@/types/appointment";
 
 describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity", () => {

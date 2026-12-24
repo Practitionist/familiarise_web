@@ -15,7 +15,7 @@ vi.mock("../../lib/data/expert-earnings-schedule", () => ({
 
 import { getSession } from "@/lib/auth-server";
 import { readEarningsSchedule } from "@/lib/data/expert-earnings-schedule";
-import { GET } from "@/app/api/consultant/earnings/schedule/route";
+import { GET } from "@/app/api/expert/earnings/schedule/route";
 
 const session = getSession as Mock;
 const read = vi.mocked(readEarningsSchedule, { deep: true });

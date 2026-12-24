@@ -526,7 +526,7 @@ export function RequestsInbox({
       toast({ title: approvedToast(outcome, { zone: viewer.zone }) });
       setConfirmation({
         appointmentHref: outcome.appointmentId
-          ? `/dashboard/consultant/${expertProfileId}/appointments/${outcome.appointmentId}`
+          ? `/dashboard/expert/${expertProfileId}/appointments/${outcome.appointmentId}`
           : null,
         awaitingPayment: outcome.awaitingPayment,
         payExpiresAt: outcome.payExpiresAt,
@@ -1064,10 +1064,10 @@ export function RequestsInbox({
         confirming={approve.isPending}
         allocateHref={
           approveTarget?.hrefs.allocate ??
-          `/dashboard/consultant/${expertProfileId}/requests`
+          `/dashboard/expert/${expertProfileId}/requests`
         }
         appointmentHrefFor={(appointmentId) =>
-          `/dashboard/consultant/${expertProfileId}/appointments/${appointmentId}`
+          `/dashboard/expert/${expertProfileId}/appointments/${appointmentId}`
         }
         rescheduleNeedsAllocator={
           !!approveTarget &&

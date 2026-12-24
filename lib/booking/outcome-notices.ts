@@ -309,7 +309,7 @@ export function reportHref(
   const query = `?intent=NO_SHOW&occurrence=${encodeURIComponent(occurrenceId)}`;
   let base: string;
   if (party.side === "host" && party.expertProfileId) {
-    base = `/dashboard/consultant/${party.expertProfileId}/${page}`;
+    base = `/dashboard/expert/${party.expertProfileId}/${page}`;
   } else if (party.side === "learner" && party.learnerProfileId) {
     base = `/dashboard/learner/${party.learnerProfileId}/${page}`;
   } else {

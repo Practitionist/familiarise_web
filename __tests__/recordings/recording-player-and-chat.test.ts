@@ -162,7 +162,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
 
       const expertDmItems = chatAffordancesForVm({
         vm: baseConsultationVm,
-        messagesBasePath: "/dashboard/consultant/cp-1/messages",
+        messagesBasePath: "/dashboard/expert/cp-1/messages",
         role: "expert",
         push: vi.fn(),
       });
@@ -170,7 +170,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         expect.objectContaining({
           key: "message",
           label: "Message Learner",
-          href: "/dashboard/consultant/cp-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultee-1",
+          href: "/dashboard/expert/cp-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultee-1",
         }),
       ]);
 

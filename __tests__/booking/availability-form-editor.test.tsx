@@ -36,7 +36,7 @@ vi.mock("@/components/ui/use-toast", () => ({
   }),
 }));
 
-import { AvailabilityForm } from "../../app/dashboard/consultant/[expertId]/(features)/availability/AvailabilityForm";
+import { AvailabilityForm } from "../../app/dashboard/expert/[expertId]/(features)/availability/AvailabilityForm";
 import type { TExpertProfile } from "@/types/expert";
 import { expertSettingsSaveSchema } from "@/schemas/expert-settings";
 import {

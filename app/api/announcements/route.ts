@@ -67,7 +67,7 @@ export async function GET() {
         subsystem: "notifications",
       });
       // `no-store` on the degraded branch only, matching
-      // app/api/user/consultants/route.ts. Not load-bearing today — the success
+      // app/api/user/experts/route.ts. Not load-bearing today — the success
       // path sets no cache header and Next 15 leaves Route Handlers uncached —
       // but the two siblings disagreed and this is the safe half of the
       // disagreement. Whoever adds an s-maxage to the success path should not

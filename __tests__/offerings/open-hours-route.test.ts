@@ -29,7 +29,7 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 
-import { GET } from "../../app/api/dashboard/consultant/[expertId]/open-hours/route";
+import { GET } from "../../app/api/dashboard/expert/[expertId]/open-hours/route";
 
 const HOUR = 3_600_000;
 const read = (query = "sessionMinutes=60") =>

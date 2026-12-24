@@ -47,7 +47,7 @@ describe("validation failure copy", () => {
   });
 
   it("keeps the current page as callbackUrl on the sign-in link", () => {
-    expect(signInHref("/dashboard/consultant/c1/requests")).toBe(
+    expect(signInHref("/dashboard/expert/c1/requests")).toBe(
       "/auth/signin?callbackUrl=%2Fdashboard%2Fconsultant%2Fc1%2Frequests",
     );
   });

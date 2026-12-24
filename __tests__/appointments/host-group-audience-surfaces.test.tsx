@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
-  usePathname: () => "/dashboard/consultant/cp_aarav/home",
+  usePathname: () => "/dashboard/expert/cp_aarav/home",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../../lib/auth-client", () => ({
@@ -25,7 +25,7 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
 import { AppointmentRow } from "@/components/appointments/AppointmentRow";
 import { AppointmentSheet } from "@/components/appointments/AppointmentSheet";
 import { NextUpHero } from "@/components/appointments/NextUpHero";
-import { HomeTab } from "@/app/dashboard/consultant/[expertId]/(features)/home/HomeTab";
+import { HomeTab } from "@/app/dashboard/expert/[expertId]/(features)/home/HomeTab";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import type { AppointmentVM } from "@/lib/appointments/view-model";

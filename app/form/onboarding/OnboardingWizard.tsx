@@ -1014,7 +1014,7 @@ export function OnboardingWizard({
       }
       if (result.user.expertProfileId && finalData.path === "EXPERT") {
         router.replace(
-          `/dashboard/consultant/${String(result.user.expertProfileId)}`,
+          `/dashboard/expert/${String(result.user.expertProfileId)}`,
         );
       } else if (finalData.path === "LEARNER" && result.user.learnerProfileId) {
         router.replace(`/dashboard/learner/${result.user.learnerProfileId}`);

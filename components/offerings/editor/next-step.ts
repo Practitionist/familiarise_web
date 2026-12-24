@@ -26,5 +26,5 @@ export function nextStepAfterSave(args: {
   if (!saved.success) return null;
   const { id, appointment } = saved.data;
   if (appointment?.occurrences.some((row) => !row.deletedAt)) return null;
-  return `/dashboard/consultant/${encodeURIComponent(args.expertId)}/appointments/unscheduled-class-${id}/timings?from=editor`;
+  return `/dashboard/expert/${encodeURIComponent(args.expertId)}/appointments/unscheduled-class-${id}/timings?from=editor`;
 }

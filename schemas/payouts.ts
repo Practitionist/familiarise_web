@@ -52,7 +52,7 @@ export const adminOrgPayoutsQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-/** PATCH /api/consultant/payout-accounts/[id] — only two mutations exist
+/** PATCH /api/expert/payout-accounts/[id] — only two mutations exist
  *  (reverify, set-default); unknown keys are stripped, wrong types 400. */
 export const payoutAccountPatchSchema = z.object({
   action: z.enum(["reverify"]).optional(),
@@ -61,7 +61,7 @@ export const payoutAccountPatchSchema = z.object({
 
 export type PayoutAccountPatchInput = z.infer<typeof payoutAccountPatchSchema>;
 
-/** PUT /api/consultant/tax-info — the expert's own tax details. */
+/** PUT /api/expert/tax-info — the expert's own tax details. */
 export const expertTaxInfoSchema = z.object({
   panNumber: z.string().length(10).optional(),
   // Required with a PAN: once the PAN is verified this is the name every payout account must match.

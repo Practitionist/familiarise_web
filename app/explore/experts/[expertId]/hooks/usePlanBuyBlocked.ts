@@ -25,10 +25,9 @@ export function usePlanBuyBlocked(
     staleTime: 60_000,
     retry: false,
     queryFn: async () => {
-      const res = await fetch(
-        `/api/consultants/${expertProfileId}/plan-client`,
-        { cache: "no-store" },
-      );
+      const res = await fetch(`/api/experts/${expertProfileId}/plan-client`, {
+        cache: "no-store",
+      });
       const body = await parseJsonResponse(
         res,
         viewerPlanClientResponseSchema,

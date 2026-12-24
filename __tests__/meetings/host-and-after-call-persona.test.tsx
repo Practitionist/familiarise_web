@@ -47,7 +47,7 @@ describe("afterCallHref", () => {
   it("sends the host to the expert home and a participant to the learner home", () => {
     const call = { organizationId: null };
     expect(afterCallHref(dual, { ...call, isHost: true })).toBe(
-      "/dashboard/consultant/cp-1/home",
+      "/dashboard/expert/cp-1/home",
     );
     expect(
       afterCallHref({ ...dual, role: "EXPERT" }, { ...call, isHost: false }),
@@ -61,7 +61,7 @@ describe("afterCallHref", () => {
         { role: "EXPERT", expertProfileId: "cp-2" },
         { isHost: false, organizationId: null },
       ),
-    ).toBe("/dashboard/consultant/cp-2/home");
+    ).toBe("/dashboard/expert/cp-2/home");
   });
 
   it("keeps the org call's appointments, the staff inbox and the signed-out root", () => {

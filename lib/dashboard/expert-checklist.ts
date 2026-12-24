@@ -70,7 +70,7 @@ export function deriveExpertChecklist(
   s: ExpertChecklistSnapshot,
   expertId: string,
 ): ActivationStep[] {
-  const base = `/dashboard/consultant/${expertId}`;
+  const base = `/dashboard/expert/${expertId}`;
   return [
     {
       key: "verify",

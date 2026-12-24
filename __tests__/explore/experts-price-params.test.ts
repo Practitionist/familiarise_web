@@ -16,14 +16,14 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { GET } from "@/app/api/user/consultants/route";
+import { GET } from "@/app/api/user/experts/route";
 import { filtersFromSearchParams } from "@/app/explore/experts/utils";
 
 /** The price bounds the route put on the plan filter, or null for none. */
 async function priceBound(minPrice: string) {
   const res = await GET(
     new NextRequest(
-      `http://x/api/user/consultants?search=yoga&minPrice=${encodeURIComponent(minPrice)}`,
+      `http://x/api/user/experts?search=yoga&minPrice=${encodeURIComponent(minPrice)}`,
     ),
   );
   expect(res.status).toBe(200);
@@ -60,7 +60,7 @@ it.each([
 
 it("the minimum-rating filter reads the published score the card shows", async () => {
   const res = await GET(
-    new NextRequest("http://x/api/user/consultants?search=yoga&minRating=4"),
+    new NextRequest("http://x/api/user/experts?search=yoga&minRating=4"),
   );
   expect(res.status).toBe(200);
   const where = JSON.stringify(

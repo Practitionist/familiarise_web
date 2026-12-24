@@ -23,7 +23,7 @@ export const fetchUserDetails = async (
 export const fetchExpertDetails = async (
   expertId: string,
 ): Promise<TExpertProfile> => {
-  const response = await fetch(`/api/user/consultants/${expertId}`);
+  const response = await fetch(`/api/user/experts/${expertId}`);
   if (!response.ok)
     throw new Error(`Failed to fetch expert details: ${response.statusText}`);
   const expertData: { data: TExpertProfile } = await response.json();

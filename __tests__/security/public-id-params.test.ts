@@ -50,7 +50,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as invitationPreview } from "@/app/api/invitations/preview/route";
-import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as expertProfile } from "@/app/api/user/experts/[id]/route";
 import { GET as review } from "@/app/api/user/reviews/[id]/route";
 import { GET as weeklyWindow } from "@/app/api/scheduling/availability/weekly/[id]/route";
 import { GET as customWindow } from "@/app/api/scheduling/availability/custom/[id]/route";

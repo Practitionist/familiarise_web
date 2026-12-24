@@ -30,7 +30,7 @@
  *   - `ExpertTaxInfo.taxEntityType` (#778 §D; canonical since the
  *     BLOCKER-0 dedup, #1230) selects the threshold/section for the
  *     residual 194J/194C cases (entity-type-aware withholding). Null until
- *     declared via /api/consultant/tax-info — reads as INELIGIBLE for the
+ *     declared via /api/expert/tax-info — reads as INELIGIBLE for the
  *     194-O ₹5L exemption (fail-closed).
  *   - Rate inputs move Float→integer bps (#781 §C) so storage is exact.
  *   - Emit a `TdsAdjustment` (#778 §D) on refund-driven reversals instead of a

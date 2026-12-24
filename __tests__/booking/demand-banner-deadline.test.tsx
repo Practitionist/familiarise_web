@@ -15,14 +15,14 @@ const demand: { data: ExpertDemand | undefined } = vi.hoisted(() => ({
   data: undefined,
 }));
 vi.mock(
-  "../../app/dashboard/consultant/[expertId]/(features)/settings/use-expert-demand",
+  "../../app/dashboard/expert/[expertId]/(features)/settings/use-expert-demand",
   () => ({
     expertDemandQueryKey: (id: string) => ["consultant-demand", id],
     useExpertDemand: () => ({ data: demand.data }),
   }),
 );
 vi.mock(
-  "../../app/dashboard/consultant/[expertId]/(features)/settings/use-save-booking-request-settings",
+  "../../app/dashboard/expert/[expertId]/(features)/settings/use-save-booking-request-settings",
   () => ({
     useSaveBookingRequestSettings: () => ({
       isPending: false,
@@ -31,7 +31,7 @@ vi.mock(
   }),
 );
 
-import { DemandBanner } from "@/app/dashboard/consultant/[expertId]/(features)/requests/DemandBanner";
+import { DemandBanner } from "@/app/dashboard/expert/[expertId]/(features)/requests/DemandBanner";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 // Captured 11 Nov 15:17 UTC; the 48-hour deadline is Fri 13 Nov, 8:47 PM IST.

@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const EXPERT_ID = "cmconsultant0000000000001";
-const BASE = `/dashboard/consultant/${EXPERT_ID}`;
+const BASE = `/dashboard/expert/${EXPERT_ID}`;
 const pageLabels = { appointments: "Appointments", timings: "Timings" };
 
 function wrapper({ children }: { children: ReactNode }) {

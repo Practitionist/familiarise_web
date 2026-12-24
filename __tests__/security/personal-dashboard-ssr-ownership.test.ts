@@ -28,7 +28,7 @@ import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 
 const CE = "app/dashboard/learner/[learnerId]/(features)";
-const CA = "app/dashboard/consultant/[expertId]/(features)";
+const CA = "app/dashboard/expert/[expertId]/(features)";
 
 /** Every server page that fetches with the profile id from its own URL. */
 const GUARDED_PAGES: Array<[string, "learner" | "expert", string]> = [

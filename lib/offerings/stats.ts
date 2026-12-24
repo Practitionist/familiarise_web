@@ -38,7 +38,7 @@ export const offeringStatKey = (type: OfferingPlanType, planId: string) =>
   `${type}:${planId}`;
 
 /** The owner-only route both the Offerings list and Earnings read. */
-export const OFFERING_STATS_URL = "/api/consultant/offering-stats";
+export const OFFERING_STATS_URL = "/api/expert/offering-stats";
 
 export const offeringStatsQueryKey = (expertId: string) =>
   ["offering-stats", expertId] as const;

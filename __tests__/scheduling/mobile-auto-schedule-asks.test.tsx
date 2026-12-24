@@ -120,7 +120,7 @@ it("offers the hours page, not a part, when nothing fits", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(
     screen.getByRole("link", { name: "Edit my hours" }).getAttribute("href"),
-  ).toBe("/dashboard/consultant/cp-1/availability");
+  ).toBe("/dashboard/expert/cp-1/availability");
 });
 
 it("never offers part of a released session's new time, which the server refuses", async () => {

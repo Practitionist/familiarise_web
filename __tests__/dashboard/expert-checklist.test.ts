@@ -55,7 +55,7 @@ describe("deriveExpertChecklist", () => {
       "payout",
     ]);
     for (const step of steps) {
-      expect(step.href.startsWith(`/dashboard/consultant/${ID}/`)).toBe(true);
+      expect(step.href.startsWith(`/dashboard/expert/${ID}/`)).toBe(true);
     }
   });
 

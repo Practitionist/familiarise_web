@@ -382,7 +382,7 @@ describe("F4: the freeze POST accepts only this site's own origins", () => {
   const send = (origin: string | null, host = "familiarisenow.com") =>
     isSameOriginJsonRequest(
       new NextRequest(
-        "https://6ad0f1--familiarise.netlify.app/api/consultant/payout-accounts/freeze",
+        "https://6ad0f1--familiarise.netlify.app/api/expert/payout-accounts/freeze",
         {
           method: "POST",
           headers: {

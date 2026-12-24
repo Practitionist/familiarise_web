@@ -34,9 +34,7 @@ export function NewOfferingMenu({ expertId }: Readonly<{ expertId: string }>) {
       <DropdownMenuContent align="end">
         {NEW_OFFERINGS.map(({ type, label }) => (
           <DropdownMenuItem key={type} asChild>
-            <Link
-              href={`/dashboard/consultant/${expertId}/offerings/${type}/new`}
-            >
+            <Link href={`/dashboard/expert/${expertId}/offerings/${type}/new`}>
               {label}
             </Link>
           </DropdownMenuItem>

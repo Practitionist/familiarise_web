@@ -116,7 +116,7 @@ export function EventManagementDashboard({
   const classes = data.classes;
   const { toast } = useToast();
   const router = useRouter();
-  const basePath = `/dashboard/consultant/${expertId}`;
+  const basePath = `/dashboard/expert/${expertId}`;
 
   const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
   // #1280 2.7 — `joiningEventId` is state, and it is set AFTER the first await
@@ -451,7 +451,7 @@ export function EventManagementDashboard({
         row.instanceId &&
         !row.startsAt &&
         !row.isCollaborated
-          ? `/dashboard/consultant/${expertId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
+          ? `/dashboard/expert/${expertId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
           : null,
       trials:
         row.type === "mentorship" && planId

@@ -412,7 +412,7 @@ export async function getNeedsYouSummary(
     {
       organizationId: null,
       label: "Personal",
-      href: `/dashboard/consultant/${expertProfileId}/requests`,
+      href: `/dashboard/expert/${expertProfileId}/requests`,
       pendingRequests: personalRequests,
     },
     ...orgCounts,

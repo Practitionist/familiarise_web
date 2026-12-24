@@ -95,8 +95,8 @@ import {
 } from "@/lib/collaborators/queries";
 import { GET as privacyExport } from "@/app/api/user/privacy/export/route";
 import { GET as approvalPayments } from "@/app/api/dashboard/admin/approval-payments/route";
-import { GET as planner } from "@/app/api/dashboard/consultant/[expertId]/planner/route";
-import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as planner } from "@/app/api/dashboard/expert/[expertId]/planner/route";
+import { GET as expertProfile } from "@/app/api/user/experts/[id]/route";
 import { readBookingMaterials } from "@/lib/plans/booking-materials";
 import { readAllocationRequest } from "@/lib/data/allocation-request";
 import { readEventCapacity } from "@/lib/payments/checkout/locks";
@@ -110,7 +110,7 @@ import { readFilesExport } from "@/lib/compliance/privacy-files-export";
 import { readReviewReportContext } from "@/lib/moderation/review-context";
 import { GET as mentorshipsList } from "@/app/api/bookings/mentorships/route";
 import { GET as orgMaterials } from "@/app/api/organizations/[orgId]/materials/route";
-import { GET as expertByUser } from "@/app/api/profiles/consultant/route";
+import { GET as expertByUser } from "@/app/api/profiles/expert/route";
 import { GET as eventSeats } from "@/app/api/participants/event-seats/route";
 import { POST as report } from "@/app/api/report/route";
 import { GET as learnerDetail } from "@/app/api/user/learners/[id]/route";
@@ -446,7 +446,7 @@ const reads: Case[] = [
     "expert by user",
     "expertProfile",
     "findFirst",
-    () => expertByUser(req("/api/profiles/consultant?userId=u9")),
+    () => expertByUser(req("/api/profiles/expert?userId=u9")),
   ],
   ["event seats", "appointmentParticipant", "findMany", () => eventSeats()],
   [

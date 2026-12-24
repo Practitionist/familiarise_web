@@ -154,7 +154,7 @@ async function stageDecisionNotices(
   email: StagedOnboardingEmail | null;
 }> {
   if (!args.expertUserId) return { bell: null, email: null };
-  const dashboardUrl = `/dashboard/consultant/${args.expertProfileId}/settings`;
+  const dashboardUrl = `/dashboard/expert/${args.expertProfileId}/settings`;
   // The bell template branches on the decision, so NEEDS_INFO is named
   // rather than mapped to the profile's PENDING_VERIFICATION.
   const bell = await notifyVerificationStatusChanged(

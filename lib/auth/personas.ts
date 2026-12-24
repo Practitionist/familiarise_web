@@ -24,7 +24,7 @@ export function personaHomeHref(
 ): string | null {
   if (persona === "EXPERT") {
     return user.expertProfileId
-      ? `/dashboard/consultant/${user.expertProfileId}/home`
+      ? `/dashboard/expert/${user.expertProfileId}/home`
       : null;
   }
   return user.learnerProfileId

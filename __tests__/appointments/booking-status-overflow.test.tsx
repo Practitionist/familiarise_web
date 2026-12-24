@@ -44,7 +44,7 @@ vi.mock("@/components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
-  "@/app/dashboard/consultant/[expertId]/(features)/appointments/components/useExpertEventActions",
+  "@/app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
     useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
@@ -92,7 +92,7 @@ import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
-import { useExpertAppointmentsAdapter } from "@/app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "@/app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 
 /** Items that change nothing: reading the booking or asking for help. */
 const NEUTRAL = new Set(["report", "documents"]);

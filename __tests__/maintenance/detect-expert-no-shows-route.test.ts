@@ -80,7 +80,7 @@ function post(req: NextRequest) {
   });
 }
 
-describe("POST /api/cleanup/detect-consultant-no-shows", () => {
+describe("POST /api/cleanup/detect-expert-no-shows", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {

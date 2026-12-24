@@ -195,7 +195,7 @@ describe("offering manifests", () => {
     const cardSource = fs.readFileSync(
       path.join(
         process.cwd(),
-        "app/dashboard/consultant/[expertId]/(features)/home/ThisMonthCard.tsx",
+        "app/dashboard/expert/[expertId]/(features)/home/ThisMonthCard.tsx",
       ),
       "utf8",
     );

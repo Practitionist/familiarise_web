@@ -3,7 +3,7 @@
  */
 
 /**
- * GET /api/consultants/search answers a masked address, so the search itself
+ * GET /api/experts/search answers a masked address, so the search itself
  * must never match on the address: a hit would confirm what the mask hides.
  */
 
@@ -33,7 +33,7 @@ vi.mock("../../lib/rate-limit", () => ({
   searchLimiter: {},
 }));
 
-import { GET } from "../../app/api/consultants/search/route";
+import { GET } from "../../app/api/experts/search/route";
 
 describe("expert search", () => {
   it("matches on the name alone and still masks the address it shows", async () => {
@@ -48,7 +48,7 @@ describe("expert search", () => {
       },
     ]);
     const res = await GET(
-      new Request("http://x/api/consultants/search?q=priya.sharma@") as never,
+      new Request("http://x/api/experts/search?q=priya.sharma@") as never,
     );
     const { where } = mockSearchFindMany.mock.calls[0][0];
     expect(where.user).toEqual({

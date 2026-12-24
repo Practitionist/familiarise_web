@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { ReliabilityCard } from "@/app/dashboard/consultant/[expertId]/(features)/settings/booking/ReliabilityCard";
+import { ReliabilityCard } from "@/app/dashboard/expert/[expertId]/(features)/settings/booking/ReliabilityCard";
 import { readOwnStrikes } from "@/lib/booking/expert-reliability";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 

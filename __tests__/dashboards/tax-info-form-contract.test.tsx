@@ -14,8 +14,8 @@ vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { TaxInfoForm } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/TaxInfoForm";
-import type { PayoutSetup } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/get-paid-api";
+import { TaxInfoForm } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/TaxInfoForm";
+import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
 import { expertTaxInfoSchema } from "@/schemas/payouts";
 import { registerReauthHandler } from "@/lib/auth/reauth-client";
 

@@ -12,7 +12,7 @@ import {
   imminentSessionItem,
 } from "@/lib/dashboard/action-items";
 
-const EXPERT_BASE = "/dashboard/consultant/c1";
+const EXPERT_BASE = "/dashboard/expert/c1";
 const LEARNER_BASE = "/dashboard/learner/e1";
 
 const inMinutes = (m: number) => new Date(Date.now() + m * 60_000);

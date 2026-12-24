@@ -112,7 +112,7 @@ describe("cron-tick targetRequest", () => {
       timeoutMs: 24_000,
     });
     expect(targetRequest(base, "detect-consultant-no-shows")).toEqual({
-      url: "https://site.test/api/cleanup/detect-consultant-no-shows?limit=10",
+      url: "https://site.test/api/cleanup/detect-expert-no-shows?limit=10",
       timeoutMs: 24_000,
     });
   });

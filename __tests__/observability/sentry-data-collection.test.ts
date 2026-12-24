@@ -159,8 +159,6 @@ describe("tracesSampler route-aware sampling (#1926)", () => {
     expect(tracesSampler({ name: "POST /api/payments/verify" } as Ctx)).toBe(
       0.5,
     );
-    expect(tracesSampler({ name: "GET /explore/consultants" } as Ctx)).toBe(
-      0.1,
-    );
+    expect(tracesSampler({ name: "GET /explore/experts" } as Ctx)).toBe(0.1);
   });
 });

@@ -22,10 +22,10 @@ vi.mock("@/components/scheduling/TimePicker", () => ({
   ),
 }));
 
-import { AllocateClient } from "@/app/dashboard/consultant/[expertId]/(features)/requests/[requestId]/allocate/AllocateClient";
+import { AllocateClient } from "@/app/dashboard/expert/[expertId]/(features)/requests/[requestId]/allocate/AllocateClient";
 
-const BACK = "/dashboard/consultant/c1/requests";
-const NEXT = "/dashboard/consultant/c1/requests/r2/allocate?type=subscription";
+const BACK = "/dashboard/expert/c1/requests";
+const NEXT = "/dashboard/expert/c1/requests/r2/allocate?type=subscription";
 
 function renderPage(nextRequestHref: string | null) {
   render(

@@ -6,7 +6,7 @@ import { goHref } from "@/lib/dashboard/go";
  *
  * ADR 19 puts org-hosted work in the organization dashboard and B2C work in the
  * personal ones. Notification deep-links did not follow: booking requests
- * hardcoded `/dashboard/consultant/<id>/requests` even for org-hosted plans, and
+ * hardcoded `/dashboard/expert/<id>/requests` even for org-hosted plans, and
  * everything else sent a bare `/dashboard`, which the router bounces to the
  * recipient's personal tree regardless of who owns the session. A member
  * clicking an org-session notification was dropped into their personal

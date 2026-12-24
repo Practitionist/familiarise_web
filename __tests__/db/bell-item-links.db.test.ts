@@ -120,7 +120,7 @@ describe("a booking bell's link on an organisation-funded booking", () => {
 
     const orgView = `/dashboard/organization/${org.id}/appointments/${appointmentId}`;
     expect(await landing(host.userId, appointmentId)).toBe(
-      `/dashboard/consultant/${host.expertProfileId}/appointments/${appointmentId}`,
+      `/dashboard/expert/${host.expertProfileId}/appointments/${appointmentId}`,
     );
     expect(await landing(learner.userId, appointmentId)).toBe(orgView);
     expect(await landing(owner.userId, appointmentId)).toBe(orgView);
@@ -169,7 +169,7 @@ describe("a booking bell's link for the plan's team", () => {
     const gone = await team("MODERATOR", "CREW", "REMOVED");
 
     const hosted = (expertProfileId: string) =>
-      `/dashboard/consultant/${expertProfileId}/appointments/${appointmentId}`;
+      `/dashboard/expert/${expertProfileId}/appointments/${appointmentId}`;
     expect(await landing(host.userId, appointmentId)).toBe(
       hosted(host.expertProfileId),
     );

@@ -66,7 +66,7 @@ const ROUTE_PATTERNS = {
     "/api/auth/",
     "/api/health/",
     "/api/organizations/public",
-    "/api/user/consultants",
+    "/api/user/experts",
     "/api/user/reviews",
     "/api/plans/classes",
     "/api/plans/webinars",
@@ -249,7 +249,7 @@ const RATE_LIMIT_RULES: RateRule[] = [
   },
   {
     label: "public: consultant search / explore",
-    match: (p) => p.startsWith("/api/user/consultants"),
+    match: (p) => p.startsWith("/api/user/experts"),
     limiter: searchLimiter,
     skipLocalhost: false,
   },

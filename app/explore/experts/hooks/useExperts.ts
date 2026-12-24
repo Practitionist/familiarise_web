@@ -63,7 +63,7 @@ export function useExperts(filters: IExpertFilters) {
       for (const tag of selectedTags) params.append("tags", tag);
       for (const company of companies) params.append("companies", company);
 
-      return `/api/user/consultants?${params}`;
+      return `/api/user/experts?${params}`;
     },
     [
       selectedDomain,

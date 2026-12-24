@@ -601,7 +601,7 @@ function shapeEarningsPayload(
 }
 
 /**
- * Single assembler for the GET /api/consultant/earnings response body,
+ * Single assembler for the GET /api/expert/earnings response body,
  * shared by the route handler so the client refetch and the page seed below
  * can never drift apart.
  */

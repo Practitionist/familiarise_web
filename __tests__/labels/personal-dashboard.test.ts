@@ -19,7 +19,7 @@ describe("resolvePersonalDashboardHref", () => {
         expertProfileId: "cp-9",
         learnerProfileId: "ce-1",
       }),
-    ).toBe("/dashboard/consultant/cp-9/home");
+    ).toBe("/dashboard/expert/cp-9/home");
   });
 
   it("falls back to learner when only learnerProfileId is set", () => {

@@ -41,7 +41,7 @@ describe("recording notice deep link", () => {
 
   it("sends an expert-only host to their hosted recordings", () => {
     expect(landing({ role: "EXPERT", expertProfileId: "cp-1" }, HOST)).toBe(
-      `/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`,
+      `/dashboard/expert/cp-1/appointments/${APPOINTMENT}/recordings`,
     );
   });
 
@@ -55,7 +55,7 @@ describe("recording notice deep link", () => {
         },
         HOST,
       ),
-    ).toBe(`/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`);
+    ).toBe(`/dashboard/expert/cp-1/appointments/${APPOINTMENT}/recordings`);
   });
 
   it("sends an attendee to their learner side", () => {
@@ -101,6 +101,6 @@ describe("recording notice deep link", () => {
         { role: "EXPERT", expertProfileId: "cp-1" },
         { ...HOST, ...orgBooking },
       ),
-    ).toBe(`/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`);
+    ).toBe(`/dashboard/expert/cp-1/appointments/${APPOINTMENT}/recordings`);
   });
 });

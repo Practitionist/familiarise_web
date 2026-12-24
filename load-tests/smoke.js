@@ -105,7 +105,7 @@ export default function (data) {
 
   // 3. Consultant search (browse hot path)
   group("consultant_search", function () {
-    const res = http.get(`${BASE_URL}/api/user/consultants?limit=20&page=1`, {
+    const res = http.get(`${BASE_URL}/api/user/experts?limit=20&page=1`, {
       headers,
     });
     const ok = check(res, { "search 200": (r) => r.status === 200 });

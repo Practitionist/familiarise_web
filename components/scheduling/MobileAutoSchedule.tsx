@@ -164,7 +164,7 @@ export function MobileAutoSchedule({
       ) : null}
       {nothingFits && (
         <Link
-          href={`/dashboard/consultant/${encodeURIComponent(expertId)}/availability`}
+          href={`/dashboard/expert/${encodeURIComponent(expertId)}/availability`}
           className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
         >
           Edit my hours

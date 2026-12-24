@@ -35,8 +35,8 @@ import {
   HOURS_RELOAD_ACTION,
   HOURS_RELOAD_FAILED_MESSAGE,
   useExpertSettingsForm,
-} from "../../app/dashboard/consultant/[expertId]/(features)/settings/use-expert-settings-form";
-import { ExpertSettingsLoader } from "../../app/dashboard/consultant/[expertId]/(features)/settings/ExpertSettingsLoader";
+} from "../../app/dashboard/expert/[expertId]/(features)/settings/use-expert-settings-form";
+import { ExpertSettingsLoader } from "../../app/dashboard/expert/[expertId]/(features)/settings/ExpertSettingsLoader";
 import {
   jsonResponse as json,
   ownerRead,
@@ -144,9 +144,7 @@ it("the Profile page sends the profile and no hours", async () => {
 
   await submit(form);
 
-  expect(puts().map((call) => call.url)).toEqual([
-    "/api/user/consultants/cp-1",
-  ]);
+  expect(puts().map((call) => call.url)).toEqual(["/api/user/experts/cp-1"]);
   const parsed = expertSettingsSaveSchema.parse(puts()[0].body);
   expect(parsed.availability).toBeUndefined();
 });
@@ -160,8 +158,8 @@ it("the Availability page sends its hours with the digest it loaded, to the prev
   await submit(form);
 
   expect(puts().map((call) => call.url)).toEqual([
-    "/api/user/consultants/cp-1?preview=availability",
-    "/api/user/consultants/cp-1",
+    "/api/user/experts/cp-1?preview=availability",
+    "/api/user/experts/cp-1",
   ]);
   for (const call of puts()) {
     const parsed = expertSettingsSaveSchema.parse(call.body);
@@ -314,8 +312,7 @@ function renderUnderLoader(client = new QueryClient()): FormHandle {
 /** Reads of the owner profile, the one resource the loader and the reload share. */
 const ownerReads = () =>
   calls.filter(
-    (call) =>
-      call.method === "GET" && call.url === "/api/user/consultants/cp-1",
+    (call) => call.method === "GET" && call.url === "/api/user/experts/cp-1",
   );
 
 it("a refused save reads the latest hours once, and the page shows what that read decided", async () => {

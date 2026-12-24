@@ -129,7 +129,7 @@ const ExpertProfileForm: React.FC<Props> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/user/consultants/meta");
+      const response = await fetch("/api/user/experts/meta");
       if (!response.ok) {
         throw new Error("Failed to fetch metadata");
       }

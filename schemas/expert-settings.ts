@@ -28,7 +28,7 @@ const customSlotSchema = z.object({
   endsAt: dateTimeSchema,
 });
 
-/** The digest `GET /api/user/consultants/[id]` returned with the hours the page shows. */
+/** The digest `GET /api/user/experts/[id]` returned with the hours the page shows. */
 export const availabilityDigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 /**
@@ -64,7 +64,7 @@ export const availabilitySaveSchema = z
   );
 
 /**
- * `PUT /api/user/consultants/[id]`: the profile fields, plus `availability`
+ * `PUT /api/user/experts/[id]`: the profile fields, plus `availability`
  * only from the Availability page. A save without it leaves the hours alone.
  */
 export const expertSettingsSaveSchema = z

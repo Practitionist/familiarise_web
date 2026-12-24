@@ -27,7 +27,7 @@ vi.mock("../../components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
-  "../../app/dashboard/consultant/[expertId]/(features)/appointments/components/useExpertEventActions",
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
     useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
@@ -49,7 +49,7 @@ import type {
   OccurrenceLike,
 } from "../../lib/appointments/view-model";
 import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
-import { useExpertAppointmentsAdapter } from "../../app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "../../app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 import { AppointmentSheet } from "../../components/appointments/AppointmentSheet";
 import { newTimeDoor } from "../../lib/appointments/new-time-door";
 import { rescheduleReleasable } from "../../lib/booking/reschedule-proposals";
@@ -154,7 +154,7 @@ describe("newTimeDoor", () => {
       }),
     ).toEqual({
       label: "Place a new time",
-      href: "/dashboard/consultant/ca-expert/requests/cr-1/allocate?type=consultation",
+      href: "/dashboard/expert/ca-expert/requests/cr-1/allocate?type=consultation",
     });
     expect(
       newTimeDoor({
@@ -163,7 +163,7 @@ describe("newTimeDoor", () => {
         mentorshipId: "sub-1",
       }).href,
     ).toBe(
-      "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=mentorship",
+      "/dashboard/expert/ca-expert/requests/sub-1/allocate?type=mentorship",
     );
   });
 

@@ -573,7 +573,7 @@ export class AllocationService {
    */
   static async fetchExpertData(expertId: string) {
     try {
-      const response = await fetch(`/api/user/consultants/${expertId}`);
+      const response = await fetch(`/api/user/experts/${expertId}`);
 
       if (!response.ok) {
         // Carry the status onto the thrown Error (message/instanceof

@@ -22,7 +22,7 @@ vi.mock("../../lib/prisma", () => ({
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { GET } from "@/app/api/user/consultants/[id]/route";
+import { GET } from "@/app/api/user/experts/[id]/route";
 import { readAvailabilityDigest } from "@/lib/scheduling/availability-digest";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
@@ -50,7 +50,7 @@ let stored: ReturnType<typeof custom>[];
 
 const read = async () => {
   const res = await GET(
-    new NextRequest(`http://localhost/api/user/consultants/${ID}`),
+    new NextRequest(`http://localhost/api/user/experts/${ID}`),
     { params: Promise.resolve({ id: ID }) },
   );
   expect(res.status).toBe(200);
@@ -90,7 +90,7 @@ beforeEach(() => {
   );
 });
 
-describe("GET /api/user/consultants/[id] with an ended custom date", () => {
+describe("GET /api/user/experts/[id] with an ended custom date", () => {
   it("gives the owner only the dates that have not ended", async () => {
     (getSession as Mock).mockResolvedValue({ user: { id: "u-1" } });
     const data = await read();

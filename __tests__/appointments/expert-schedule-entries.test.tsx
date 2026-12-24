@@ -19,7 +19,7 @@ import type {
 } from "../../lib/appointments/view-model";
 import type { TAppointmentDetail } from "../../lib/data/appointment-detail";
 import { mapAppointmentDetail } from "../../lib/appointments/map-detail";
-import { useExpertAppointmentsAdapter } from "../../app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "../../app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 
 const mockPush = expertWorld.push;
 
@@ -131,7 +131,7 @@ describe("a class's safe scheduling step, ahead of anything that ends it", () =>
     const items = overflow(target);
     expect(items.find((i) => i.key === "series-move")).toMatchObject({
       label: "Move upcoming sessions",
-      href: `/dashboard/consultant/ca-expert/appointments/${APPT}`,
+      href: `/dashboard/expert/ca-expert/appointments/${APPT}`,
     });
     expect(items[items.length - 1].destructive).toBe(true);
   });
@@ -152,7 +152,7 @@ describe("where Timings leads", () => {
   };
 
   it("a requested consultation goes to the allocate page", () => {
-    const href = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=consultation`;
+    const href = `/dashboard/expert/ca-expert/requests/${REQUEST}/allocate?type=consultation`;
     expect(
       timings(
         vm(
@@ -166,7 +166,7 @@ describe("where Timings leads", () => {
   });
 
   it("a paid mentorship with nothing placed goes to the allocate page", () => {
-    const href = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=mentorship`;
+    const href = `/dashboard/expert/ca-expert/requests/${REQUEST}/allocate?type=mentorship`;
     expect(
       timings(
         vm(
@@ -180,7 +180,7 @@ describe("where Timings leads", () => {
   });
 
   it("an unsold class keeps the timings page", () => {
-    const href = `/dashboard/consultant/ca-expert/appointments/${APPT}/timings`;
+    const href = `/dashboard/expert/ca-expert/appointments/${APPT}/timings`;
     expect(
       timings(vm("CLASS", [row(72, "SCHEDULED")], { status: "SCHEDULED" })),
     ).toEqual({ href, pushed: href });
@@ -202,7 +202,7 @@ describe("where Timings leads", () => {
 
 describe("Schedule remaining sessions on a mentorship", () => {
   const PLAN = "3c9d1f2a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
-  const allocatePage = `/dashboard/consultant/ca-expert/requests/${PLAN}/allocate?type=mentorship`;
+  const allocatePage = `/dashboard/expert/ca-expert/requests/${PLAN}/allocate?type=mentorship`;
   /** An approved plan with one confirmed session ahead and room in its open plan week. */
   const plan = (
     overrides: Partial<AppointmentVM> = {},
@@ -307,7 +307,7 @@ describe("Set times on a group event with no session", () => {
     expect(action).toMatchObject({
       kind: "schedule",
       label: "Set times",
-      href: `/dashboard/consultant/ca-expert/appointments/${APPT}/timings`,
+      href: `/dashboard/expert/ca-expert/appointments/${APPT}/timings`,
     });
   });
 

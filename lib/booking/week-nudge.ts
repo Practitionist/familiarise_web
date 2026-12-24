@@ -285,7 +285,7 @@ function dueNudgeFor(
       learnerName: sub.requestedBy.user.name ?? "Your client",
       planTitle: plan.title,
       // The allocate page, where "Auto-schedule this week" is one tap.
-      url: `${getAppUrl()}/dashboard/consultant/${expert.id}/requests/${encodeURIComponent(sub.id)}/allocate?type=subscription`,
+      url: `${getAppUrl()}/dashboard/expert/${expert.id}/requests/${encodeURIComponent(sub.id)}/allocate?type=subscription`,
       nudge,
       zone: sub.schedulingTimezone,
     },
@@ -386,7 +386,7 @@ async function sendExpertNudge(
         dashboardUrl:
           weeks.length === 1
             ? weeks[0].url
-            : `${getAppUrl()}/dashboard/consultant/${d.expertProfileId}/requests?type=subscription`,
+            : `${getAppUrl()}/dashboard/expert/${d.expertProfileId}/requests?type=subscription`,
         weekSummary: weekSummary(weeks),
       },
       d.dedupeKey,

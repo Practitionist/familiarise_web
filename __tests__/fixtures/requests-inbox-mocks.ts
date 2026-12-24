@@ -20,7 +20,7 @@ export function inboxPrismaModule(): object {
 /** `next/navigation` on the expert's Requests page, consultation tab. */
 export function inboxNavigationModule(): object {
   return {
-    usePathname: () => "/dashboard/consultant/cp-1/requests",
+    usePathname: () => "/dashboard/expert/cp-1/requests",
     useSearchParams: () => new URLSearchParams("type=consultation"),
     useRouter: () => ({
       push: vi.fn(),

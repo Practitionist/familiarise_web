@@ -23,13 +23,13 @@ vi.mock("@/app/dashboard/learner/[learnerId]/LearnerDashboardLayout", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("@/app/dashboard/consultant/[expertId]/ExpertDashboardLayout", () => ({
+vi.mock("@/app/dashboard/expert/[expertId]/ExpertDashboardLayout", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 import LearnerLayout from "@/app/dashboard/learner/[learnerId]/layout";
-import ExpertLayout from "@/app/dashboard/consultant/[expertId]/layout";
+import ExpertLayout from "@/app/dashboard/expert/[expertId]/layout";
 import { SupportBubble } from "@/components/support/SupportBubble";
 import { describeWait } from "@/components/support/useSupportThread";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
