@@ -6,6 +6,7 @@ import { patchOf } from "./common/patch";
 import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { timeZoneSchema } from "@/schemas/common/time-zone";
+import { webUrlSchema } from "@/schemas/url";
 
 // #region Enums
 
@@ -196,9 +197,7 @@ export const linkedinProfileUrlFormSchema = z
   .union([linkedinProfileUrlSchema, z.literal("").transform(() => undefined)])
   .optional();
 
-export const linkedinUrlSchema = z
-  .string()
-  .url("Please enter a valid URL")
+export const linkedinUrlSchema = webUrlSchema()
   .refine(
     (url) => url.includes("linkedin.com"),
     "Please enter a valid LinkedIn URL (e.g., linkedin.com/in/yourprofile)",
@@ -206,9 +205,7 @@ export const linkedinUrlSchema = z
   .optional()
   .or(z.literal(""));
 
-export const twitterUrlSchema = z
-  .string()
-  .url("Please enter a valid URL")
+export const twitterUrlSchema = webUrlSchema()
   .refine(
     (url) => url.includes("twitter.com") || url.includes("x.com"),
     "Please enter a valid Twitter/X URL",
@@ -216,9 +213,7 @@ export const twitterUrlSchema = z
   .optional()
   .or(z.literal(""));
 
-export const githubUrlSchema = z
-  .string()
-  .url("Please enter a valid URL")
+export const githubUrlSchema = webUrlSchema()
   .refine(
     (url) => url.includes("github.com"),
     "Please enter a valid GitHub URL",
@@ -226,9 +221,7 @@ export const githubUrlSchema = z
   .optional()
   .or(z.literal(""));
 
-export const websiteUrlSchema = z
-  .string()
-  .url("Please enter a valid website URL")
+export const websiteUrlSchema = webUrlSchema("Please enter a valid website URL")
   .optional()
   .or(z.literal(""));
 

@@ -51,7 +51,7 @@ erDiagram
 
 A new seat locks the programme's money settings, adds one to the billed count (`BillingSubscription.activeSeatCount`, which a per-seat licence invoices and `reconcile-ledgers` checks), tells the member and sends a `program.assigned` webhook. Assigning an active seat again from the same start date makes no new seat, so a retry is never billed twice. A cancelled seat [comes back](08-cycle-engine-and-rollover.md#cancelling-changing-and-bringing-back-a-seat).
 
-**The Programs page cannot assign an ordinary member today.** Its checklist lists owners, maintainers, managers and a `LEARNER` role that no membership has, so members with the role `MEMBER` are never listed and are assigned through the API. The dialog's own dates run from today to a month ahead, at 00:00 UTC.
+**The Programs page's checklist lists the people the route accepts:** active members with the `LEARNER` persona, whatever their role, except the person assigning. It shows the first 100 by name. The dialog's own dates run from today to a month ahead, at 00:00 UTC.
 
 ## What is metered
 

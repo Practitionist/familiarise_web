@@ -44,6 +44,7 @@ import {
 import { consentProvenance } from "@/lib/newsletter/consent-link";
 import { newId } from "@/lib/ids/new-id";
 import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import { webUrlSchema } from "@/schemas/url";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
   REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
@@ -107,7 +108,7 @@ const CreateBodySchema = z
     paymentTermsDays: z.coerce.number().int().min(0).max(180).optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
-    website: z.string().url().nullable().optional(),
+    website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
     dataResidencyRegion: DataRegionSchema.default("IN"),
     // GSTIN / PAN: format-only validation here; live API verification

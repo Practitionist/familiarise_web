@@ -2,22 +2,18 @@
  * #779 §A — Cron: auto-renew expiring contracts.
  *
  * Schedule: the ticker's daily window from 03:00 UTC, on a slot BEFORE
- * expire-contracts, and both select contracts ended by the window start.
- * Renewal must win the race with expiry: expire-contracts leaves an un-renewed
+ * advance-program-cycles and expire-contracts, which select by the same window
+ * start. Renewal must win the race with expiry: expire-contracts leaves an un-renewed
  * autoRenew contract alone for one day after it ends (`expiryCohortWhere`), and
  * this job flips a renewed contract to EXPIRED itself.
  *
  * Per contract due for renewal (status ACTIVE, autoRenew, effectiveTo<=now,
  * autoRenewedAt null):
  *   1. Claim by stamping autoRenewedAt (gate doubles as the distributed lock).
- *   2. Mint the RENEWAL successor (same org/billingAccount/terms; effectiveFrom
- *      = old effectiveTo; effectiveTo = +same duration; status ACTIVE;
- *      autoRenew carried).
- *   3. Set old.supersededByContractId/At + supersessionReason=RENEWAL and flip
- *      old → EXPIRED in the same tx. We expire it here (rather than leaving it
- *      ACTIVE for expire-contracts) because a contract that has been superseded
- *      is, by definition, no longer the governing term — leaving two ACTIVE
- *      contracts on one org would double-count billing.
+ *   2. Mint the RENEWAL successor as DRAFT (same org/billingAccount/terms;
+ *      effectiveFrom = old effectiveTo; effectiveTo = +same duration).
+ *   3. Flip old → EXPIRED with the supersession link, then the successor →
+ *      ACTIVE: a billing account holds one ACTIVE contract at a time.
  *
  * Concurrency: candidates findMany (bounded) → per-row Serializable
  * $transaction → conditional updateMany claim (count===0 ⇒ skip) → side effects
@@ -32,6 +28,7 @@ import { Prisma } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { transitionContract } from "@/lib/enterprise/transitions";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -219,7 +216,7 @@ async function autoRenewContracts(opts: {
                 organizationId: c.organizationId,
                 billingAccountId: c.billingAccountId,
                 purchaseOrderId: c.purchaseOrderId,
-                status: "ACTIVE",
+                status: "DRAFT",
                 signedAt: now,
                 effectiveFrom: oldTo,
                 effectiveTo: newTo,
@@ -227,6 +224,20 @@ async function autoRenewContracts(opts: {
                 autoRenew: c.autoRenew,
                 rateCardId: c.rateCardId,
               },
+            });
+
+            await transitionContract(tx, {
+              where: { id: c.id, supersededByContractId: null },
+              to: "EXPIRED",
+              data: {
+                supersededByContractId: successor.id,
+                supersededAt: now,
+                supersessionReason: "RENEWAL",
+              },
+            });
+            await transitionContract(tx, {
+              where: { id: successor.id },
+              to: "ACTIVE",
             });
 
             // Re-point the old contract's programs to the successor — without
@@ -262,18 +273,6 @@ async function autoRenewContracts(opts: {
                 },
               });
             }
-
-            // Link supersession chain + retire the old contract. EXPIRED here
-            // (not left ACTIVE) so expire-contracts has nothing to do.
-            await tx.contract.update({
-              where: { id: c.id },
-              data: {
-                status: "EXPIRED",
-                supersededByContractId: successor.id,
-                supersededAt: now,
-                supersessionReason: "RENEWAL",
-              },
-            });
 
             await tx.orgAuditLog.create({
               data: {

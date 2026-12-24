@@ -194,7 +194,7 @@ A `MAINTAINER` manages `MANAGER`, `SUPPORT` and `MEMBER` rows. Anything that tou
 - A role edit and a status edit run Serializable with a retry, so two owners demoting each other cannot both succeed.
 - Invitations are narrowed with `MemberRoleSchema` (`lib/labels/org-labels.ts`). The invitation table is the application's own and stores role and persona.
 
-The creation wizard offers `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER` and `MEMBER` (which joins as a learner). `SUPPORT` and the `EXPERT` persona are offered from the dashboard's Members page.
+The creation wizard offers `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER` and `MEMBER` (which joins as a learner, or as an expert where the organisation sponsors nothing). `SUPPORT`, and the `EXPERT` persona on a sponsor, are offered from the dashboard's Members page.
 
 ### One person, both sides
 

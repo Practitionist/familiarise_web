@@ -102,8 +102,8 @@ A windowed job runs on each of its slots inside the window.
 | `gst-outward-register-export`     | 2nd of the month, 04:45 to 22:45, hourly          | 25, 24 s   | yes  | Heals missing invoices, then uploads the GSTR-1 register                     |
 | `generate-subscription-invoices`  | daily 03:05 to 19:05, hourly                      | 10, 20 s   | yes  | Bills due `BillingSubscription` rows                                         |
 | `abandoned-org-top-ups`           | daily 03:10 to 19:10, hourly                      | 200, 15 s  | no   | Credits late top-up captures and closes unpaid ones                          |
-| `advance-program-cycles`          | daily 03:15 to 19:15, hourly                      | 25, 20 s   | yes  | Rolls or closes ended program assignments                                    |
-| `auto-renew-contracts`            | daily 03:20 to 19:20, hourly                      | 10, 20 s   | yes  | Creates renewal contracts                                                    |
+| `auto-renew-contracts`            | daily 03:15 to 19:15, hourly                      | 10, 20 s   | yes  | Creates renewal contracts                                                    |
+| `advance-program-cycles`          | daily 03:20 to 19:20, hourly                      | 25, 20 s   | yes  | Rolls or closes ended program assignments                                    |
 | `irp-uploader`                    | daily 03:25 to 19:25, hourly                      | 10, 20 s   | yes  | Registers e-invoices when ClearTax credentials are set                       |
 | `sweep-abandoned-overage-charges` | daily 03:30 to 19:30, hourly                      | 25, 20 s   | yes  | Fails member overage charges never started in 7 days                         |
 | `expire-contracts`                | daily 03:35 to 19:35, hourly                      | 10, 20 s   | yes  | Expires ended contracts and closes their assignments                         |

@@ -70,15 +70,15 @@ A refund of a booking made before the roll returns its units to the old row, so 
 
 ### When the job runs
 
-The job runs hourly from 03:15 to 19:15 UTC and takes only periods that ended by 03:00 UTC that day. One run reads up to 500 due seats and claims at most 25, oldest end first ([scheduled jobs](../../finance/70-operations/01-scheduled-jobs.md)). It runs under a Postgres lease, rereads the programme, contract and organisation inside a Serializable transaction, and claims the row with a conditional update, so two runs cannot roll one seat twice. It comes before the renewal job (:20) and the expiry job (:35).
+The job runs hourly from 03:20 to 19:20 UTC and takes only periods that ended by 03:00 UTC that day. One run reads up to 500 due seats and claims at most 25, oldest end first ([scheduled jobs](../../finance/70-operations/01-scheduled-jobs.md)). It runs under a Postgres lease, rereads the programme, contract and organisation inside a Serializable transaction, and claims the row with a conditional update, so two runs cannot roll one seat twice. It comes after the renewal job (:15), so a seat ending with a renewing term rolls on the successor, and before the expiry job (:35).
 
-**Between the period end and the run, the member has no covering seat**, and a sponsored booking is refused (409, `PROGRAM_ASSIGNMENT_INACTIVE`). A period that ends at 00:00 UTC (05:30 IST) is rolled at 03:15 UTC (08:45 IST). One that ends after 03:00 UTC waits for the next day's window. A run from the job console repeats the latest window, so it takes nothing newer. Only a call to the job's route without `windowStart` takes every period already ended ([running a job by hand](../../finance/70-operations/01-scheduled-jobs.md#running-a-job-by-hand)).
+**Between the period end and the run, the member has no covering seat**, and a sponsored booking is refused (409, `PROGRAM_ASSIGNMENT_INACTIVE`). A period that ends at 00:00 UTC (05:30 IST) is rolled at 03:20 UTC (08:50 IST). One that ends after 03:00 UTC waits for the next day's window. A run from the job console repeats the latest window, so it takes nothing newer. Only a call to the job's route without `windowStart` takes every period already ended ([running a job by hand](../../finance/70-operations/01-scheduled-jobs.md#running-a-job-by-hand)).
 
 ## Example: a credit pool seat rolls from March to April
 
 Rachel Anderson has a seat in the seeded `IIT Student Coaching Pool`, a credit pool of ₹10,000.00 (1,000,000 paise) a month. The seed differs in two ways, so assume that the IIT Madras contract has `autoRenew` on and ends on 31 December 2027, and that her seat runs monthly from 1 March 2027, 00:00 UTC (the seed writes a year-long period). In March she books one consultation for ₹4,720.00 (472,000 paise).
 
-On Thursday 1 April her period ends at 00:00 UTC (05:30 IST). The 03:15 UTC run (08:45 IST) finds the contract active, auto-renew on and a next period ending 1 May, inside the term.
+On Thursday 1 April her period ends at 00:00 UTC (05:30 IST). The 03:20 UTC run (08:50 IST) finds the contract active, auto-renew on and a next period ending 1 May, inside the term.
 
 | Field                  | March row afterwards | New April row          |
 | ---------------------- | -------------------- | ---------------------- |
@@ -87,7 +87,7 @@ On Thursday 1 April her period ends at 00:00 UTC (05:30 IST). The 03:15 UTC run 
 | `status`               | `ROLLED`             | `ACTIVE`               |
 | `consumedPaise`        | 472,000, kept        | 0, so ₹10,000.00 spare |
 | `engagementsUsed`      | 1, kept              | 0                      |
-| `rolledAt`             | 1 April, 03:15 UTC   | empty                  |
+| `rolledAt`             | 1 April, 03:20 UTC   | empty                  |
 | `rolledToAssignmentId` | the April row        | empty                  |
 
 With auto-renew off, the March row would be `CLOSED` (`AUTORENEW_OFF`) and Rachel would need a new seat. With the contract ending on 15 April, the April period would pass the term, and the row would be `CLOSED` (`CLAMPED`).
