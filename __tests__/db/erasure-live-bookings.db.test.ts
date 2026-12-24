@@ -10,7 +10,7 @@ import {
   hostedBookingsForUser,
   liveBookingsForUser,
 } from "../../lib/compliance/erasure/scrub-user";
-import { HOUR_MS, seedConsultee, seedHost } from "./booking/harness";
+import { HOUR_MS, seedLearner, seedHost } from "./booking/harness";
 import { seedClassUnderWay } from "./booking/harness-class-series";
 import { seedHeldSeat, seedWebinar } from "./booking/harness-seats";
 
@@ -74,7 +74,7 @@ describe("a class or webinar seat checkout in progress and erasure", () => {
 describe("an expert's hosted bookings and erasure", () => {
   it("counts a scheduled free trial the expert hosts", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Free trial plan",
@@ -105,7 +105,7 @@ describe("an expert's hosted bookings and erasure", () => {
   });
 
   it("answers null for a user with no expert profile", async () => {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
 
     expect(await hostedBookingsForUser(prisma, buyer.userId)).toBeNull();
   });

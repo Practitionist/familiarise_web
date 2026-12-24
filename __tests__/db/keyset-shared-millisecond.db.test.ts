@@ -6,10 +6,10 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../../lib/prisma";
-import { readConsultantAppointmentsPage } from "../../lib/data/consultant-appointments";
+import { readExpertAppointmentsPage } from "../../lib/data/expert-appointments";
 import { readRequestsInbox } from "../../lib/data/requests-inbox";
 import { encodeInboxCursor } from "../../lib/dashboard/requests-inbox-state";
-import { HOUR_MS, seedConsultee, seedHost } from "./booking/harness";
+import { HOUR_MS, seedLearner, seedHost } from "./booking/harness";
 
 const SHARED = "2025-01-06T10:00:00.000Z";
 /** Exact keys, oldest first: a, c and e share one millisecond and order by id, whose first digit they are. */
@@ -46,13 +46,13 @@ async function seedRequests() {
   const suffix = randomUUID();
   const ids: string[] = [];
   for (const { prefix, at } of STAMPS) {
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const id = `${prefix}${suffix.slice(1)}`;
     await prisma.consultation.create({
       data: {
         id,
         consultationPlanId: plan.id,
-        requestedById: consultee.learnerProfileId,
+        requestedById: learner.learnerProfileId,
         status: "REJECTED",
         bookingSource: "REQUEST_SUBMITTED",
       },
@@ -63,7 +63,7 @@ async function seedRequests() {
   return { host, plan, ids };
 }
 
-describe("consultant appointments: Load older continues inside a shared millisecond", () => {
+describe("expert appointments: Load older continues inside a shared millisecond", () => {
   it("returns every older row after a cursor inside a shared millisecond", async () => {
     const { host, ids: consultationIds } = await seedRequests();
     const suffix = randomUUID();
@@ -99,7 +99,7 @@ describe("consultant appointments: Load older continues inside a shared millisec
       select: { id: true, createdAt: true },
     });
 
-    const page = await readConsultantAppointmentsPage({
+    const page = await readExpertAppointmentsPage({
       expertProfileId: host.expertProfileId,
       scope: { kind: "personal" },
       window: "older",

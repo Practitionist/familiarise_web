@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-Investigation of consultant `31e2e9f4-c9d5-4c4c-b281-e8531da623dd` (Mr. Jimmy Gibson) revealed **critical bugs in the seeding algorithm** that create invalid appointment data, resulting in incorrect calendar displays showing slots on days the consultant doesn't work and outside subscription periods.
+Investigation of expert `31e2e9f4-c9d5-4c4c-b281-e8531da623dd` (Mr. Jimmy Gibson) revealed **critical bugs in the seeding algorithm** that create invalid appointment data, resulting in incorrect calendar displays showing slots on days the expert doesn't work and outside mentorship periods.
 
 ---
 
@@ -12,7 +12,7 @@ Investigation of consultant `31e2e9f4-c9d5-4c4c-b281-e8531da623dd` (Mr. Jimmy Gi
 ┌─────────────────────────────────────────────────────────────┐
 │ 1. DATABASE (Prisma)                                        │
 ├─────────────────────────────────────────────────────────────┤
-│ • AvailabilityWindowWeekly  (consultant's working hours)    │
+│ • AvailabilityWindowWeekly  (expert's working hours)    │
 │ • AvailabilityWindowCustom  (specific date slots)           │
 │ • Appointment +  AppointmentOccurrence  (bookings)              │
 └──────────────────┬──────────────────────────────────────────┘
@@ -21,7 +21,7 @@ Investigation of consultant `31e2e9f4-c9d5-4c4c-b281-e8531da623dd` (Mr. Jimmy Gi
 ┌─────────────────────────────────────────────────────────────┐
 │ 2. API LAYER                                                │
 ├─────────────────────────────────────────────────────────────┤
-│ • /api/scheduling/availability-with-allocation/[consultantId]    │
+│ • /api/scheduling/availability-with-allocation/[expertId]    │
 │   - Fetches availability + appointments                     │
 │   - Calls processAvailabilitySlots()                        │
 └──────────────────┬──────────────────────────────────────────┘
@@ -62,7 +62,7 @@ Investigation of consultant `31e2e9f4-c9d5-4c4c-b281-e8531da623dd` (Mr. Jimmy Gi
 
 **Location**: `prisma/seedFiles/createAppointments.ts` Lines 234-237
 
-**Issue**: Subscription appointment seeding doesn't check consultant's actual availability
+**Issue**: Mentorship appointment seeding doesn't check expert's actual availability
 
 ```typescript
 // Distribute calls across different days of the week (Mon-Fri)
@@ -75,30 +75,30 @@ const callDate = new Date(
 **Root Cause**:
 
 - Assumes `weekStartDate` is always Monday (it's not!)
-- If subscription starts on Sunday (Aug 17, 2025 = Sunday), week starts on Sunday
+- If mentorship starts on Sunday (Aug 17, 2025 = Sunday), week starts on Sunday
 - `dayOffset` adds 0-4 days → Sunday, Tuesday, Thursday, Saturday, Monday
-- Creates slots on days consultant doesn't work (e.g., Sundays)
-- Never checks consultant's actual `slotsOfAvailabilityWeekly` to match days
+- Creates slots on days expert doesn't work (e.g., Sundays)
+- Never checks expert's actual `slotsOfAvailabilityWeekly` to match days
 
 **Evidence**:
 
-- Consultant has **zero Sunday slots** in `slotsOfAvailabilityWeekly`
-- But subscription has **26 Sunday appointment slots** (half of 52 total!)
+- Expert has **zero Sunday slots** in `slotsOfAvailabilityWeekly`
+- But mentorship has **26 Sunday appointment slots** (half of 52 total!)
 - Slots created: Aug 17 (Sun), Aug 24 (Sun), Aug 31 (Sun), etc.
 
-**Impact**: Calendar shows "Booked" slots on days consultant never works
+**Impact**: Calendar shows "Booked" slots on days expert never works
 
 ---
 
-### 🔴 CRITICAL BUG #2: Seeding Ignores Subscription Date Boundaries
+### 🔴 CRITICAL BUG #2: Seeding Ignores Mentorship Date Boundaries
 
 **Location**: `prisma/seedFiles/createAppointments.ts` Lines 217-258
 
 **Issue**: Creates slots before start date and after end date
 
-**Evidence for Subscription `cmgflwuvk03nymf4gysztdb19`**:
+**Evidence for Mentorship `cmgflwuvk03nymf4gysztdb19`**:
 
-- **Subscription Period**: Aug 18, 2025 02:22 AM – Aug 27, 2025 02:22 AM (9 days)
+- **Mentorship Period**: Aug 18, 2025 02:22 AM – Aug 27, 2025 02:22 AM (9 days)
 - **Expected Slots**: ~2-3 slots (2 calls/week × 9 days)
 - **Actual Slots**: 52 slots spanning 6 months!
 
@@ -110,16 +110,16 @@ const callDate = new Date(
 - ✅ Aug 26 @ 10:00 (within period)
 - ❌ Aug 31 @ 09:00 (4.5 days **AFTER** end)
 - ❌ Sep 7, 14, 21, 28... Oct 5, 12, 19, 26... (up to Feb 2026!)
-- **165 days after subscription ends!**
+- **165 days after mentorship ends!**
 
 **Root Cause**:
 
 - Line 207: `const totalWeeks = Math.ceil(durationInMonths * 4.33);`
-- Calculates slots for PLAN duration (6 months), not subscription instance duration
-- Never checks `subscription.startDate` or `subscription.endDate`
+- Calculates slots for PLAN duration (6 months), not mentorship instance duration
+- Never checks `mentorship.startDate` or `mentorship.endDate`
 - Creates slots indefinitely into the future
 
-**Impact**: Calendar shows bookings months after subscription expires
+**Impact**: Calendar shows bookings months after mentorship expires
 
 ---
 
@@ -131,10 +131,10 @@ const callDate = new Date(
 
 **Evidence**:
 
-- Plan: Extended Subscription (6 months, 2 calls/week)
+- Plan: Extended Mentorship (6 months, 2 calls/week)
 - Total weeks in 6 months: ~26 weeks
 - Expected total slots: 26 weeks × 2 calls = **52 slots** ✅
-- But subscription instance is only 9 days!
+- But mentorship instance is only 9 days!
 - Expected for 9-day period: ~2-3 slots ❌
 - Actual created: 52 slots (full 6 months worth!)
 
@@ -142,16 +142,16 @@ const callDate = new Date(
 
 ```typescript
 const totalWeeks = Math.ceil(durationInMonths * 4.33); // Uses PLAN duration
-const maxTotalCalls = sessionsPerWeek * totalWeeks; // Not subscription instance duration
+const maxTotalCalls = sessionsPerWeek * totalWeeks; // Not mentorship instance duration
 ```
 
-**Impact**: Massively over-allocates consultant's time
+**Impact**: Massively over-allocates expert's time
 
 ---
 
 ### 🟡 MEDIUM BUG #4: Frontend Not Validating Date Boundaries
 
-**Location**: `app/dashboard/consultant/[consultantId]/(features)/shared/components/UnifiedCalendar.tsx` Lines 414-427
+**Location**: `app/dashboard/expert/[expertId]/(features)/shared/components/UnifiedCalendar.tsx` Lines 414-427
 
 **Issue**: Calendar allows interaction with slots outside `allowedStart`/`allowedEnd`
 
@@ -192,7 +192,7 @@ if (allowedStart || allowedEnd) {
 
 ## Data Integrity Issues Found
 
-### Consultant `31e2e9f4-c9d5-4c4c-b281-e8531da623dd`
+### Expert `31e2e9f4-c9d5-4c4c-b281-e8531da623dd`
 
 **Profile**:
 
@@ -201,22 +201,23 @@ if (allowedStart || allowedEnd) {
 - Availability: Mon-Fri, 09:00-18:00 UTC (22 slots total)
 - **NO Saturday or Sunday slots**
 
-**Subscription `cmgflwuvk03nymf4gysztdb19`**:
+**Mentorship `cmgflwuvk03nymf4gysztdb19`**:
 
-- Plan: Extended Subscription (6 months, 2 calls/week)
+- Plan: Extended Mentorship (6 months, 2 calls/week)
 - Period: Aug 18-27, 2025 (9 days)
 - Status: APPROVED
 - **Slots Created**: 52 (should be ~2-3!)
 
 **Invalid Slots Breakdown**:
-| Category | Count | Examples |
-|----------|-------|----------|
-| Total Slots | 52 | - |
-| Sunday Slots | 26 | Aug 17, 24, 31; Sep 7, 14, 21, 28; Oct 5, 12... |
-| Before Start | 1 | Aug 17 @ 09:00 (0.5 days before) |
-| After End | 48 | Aug 31 - Feb 10, 2026 (up to 167 days after!) |
-| Within Period | **3** | Aug 19, 24, 26 ✅ |
-| **Valid Slots** | **2-3** | Only Aug 19 & 26 (Tuesdays) are valid |
+
+| Category        | Count   | Examples                                        |
+| --------------- | ------- | ----------------------------------------------- |
+| Total Slots     | 52      | -                                               |
+| Sunday Slots    | 26      | Aug 17, 24, 31; Sep 7, 14, 21, 28; Oct 5, 12... |
+| Before Start    | 1       | Aug 17 @ 09:00 (0.5 days before)                |
+| After End       | 48      | Aug 31 - Feb 10, 2026 (up to 167 days after!)   |
+| Within Period   | **3**   | Aug 19, 24, 26 ✅                               |
+| **Valid Slots** | **2-3** | Only Aug 19 & 26 (Tuesdays) are valid           |
 
 ---
 
@@ -229,7 +230,7 @@ if (allowedStart || allowedEnd) {
 - ❌ Sun Aug 17 @ 14:30-15:00 (Booked) - INVALID (Sunday + Before start)
 - ❌ Sun Aug 17 @ 14:30-15:00 (Booked) - INVALID (Sunday + Before start)
 - ✅ Tue Aug 19 @ 15:30-16:00 (Booked) - VALID
-- Other green "Available" slots match consultant's weekly availability
+- Other green "Available" slots match expert's weekly availability
 
 **Issues**:
 
@@ -268,15 +269,15 @@ for (let callIndex = 0; callIndex < callsThisWeek; callIndex++) {
 }
 
 // AFTER:
-// 1. Fetch consultant's weekly availability slots
-const consultantWeeklySlots = await prisma.availabilityWindowWeekly.findMany({
-  where: { consultantProfileId: slotData.slot.consultantProfileId },
+// 1. Fetch expert's weekly availability slots
+const expertWeeklySlots = await prisma.availabilityWindowWeekly.findMany({
+  where: { expertProfileId: slotData.slot.expertProfileId },
 });
 
 // 2. Get available days of week
-const availableDays = [...new Set(consultantWeeklySlots.map(s => s.dayOfWeekforStartTimeInUTC))];
+const availableDays = [...new Set(expertWeeklySlots.map(s => s.dayOfWeekforStartTimeInUTC))];
 
-// 3. Create slots only on days consultant works
+// 3. Create slots only on days expert works
 for (let callIndex = 0; callIndex < callsThisWeek; callIndex++) {
   // Find next available day after current date
   let candidateDate = new Date(weekStartDate);
@@ -286,13 +287,13 @@ for (let callIndex = 0; callIndex < callsThisWeek; callIndex++) {
     candidateDate.setDate(candidateDate.getDate() + 1);
   }
 
-  // Check if candidate is within subscription period
-  if (candidateDate < subscription.startDate || candidateDate > subscription.endDate) {
+  // Check if candidate is within mentorship period
+  if (candidateDate < mentorship.startDate || candidateDate > mentorship.endDate) {
     continue; // Skip this slot
   }
 
-  // Pick a random time from consultant's availability on that day
-  const daySlots = consultantWeeklySlots.filter(
+  // Pick a random time from expert's availability on that day
+  const daySlots = expertWeeklySlots.filter(
     s => s.dayOfWeekforStartTimeInUTC === getDayOfWeekEnum(candidateDate)
   );
   const randomSlot = faker.helpers.arrayElement(daySlots);
@@ -303,13 +304,13 @@ for (let callIndex = 0; callIndex < callsThisWeek; callIndex++) {
     randomSlot.slotStartTimeInUTC.getUTCMinutes(), 0, 0
   );
 
-  const slotEnd = new Date(slotStart.getTime() + subscription.sessionDurationInHours * 60 * 60 * 1000);
+  const slotEnd = new Date(slotStart.getTime() + mentorship.sessionDurationInHours * 60 * 60 * 1000);
 
   slots.push({ slotStartTimeInUTC: slotStart, slotEndTimeInUTC: slotEnd, ... });
 }
 ```
 
-### Fix #2: Respect Subscription Instance Dates
+### Fix #2: Respect Mentorship Instance Dates
 
 **File**: `prisma/seedFiles/createAppointments.ts`
 
@@ -319,19 +320,19 @@ const totalWeeks = Math.ceil(durationInMonths * 4.33); // Uses PLAN duration
 const maxTotalCalls = sessionsPerWeek * totalWeeks;
 
 // AFTER:
-// Calculate actual weeks in THIS subscription instance
-const subscriptionDuration = endDate.getTime() - startDate.getTime();
-const subscriptionWeeks = Math.ceil(
-  subscriptionDuration / (7 * 24 * 60 * 60 * 1000),
+// Calculate actual weeks in THIS mentorship instance
+const mentorshipDuration = endDate.getTime() - startDate.getTime();
+const mentorshipWeeks = Math.ceil(
+  mentorshipDuration / (7 * 24 * 60 * 60 * 1000),
 );
-const maxTotalCalls = sessionsPerWeek * subscriptionWeeks;
+const maxTotalCalls = sessionsPerWeek * mentorshipWeeks;
 
-// Example: 9-day subscription = 2 weeks × 2 calls/week = 4 slots max
+// Example: 9-day mentorship = 2 weeks × 2 calls/week = 4 slots max
 ```
 
 ### Fix #3: Disable Slots Outside Allowed Period (Frontend)
 
-**File**: `app/dashboard/consultant/[consultantId]/(features)/shared/components/UnifiedCalendar.tsx`
+**File**: `app/dashboard/expert/[expertId]/(features)/shared/components/UnifiedCalendar.tsx`
 
 ```typescript
 // In renderTimeCell() function (around line 526):
@@ -374,10 +375,10 @@ const renderTimeCell = useCallback(
 ## Testing Plan
 
 1. **Re-seed Database** with fixed algorithm
-2. **Verify Consultant Data**:
+2. **Verify Expert Data**:
    - Run `verify-consultant-slots.ts`
    - Confirm no Sunday slots
-   - Confirm all slots within subscription period
+   - Confirm all slots within mentorship period
    - Confirm slot count matches expected (2-3 for 9-day period)
 
 3. **Manual UI Testing**:
@@ -387,9 +388,9 @@ const renderTimeCell = useCallback(
    - Try to select slot on Oct 5 → Error toast appears
 
 4. **Regression Testing**:
-   - Test with different consultants (custom schedule type)
-   - Test with different subscription durations (1, 6, 12 months)
-   - Test with weekend-working consultants
+   - Test with different experts (custom schedule type)
+   - Test with different mentorship durations (1, 6, 12 months)
+   - Test with weekend-working experts
 
 ---
 

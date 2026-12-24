@@ -48,8 +48,8 @@ vi.mock("../../utils/appointmentlock", () => ({
   unlockSlotBooking: vi.fn(),
   lockEventCheckout: vi.fn(),
   unlockEventCheckout: vi.fn(),
-  lockConsulteeBooking: vi.fn(),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
   extendLock: vi.fn(),
   extendSlotInterval: vi.fn(),
 }));
@@ -68,7 +68,7 @@ const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 const BUYER = "buyer-user-1";
-const CONSULTANT = "consultant-user-1";
+const EXPERT = "expert-user-1";
 const PLAN = "plan-1";
 
 /** The held window: 48 h out, one hour long, stored as two 30-minute atoms. */
@@ -130,7 +130,7 @@ interface SelfHoldWhere {
 /**
  * Evaluate one term of the blocking queries' `AND` array against a held slot.
  * Only the terms this suite can discriminate are modelled; the relation terms
- * (consultant membership, occupancy, the live-payment join) are true for the
+ * (expert membership, occupancy, the live-payment join) are true for the
  * single fixture hold by construction.
  */
 function termMatches(slot: HeldSlot, term: SlotWhereTerm): boolean {
@@ -203,7 +203,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
       tx,
       checkoutInput(WINDOW_START, WINDOW_END),
       BUYER,
-      CONSULTANT,
+      EXPERT,
     );
 
     expect(result.selfHoldAppointmentIds).toEqual([HOLD_APPOINTMENT_ID]);
@@ -215,7 +215,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(WINDOW_START, WINDOW_END),
         "other-buyer",
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });
@@ -226,7 +226,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(WINDOW_START, WINDOW_END, "CARD"),
         BUYER,
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });
@@ -239,7 +239,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(shifted, new Date(shifted.getTime() + HOUR_MS)),
         BUYER,
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });

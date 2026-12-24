@@ -2,7 +2,7 @@
 
 **Needs:** `qa-CL-08` (DRAFT, no sessions) and a second unscheduled class `qa-CL-13` (2/week × 1 month × 60 min, created without a start date); F-AV2; one confirmed H2 session in the next 4 weeks for the Busy cases (B2's `qa-SU-14` sessions from 04, or a webinar from 05). Preview OK.
 **Personas:** H2 (IST); H3 (America/New_York) as co-host; H4 (Asia/Kathmandu); B2 (Europe/London) for the public view.
-**Docs under test:** decision 4 and 7 of the scheduling ADR; `components/scheduling/ClassPatternScheduler.tsx`; `lib/booking/class-pattern.ts`; `app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient.tsx`; `lib/booking/allocation/search/find-available-slots.ts` (class sweeps); `utils/scheduling-engine/sessionCaps.ts` (2 a day for a class).
+**Docs under test:** decision 4 and 7 of the scheduling ADR; `components/scheduling/ClassPatternScheduler.tsx`; `lib/booking/class-pattern.ts`; `app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient.tsx`; `lib/booking/allocation/search/find-available-slots.ts` (class sweeps); `utils/scheduling-engine/sessionCaps.ts` (2 a day for a class).
 
 **The scheduler (Manage timings, default view for a class):** **First possible day** (a date, `min` = today + 1 h in the host's zone, "Times are in <zone>."), **Meets every week on** rows (weekday + time on :00/:30, **Add a day**, remove buttons), a preview "<k> of <N> sessions" listing each start with a label from the picker rules (05's WE-02: Free / Outside your hours / Busy / Too soon), or "Checked when you save" beyond 28 days. Problems show instead of the count: "Add at least one weekday and time.", "Pick the date the class starts.", "Pick each time on the hour or half hour.", "Two rows have the same day and time.", "A class meets at most twice on one day." Busy rows show "<n> clash with your calendar — change those days or times". Too few sessions: "This pattern can't place all <N> sessions. Pick an earlier start or more days." **Schedule <k> sessions** is disabled while there is a problem, a clash, or a shortfall. **Use the calendar view instead** switches to the week grid; **Schedule from a weekly pattern instead** switches back.
 
@@ -168,7 +168,7 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 ## CL-23 — A co-host's calendar is checked when the pattern saves
 
-**Setup:** H3 accepted as Co-Instructor on `qa-CL-08` (invite from the editor's Collaborators section; accept as H3 at `/dashboard/consultant/[H3 cid]/collaborations`). H3 holds a confirmed session at time T that a default row would hit (H3 publishes a free webinar at Monday 18:00 IST = 07:30 New York).
+**Setup:** H3 accepted as Co-Instructor on `qa-CL-08` (invite from the editor's Collaborators section; accept as H3 at `/dashboard/expert/[H3 cid]/collaborations`). H3 holds a confirmed session at time T that a default row would hit (H3 publishes a free webinar at Monday 18:00 IST = 07:30 New York).
 
 **Steps:**
 

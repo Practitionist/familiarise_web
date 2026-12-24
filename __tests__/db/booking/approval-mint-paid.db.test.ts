@@ -4,7 +4,7 @@
  * still refuses as lapsed.
  */
 import { describe, expect, it, vi } from "vitest";
-import { futureAt, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { futureAt, seedLearner, seedHost, seedOneToOne } from "./harness";
 
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
@@ -22,16 +22,16 @@ import {
 
 async function mintFor(shape: Parameters<typeof seedOneToOne>[4]) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt: futureAt(6, 9), endsAt: futureAt(6, 10) },
     shape,
   );
   return createApprovalPaymentIntent({
-    userId: consultee.userId,
+    userId: learner.userId,
     appointmentType: "CONSULTATION",
     consultationId: booking.consultationId!,
     planId: booking.planId,

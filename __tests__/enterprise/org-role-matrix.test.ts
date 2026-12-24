@@ -340,7 +340,7 @@ describe("role matrix decisions (#1527 decisions 1–8)", () => {
     );
     expect(del.status).toBe(403);
     expect(dataConsentHref({ learnerProfileId: "c1" })).toBe(
-      "/dashboard/consultee/c1/settings/account#data-consent",
+      "/dashboard/learner/c1/settings/account#data-consent",
     );
   });
 

@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -46,7 +46,7 @@ vi.mock("../../../lib/novu/service", async () =>
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 
 const patch = (url: string) =>
   new NextRequest(url, {
@@ -55,12 +55,12 @@ const patch = (url: string) =>
     headers: { "Content-Type": "application/json" },
   });
 
-describe.each(["consultation", "subscription"] as const)(
+describe.each(["consultation", "mentorship"] as const)(
   "rejecting a %s while its buyer is paying",
   (kind) => {
     it("answers 409 CHECKOUT_IN_PROGRESS and changes nothing", async () => {
       const host = await seedHost();
-      const buyer = await seedConsultee();
+      const buyer = await seedLearner();
       const startsAt = futureAt(4, 10);
       const booking = await seedOneToOne(
         kind,
@@ -79,7 +79,7 @@ describe.each(["consultation", "subscription"] as const)(
       );
       sessionUser.current = {
         id: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: host.expertProfileId,
         learnerProfileId: null,
         name: "Host",
@@ -97,13 +97,13 @@ describe.each(["consultation", "subscription"] as const)(
                 }),
               },
             )
-          : await patchSubscription(
+          : await patchMentorship(
               patch(
-                `http://localhost/api/bookings/subscriptions/${booking.mentorshipId}`,
+                `http://localhost/api/bookings/mentorships/${booking.mentorshipId}`,
               ),
               {
                 params: Promise.resolve({
-                  subscriptionId: booking.mentorshipId ?? "",
+                  mentorshipId: booking.mentorshipId ?? "",
                 }),
               },
             );

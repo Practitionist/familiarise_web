@@ -9,7 +9,7 @@ const mockHostActor = vi.hoisted(() => vi.fn());
 const mockOrgAdmin = vi.hoisted(() => vi.fn());
 const mockDecline = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({
-  current: { id: "u", role: "CONSULTANT" } as Record<string, unknown>,
+  current: { id: "u", role: "EXPERT" } as Record<string, unknown>,
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -54,7 +54,7 @@ const open = (initiatorRole: "LEARNER" | "EXPERT", initiatedById: string) => ({
     consultationId: "cons-1",
     mentorshipId: null,
     organizationId: null,
-    consultation: { requestedBy: { userId: "consultee-user" } },
+    consultation: { requestedBy: { userId: "learner-user" } },
     mentorship: null,
   },
 });
@@ -80,8 +80,8 @@ beforeEach(() => {
 });
 
 describe("reschedule answers on org-hosted plans", () => {
-  it("a host-org operator answers a consultee's proposal", async () => {
-    mockFindFirst.mockResolvedValue(open("LEARNER", "consultee-user"));
+  it("a host-org operator answers a learner's proposal", async () => {
+    mockFindFirst.mockResolvedValue(open("LEARNER", "learner-user"));
     mockHostActor.mockResolvedValue("host-org");
     session.current = { id: "operator-user", role: "LEARNER" };
     const res = await decline();
@@ -98,13 +98,13 @@ describe("reschedule answers on org-hosted plans", () => {
     });
   });
 
-  it("the consultee answers a proposal a host-org operator made", async () => {
+  it("the learner answers a proposal a host-org operator made", async () => {
     mockFindFirst.mockResolvedValue(open("EXPERT", "operator-user"));
-    session.current = { id: "consultee-user", role: "LEARNER" };
+    session.current = { id: "learner-user", role: "LEARNER" };
     expect((await decline()).status).toBe(200);
   });
 
-  it("the paying org's admin answers a consultant-side proposal", async () => {
+  it("the paying org's admin answers an expert-side proposal", async () => {
     mockFindFirst.mockResolvedValue(open("EXPERT", "expert-user"));
     mockOrgAdmin.mockResolvedValue(true);
     session.current = { id: "payer-admin", role: "LEARNER" };
@@ -112,8 +112,8 @@ describe("reschedule answers on org-hosted plans", () => {
   });
 
   it("nobody answers their own proposal, and staff never answer here", async () => {
-    mockFindFirst.mockResolvedValue(open("LEARNER", "consultee-user"));
-    session.current = { id: "consultee-user", role: "LEARNER" };
+    mockFindFirst.mockResolvedValue(open("LEARNER", "learner-user"));
+    session.current = { id: "learner-user", role: "LEARNER" };
     expect((await decline()).status).toBe(404);
 
     mockHostActor.mockResolvedValue("staff");
@@ -122,9 +122,9 @@ describe("reschedule answers on org-hosted plans", () => {
     expect(mockDecline).not.toHaveBeenCalled();
   });
 
-  it("a consultee cannot answer a consultee-side proposal on someone's behalf", async () => {
+  it("a learner cannot answer a learner-side proposal on someone's behalf", async () => {
     mockFindFirst.mockResolvedValue(open("LEARNER", "payer-admin"));
-    session.current = { id: "consultee-user", role: "LEARNER" };
+    session.current = { id: "learner-user", role: "LEARNER" };
     expect((await decline()).status).toBe(404);
   });
 });

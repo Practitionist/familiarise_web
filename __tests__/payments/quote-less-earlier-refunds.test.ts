@@ -14,8 +14,8 @@ const BASE: BookingRefundQuoteInput = {
   hoursUntilNextSession: 72,
   slotsTotal: 4,
   sessionsRemaining: 2,
-  isSubscription: true,
-  isConsultantInitiated: false,
+  isMentorship: true,
+  isExpertInitiated: false,
   isFreeCreditFunded: false,
   grossPaise: 600_000,
   refundablePaise: 600_000,
@@ -24,7 +24,7 @@ const BASE: BookingRefundQuoteInput = {
   sessionsCompleted: 2,
 };
 const ONE_TO_ONE = {
-  isSubscription: false,
+  isMentorship: false,
   sessionsTotal: null,
   slotsTotal: 1,
   sessionsRemaining: 1,

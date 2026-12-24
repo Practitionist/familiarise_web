@@ -62,7 +62,7 @@ function renderGrid(
   allocation.partialOffer = offer;
   render(
     <UnifiedCalendar
-      consultantId="consultant-1"
+      expertId="expert-1"
       eventType={eventType}
       eventId="event-1"
       mode="allocate"
@@ -78,7 +78,7 @@ function renderGrid(
 
 describe("a mentorship", () => {
   it("is offered the sessions that fit, placed with the partial save", () => {
-    const dialog = renderGrid("subscription", {
+    const dialog = renderGrid("mentorship", {
       placeableSessions: 2,
       requiredSessions: 3,
       mode: "auto",

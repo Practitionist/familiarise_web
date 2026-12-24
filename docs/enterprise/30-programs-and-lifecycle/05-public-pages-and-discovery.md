@@ -14,7 +14,7 @@ The enterprise layer's public-facing footprint is just two things. The first is 
 
 A hosting org can also own and sell digital products (`DigitalProduct.organizationId`, always `PUBLIC`). They are discoverable through `digitalProductDiscoverableWhere()` only while `ENABLE_HOST_ORGS` is on and the org is `ACTIVE` and `canHost`, are listed in the org page's main column and on `/explore/products` with the org named as the seller, and are never listed on an expert's page. See [Digital products](../../digital-products/01-architecture.md), "Ownership".
 
-The standalone `OrganizationPlan` model and the `/catalog` route set were both removed in the #778 elegance pass, because a separate "org catalog" table duplicated the bookable shape of the four per-type plans. The catalog an org exposes is now exactly its `ConsultationPlan`, `SubscriptionPlan`, `WebinarPlan`, and `ClassPlan` rows (those with `organizationId` set) whose `visibility` is public. Do not reintroduce `OrganizationPlan`.
+The standalone `OrganizationPlan` model and the `/catalog` route set were both removed in the #778 elegance pass, because a separate "org catalog" table duplicated the bookable shape of the four per-type plans. The catalog an org exposes is now exactly its `ConsultationPlan`, `MentorshipPlan`, `WebinarPlan`, and `ClassPlan` rows (those with `organizationId` set) whose `visibility` is public. Do not reintroduce `OrganizationPlan`.
 
 ## Plan visibility (`OrgPlanVisibility`)
 
@@ -29,7 +29,7 @@ enum OrgPlanVisibility {
 ```
 
 ```prisma
-// on ConsultationPlan / SubscriptionPlan / WebinarPlan / ClassPlan
+// on ConsultationPlan / MentorshipPlan / WebinarPlan / ClassPlan
 visibility OrgPlanVisibility @default(PUBLIC)
 ```
 
@@ -46,8 +46,8 @@ export const MARKETPLACE_VISIBILITY: OrgPlanVisibility[] = [
 Every public plan-list surface composes `marketplaceVisibilityWhere()` (or the
 shared `buildPlanWhereClause`) into its `where` so an `ORG_ONLY` plan never
 leaks to `/explore/**`. The filter is applied in the `/api/plans/*` list routes
-(consultations, subscriptions, webinars, classes), `plan-filters.ts`'s
-`buildPlanWhereClause` (webinars + classes), and the consultant-detail GET
+(consultations, mentorships, webinars, classes), `plan-filters.ts`'s
+`buildPlanWhereClause` (webinars + classes), and the expert-detail GET
 (narrows included plans for non-privileged viewers). **Org-internal** catalog
 endpoints (operators viewing their own org's plans) MUST NOT use this filter —
 they accept `ORG_ONLY` for the viewer's own org by design. Routing every public
@@ -66,10 +66,10 @@ A third change closed a back door the list filters never covered: the four plan
 DETAIL pages are reached by primary key, not by listing, and filtered on
 nothing at all, so an `ORG_ONLY` plan was fully readable by anyone holding its
 id and an archived plan still rendered a page with a live booking button.
-`isPlanViewable()` now gates all four. Consultation and subscription detail
+`isPlanViewable()` now gates all four. Consultation and mentorship detail
 pages were added at the same time, giving all four types parity. The by-id
 plan APIs apply the same rule: the webinar and class GETs through
-`planDetailResponse`, and the consultation and subscription GETs through
+`planDetailResponse`, and the consultation and mentorship GETs through
 `canViewPlanDetail`, so an archived or draft plan answers 404 to everyone but
 its expert, who can still preview it.
 
@@ -112,7 +112,7 @@ flowchart TD
   G1 -- no --> HIDE["not on /explore/enterprise/organisations<br/>(SPONSOR-only B2B clients never listed)"]
   G1 -- yes --> LIST["listed + /[orgSlug] detail page<br/>(revalidate 60)"]
 
-  PLAN["per-type org plan<br/>(Consultation/Subscription/Webinar/Class)"] --> G2{"visibility ∈<br/>MARKETPLACE_VISIBILITY?<br/>{PUBLIC, ORG_AND_PUBLIC}"}
+  PLAN["per-type org plan<br/>(Consultation/Mentorship/Webinar/Class)"] --> G2{"visibility ∈<br/>MARKETPLACE_VISIBILITY?<br/>{PUBLIC, ORG_AND_PUBLIC}"}
   G2 -- "ORG_ONLY" --> PHIDE["filtered out of /explore/**<br/>+ public plan-list APIs<br/>(still visible to members on my-program)"]
   G2 -- yes --> PSHOW["surfaced on marketplace<br/>+ rendered on org detail (≤6/type)"]
 
@@ -168,7 +168,7 @@ When `canHost = true` and the org has ACTIVE experts, the org's name appears as
 a badge on each expert's marketplace card. The explore query resolves the badge
 by joining `OrgMembership(status = ACTIVE, role = EXPERT)` ordered by
 `createdAt ASC` so a multi-org expert surfaces a deterministic primary org. The
-`ConsultantProfile.isIndependent` flag (true when a profile has no active EXPERT
+`ExpertProfile.isIndependent` flag (true when a profile has no active EXPERT
 membership) decides whether the "hosted by &lt;org&gt;" badge renders at all.
 The explore query itself is part of the marketplace surface and lives outside
 the `/api/organizations` tree.

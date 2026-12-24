@@ -7,7 +7,7 @@
  * `scripts/payments/cleanup-abandoned-payments.ts`:
  *   - the reminder fires once (the EmailOutbox row it staged is the guard),
  *     never after payment, never after expiry;
- *   - the 24 h expiry tells the consultee the link lapsed.
+ *   - the 24 h expiry tells the learner the link lapsed.
  * The 48 h PENDING expiry's notice is pinned beside its sweep in
  * request-hold-hygiene.test.ts.
  */
@@ -54,7 +54,7 @@ vi.mock("../../lib/email", () => ({
 const mockNotifyExpired = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/booking/expiry-notices", () => ({
   PAY_LINK_LAPSED_REASON: "lapsed",
-  notifyConsulteeRequestExpired: (...a: unknown[]) =>
+  notifyLearnerRequestExpired: (...a: unknown[]) =>
     mockNotifyExpired(...(a as [])),
 }));
 
@@ -96,16 +96,16 @@ const db = prisma as unknown as {
 const tx = db.__tx;
 
 const inSixHours = new Date(Date.now() + 6 * 60 * 60 * 1000);
-const consultee = { id: "u_consultee", name: "Sam", email: "sam@x.test" };
-const consultantUser = { user: { name: "Olivia" } };
+const learner = { id: "u_learner", name: "Sam", email: "sam@x.test" };
+const expertUser = { user: { name: "Olivia" } };
 
 function reminderCandidate(id = "cons_1", ageMs = 0) {
   return {
     id,
     updatedAt: new Date(Date.now() - ageMs),
     pendingPaymentUrl: "https://pay/1",
-    requestedBy: { user: consultee },
-    consultationPlan: { expertProfile: consultantUser },
+    requestedBy: { user: learner },
+    consultationPlan: { expertProfile: expertUser },
     appointment: {
       id: `apt_${id}`,
       payments: [
@@ -212,7 +212,7 @@ describe("remindApprovalPaymentsDue", () => {
       unseen([
         {
           ...reminderCandidate("sub_mid", 2000),
-          mentorshipPlan: { expertProfile: consultantUser },
+          mentorshipPlan: { expertProfile: expertUser },
         },
       ]),
     );
@@ -239,13 +239,13 @@ describe("remindApprovalPaymentsDue", () => {
   });
 });
 
-describe("the 24 h expiry tells the consultee", () => {
+describe("the 24 h expiry tells the learner", () => {
   it("notifies once the lapsed request has committed as EXPIRED", async () => {
     db.consultation.findMany.mockResolvedValue([
       {
         id: "cons_1",
-        requestedBy: { user: consultee },
-        consultationPlan: { title: "Plan", expertProfile: consultantUser },
+        requestedBy: { user: learner },
+        consultationPlan: { title: "Plan", expertProfile: expertUser },
         appointment: {
           id: "apt_1",
           organizationId: null,
@@ -269,23 +269,23 @@ describe("the 24 h expiry tells the consultee", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt_1",
-        consulteeUserId: "u_consultee",
+        learnerUserId: "u_learner",
         appointmentType: "CONSULTATION",
         reason: "lapsed",
       }),
     );
   });
 
-  // #1732 — a subscription's placeholder appointment has no tentative
+  // a mentorship's placeholder appointment has no tentative
   // occurrence, so only this cohort can see its lapsed link; it now EXPIREs
   // through the same CAS and notifies on the win.
-  it("expires a subscription's lapsed link through the shared CAS and notifies", async () => {
+  it("expires a mentorship's lapsed link through the shared CAS and notifies", async () => {
     db.consultation.findMany.mockResolvedValue([]);
     db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub_1",
-        requestedBy: { user: consultee },
-        mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
+        requestedBy: { user: learner },
+        mentorshipPlan: { title: "Plan", expertProfile: expertUser },
         appointment: {
           id: "apt_s1",
           organizationId: null,
@@ -324,13 +324,13 @@ describe("the 24 h expiry tells the consultee", () => {
     );
   });
 
-  it("skips a subscription whose CAS lost (paid or moved on) without a notice", async () => {
+  it("skips a mentorship whose CAS lost (paid or moved on) without a notice", async () => {
     db.consultation.findMany.mockResolvedValue([]);
     db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub_2",
-        requestedBy: { user: consultee },
-        mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
+        requestedBy: { user: learner },
+        mentorshipPlan: { title: "Plan", expertProfile: expertUser },
         appointment: {
           id: "apt_s2",
           organizationId: null,
@@ -363,14 +363,14 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
       paymentIntent: "order_1",
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
-      userId: "u_consultee",
+      userId: "u_learner",
       expiresAt: lapsed,
     };
     const consultation = {
       id: "cons_1",
       status,
-      requestedBy: { user: consultee },
-      consultationPlan: { title: "Plan", expertProfile: consultantUser },
+      requestedBy: { user: learner },
+      consultationPlan: { title: "Plan", expertProfile: expertUser },
     };
     const appointment = {
       id: "apt_1",
@@ -427,7 +427,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt_1",
-        consulteeUserId: "u_consultee",
+        learnerUserId: "u_learner",
         appointmentType: "CONSULTATION",
         reason: "lapsed",
       }),

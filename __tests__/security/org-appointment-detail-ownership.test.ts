@@ -11,7 +11,7 @@
  * because a client layout appeared to have checked it.
  *
  * #1527 widened WHO gets a view, never what a non-participant sees: the
- * attendee gets the full detail, the delivering expert the consultant detail,
+ * attendee gets the full detail, the delivering expert the expert detail,
  * and operators only ADR 20 metadata. Payer admins may also cancel or ask to
  * reschedule a 1:1, and the plan's own organisation may cancel. Anyone else
  * still gets a 404.
@@ -47,8 +47,8 @@ describe("org appointment detail binds both ids", () => {
   });
 
   it("checks the caller is a party to the appointment", () => {
-    // Requester, trial consultee, or a live seat holder (#1554) — the same
-    // test the consultee detail page applies.
+    // Requester, trial learner, or a live seat holder — the same
+    // test the learner detail page applies.
     expect(src).toContain("requestedBy?.id === profile.id");
     expect(src).toContain("trial?.learnerProfile?.id === profile.id");
     expect(src).toContain("participants.some");
@@ -70,10 +70,8 @@ describe("org appointment detail binds both ids", () => {
     );
   });
 
-  it("gives the delivering expert the consultant detail, not a 404", () => {
-    expect(src).toContain(
-      "appointmentViewerSides(userId, detail).asConsultant",
-    );
+  it("gives the delivering expert the expert detail, not a 404", () => {
+    expect(src).toContain("appointmentViewerSides(userId, detail).asExpert");
     expect(src).toContain("<DelivererDetailClient");
   });
 

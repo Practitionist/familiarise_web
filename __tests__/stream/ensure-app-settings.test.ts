@@ -184,7 +184,7 @@ describe("ensure-app-settings", () => {
     const code = await ensureAppSettings({ apply: true });
 
     // The intended change landed, and it still fails — because the webhook
-    // subscription went with it, and a green tick here would hide that.
+    // mentorship went with it, and a green tick here would hide that.
     expect(code).toBe(1);
   });
 

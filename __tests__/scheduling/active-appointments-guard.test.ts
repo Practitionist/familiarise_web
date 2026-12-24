@@ -1,7 +1,7 @@
 /**
  * The schedule-type switch guard counts every row the occupancy policy treats
  * as occupying a slot. Trials and open reschedule requests were missing, so a
- * consultant with an accepted trial could switch type underneath it.
+ * expert with an accepted trial could switch type underneath it.
  */
 
 import { describe, expect, it, vi, type Mock } from "vitest";
@@ -18,7 +18,7 @@ function db(counts: Partial<Record<string, number>>) {
   });
   return {
     consultation: count("consultation"),
-    mentorship: count("subscription"),
+    mentorship: count("mentorship"),
     webinar: count("webinar"),
     class: count("class"),
     trial: count("trial"),

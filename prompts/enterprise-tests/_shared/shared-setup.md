@@ -60,7 +60,7 @@ version of this table swapped the IIT/LearnPro shapes and listed
 | `wipro` | Sponsor (canSponsor=true, canHost=false) | `INVOICE` | LICENSED_SEAT |
 | `learnpro-academy` | Host (canSponsor=false, canHost=true) | — | — |
 | `iit-madras` | Hybrid (canSponsor=true, canHost=true) | `WALLET` | CREDIT_POOL |
-| Rahul solo (personal org) | Host (single-consultant) | — | — |
+| Rahul solo (personal org) | Host (single-expert) | — | — |
 
 Owner/expert/learner accounts are picked deterministically from the
 index-based user pool (`firstname.lastname@<domain>` addresses such as
@@ -179,11 +179,11 @@ defined in `lib/auth-helpers.ts:ORG_ROLE_RANK`.
 - `OWNER` — full org control (contracts, rate cards, funding flips, payouts, branding).
 - `MAINTAINER` — admin below OWNER. (Renamed from `ADMIN` to avoid `PlatformRole.ADMIN` collision.)
 - `MANAGER` — read-heavy admin (invoices, earnings, audit log).
-- `EXPERT` — delivers services. (Renamed from `CONSULTANT`; use "expert" for org members.)
+- `EXPERT` — delivers services. (Renamed from `EXPERT`; use "expert" for org members.)
 - `LEARNER` — consumes services. No admin chrome.
 - `SUPPORT` — internal ops / CX.
 
-`PlatformRole = { CONSULTEE, CONSULTANT, ORG_OPERATOR, ADMIN }` is the
+`PlatformRole = { LEARNER, EXPERT, ORG_OPERATOR, ADMIN }` is the
 platform-level role on `users.role`. `ORG_OPERATOR` is the gate for
 `POST /api/organizations`.
 
@@ -217,9 +217,9 @@ mutated after creation**. `lib/api/organizations/rate-card.ts#bumpRateCard`:
 1. `UPDATE` currently-live card's `effectiveTo = now()`.
 2. `INSERT` new row with `effectiveFrom = now()`, `effectiveTo = null`.
 
-Invariant: `platformBps + orgBps + consultantBps === 10000` (integer
+Invariant: `platformBps + orgBps + expertBps === 10000` (integer
 math). Settlement reads the **snapshot** on
-`OrganizationEarnings.{platform,org,consultant}BpsApplied` — never the
+`OrganizationEarnings.{platform,org,expert}BpsApplied` — never the
 live card. Bumping doesn't rewrite history.
 
 ### Refund semantics
@@ -295,7 +295,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `BookingUtilization` | `"BookingUtilization"` | Per-booking usage + `reversedAt` |
 | `RateCard` | `"RateCard"` | Bps sum = 10000 invariant |
 | `OrganizationPayoutAccount` | `"OrganizationPayoutAccount"` | Encrypted bank details |
-| `OrganizationEarnings` | `"OrganizationEarnings"` | `{platform,org,consultant}BpsApplied` snapshot |
+| `OrganizationEarnings` | `"OrganizationEarnings"` | `{platform,org,expert}BpsApplied` snapshot |
 | `OrganizationPayout` | `"OrganizationPayout"` | TDS/MSME/FEMA fields; `idempotencyKey @unique` |
 | `OrganizationPlan` | `"OrganizationPlan"` | Curated catalog |
 | `OrganizationSSOSettings` | `"OrganizationSSOSettings"` | `enforceSSO`, `defaultPersonaForAutoJoin`, `version` |
@@ -356,7 +356,7 @@ If any step fails, stop and resolve before starting cases.
 
 ### Promote your test user to `PlatformRole.ORG_OPERATOR`
 `POST /api/organizations` is gated to `ORG_OPERATOR` and platform
-`ADMIN`. A `CONSULTEE` cannot create an org (403). Two paths:
+`ADMIN`. A `LEARNER` cannot create an org (403). Two paths:
 
 1. **UI** — walk `/form/onboarding`, pick "Organization Owner".
 2. **SQL fallback:**

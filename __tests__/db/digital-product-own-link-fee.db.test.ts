@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { PaymentAttributionSource } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { handleDigitalProductPurchaseSuccess } from "../../lib/payments/webhooks/digital-product-purchase";
-import { seedConsultee, seedHost } from "./booking/harness";
+import { seedLearner, seedHost } from "./booking/harness";
 
 vi.mock("../../lib/digital-products/purchase-email", () => ({
   __esModule: true,
@@ -29,13 +29,13 @@ vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
 const PRICE = 100_000;
 
 async function seedPendingSale(
-  consultantProfileId: string,
+  expertProfileId: string,
   buyerId: string,
   attributionSource: PaymentAttributionSource | null,
 ) {
   const product = await prisma.digitalProduct.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       title: "Database tier product",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",
@@ -108,9 +108,9 @@ async function capture(
   return { payment, earning };
 }
 
-function relationshipOf(consultantProfileId: string, buyerUserId: string) {
+function relationshipOf(expertProfileId: string, buyerUserId: string) {
   return prisma.expertCustomerRelationship.findMany({
-    where: { expertProfileId: consultantProfileId, buyerUserId },
+    where: { expertProfileId, buyerUserId },
     select: { source: true, firstPaymentId: true },
   });
 }
@@ -138,7 +138,7 @@ describe("an expert's product sale and its fee source", () => {
 
   it("charges an own-link sale the own-link rate and records the relationship once; a later sale keeps the first", async () => {
     const host = await seedHost();
-    const { userId: buyerId } = await seedConsultee();
+    const { userId: buyerId } = await seedLearner();
 
     const first = await capture(
       await seedPendingSale(host.expertProfileId, buyerId, "OWN_LINK"),
@@ -178,7 +178,7 @@ describe("an expert's product sale and its fee source", () => {
 
   it("settles a purchase with no stored source as before: the buyer's relationship, else the marketplace rate", async () => {
     const host = await seedHost();
-    const { userId: newBuyer } = await seedConsultee();
+    const { userId: newBuyer } = await seedLearner();
     const fresh = await capture(
       await seedPendingSale(host.expertProfileId, newBuyer, null),
       newBuyer,
@@ -194,7 +194,7 @@ describe("an expert's product sale and its fee source", () => {
       { source: "MARKETPLACE", firstPaymentId: fresh.payment.id },
     ]);
 
-    const { userId: ownLinkBuyer } = await seedConsultee();
+    const { userId: ownLinkBuyer } = await seedLearner();
     await capture(
       await seedPendingSale(host.expertProfileId, ownLinkBuyer, "OWN_LINK"),
       ownLinkBuyer,
@@ -212,7 +212,7 @@ describe("an expert's product sale and its fee source", () => {
 
   it("under a live fee waiver charges no fee but still stamps the source and records the relationship", async () => {
     const host = await seedHost();
-    const { userId: buyerId } = await seedConsultee();
+    const { userId: buyerId } = await seedLearner();
     const waiver = await prisma.expertFeeWaiver.create({
       data: {
         expertProfileId: host.expertProfileId,

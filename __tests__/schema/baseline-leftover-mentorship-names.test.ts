@@ -3,7 +3,7 @@
  */
 
 /**
- * The schema names that still said subscription or consultant after the
+ * The schema names that still said mentorship or expert after the
  * vocabulary rename: the notification switch and category, three relation
  * names, and the two join tables they derive. The names carry no @map: the
  * baseline database is rebuilt, so the stored names follow the schema.

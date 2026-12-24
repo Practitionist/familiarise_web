@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const orgEarningsUpdateMany = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ count: 2 }),
 );
-const consultantEarningsUpdateMany = vi.hoisted(() =>
+const expertEarningsUpdateMany = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ count: 1 }),
 );
 const orgFindUnique = vi.hoisted(() => vi.fn());
@@ -58,7 +58,7 @@ const tx = vi.hoisted(() => ({
     updateMany: (...a: unknown[]) => orgEarningsUpdateMany(...a),
   },
   expertEarnings: {
-    updateMany: (...a: unknown[]) => consultantEarningsUpdateMany(...a),
+    updateMany: (...a: unknown[]) => expertEarningsUpdateMany(...a),
   },
   platformIncident: { findMany: vi.fn(async () => []) },
   orgAuditLog: {
@@ -156,7 +156,7 @@ describe("Inline PENDING_TRUST -> PENDING earnings promotion (#1915 P3)", () => 
       },
       data: { status: "PENDING" },
     });
-    expect(consultantEarningsUpdateMany).toHaveBeenCalledWith({
+    expect(expertEarningsUpdateMany).toHaveBeenCalledWith({
       where: {
         payment: { organizationId: "org_1" },
         status: "PENDING_TRUST",
@@ -232,7 +232,7 @@ describe("Inline PENDING_TRUST -> PENDING earnings promotion (#1915 P3)", () => 
       where: expectedWhere,
       data: { status: "PENDING" },
     });
-    expect(consultantEarningsUpdateMany).toHaveBeenCalledWith({
+    expect(expertEarningsUpdateMany).toHaveBeenCalledWith({
       where: expectedWhere,
       data: { status: "PENDING" },
     });

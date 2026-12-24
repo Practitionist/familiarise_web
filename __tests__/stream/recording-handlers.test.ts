@@ -89,7 +89,7 @@ vi.mock("../../lib/stream/recording-utils", async () => ({
   generateRecordingTitle: vi.fn().mockReturnValue("Session Recording"),
   hostProfileIds: () => [],
   getEventAttendeeIds: vi.fn().mockResolvedValue([]),
-  getConsultantUserId: vi.fn().mockResolvedValue(null),
+  getExpertUserId: vi.fn().mockResolvedValue(null),
   streamCopyExpiresAt: (
     await vi.importActual<typeof import("../../lib/stream/recording-utils")>(
       "../../lib/stream/recording-utils",
@@ -222,7 +222,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
           organizationId: "org-1",
           mentorship: {
             mentorshipPlan: {
-              expertProfile: { user: { name: "Consultant" } },
+              expertProfile: { user: { name: "Expert" } },
             },
           },
           consultation: null,
@@ -456,7 +456,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       ["u-att-1", "u-att-2"],
       expect.objectContaining({
         appointmentType: "webinar",
-        consultantName: "Dr. Rao",
+        expertName: "Dr. Rao",
       }),
       "recording.ready:rec-existing-ready",
       { tx: mockPrismaTx, entityRef: "recording:rec-existing-ready" },

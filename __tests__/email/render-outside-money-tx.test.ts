@@ -129,7 +129,7 @@ vi.mock("@/lib/novu/stage-bell", () => ({
   stageBell: vi.fn(async () => null),
 }));
 vi.mock("@/lib/novu", () => ({ attemptTrigger: vi.fn() }));
-vi.mock("@/lib/reviews", () => ({ recomputeConsultantRating: vi.fn() }));
+vi.mock("@/lib/reviews", () => ({ recomputeExpertRating: vi.fn() }));
 vi.mock("@/lib/stream-client", () => ({}));
 
 import * as Sentry from "@sentry/nextjs";

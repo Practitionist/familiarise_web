@@ -83,7 +83,7 @@ describe("expert strikes and declared incidents", () => {
 
 it("counts a short-notice drop like any other strike toward the review threshold", async () => {
   const db = fakeDb(
-    ["EXPERT_CANCEL", "CONSULTANT_NO_SHOW", "EXPERT_SHORT_NOTICE_DROP"].map(
+    ["EXPERT_CANCEL", "EXPERT_NO_SHOW", "EXPERT_SHORT_NOTICE_DROP"].map(
       (strike) => ({
         strike,
         appointmentId: "appt-1",

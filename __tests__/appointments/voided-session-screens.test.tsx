@@ -5,9 +5,9 @@
 import { expect, it } from "vitest";
 
 import { slotStatus } from "@/components/appointments/SessionTimeline";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
   appointmentStatusChip,
   appointmentStatusLine,
@@ -20,7 +20,7 @@ import { toPresentationInput } from "@/lib/appointments/presentation-input";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
 import type { TAppointmentWithSeats } from "@/types/appointment";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -53,7 +53,7 @@ const expert = { id: "cp-1", user: { name: "Hannah", image: null } };
 const webinarEvents = (outcome: string) =>
   ({
     consultations: [],
-    subscriptions: [],
+    mentorships: [],
     classes: [],
     trials: [],
     webinars: [
@@ -70,7 +70,7 @@ const webinarEvents = (outcome: string) =>
         },
       },
     ],
-  }) as unknown as TConsulteeEventsResponse;
+  }) as unknown as TLearnerEventsResponse;
 
 it.each([
   ["PLATFORM_OUTAGE", "outage", "lost to a platform problem"],
@@ -78,10 +78,10 @@ it.each([
 ])(
   "a webinar voided as %s reads Missed to the learner and the host",
   (outcome, rowStatus, line) => {
-    const [learner] = mapConsulteeEvents(webinarEvents(outcome), NOW);
+    const [learner] = mapLearnerEvents(webinarEvents(outcome), NOW);
     expect(slotStatus(learner.occurrences[0], undefined, NOW)).toBe(rowStatus);
-    expect(appointmentStatusChip(learner, "consultee").label).toBe("Missed");
-    expect(appointmentStatusLine(learner, "consultee")).toContain(line);
+    expect(appointmentStatusChip(learner, "learner").label).toBe("Missed");
+    expect(appointmentStatusLine(learner, "learner")).toContain(line);
 
     const host = {
       id: "appt",
@@ -102,11 +102,11 @@ it.each([
         webinarPlan: { title: "Talk", expertProfile: expert },
       },
     } as unknown as TAppointmentWithSeats;
-    const [vm] = mapConsultantAppointments(
-      { appointments: [host], consultantId: "cp-1" },
+    const [vm] = mapExpertAppointments(
+      { appointments: [host], expertId: "cp-1" },
       NOW,
     );
-    expect(appointmentStatusChip(vm, "consultant").label).toBe("Missed");
+    expect(appointmentStatusChip(vm, "expert").label).toBe("Missed");
   },
 );
 
@@ -152,7 +152,7 @@ const header = (detail: TAppointmentDetail) =>
   deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: "me",
-      names: { payer: "Me", consultant: "Hannah" },
+      names: { payer: "Me", expert: "Hannah" },
       sponsorOrgName: null,
     }),
     "LEARNER",
@@ -214,7 +214,7 @@ it("a class counts a voided session and its make-up once, and only the make-up a
       },
       occurrences,
     }),
-    "consultee",
+    "learner",
     NOW,
   );
   expect(vm.group).toEqual({ total: 3, completed: 2 });
@@ -266,11 +266,11 @@ it.each([
         },
       },
     ],
-    subscriptions: [],
+    mentorships: [],
     webinars: [],
     classes: [],
     trials: [],
-  } as unknown as TConsulteeEventsResponse;
-  const [vm] = mapConsulteeEvents(events, NOW);
-  expect(appointmentStatusChip(vm, "consultee").label).toBe(label);
+  } as unknown as TLearnerEventsResponse;
+  const [vm] = mapLearnerEvents(events, NOW);
+  expect(appointmentStatusChip(vm, "learner").label).toBe(label);
 });

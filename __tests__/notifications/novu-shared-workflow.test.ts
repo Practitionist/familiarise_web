@@ -189,7 +189,7 @@ it("carries all 22 booking and mentorship events in one document", () => {
   expect(body.match(/\{% when '/g)).toHaveLength(22);
 });
 
-it.each<NovuWorkflowId>(["appointment-booked", "subscription-started"])(
+it.each<NovuWorkflowId>(["appointment-booked", "mentorship-started"])(
   "sends a waiting %s row, which holds the event, on the shared workflow",
   async (event) => {
     userFindMany.mockResolvedValue([
@@ -229,6 +229,6 @@ it("keeps each event on its own switch inside the shared workflow", async () => 
     resolveRecipientBellPolicy("appointment-booked", ["u1"]),
   ).resolves.toEqual({ allowedRecipients: ["u1"] });
   await expect(
-    resolveRecipientBellPolicy("subscription-started", ["u1"]),
+    resolveRecipientBellPolicy("mentorship-started", ["u1"]),
   ).resolves.toEqual({ allowedRecipients: [] });
 });

@@ -52,7 +52,7 @@ vi.mock("@/components/scheduling/SingleTimePicker", () => ({
   ),
 }));
 
-import { MentorshipTrialStep } from "@/app/explore/experts/[consultantId]/components/MentorshipTrialStep";
+import { MentorshipTrialStep } from "@/app/explore/experts/[expertId]/components/MentorshipTrialStep";
 
 type Call = { url: string; method: string; body: unknown };
 const calls: Call[] = [];
@@ -79,8 +79,8 @@ beforeEach(() => {
       method,
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
-    if (url.startsWith("/api/profiles/consultee")) {
-      return json(404, { error: "Consultee profile not found" });
+    if (url.startsWith("/api/profiles/learner")) {
+      return json(404, { error: "Learner profile not found" });
     }
     if (url === "/api/trials" && method === "POST") {
       return json(201, { success: true });
@@ -94,7 +94,7 @@ it("posts the first trial without a learner profile, and the route's schema acce
   render(
     <MentorshipTrialStep
       expertProfileId="cp-other"
-      consultantName="Other Expert"
+      expertName="Other Expert"
       mentorshipPlanId="plan-1"
       planTitle="Mentorship"
       trialDurationMinutes={30}

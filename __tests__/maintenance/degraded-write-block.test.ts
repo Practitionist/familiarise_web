@@ -42,13 +42,13 @@ const BLOCKED = [
   "/api/appointments/appt_1/cancel/preview",
   "/api/appointments/appt_1/documents",
   "/api/appointments/appt_1/documents/doc_1",
-  "/api/appointments/appt_1/documents/consultant",
+  "/api/appointments/appt_1/documents/expert",
   "/api/appointments/appt_1/feedback",
 
   // Slots: approval-rail bookings and the weekly zone conversion.
   "/api/scheduling/request-for-approval",
   "/api/scheduling/availability/weekly/zone",
-  "/api/scheduling/availability/consultant_1",
+  "/api/scheduling/availability/expert_1",
 
   // Org money rails, none of which were reachable by the old list.
   "/api/organizations/org_1/billing-account/wallet/top-ups",
@@ -130,7 +130,7 @@ const NOT_BLOCKED = [
   "/api/organizations/org_1/settings",
   "/api/organizations/org_1/support-threads",
   // A different prefix that merely starts with a blocked one.
-  "/api/scheduling/availability-with-allocation/consultant_1",
+  "/api/scheduling/availability-with-allocation/expert_1",
   // `/api/scheduling/appointments` was removed from the list: both of its routes
   // are GET-only, so the pattern only ever pretended to guard something.
   "/api/scheduling/appointments",
@@ -295,11 +295,11 @@ describe("standalone-sale and payout-account money writes", () => {
     ["POST", "/api/digital-products/prod_1/purchase"],
     ["POST", "/api/digital-products/prod_1/claim"],
     ["POST", "/api/digital-products/purchases/pur_1/verify"],
-    ["POST", "/api/consultant/payout-accounts"],
-    ["PATCH", "/api/consultant/payout-accounts/acc_1"],
-    ["DELETE", "/api/consultant/payout-accounts/acc_1"],
-    ["POST", "/api/consultant/payout-accounts/freeze"],
-    ["POST", "/api/consultant/payout-accounts/reverse-penny-drop"],
+    ["POST", "/api/expert/payout-accounts"],
+    ["PATCH", "/api/expert/payout-accounts/acc_1"],
+    ["DELETE", "/api/expert/payout-accounts/acc_1"],
+    ["POST", "/api/expert/payout-accounts/freeze"],
+    ["POST", "/api/expert/payout-accounts/reverse-penny-drop"],
     ["PATCH", "/api/organizations/org_1/expert-payout-routing"],
     ["PATCH", "/api/organizations/org_1/billing-account"],
     ["POST", "/api/admin/sessions/occ_1/confirm"],
@@ -320,9 +320,9 @@ describe("standalone-sale and payout-account money writes", () => {
   );
 
   it("leaves their reads and the product editor's own writes open", () => {
-    expect(
-      isWriteBlockedInDegraded("/api/consultant/payout-accounts", "GET"),
-    ).toBe(false);
+    expect(isWriteBlockedInDegraded("/api/expert/payout-accounts", "GET")).toBe(
+      false,
+    );
     expect(
       isWriteBlockedInDegraded("/api/digital-products/prod_1", "PATCH"),
     ).toBe(false);

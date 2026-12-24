@@ -9,7 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import { seedClassUnderWay, seatClassBuyer } from "./harness-class-series";
 import { seedSeatBuyer } from "./harness-seats";
 
@@ -46,7 +46,7 @@ import {
   seedCompletedPayout,
   tdsReversedPaise,
 } from "./harness-payouts";
-import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds";
+import { earningsGrossPaise } from "../../../lib/payments/payouts/expert-tds";
 import { prorate } from "../../../lib/payments/utils/money";
 
 // The database tier stubs the refund doors; this suite drives the real ones.
@@ -365,7 +365,7 @@ async function seedCreditPlan(shape: {
   status: "CANCELLED" | "COMPLETED";
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Database tier plan",
@@ -377,7 +377,7 @@ async function seedCreditPlan(shape: {
     },
     select: { id: true },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
@@ -391,7 +391,7 @@ async function seedCreditPlan(shape: {
     select: { id: true },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
     select: { id: true },
   });
   for (let week = 0; week < shape.delivered; week++) {

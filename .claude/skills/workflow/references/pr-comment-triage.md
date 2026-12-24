@@ -125,7 +125,7 @@ check the integrated release for interactions and deployment compatibility.
 
 PR allowances are per developer identity over rolling windows, not an
 organization-wide pool. Essentials currently starts at five PR reviews/hour;
-adaptive limits and legacy subscriptions can affect actual availability. Ask
+adaptive limits and legacy mentorships can affect actual availability. Ask
 `@coderabbitai rate limit` on the PR without starting another review, and use
 the dashboard's Review Usage page for current PR allowance and event history.
 The profile changes feedback volume, not review allowance. Batch fixes before

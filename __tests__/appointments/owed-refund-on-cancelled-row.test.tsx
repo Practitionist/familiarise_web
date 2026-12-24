@@ -31,12 +31,12 @@ vi.mock("@/lib/prisma", async () => {
 
 import { AppointmentRow } from "@/components/appointments/AppointmentRow";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { storedConsultation, storedSeat } from "../fixtures/stored-bookings";
 
 const adapter = {
-  role: "consultee",
+  role: "learner",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [],
@@ -82,8 +82,8 @@ function cancelledWebinar(payment: object) {
 }
 
 async function drawnRow() {
-  const [vm] = mapConsulteeEvents(
-    await readConsulteeEvents("cee-1", { kind: "personal" }),
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
   );
   expect(vm.bucket).toBe("cancelled");
   return render(

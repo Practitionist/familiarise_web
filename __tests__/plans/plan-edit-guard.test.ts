@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  assertSubscriptionPlanFloor,
+  assertMentorshipPlanFloor,
   claimPlanTerms,
   editedTerms,
   planEditRefusal,
@@ -41,10 +41,10 @@ describe("plan edit guard", () => {
       totalSessions: 4,
     };
     expect(() =>
-      assertSubscriptionPlanFloor({ ...plan, durationInWeeks: 4 }),
+      assertMentorshipPlanFloor({ ...plan, durationInWeeks: 4 }),
     ).toThrow(PlanPriceBelowFloorError);
     expect(() =>
-      assertSubscriptionPlanFloor({ ...plan, durationInWeeks: null }),
+      assertMentorshipPlanFloor({ ...plan, durationInWeeks: null }),
     ).not.toThrow();
   });
 

@@ -156,7 +156,7 @@ describe("POST /api/staff/moderation/reports/[reportId]/case — authz", () => {
     expect(res.status).toBe(201);
   });
 
-  it.each(["CONSULTANT", "LEARNER"])("refuses %s with 403", async (role) => {
+  it.each(["EXPERT", "LEARNER"])("refuses %s with 403", async (role) => {
     mockSession.user = { id: "u-1", role, twoFactorEnabled: true };
     const res = await post();
     expect(res.status).toBe(403);
@@ -475,7 +475,7 @@ describe("GET /api/staff/moderation/reports/[reportId]/case", () => {
 });
 
 describe("bookingPartyWhere", () => {
-  it("counts live seats, captured payers, plan consultants and accepted presenters", () => {
+  it("counts live seats, captured payers, plan experts and accepted presenters", () => {
     const where = JSON.stringify(bookingPartyWhere("u-1"));
     expect(where).toContain('"status":{"in":["HELD","CONFIRMED","ATTENDED"]}');
     expect(where).toContain('"paymentStatus":"SUCCEEDED"');

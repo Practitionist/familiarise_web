@@ -112,7 +112,7 @@ const resolvePaymentForEarnings = vi.hoisted(() =>
     return {
       paymentForEarnings: { id: "pay1" },
       earningsAppointmentType: "MENTORSHIP",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
     };
   }),
 );
@@ -138,7 +138,7 @@ vi.mock("../../lib/booking/transitions", () => ({
   transitionClassEvent: vi.fn(),
   transitionConsultationRequest: vi.fn(async () => undefined),
   transitionOccurrenceCompletion: vi.fn(),
-  transitionSubscriptionRequest: vi.fn(),
+  transitionMentorshipRequest: vi.fn(),
   transitionTrial: (...a: unknown[]) => transitionTrial(...(a as [])),
   transitionWebinarEvent: vi.fn(),
 }));
@@ -269,8 +269,8 @@ function checkoutNotes(
   return notes;
 }
 
-/** The subscription hook's payload: the period start, and a renewal source when renewing. */
-const subscriptionNotes = (extra: { renewsSubscriptionId?: string } = {}) =>
+/** The mentorship hook's payload: the period start, and a renewal source when renewing. */
+const mentorshipNotes = (extra: { renewsMentorshipId?: string } = {}) =>
   checkoutNotes({
     appointmentType: AppointmentsType.MENTORSHIP,
     planId: PLAN,
@@ -335,14 +335,14 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
       kind === "CONSULTATION"
         ? {
             id: "cons-1",
-            consultationPlan: { expertProfileId: "consultant-profile-1" },
+            consultationPlan: { expertProfileId: "expert-profile-1" },
           }
         : null,
     mentorship:
       kind === "MENTORSHIP"
         ? {
             id: "sub-1",
-            mentorshipPlan: { expertProfileId: "consultant-profile-1" },
+            mentorshipPlan: { expertProfileId: "expert-profile-1" },
           }
         : null,
     webinar: null,
@@ -482,8 +482,8 @@ describe("a lock timeout inside a Phase 1 savepoint fails the whole capture", ()
 });
 
 describe("a capture on a booking that already exists", () => {
-  it("confirms a subscription whose minted notes carry the period start and no end", async () => {
-    const notes = subscriptionNotes();
+  it("confirms a mentorship whose minted notes carry the period start and no end", async () => {
+    const notes = mentorshipNotes();
     expect(notes.schedulingPeriodStartsAt).toBeDefined();
     expect(notes).not.toHaveProperty("schedulingPeriodEndsAt");
     primeBooking("MENTORSHIP");
@@ -503,14 +503,11 @@ describe("a capture on a booking that already exists", () => {
   });
 
   it.each([
-    [
-      "the start only",
-      () => subscriptionNotes({ renewsSubscriptionId: RENEWED }),
-    ],
+    ["the start only", () => mentorshipNotes({ renewsMentorshipId: RENEWED })],
     [
       "neither period key",
       () => {
-        const notes = subscriptionNotes({ renewsSubscriptionId: RENEWED });
+        const notes = mentorshipNotes({ renewsMentorshipId: RENEWED });
         delete notes.schedulingPeriodStartsAt;
         return notes;
       },
@@ -631,13 +628,13 @@ describe("a capture on a booking that already exists", () => {
     );
   });
 
-  it("moves no trial for a subscription whose notes name one", async () => {
+  it("moves no trial for a mentorship whose notes name one", async () => {
     primeBooking("MENTORSHIP");
 
     expectConfirmed(
       await handlePaymentSuccess(
         "order_1",
-        { ...subscriptionNotes(), trialId: OTHER_TRIAL },
+        { ...mentorshipNotes(), trialId: OTHER_TRIAL },
         599400,
         "pay_1",
       ),
@@ -656,7 +653,7 @@ describe("a capture on a booking that already exists", () => {
       resolvedPayment: {
         paymentForEarnings: { id: "pay1" },
         earningsAppointmentType: "CONSULTATION",
-        expertProfileId: "consultant-profile-1",
+        expertProfileId: "expert-profile-1",
       },
     });
 
@@ -737,17 +734,12 @@ describe("a capture on a booking that already exists", () => {
 });
 
 describe("a capture with no booking yet", () => {
-  it("still parks the same short subscription notes: the create path needs the period", async () => {
+  it("still parks the same short mentorship notes: the create path needs the period", async () => {
     // The Payment row exists and has no booking: the create path, not a pre-mint adoption.
     primePayment(null);
 
     expect(
-      await handlePaymentSuccess(
-        "order_1",
-        subscriptionNotes(),
-        599400,
-        "pay_1",
-      ),
+      await handlePaymentSuccess("order_1", mentorshipNotes(), 599400, "pay_1"),
     ).toBeNull();
     expect(stampDescriptions()[0]).toMatch(
       /^REQUIRES_MANUAL_RECOVERY: Metadata validation failed: .*Customer charged but appointment NOT created\.$/,

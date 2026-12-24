@@ -121,7 +121,7 @@ describe("support content model", () => {
   it("gives learners and experts their own help-centre topics (#1527)", () => {
     const slugs = (audience: "learner" | "expert") =>
       helpCenterFor(audience).map((c) => c.category.slug);
-    // The consultee Help page used to serve the consultant FAQ.
+    // The learner Help page used to serve the expert FAQ.
     expect(slugs("learner")).not.toContain("experts");
     expect(slugs("learner")).not.toContain("organizations");
     expect(slugs("expert")).toContain("experts");

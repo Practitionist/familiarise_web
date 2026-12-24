@@ -2,7 +2,7 @@
  * @vitest-environment node
  */
 
-/** A paid trial's earnings count toward the subscription plan it trials. */
+/** A paid trial's earnings count toward the mentorship plan it trials. */
 import { expect, it, vi, type Mock } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("../../lib/prisma", () => ({

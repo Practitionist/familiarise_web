@@ -280,7 +280,7 @@ Test the events this repo actually handles (NOT `subscription.*`, which are unus
         "currency": "INR",
         "results": {
           "account_status": "active",
-          "registered_name": "TEST CONSULTANT"
+          "registered_name": "TEST EXPERT"
         },
         "created_at": 1710000050,
         "utr": "407012345678"

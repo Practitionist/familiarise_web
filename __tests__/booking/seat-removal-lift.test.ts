@@ -232,7 +232,7 @@ describe("the staff lift door", () => {
   });
 
   it("refuses a role without the surface and a stale session, writing nothing", async () => {
-    mockViewer.role = "CONSULTANT";
+    mockViewer.role = "EXPERT";
     expect((await post({ userId: "u-1", reason: REASON })).status).toBe(403);
     mockViewer.role = "STAFF";
     mockStale.value = true;

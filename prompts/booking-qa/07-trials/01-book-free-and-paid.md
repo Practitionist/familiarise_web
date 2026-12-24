@@ -2,7 +2,7 @@
 
 **Needs:** 01 (F-AV1, S-11 free 30-min trial, S-12 paid ₹100 trial, F-BUSY), H1 in "Instant booking". Paying a trial needs Razorpay test mode or an owner-run capture webhook replay: `/checkout/plans/trial/[trialId]` has no Mock Pay ("Pay to confirm" hands off to `/checkout/pay/[paymentId]`). Sweeps are `[sweep]`.
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), B4 (IST), DR, IL (IST, the limiter case only), ST.
-**Docs under test:** `docs/booking/09-trials.md` (all), `app/api/trials/route.ts`, `lib/trials/eligibility.ts`, `lib/trials/book-trial.ts`, `app/explore/experts/[consultantId]/components/SubscriptionPricingToggle.tsx` (the mentorship dialog), `app/explore/experts/[consultantId]/components/MentorshipTrialStep.tsx`, `components/scheduling/SingleTimePicker.tsx`.
+**Docs under test:** `docs/booking/09-trials.md` (all), `app/api/trials/route.ts`, `lib/trials/eligibility.ts`, `lib/trials/book-trial.ts`, `app/explore/experts/[expertId]/components/MentorshipPricingToggle.tsx` (the mentorship dialog), `app/explore/experts/[expertId]/components/MentorshipTrialStep.tsx`, `components/scheduling/SingleTimePicker.tsx`.
 
 Rules under test (doc + code):
 
@@ -20,7 +20,7 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 
 ## TR-01 — A free trial: the buyer picks, it confirms at once
 
-**Why it matters:** the basic trial path; no payment, no consultant action.
+**Why it matters:** the basic trial path; no payment, no expert action.
 
 **Steps:**
 
@@ -31,7 +31,7 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 **Expect:**
 
 - `POST /api/trials` → 201. Toast "Trial booked" / "Your trial with <H1 name> is confirmed. It's in your appointments."
-- DB: `Trial` `SCHEDULED`, `notes` contains "qa-TR-01", one `Appointment` (`appointmentType = 'TRIAL'`), one occurrence 03:30Z–04:00Z non-tentative with `consultantProfileId` = H1, seats CONFIRMED; history `CREATED` then `PENDING → SCHEDULED` in one transaction (never a committed PENDING with a time).
+- DB: `Trial` `SCHEDULED`, `notes` contains "qa-TR-01", one `Appointment` (`appointmentType = 'TRIAL'`), one occurrence 03:30Z–04:00Z non-tentative with `expertProfileId` = H1, seats CONFIRMED; history `CREATED` then `PENDING → SCHEDULED` in one transaction (never a committed PENDING with a time).
 - No `Payment` (or a ₹0 row; record).
 
 **Cross-check:** B4 appointments (Tue D+8 9:00 am IST, labelled as a trial); H1 home and appointments; H1 Requests → Trials tab (record what a confirmed trial shows there, "Trial requests arrive in Requests, under Trials" per the editor copy); H1's grid Booked block 09:00–09:30; outbox `trial-session-scheduled` to both.
@@ -45,17 +45,17 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 **Steps:**
 
 1. Signed out: press **Book Trial**. Read the step.
-2. As a persona with no consultee profile (H2, if H2 has none): open the step, pick a time and press **Book trial**.
+2. As a persona with no learner profile (H2, if H2 has none): open the step, pick a time and press **Book trial**.
 3. As B4 (after TR-01): open the step again, pick a time and press **Book trial**.
-4. `GET /api/trials/check-eligibility?learnerProfileId=…&consultantProfileId=…` (record the query shape from the network panel) for B4 and B2.
-5. Open the mentorship's own page (`/explore/programs/plans/subscriptions/<id>`) signed out, then as B4.
+4. `GET /api/trials/check-eligibility?learnerProfileId=…&expertProfileId=…` (record the query shape from the network panel) for B4 and B2.
+5. Open the mentorship's own page (`/explore/programs/plans/mentorships/<id>`) signed out, then as B4.
 6. Open `/checkout/plans/trial/<id>` for a booked, an expired and a cancelled trial of the same buyer.
 
 **Expect:**
 
 1. "Sign in to pick a time for a trial with <H1 name>." with **Sign in to continue**; after sign-in you return to the expert page (record whether the dialog reopens on the trial step).
 2. A refusal naming the missing learner profile (record the toast title and text).
-3. A "Not eligible" toast with the eligibility reason "You have already requested or completed a trial with this consultant".
+3. A "Not eligible" toast with the eligibility reason "You have already requested or completed a trial with this expert".
 4. B4 ineligible with that reason; B2 eligible.
 5. Signed out: **Book a free 30-minute trial** (or its price) under **Start mentorship**, opening the expert page on this plan's trial step. B4: no trial button, and a line saying a trial was already booked or taken.
 6. "Your trial is booked" with **View your trial**; "The payment window closed" and "This trial was cancelled" with **Check trial availability** only while the buyer could book again. No page says "Trial unavailable".
@@ -164,13 +164,13 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 1. As B4 (TR-01 trial `SCHEDULED`) `POST /api/trials` for S-12 with H1.
 2. Cancel a learner's trial (TR-10's B-persona) and request again with the same expert.
 
-**Expect:** 1: 409 `TRIAL_ALREADY_REQUESTED` "You have already requested a trial with this consultant" (the pair rule spans all of H1's plans). 2: 201; the old `CANCELLED` row is deleted and a new row created (unique pair).
+**Expect:** 1: 409 `TRIAL_ALREADY_REQUESTED` "You have already requested a trial with this expert" (the pair rule spans all of H1's plans). 2: 201; the old `CANCELLED` row is deleted and a new row created (unique pair).
 
 **Probe further:** report the abuse trade-off documented in `lib/trials/eligibility.ts` (request → cancel → request holds slots repeatedly). An expert-cancelled trial also frees the pair: is that intended? Open question.
 
 ## TR-13 — A plan without trials, and an unpublished plan
 
-**Steps:** as B2 look at H1's S-08 (consultation, no trial) and the S-13 draft subscription; then `POST /api/trials` for a subscription plan with `trialEnabled = false` (create "qa-TR-13" without a trial, publish) and for the draft plan.
+**Steps:** as B2 look at H1's S-08 (consultation, no trial) and the S-13 draft mentorship; then `POST /api/trials` for a mentorship plan with `trialEnabled = false` (create "qa-TR-13" without a trial, publish) and for the draft plan.
 
 **Expect:** no trial CTA on the page for those plans; eligibility "This plan does not offer trials"; POST 400 "A trial is not available for this plan"; draft → 4xx `PLAN_NOT_PUBLISHED` "This plan isn't available to book right now." Archive "qa-TR-13" afterwards.
 
@@ -184,13 +184,13 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 
 **Why it matters:** the step must say there's nothing to pick and what to do, not show an empty list.
 
-**Setup:** H4 (custom schedule). As H4 create a subscription "qa-TR-15" with a free 30-min trial and publish. In H4's custom editor remove every date in the next 14 days and add one date 30 days out (10:15–12:15 NPT). Save. Restore S-05's rows at the end.
+**Setup:** H4 (custom schedule). As H4 create a mentorship "qa-TR-15" with a free 30-min trial and publish. In H4's custom editor remove every date in the next 14 days and add one date 30 days out (10:15–12:15 NPT). Save. Restore S-05's rows at the end.
 
 **Steps:** as B2 open qa-TR-15's trial step and move through the month.
 
 **Expect:** no day in the next two weeks carries a free dot; on a chosen day the pane says "No free times on this day" with "Next free: <date>" pointing 30 days out (the picker reads the following month when this one has nothing left). No console errors.
 
-**Probe further:** does the expert page itself say "no trial times available" before the dialog? (The subscription feasibility gate also bites here: publishing a plan with no hours in 4 weeks may be refused with `PLAN_NOT_FEASIBLE`; if so, publish before removing the dates.)
+**Probe further:** does the expert page itself say "no trial times available" before the dialog? (The mentorship feasibility gate also bites here: publishing a plan with no hours in 4 weeks may be refused with `PLAN_NOT_FEASIBLE`; if so, publish before removing the dates.)
 
 ## TR-16 — "Review requests first" and trials
 
@@ -204,11 +204,11 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 
 ## TR-17 — A learner who is also an expert: both calendars count
 
-**Setup:** DR, if DR has a consultant profile with a booking of their own (as host) at some time T. Otherwise BLOCKED.
+**Setup:** DR, if DR has an expert profile with a booking of their own (as host) at some time T. Otherwise BLOCKED.
 
 **Steps:** as DR request a trial with H1 at T.
 
-**Expect:** refused (`SLOT_TAKEN` or a typed 409) because the learner's own calendar is busy (the lock batch covers the learner's consultant calendar too). Record the copy: it should say *you* are busy, not that the expert is.
+**Expect:** refused (`SLOT_TAKEN` or a typed 409) because the learner's own calendar is busy (the lock batch covers the learner's expert calendar too). Record the copy: it should say *you* are busy, not that the expert is.
 
 ## TR-18 — Trials and the expert's open-request cap
 
@@ -216,4 +216,4 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 
 **Steps:** as H1 set "Limit open requests to" = 1 while one consultation request is open (03-c style); as B3 (eligible) book a free trial.
 
-**Expect:** record whether the trial is refused with `CONSULTANT_AT_CAPACITY` or goes through. Either may be intended; report it as an open question with the result. Clear the limit afterwards.
+**Expect:** record whether the trial is refused with `EXPERT_AT_CAPACITY` or goes through. Either may be intended; report it as an open question with the result. Clear the limit afterwards.

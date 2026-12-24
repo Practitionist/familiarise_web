@@ -52,7 +52,7 @@ The route allows five requests per buyer per minute (`checkoutLimiter`).
 | ---------------------------- | ----------------------------------------------- | ------------- |
 | `event-checkout:<type>:<id>` | webinar, class, subscription with no start time | 45 s          |
 | `request-cap:<expert>`       | subscription checkout                           | 45 s          |
-| `consultee-booking:<buyer>`  | every checkout                                  | 60 s          |
+| `learner-booking:<buyer>`    | every checkout                                  | 60 s          |
 | the expert's time slots      | consultation, subscription with a start time    | 60 s and 45 s |
 | the buyer's own time slots   | a buyer who is also an expert                   | as the sale's |
 

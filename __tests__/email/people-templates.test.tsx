@@ -103,7 +103,7 @@ it("banned: required notice, permanent, no cancelled line at zero", () => {
 it("new review: names the reviewer, the rating, the excerpt and the CTA", () => {
   const out = html(
     <NewReviewEmail
-      consultantName="Ravi"
+      expertName="Ravi"
       reviewerName="Asha"
       rating={5}
       excerpt="Clear, patient and well prepared."

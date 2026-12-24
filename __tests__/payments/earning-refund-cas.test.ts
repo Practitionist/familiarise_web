@@ -17,7 +17,7 @@
  *  - the WHERE repeats the legal source statuses and the pre-read
  *    `refundedSharePaise`, so a second writer is refused (count 0) and cannot
  *    double-increment
- *  - the cap survives the race: the column never passes `consultantSharePaise`
+ *  - the cap survives the race: the column never passes `expertSharePaise`
  *    however two writers interleave
  *  - PAID → REFUNDED still works, and REFUNDED stays terminal
  *

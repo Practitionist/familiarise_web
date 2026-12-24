@@ -1,6 +1,6 @@
 /**
  * The drift check that decides whether an operator is told their webhook
- * subscription was just destroyed. Two false-positive sources bit the
+ * mentorship was just destroyed. Two false-positive sources bit the
  * 2026-09-01 rollout and both are pinned here.
  */
 import { describe, expect, it } from "vitest";

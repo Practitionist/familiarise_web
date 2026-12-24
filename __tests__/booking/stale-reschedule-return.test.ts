@@ -3,7 +3,7 @@
  */
 
 /**
- * A subscription session released for a reschedule and never re-placed goes
+ * A mentorship session released for a reschedule and never re-placed goes
  * back to the plan after 30 days: the ghost hold is released by the CAS
  * helper with its reason, both parties are told in the same commit, and one
  * SystemEvent records it. The entitlement then offers the session again and
@@ -125,10 +125,10 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
 vi.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: vi
+  notifyUnscheduledMentorshipNudge: vi
     .fn()
     .mockResolvedValue({ success: true }),
 }));
@@ -137,7 +137,7 @@ vi.mock("../../lib/novu/outbox", () => ({
 }));
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: vi
+  stageUnscheduledMentorshipNudgeEmail: vi
     .fn()
     .mockResolvedValue({ staged: [], renderFailures: 0 }),
 }));

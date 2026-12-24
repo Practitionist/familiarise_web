@@ -21,7 +21,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 vi.mock("../../../lib/redis", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/redis")>(
@@ -188,7 +188,7 @@ import {
   previewInstantPayout,
   processApprovedPayouts,
   processPayoutById,
-  retryStagedConsultantPayout,
+  retryStagedExpertPayout,
 } from "../../../lib/payments/payouts/payout-service";
 import {
   bypassDailyPayoutCaps,
@@ -238,8 +238,8 @@ beforeAll(async () => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
   savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
-  buyerId = (await seedConsultee()).userId;
-  adminId = (await seedConsultee()).userId;
+  buyerId = (await seedLearner()).userId;
+  adminId = (await seedLearner()).userId;
 });
 afterAll(async () => {
   await prisma.platformPayoutConfig.deleteMany();
@@ -1158,7 +1158,7 @@ describe("the daily caps", () => {
     await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE "expertProfileId" = ${a}`;
     createPayout.mockClear();
 
-    const retry = await retryStagedConsultantPayout(
+    const retry = await retryStagedExpertPayout(
       staged,
       createRunFailureReporter("payments"),
     );
@@ -1360,7 +1360,7 @@ describe("the stop switch", () => {
     const { id } = await stagedYesterday();
     stopAtTheSendBoundary();
 
-    const retry = await retryStagedConsultantPayout(
+    const retry = await retryStagedExpertPayout(
       id,
       createRunFailureReporter("payments"),
     );
@@ -1634,10 +1634,7 @@ describe("the stop switch", () => {
     stopAfterTheMark();
 
     expect(
-      await retryStagedConsultantPayout(
-        id,
-        createRunFailureReporter("payments"),
-      ),
+      await retryStagedExpertPayout(id, createRunFailureReporter("payments")),
     ).toMatchObject({ kind: "held", hold: "PLATFORM_HOLD" });
     expect(createPayout).not.toHaveBeenCalled();
     expect(await payoutOf(id)).toMatchObject({
@@ -1714,10 +1711,7 @@ describe("the stop switch", () => {
     };
 
     expect(
-      await retryStagedConsultantPayout(
-        id,
-        createRunFailureReporter("payments"),
-      ),
+      await retryStagedExpertPayout(id, createRunFailureReporter("payments")),
     ).toMatchObject({ kind: "held", hold: "DESTINATION_CHANGED" });
     expect(createPayout).not.toHaveBeenCalled();
     expect(await payoutOf(id)).toMatchObject({

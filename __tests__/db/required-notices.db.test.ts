@@ -80,8 +80,8 @@ async function seedUser(
 const APPOINTMENT = {
   ...notificationScope(null),
   appointmentType: "CONSULTATION",
-  consultantName: "Expert",
-  consulteeName: "Buyer",
+  expertName: "Expert",
+  learnerName: "Buyer",
   planTitle: "Plan",
   dashboardUrl: "/dashboard",
 };
@@ -152,7 +152,7 @@ async function stageKind(
   ) {
     const bells = await notifyAppointmentCancelled(
       [userId],
-      { ...APPOINTMENT, appointmentId, cancelledBy: "consultant" },
+      { ...APPOINTMENT, appointmentId, cancelledBy: "expert" },
       opts,
     );
     await stageAppointmentCancelledEmail(prisma, {

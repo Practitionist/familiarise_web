@@ -43,8 +43,8 @@ vi.mock("@sentry/nextjs", () => ({
   captureMessage: vi.fn(),
 }));
 
-const CONSULTANT_USER = "consultant-user-1";
-const CONSULTEE_USER = "user-1";
+const EXPERT_USER = "expert-user-1";
+const LEARNER_USER = "user-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T10:00:00.000Z");
 
@@ -62,8 +62,8 @@ const webhookTx = vi.hoisted(() => ({
   consultationPlan: {
     findUnique: vi.fn(async function () {
       return {
-        expertProfileId: "consultant-profile-1",
-        expertProfile: { userId: "consultant-user-1" },
+        expertProfileId: "expert-profile-1",
+        expertProfile: { userId: "expert-user-1" },
       };
     }),
   },
@@ -247,7 +247,7 @@ const PLAN_TITLE = "Career Strategy Deep Dive";
 
 const METADATA = {
   appointmentType: "CONSULTATION",
-  userId: CONSULTEE_USER,
+  userId: LEARNER_USER,
   planId: "plan-1",
   startsAt: START.toISOString(),
   endsAt: END.toISOString(),
@@ -276,21 +276,21 @@ function primePhase1() {
     paymentIntent: "order1",
     amountPaise: 10000,
     paymentStatus: "PENDING",
-    userId: CONSULTEE_USER,
+    userId: LEARNER_USER,
     currency: "INR",
     appointmentId: null,
     user: {
-      id: CONSULTEE_USER,
+      id: LEARNER_USER,
       email: "b@x.com",
       name: "Buyer",
-      learnerProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "learner-profile-1" },
     },
   });
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      expertProfileId: "consultant-profile-1",
-      expertProfile: { userId: CONSULTANT_USER },
+      expertProfileId: "expert-profile-1",
+      expertProfile: { userId: EXPERT_USER },
     },
   });
   webhookAppointmentCreate.mockResolvedValue({
@@ -312,7 +312,7 @@ function primePhase1() {
     consultation: {
       consultationPlan: {
         title: PLAN_TITLE,
-        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: EXPERT_USER, name: "Dr Who" } },
       },
     },
     mentorship: null,
@@ -445,7 +445,7 @@ describe("credits-applied bell on capture", () => {
       expect.anything(),
       expect.objectContaining({
         paymentId: "pay1",
-        userId: CONSULTEE_USER,
+        userId: LEARNER_USER,
         appointmentType: "CONSULTATION",
       }),
       null,
@@ -475,7 +475,7 @@ describe("the split time a capture hands to earnings", () => {
       capturedAt: new Date("2026-09-30T08:00:00.000Z"),
     },
     earningsAppointmentType: "CONSULTATION",
-    expertProfileId: "consultant-profile-1",
+    expertProfileId: "expert-profile-1",
   };
 
   beforeEach(() => {

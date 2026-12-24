@@ -11,7 +11,7 @@
  *
  *  1. It claims `openForAppointmentId`. That nullable-unique is the ONLY thing
  *     enforcing "at most one live reschedule per appointment", and the
- *     consultant's request card, the withdraw route and occurrencesAllowReschedule
+ *     expert's request card, the withdraw route and occurrencesAllowReschedule
  *     all read that as given. A row that opted out could shadow a real proposal.
  *  2. It reports `rescheduleRequestId: null`. The caller reads that id as "your
  *     times were sent"; a preference names no times, and the auto-confirm pass
@@ -46,10 +46,10 @@ import { POST as rescheduleHandler } from "@/app/api/appointments/[appointmentId
 const APPOINTMENT_ID = "apt-1";
 const FUTURE = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-function consulteeSession() {
+function learnerSession() {
   return {
     user: {
-      id: "consultee-user",
+      id: "learner-user",
       name: "John Doe",
       role: "LEARNER",
       expertProfileId: null,
@@ -78,10 +78,10 @@ const SESSION_ROWS = [
 ];
 
 /**
- * A two-session subscription; both sessions are released together. #1554 —
- * both rows live on the ONE wrapper.
+ * A two-session mentorship; both sessions are released together — both rows
+ * live on the ONE wrapper.
  */
-function subscriptionAppointment() {
+function mentorshipAppointment() {
   return {
     id: APPOINTMENT_ID,
     appointmentType: "MENTORSHIP",
@@ -96,11 +96,11 @@ function subscriptionAppointment() {
         expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
-          user: { id: "consultant-user", name: "Dr. Smith" },
+          user: { id: "expert-user", name: "Dr. Smith" },
         },
       },
       requestedById: "ce-001",
-      requestedBy: { id: "ce-001", user: { id: "consultee-user" } },
+      requestedBy: { id: "ce-001", user: { id: "learner-user" } },
     },
     webinar: null,
     class: null,
@@ -112,7 +112,7 @@ let createdData: Record<string, unknown> | null = null;
 function makeMockTx() {
   return {
     appointment: {
-      findUnique: vi.fn().mockResolvedValue(subscriptionAppointment()),
+      findUnique: vi.fn().mockResolvedValue(mentorshipAppointment()),
     },
     // Each transition helper reads the from-status before its CAS and appends
     // one BookingStatusHistory row after it.
@@ -176,7 +176,7 @@ describe("reschedule route — preference without times", () => {
     vi.clearAllMocks();
     createdData = null;
     mockTx = makeMockTx();
-    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(learnerSession());
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );

@@ -1,6 +1,6 @@
 /**
  * Organisation scoping on real Postgres:
- *  - a consultant's personal work is every booking on a plan no org hosts,
+ *  - an expert's personal work is every booking on a plan no org hosts,
  *    sponsor-tagged or not; org-hosted work is the host org's, never another
  *    tenant's;
  *  - an org owns a tagged booking only on a ground (unpaid, its own money, its
@@ -18,15 +18,15 @@ import {
 } from "../../../lib/api/scope/list-appointments";
 import { pendingConsultationWhere } from "../../../lib/data/needs-you";
 import { readOrgPendingRequests } from "../../../lib/data/org-pending-requests";
-import { readConsultantNeedsYou } from "../../../lib/data/consultant-needs-you";
+import { readExpertNeedsYou } from "../../../lib/data/expert-needs-you";
 import { listDocumentsScoped } from "../../../lib/api/scope/list-documents";
 import type { Scope } from "../../../lib/api/scope/parse";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "../booking/harness";
 import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
@@ -43,7 +43,7 @@ let nextHour = 0;
 /** A PENDING request on `host`'s plan (hosted by `hostOrgId`), tagged `tagOrgId`. */
 async function seedRequest(
   host: SeededHost,
-  learner: SeededConsultee,
+  learner: SeededLearner,
   args: {
     hostOrgId: string | null;
     tagOrgId: string | null;
@@ -138,10 +138,10 @@ const appointmentIds = async (where: object, among: string[]) =>
 
 const sorted = (...ids: string[]) => [...ids].sort();
 
-describe("consultant delivery splits on the plan's host org", () => {
+describe("expert delivery splits on the plan's host org", () => {
   it("lists sponsor-tagged requests on personal plans as personal, org-hosted ones under the host org only", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const hostOrg = await seedOrg("ACTIVE", true);
     const sponsor = await seedOrg("ACTIVE");
     const sponsored = await seedRequest(expert, learner, {
@@ -217,7 +217,7 @@ describe("consultant delivery splits on the plan's host org", () => {
 
   it("routes a learner's reschedule reply to the expert's personal Needs-you by plan host", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const hostOrg = await seedOrg("ACTIVE", true);
     const sponsor = await seedOrg("ACTIVE");
     const sponsored = await seedRequest(expert, learner, {
@@ -243,7 +243,7 @@ describe("consultant delivery splits on the plan's host org", () => {
         },
       });
     }
-    const needsYou = await readConsultantNeedsYou(expert.expertProfileId);
+    const needsYou = await readExpertNeedsYou(expert.expertProfileId);
     expect(needsYou.rescheduleReplies.map((r) => r.appointmentId)).toEqual([
       sponsored.appointmentId,
     ]);
@@ -251,7 +251,7 @@ describe("consultant delivery splits on the plan's host org", () => {
 
   it("splits a scheduled trial on its plan's host org, like its request", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const hostOrg = await seedOrg("ACTIVE", true);
     const trialOn = async (hostOrgId: string | null) => {
       const plan = await prisma.mentorshipPlan.create({
@@ -279,7 +279,7 @@ describe("consultant delivery splits on the plan's host org", () => {
     const personal = await trialOn(null);
     // One trial per learner–expert pair: a second learner for the hosted one.
     const hosted = await (async () => {
-      const other = await seedConsultee();
+      const other = await seedLearner();
       const plan = await prisma.mentorshipPlan.create({
         data: {
           title: "Hosted trial",
@@ -349,7 +349,7 @@ describe("consultant delivery splits on the plan's host org", () => {
 describe("an org owns a tagged booking only on a ground, while readable", () => {
   it("admits unpaid and org-funded rows, refuses a card-paid tag on someone else's plan", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const sponsor = await seedOrg("ACTIVE");
     const other = await seedOrg("ACTIVE");
     const unpaid = await seedRequest(expert, learner, {
@@ -393,7 +393,7 @@ describe("an org owns a tagged booking only on a ground, while readable", () => 
 
   it("keeps a SUSPENDED org readable and drops a DEACTIVATED one", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const suspended = await seedOrg("SUSPENDED");
     const deactivated = await seedOrg("DEACTIVATED");
     const s = await seedRequest(expert, learner, {
@@ -421,7 +421,7 @@ describe("an org owns a tagged booking only on a ground, while readable", () => 
 describe("the host org sees bookings on plans it hosts, whatever the buyer's tag or rail", () => {
   it("lists hosted rows tagged elsewhere or card-paid; another org never sees them", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const host = await seedOrg("ACTIVE", true);
     const sponsor = await seedOrg("ACTIVE");
     const stranger = await seedOrg("ACTIVE");
@@ -450,7 +450,7 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
 
   it("hides a DEACTIVATED host's rows, keeps a SUSPENDED host's", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const suspended = await seedOrg("SUSPENDED", true);
     const deactivated = await seedOrg("DEACTIVATED", true);
     const s = await seedRequest(expert, learner, {
@@ -475,7 +475,7 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
 
   it("lists an org's documents on the same ownership, not the tag alone", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const org = await seedOrg("ACTIVE", true);
     const tagOnly = await seedRequest(expert, learner, {
       hostOrgId: null,

@@ -39,7 +39,7 @@ import {
 import { seriesLedger } from "../../../lib/booking/class-series";
 import { leaveAsShown } from "./harness-seat-leave";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import {
   CLASS_UNDER_WAY as SHAPE,
   seatClassBuyer,
@@ -187,7 +187,7 @@ it("ops relabelling an unconfirmed host void to an outage counts the miss and se
   await overturnSessionOutcome({
     occurrenceId: third,
     outcome: "PLATFORM_OUTAGE",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
   // The void waited for a confirmation, so its 14 days now count from the relabel: the sweep leaves it.

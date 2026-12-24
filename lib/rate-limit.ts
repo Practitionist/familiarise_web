@@ -101,13 +101,13 @@ export const requestApprovalLimiter = makeLimiter(
   "1 h",
   "rl:request-approval",
 );
-/** 60 per minute — GET /api/user/consultants, GET /api/consultants/search */
+/** 60 per minute — GET /api/user/experts, GET /api/experts/search */
 export const searchLimiter = makeLimiter(60, "1 m", "rl:search");
 /** 20 per minute — GET /api/trials/check-eligibility */
 export const eligibilityLimiter = makeLimiter(20, "1 m", "rl:eligibility");
 /** 30 per minute — /api/scheduling/availability/* */
 export const availabilityLimiter = makeLimiter(30, "1 m", "rl:availability");
-/** 120 per minute per IP — GET /api/scheduling/availability-with-allocation/[consultantId] */
+/** 120 per minute per IP — GET /api/scheduling/availability-with-allocation/[expertId] */
 export const availabilityGridLimiter = makeLimiter(
   120,
   "1 m",

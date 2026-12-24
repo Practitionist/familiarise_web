@@ -340,14 +340,14 @@ describe.each([
         ["an invitee", "u-invitee", "c-invitee", "cp-invitee"],
       ])(
         "lets %s end their own row and no other",
-        async (_name, userId, id, consultantProfileId) => {
+        async (_name, userId, id, expertProfileId) => {
           signIn(userId);
           const res = await route.DELETE(request("DELETE"), ctx("plan-1", id));
           expect(res.status).toBe(200);
           expect(mockLeave).toHaveBeenCalledWith({
             ref,
             collaboratorId: id,
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             userId,
           });
           expect(mockRemove).not.toHaveBeenCalled();

@@ -22,11 +22,11 @@ import {
   gate,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import {
@@ -86,15 +86,15 @@ vi.mock("../../../lib/rate-limit", async () =>
 );
 
 /**
- * The Redis slot tier and the consultee key have lapsed: every batch and every
- * consultee grant is given, renewed and released, so one learner's two
+ * The Redis slot tier and the learner key have lapsed: every batch and every
+ * learner grant is given, renewed and released, so one learner's two
  * bookings reach their transactions together.
  */
 vi.mock("../../../utils/appointmentlock", async () => {
   const actual = await vi.importActual<
     typeof import("../../../utils/appointmentlock")
   >("../../../utils/appointmentlock");
-  const LEARNER = "consultee-booking:";
+  const LEARNER = "learner-booking:";
   type Entries = Parameters<typeof actual.slotBatchKeys>[0];
   const granted = (entries: Entries) =>
     actual.slotBatchKeys(entries).map((key: string) => ({
@@ -114,15 +114,15 @@ vi.mock("../../../utils/appointmentlock", async () => {
     extendSlotInterval: async () => true,
     unlockSlotInterval: async () => undefined,
     unlockSlotBooking: async () => undefined,
-    lockConsulteeBooking: async (userId: string) => ({
+    lockLearnerBooking: async (userId: string) => ({
       key: `${LEARNER}${userId}`,
       value: "lapsed",
       ttl: 60_000,
       acquiredAt: Date.now(),
       client: {},
     }),
-    renewConsulteeBooking: async () => undefined,
-    unlockConsulteeBooking: async () => undefined,
+    renewLearnerBooking: async () => undefined,
+    unlockLearnerBooking: async () => undefined,
     extendLock: async (
       lock: Parameters<typeof actual.extendLock>[0],
       ttl?: number,
@@ -194,11 +194,11 @@ vi.mock("../../../lib/collaborators/availability", async () => {
   >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (
-      ...args: Parameters<typeof actual.assertConsultantAvailableForWindows>
+    assertExpertAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertExpertAvailableForWindows>
     ) => {
       await parkOnce(classGate);
-      return actual.assertConsultantAvailableForWindows(...args);
+      return actual.assertExpertAvailableForWindows(...args);
     },
   };
 });
@@ -304,7 +304,7 @@ function occupyingAt(host: SeededHost, startsAt: Date) {
   });
 }
 
-function checkout(planId: string, startsAt: Date, buyer: SeededConsultee) {
+function checkout(planId: string, startsAt: Date, buyer: SeededLearner) {
   return handleCheckout(
     consultationCheckout(planId, startsAt, `arbiter-${randomUUID()}`),
     buyer.userId,
@@ -378,7 +378,7 @@ describe("checkout × request-for-approval on an expert who hosts one and reques
 describe("checkout × reschedule acceptance on one host", () => {
   /** A paid consultation released for a move, with the learner's proposal of `newStart` open. */
   async function seedOpenProposal(host: SeededHost, newStart: Date) {
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const oldStart = futureAt(9, 6);
     const booking = await seedOneToOne(
       "consultation",
@@ -538,7 +538,7 @@ describe("allocator × class creation on one host", () => {
     const host = await seedHost();
     await publishEveryHour(host);
     const startsAt = futureAt(10, 14);
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     expect((await create(host, startsAt, "DRAFT")).status).toBe(201);
     const second = await create(host, startsAt, "DRAFT");
@@ -565,7 +565,7 @@ describe("allocator × class creation on one host", () => {
     const host = await seedHost();
     await publishEveryHour(host);
     const startsAt = futureAt(10, 10);
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const [allocation, created] = await race(
       allocatorGate,
@@ -585,7 +585,7 @@ describe("allocator × class creation on one host", () => {
     const host = await seedHost();
     await publishEveryHour(host);
     const startsAt = futureAt(10, 12);
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const [created, allocation] = await race(
       classGate,
@@ -606,7 +606,7 @@ describe("allocator × class creation on one host", () => {
 
 describe("an atom after the first", () => {
   it("a writer holding 10:30 refuses one asking for 10:00 to 11:00, and names 10:30", async () => {
-    const consultantProfileId = randomUUID();
+    const expertProfileId = randomUUID();
     const startsAt = futureAt(12, 10);
     const half = new Date(startsAt.getTime() + HOUR_MS / 2);
     const endsAt = new Date(startsAt.getTime() + HOUR_MS);
@@ -614,7 +614,7 @@ describe("an atom after the first", () => {
     const holder = prisma.$transaction(async (tx) => {
       await lockHostTimeInTx(
         tx,
-        [{ expertProfileId: consultantProfileId, startsAt: half, endsAt }],
+        [{ expertProfileId, startsAt: half, endsAt }],
         () => new Error("the holder was refused"),
       );
       await holding.park();
@@ -626,7 +626,7 @@ describe("an atom after the first", () => {
         let refusedOn: HeldHostTime | null = null;
         await lockHostTimeInTx(
           tx,
-          [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
+          [{ expertProfileId, startsAt, endsAt }],
           (atom) => {
             refusedOn = atom;
             return new Error("held");
@@ -634,7 +634,7 @@ describe("an atom after the first", () => {
         ).catch(() => undefined);
         return refusedOn as HeldHostTime | null;
       });
-      expect(held?.expertProfileId).toBe(consultantProfileId);
+      expect(held?.expertProfileId).toBe(expertProfileId);
       expect(held?.startsAt.toISOString()).toBe(half.toISOString());
     } finally {
       holding.open();

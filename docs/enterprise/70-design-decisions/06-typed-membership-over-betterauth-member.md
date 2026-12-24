@@ -24,7 +24,7 @@ no concept of the lifecycle states our compliance and governance rules
 require. Meanwhile the enterprise layer needs to express things
 BetterAuth's table cannot — a seven-value role enum with a strict rank
 ladder, a membership status that distinguishes `SUSPENDED` from `REMOVED`
-from `ERASED`, per-membership profile FKs (consultee vs consultant),
+from `ERASED`, per-membership profile FKs (learner vs expert),
 payout-recipient knobs, and a SCIM external-identity key. The decision was
 whether to bend permission checks around BetterAuth's `member` row or to
 maintain a typed sibling and gate exclusively on it.

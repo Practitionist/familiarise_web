@@ -46,7 +46,7 @@ import { remindProductReviews } from "../../lib/digital-products/review-reminder
 import { getDigitalProductForViewer } from "../../lib/data/digital-products-public";
 import { readProductReview } from "../../lib/data/digital-product-reviews";
 import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
-import { seedConsultee, seedHost } from "./booking/harness";
+import { seedLearner, seedHost } from "./booking/harness";
 import { learnerSeat, seedUser } from "./seed";
 
 vi.mock("server-only", () => ({}));
@@ -124,12 +124,12 @@ const bellsTo = (workflowId: string, userId: string) =>
     select: { recipients: true, payload: true },
   });
 
-async function consultantProductWithBuyer() {
+async function expertProductWithBuyer() {
   const host = await seedHost();
   const product = await seedProduct({
     expertProfileId: host.expertProfileId,
   });
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   await seedPurchase(product.id, buyer.userId);
   return { host, product, buyer };
 }
@@ -139,8 +139,8 @@ beforeEach(() => {
 });
 
 describe("a new review rings its seller", () => {
-  it("stages one bell to the consultant, in the review's transaction", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+  it("stages one bell to the expert, in the review's transaction", async () => {
+    const { host, product, buyer } = await expertProductWithBuyer();
     await prisma.user.update({
       where: { id: buyer.userId },
       data: { name: "Priya Sharma" },
@@ -172,7 +172,7 @@ describe("a new review rings its seller", () => {
   });
 
   it("stages nothing when the review's transaction rolls back", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+    const { host, product, buyer } = await expertProductWithBuyer();
     mockFailAfterStage = true;
     await expect(
       writeOwnReview({
@@ -191,7 +191,7 @@ describe("a new review rings its seller", () => {
   });
 
   it("stages none for an edit, and one for two concurrent creates", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+    const { host, product, buyer } = await expertProductWithBuyer();
     const write = (rating: number) =>
       writeOwnReview({
         productId: product.id,
@@ -225,7 +225,7 @@ describe("a new review rings its seller", () => {
     const learner = await member("MEMBER");
     const suspended = await member("MANAGER", "SUSPENDED");
     const product = await seedProduct({ organizationId: org.id });
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(product.id, buyer.userId);
 
     await writeOwnReview({
@@ -261,7 +261,7 @@ describe("a new review rings its seller", () => {
 
 describe("the seller's first reply rings the review's author", () => {
   async function reviewed() {
-    const { product, buyer } = await consultantProductWithBuyer();
+    const { product, buyer } = await expertProductWithBuyer();
     const written = await writeOwnReview({
       productId: product.id,
       buyerId: buyer.userId,
@@ -322,7 +322,7 @@ describe("the review reminder", () => {
     const host = await seedHost();
     const target =
       product ?? (await seedProduct({ expertProfileId: host.expertProfileId }));
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const purchase = await seedPurchase(target.id, buyer.userId, {
       openedDaysAgo: 6,
       ...data,
@@ -445,7 +445,7 @@ describe("the review reminder", () => {
       expertProfileId: host.expertProfileId,
     });
     const openedAt = async (daysBeforeNow: number) => {
-      const buyer = await seedConsultee();
+      const buyer = await seedLearner();
       return prisma.digitalProductPurchase.create({
         data: {
           productId: product.id,
@@ -490,7 +490,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
     });
 
   it("links the bell to the review on a page the expert can open, and no one else can", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+    const { host, product, buyer } = await expertProductWithBuyer();
     await archive(product.id);
     const written = await writeOwnReview({
       productId: product.id,
@@ -504,7 +504,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
       productUrl: reviewUrl(product.slug, written.reviewId),
     });
 
-    const stranger = await seedConsultee();
+    const stranger = await seedLearner();
     await expect(
       getDigitalProductForViewer(product.slug, host.userId),
     ).resolves.toMatchObject({ id: product.id });
@@ -570,7 +570,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
         { params: Promise.resolve({ productId: product.id }) },
       );
     };
-    const stranger = await seedConsultee();
+    const stranger = await seedLearner();
     try {
       expect(
         (
@@ -590,8 +590,8 @@ describe("the seller reaches a review of an archived product from its bell", () 
   });
 
   it("reads one live review of the product, never a removed or another product's", async () => {
-    const first = await consultantProductWithBuyer();
-    const other = await consultantProductWithBuyer();
+    const first = await expertProductWithBuyer();
+    const other = await expertProductWithBuyer();
     const write = (p: { id: string }, buyerId: string) =>
       writeOwnReview({ productId: p.id, buyerId, rating: 4, body: "Fine" });
     const mine = await write(first.product, first.buyer.userId);

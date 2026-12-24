@@ -106,7 +106,7 @@ A live dispute blocks a refund. The booking stays frozen while it is live, and a
 
 A hold's reason is `DISPUTE`, `MODERATION`, `OPERATOR`, `OVERAGE` or `SUPPORT_CASE`; the earning stays `HELD` until every reason is released.
 
-`PayoutStatus` is `PENDING` (awaiting approval), `APPROVED`, `PROCESSING`, `COMPLETED`, `FAILED`, `CANCELLED` or `REVERSED` (returned by the bank). Moves: [earnings](../40-payouts/02-earnings-lifecycle.md), [payouts](../40-payouts/03-consultant-payouts.md).
+`PayoutStatus` is `PENDING` (awaiting approval), `APPROVED`, `PROCESSING`, `COMPLETED`, `FAILED`, `CANCELLED` or `REVERSED` (returned by the bank). Moves: [earnings](../40-payouts/02-earnings-lifecycle.md), [payouts](../40-payouts/03-expert-payouts.md).
 
 ### 2.5 Other money enums
 

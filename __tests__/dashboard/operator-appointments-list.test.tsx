@@ -73,10 +73,10 @@ const ID = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 // The shape `getStaffAppointments` returns: a lowercased kind and status.
 const APPOINTMENT: StaffAppointment = {
   id: ID,
-  type: "subscription",
+  type: "mentorship",
   title: "Career coaching",
-  consultant: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
-  consultee: { id: "u1", name: "Ravi", email: "ravi@x.test", avatar: null },
+  expert: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
+  learner: { id: "u1", name: "Ravi", email: "ravi@x.test", avatar: null },
   scheduledAt: "2026-11-20T10:00:00.000Z",
   endsAt: "2026-11-20T10:30:00.000Z",
   outcome: "LEARNER_ABSENT",
@@ -230,7 +230,7 @@ it("lists bookings as a table: when, title, expert, learner, status, amount, out
     "title",
     "20 Nov 2026, 10:00 am UTC",
   );
-  // The kind is worded for the operator, never "Subscription".
+  // The kind is worded for the operator, never "Mentorship".
   expect(within(row).getByText("Mentorship")).toBeInTheDocument();
   expect(row.textContent).not.toMatch(/subscription/i);
   expect(within(row).getByText("Asha").closest("a")).toHaveAttribute(

@@ -48,11 +48,11 @@ export {
   stagePreparedBells,
   notifyTrialCompleted,
   notifyTrialCancelled,
-  // Subscriptions
-  notifySubscriptionStarted,
-  notifySubscriptionRenewed,
-  // Consultant
-  notifyUnscheduledSubscriptionNudge,
+  // Mentorships
+  notifyMentorshipStarted,
+  notifyMentorshipRenewed,
+  // Expert
+  notifyUnscheduledMentorshipNudge,
   notifyVerificationStatusChanged,
   notifyPayoutProcessed,
   notifyPayoutFailed,
@@ -62,7 +62,7 @@ export {
   notifyAccountSuspended,
   notifyAccountBanned,
   // Admin & Compliance
-  notifyNewConsultantApplication,
+  notifyNewExpertApplication,
   notifyComplianceAlert,
   // Disputes
   notifyDisputeCreated,

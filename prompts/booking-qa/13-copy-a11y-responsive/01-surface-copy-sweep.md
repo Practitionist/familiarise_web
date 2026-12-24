@@ -9,7 +9,7 @@
 1. **True?** Check numbers, dates, money, policy and promises against the DB and the rules. False → **FALSE-INFO**.
 2. **Useful?** Does it say what happens next, why a control is disabled, what the deadline is? Missing → **MISSED-OPPORTUNITY** (13-d has the checklist per surface).
 3. **Plain?** Padded, cheerful filler, robotic or generic ("Something went wrong", "Seamlessly", "Great news!", "Your journey awaits") → **COPY / AI-SLOP**.
-4. **Raw?** Enums (`SUBSCRIPTION`, `APPROVED_PENDING_PAYMENT`), cuids, paise, ISO strings, IANA names where a person reads them, `[CODE]` brackets → **COPY** (P2).
+4. **Raw?** Enums (`MENTORSHIP`, `APPROVED_PENDING_PAYMENT`), cuids, paise, ISO strings, IANA names where a person reads them, `[CODE]` brackets → **COPY** (P2).
 5. **Consistent?** Same thing, same word, on every surface (UX-14). Plurals and units are 10's `TZ-49`; date and time formats are `TZ-47`.
 
 Quote every finding verbatim with its route and the element.
@@ -21,13 +21,13 @@ Quote every finding verbatim with its route and the element.
 | Area | Surfaces |
 | --- | --- |
 | Discovery and booking | expert page and booking dialog (the single-time picker for instant and review-first experts, "Show N taken times" and "Notify me", the mentorship dialog's start-date and trial steps), program pages, event pages (webinar, class), waitlist control |
-| Checkout | `/checkout/plans/{consultation,subscription,webinar,class}/[planId]`, `/checkout/plans/trial/[trialId]`, `/checkout/pay/[paymentId]`, success pages, org payer selector |
-| Consultant scheduling | allocate page (grid, tray, context chips, partial dialog, phone notice), Manage timings (grid, pattern scheduler, stop panel), Move to a new date dialog, Move upcoming sessions dialog, class session cancel and make-up dialogs, consultant reschedule page |
-| Consultee scheduling | reschedule page (grid and phone day list), proposal card, free rebook page, return-a-session dialog |
-| Cancelling | consultation cancel dialog, subscription cancel dialog, seat leave dialog, trial cancel dialog, expert cancel dialog, request withdraw, approval withdraw, decline |
+| Checkout | `/checkout/plans/{consultation,mentorship,webinar,class}/[planId]`, `/checkout/plans/trial/[trialId]`, `/checkout/pay/[paymentId]`, success pages, org payer selector |
+| Expert scheduling | allocate page (grid, tray, context chips, partial dialog, phone notice), Manage timings (grid, pattern scheduler, stop panel), Move to a new date dialog, Move upcoming sessions dialog, class session cancel and make-up dialogs, expert reschedule page |
+| Learner scheduling | reschedule page (grid and phone day list), proposal card, free rebook page, return-a-session dialog |
+| Cancelling | consultation cancel dialog, mentorship cancel dialog, seat leave dialog, trial cancel dialog, expert cancel dialog, request withdraw, approval withdraw, decline |
 | Settings | availability editor (weekly, custom), booking mode ("Review requests first"), account zone select and convert prompt, notification preferences |
-| Plan editors | subscription, webinar (with the host's single-time picker), class (first session picker, late join, window) |
-| Dashboards | consultant Home, Requests inbox (tabs, rows, batch approve bar), Appointments list and calendar, appointment detail (both sides), earnings, consultee Home, Payments and payment detail, org appointments, requests, my program, compensation |
+| Plan editors | mentorship, webinar (with the host's single-time picker), class (first session picker, late join, window) |
+| Dashboards | expert Home, Requests inbox (tabs, rows, batch approve bar), Appointments list and calendar, appointment detail (both sides), earnings, learner Home, Payments and payment detail, org appointments, requests, my program, compensation |
 | Back office | staff appointments, payment detail, refunds, class-series doors, admin maintenance and System health (with its Backlog tab) |
 | Messages | bell, emails (via `FailedEmail.htmlBody`), toasts |
 
@@ -49,13 +49,13 @@ Quote every finding verbatim with its route and the element.
 
 **Expect:** the details match the selection (TZ-35 owns the time row); totals in ₹ with tax lines; the cancellation policy stated once and true.
 
-**Probe further:** the consultation checkout falls back to a title "One-on-One Session", a headline "Consultant" and a language "English" when data is missing. Do these fallbacks ever show for a real plan? "Consultation Details" in Title Case beside sentence-case rows. Record each fallback seen as **COPY** (P3), and a fallback that states something false (language) as **FALSE-INFO**.
+**Probe further:** the consultation checkout falls back to a title "One-on-One Session", a headline "Expert" and a language "English" when data is missing. Do these fallbacks ever show for a real plan? "Consultation Details" in Title Case beside sentence-case rows. Record each fallback seen as **COPY** (P3), and a fallback that states something false (language) as **FALSE-INFO**.
 
 ## UX-04 — Allocate page, tray and toasts
 
 **Steps:** as H1 on a G-SUB allocate page: hover, pick, overfill a week, pick across a busy block, open the partial dialog, try Auto on a full week, and read every toast title and description.
 
-**Expect:** each toast names the rule and the fix. Known strings: "You can only schedule 3 sessions per week. This week is full — choose a different week."; "That's more sessions than this plan week has room for. Remove a time, or place it next week."; "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
+**Expect:** each toast names the rule and the fix. Known strings: "You can only schedule 3 sessions per week. This week is full — choose a different week."; "That's more sessions than this plan week has room for. Remove a time, or place it next week."; "A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
 
 **Probe further:**
 
@@ -67,13 +67,13 @@ Quote every finding verbatim with its route and the element.
 
 **Steps:** as B1 and as H1, open Reschedule on a booking ≥ 24 h away and one under 24 h away. Read headings, instructions, the "Any time works" option, the proposal card and the refusal for the near session.
 
-**Expect:** the page says how many moves are left (2 per session for the consultee, 2 per booking for the expert), the 24-h rule, and what happens after submit (confirm now vs wait for the other party).
+**Expect:** the page says how many moves are left (2 per session for the learner, 2 per booking for the expert), the 24-h rule, and what happens after submit (confirm now vs wait for the other party).
 
 **Probe further:** the near session's refusal is `RESCHEDULE_WINDOW`: "Cannot reschedule within 24 hours of the meeting. The earliest meeting starts in N hours." "Cannot" is robotic and "meeting" is used nowhere else. The grid's tooltip says "This session starts within 24 hours and cannot be rescheduled." Report **COPY** (P3). Does the page offer the next step (cancel, message the other party)?
 
 ## UX-06 — Cancel and leave dialogs
 
-**Steps:** open each cancel or leave dialog without confirming: consultation (≥ 24 h, 2–24 h, < 2 h), subscription mid-plan, webinar seat (outside and inside the window), class seat, trial (paid), expert cancel.
+**Steps:** open each cancel or leave dialog without confirming: consultation (≥ 24 h, 2–24 h, < 2 h), mentorship mid-plan, webinar seat (outside and inside the window), class seat, trial (paid), expert cancel.
 
 **Expect:** the dialog shows the refund in ₹ before the click, the tier and why, what the other party is told, and whether it can be undone.
 
@@ -91,17 +91,17 @@ Quote every finding verbatim with its route and the element.
 
 **Steps:** as H3 (weekly) and H4 (custom), add, edit and remove windows; trigger each editor error (overlap, too short, over 12 h, past date, empty set).
 
-**Expect:** errors name the window by day and time, in the consultant's words.
+**Expect:** errors name the window by day and time, in the expert's words.
 
 **Probe further:** the range messages read "A slot must be at least 30 minutes" and "A slot can be at most 12 hours", and a Save error names the day with a capital ("Monday, slot 2: …"); the increment message still says "Session duration must be in multiples of 30 minutes". The server contract's messages read "Window 1: times must be whole minutes from 0 to 1439" (UX-73). "Times are in Asia/Kolkata and follow daylight saving automatically." for a zone without DST (writer report bug 9). Re-confirm and quote.
 
 ## UX-09 — Plan editors
 
-**Steps:** as H1 (subscription), H2 (webinar, class), read every label, help text and validation message; save a draft and publish; trigger `PLAN_NOT_FEASIBLE` (SU-11).
+**Steps:** as H1 (mentorship), H2 (webinar, class), read every label, help text and validation message; save a draft and publish; trigger `PLAN_NOT_FEASIBLE` (SU-11).
 
 **Expect:** help text says what the buyer will see; the feasibility refusal names the shortfall and the fixes.
 
-**Probe further:** `PLAN_NOT_FEASIBLE`: "This plan can't be delivered from your published availability. <reason> Add hours, shorten the sessions or lower the sessions a week, or save it as a draft." Good shape; check the joined sentence reads cleanly. Subscription drafts save with `feasibilityWarnings` that no component shows (writer report open question 20): **MISSED-OPPORTUNITY**.
+**Probe further:** `PLAN_NOT_FEASIBLE`: "This plan can't be delivered from your published availability. <reason> Add hours, shorten the sessions or lower the sessions a week, or save it as a draft." Good shape; check the joined sentence reads cleanly. Mentorship drafts save with `feasibilityWarnings` that no component shows (writer report open question 20): **MISSED-OPPORTUNITY**.
 
 ## UX-10 — Requests inbox
 
@@ -117,7 +117,7 @@ Quote every finding verbatim with its route and the element.
 
 **Expect:** labels from `BOOKING_LABEL`; Needs-you items from `action-items.ts` with a title, a body and one action.
 
-**Probe further:** "Here's what's happening with your appointments today"; "Enjoy your free time or check upcoming sessions"; "Your schedule is clear for now" (DB-17). Writer report (04–06): a raw enum "covers SUBSCRIPTION" somewhere in the money lines. Find it and quote the route.
+**Probe further:** "Here's what's happening with your appointments today"; "Enjoy your free time or check upcoming sessions"; "Your schedule is clear for now" (DB-17). Writer report (04–06): a raw enum "covers MENTORSHIP" somewhere in the money lines. Find it and quote the route.
 
 ## UX-12 — Payments, refunds and earnings
 
@@ -125,7 +125,7 @@ Quote every finding verbatim with its route and the element.
 
 **Expect:** each amount says what it is (paid, refunded, pending refund, held until, released), in ₹.
 
-**Probe further:** refund lines from `money-state.ts`: "Refund processed · bank arrival not confirmed", "Refunded (partial)", "Refund failed — our team will retry or contact you". Does the consultee see when to expect the money (the bell says 5–7 working days)? Earnings "hold": does H1 see why and until when?
+**Probe further:** refund lines from `money-state.ts`: "Refund processed · bank arrival not confirmed", "Refunded (partial)", "Refund failed — our team will retry or contact you". Does the learner see when to expect the money (the bell says 5–7 working days)? Earnings "hold": does H1 see why and until when?
 
 ## UX-13 — Back-office booking surfaces
 
@@ -146,8 +146,8 @@ Quote every finding verbatim with its route and the element.
 | Moving a sold group event | Re-time / Move to a new date / Move upcoming sessions / reschedule |
 | A plan's scheduling unit | plan week / week / cycle / month |
 | Ending a booking | Cancel / Leave / Withdraw / Decline / Remove |
-| The host | consultant / expert / host / instructor |
-| The buyer | consultee / learner / client / attendee / participant |
+| The host | expert / host / instructor |
+| The buyer | learner / client / attendee / participant |
 | Paying later | pay link / payment link / payment due |
 
 **Expect:** one word per concept on customer surfaces (operator surfaces may differ).

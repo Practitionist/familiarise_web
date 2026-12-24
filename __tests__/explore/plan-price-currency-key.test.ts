@@ -38,10 +38,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { getOrgMemberCatalog } from "@/lib/data/org-member-catalog";
-import {
-  consultantCardInclude,
-  toConsultantCard,
-} from "@/lib/data/explore-experts";
+import { expertCardInclude, toExpertCard } from "@/lib/data/explore-experts";
 
 it("names each member catalog entry's currency under `currency`", async () => {
   const entries = await getOrgMemberCatalog("org-1");
@@ -78,9 +75,9 @@ it("names each explore card plan's currency under `currency`", () => {
     consultationPlans: [discoverable],
     mentorshipPlans: [discoverable],
   };
-  const card = toConsultantCard(
-    projectRow(stored, { include: consultantCardInclude }) as Parameters<
-      typeof toConsultantCard
+  const card = toExpertCard(
+    projectRow(stored, { include: expertCardInclude }) as Parameters<
+      typeof toExpertCard
     >[0],
   );
 

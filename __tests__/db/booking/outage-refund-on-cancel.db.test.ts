@@ -17,7 +17,7 @@ import {
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
 import { banLearner } from "./harness-ban";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { learnerCancels, learnerPreviews } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { declareOver } from "./harness-incident";
@@ -206,7 +206,7 @@ it.each([
     await realRefundDoor();
     refundDoor.refundBookingPayment.mockRejectedValueOnce(new Error("down"));
     await learnerCancels(plan.learner, plan.appointmentId);
-    const operator = await seedConsultee();
+    const operator = await seedLearner();
 
     await refundBookingPayment({
       paymentId: plan.paymentId,

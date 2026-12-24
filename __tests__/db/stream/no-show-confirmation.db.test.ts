@@ -1,8 +1,8 @@
 /**
- * A consultant no-show on real Postgres: the detector only proposes it; the
+ * An expert no-show on real Postgres: the detector only proposes it; the
  * window-close pass claims it on strong evidence (at the close, or early on the
  * learner's agreement), cancelling, refunding once and striking once in one
- * claim, and a consultant's dispute leaves no refund and no strike.
+ * claim, and an expert's dispute leaves no refund and no strike.
  */
 import { beforeEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
@@ -10,12 +10,12 @@ import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-swee
 import {
   claimNoShowTx,
   readNoShowClaim,
-} from "../../../lib/booking/consultant-no-show";
+} from "../../../lib/booking/expert-no-show";
 import { IllegalTransitionError } from "../../../lib/enterprise/transitions";
 import { readOverlappingOutages } from "../../../lib/booking/outage-windows";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
-import { detectConsultantNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../../scripts/appointments/detect-expert-no-shows";
 import { createOrReuseSupportCase } from "../../../lib/support/case-service";
 import { intakeFor } from "../seed";
 import { refundOnRowsEachTest } from "../booking/harness-refunds";
@@ -83,7 +83,7 @@ vi.mock("../../../lib/email", async () => ({
 refundOnRowsEachTest();
 beforeEach(() => fakeStream.reset());
 
-/** A paid hour that ended `endedHoursAgo` ago: the learner waited it out, the consultant never came, every session announced. */
+/** A paid hour that ended `endedHoursAgo` ago: the learner waited it out, the expert never came, every session announced. */
 async function seedNoShow(endedHoursAgo = 7): Promise<Room> {
   const room = await seedConsultationRoom(endedHoursAgo, { paid: true });
   fakeStream.calls.set(room.streamCallId, {
@@ -105,7 +105,7 @@ async function seedNoShow(endedHoursAgo = 7): Promise<Room> {
 
 /** The detector's run, then the row it proposed. */
 async function propose(room: Room) {
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   return prisma.appointmentOccurrence.findUniqueOrThrow({
     where: { id: room.occurrenceId },
   });
@@ -200,7 +200,7 @@ it("the detector proposes and moves no money; at the close the pass refunds once
     status: "CANCELLED",
     refunds: [
       {
-        dedupeKey: `consultant-no-show:${room.payment!.id}`,
+        dedupeKey: `expert-no-show:${room.payment!.id}`,
         amountPaise: 100_000,
       },
     ],
@@ -256,13 +256,13 @@ it("the learner's agreement claims a strong proposal before the window closes", 
 
   expect(await moneyOf(room)).toMatchObject({
     status: "CANCELLED",
-    refunds: [{ dedupeKey: `consultant-no-show:${room.payment!.id}` }],
+    refunds: [{ dedupeKey: `expert-no-show:${room.payment!.id}` }],
     strikes: 1,
   });
   expect(proposed.outcomeAt!.getTime()).toBeGreaterThan(Date.now() - HOUR);
 });
 
-it("the consultant's dispute leaves no refund and no strike, even after the window closes", async () => {
+it("the expert's dispute leaves no refund and no strike, even after the window closes", async () => {
   const room = await seedNoShow();
   const proposed = await propose(room);
   await report(room, room.hostId, "provider_attended", new Date());
@@ -411,7 +411,7 @@ it("a claim whose other proposed session no longer matches its guard rolls back 
 it("ops Set outcome expert absent on a disputed proposal cancels, refunds in full once and strikes once, and voids nothing", async () => {
   const room = await seedNoShow(12);
   const proposed = await propose(room);
-  // The consultant's dispute keeps the pass from ever claiming it; an operator decides.
+  // The expert's dispute keeps the pass from ever claiming it; an operator decides.
   await report(room, room.hostId, "provider_attended", new Date());
   await confirmClosedOutcomes(
     new Date(proposed.outcomeAt!.getTime() + 49 * HOUR),
@@ -433,7 +433,7 @@ it("ops Set outcome expert absent on a disputed proposal cancels, refunds in ful
     status: "CANCELLED",
     refunds: [
       {
-        dedupeKey: `consultant-no-show:${room.payment!.id}`,
+        dedupeKey: `expert-no-show:${room.payment!.id}`,
         amountPaise: 100_000,
       },
     ],

@@ -11,7 +11,7 @@ import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PaymentStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import { seedConsultee } from "./harness";
+import { seedLearner } from "./harness";
 
 vi.mock("../../../lib/novu", async () =>
   (
@@ -41,7 +41,7 @@ async function seedPayment(opts: {
   description?: string;
   refundOwed?: boolean;
 }) {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   const appointment = opts.booked
     ? await prisma.appointment.create({ data: { appointmentType: "TRIAL" } })
     : null;

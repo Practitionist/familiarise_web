@@ -406,7 +406,7 @@ export function ReviewStep({
             {((initialData.orgBps ?? 1000) / 100).toFixed(2)}%
           </p>
           <p>
-            <strong>Consultant:</strong>{" "}
+            <strong>Expert:</strong>{" "}
             {((initialData.expertBps ?? 8000) / 100).toFixed(2)}%
           </p>
           <p className="text-xs text-zinc-500 mt-2">

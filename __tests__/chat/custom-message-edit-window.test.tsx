@@ -16,7 +16,7 @@ const updateMessage = vi.hoisted(() => vi.fn());
 const deleteMessage = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/abc/messages",
+  usePathname: () => "/dashboard/learner/abc/messages",
 }));
 vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast }),

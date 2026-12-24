@@ -20,16 +20,15 @@ import {
 } from "@/utils/appointmentlock";
 import { thirtyAfter } from "./race-conditions/utilities/test-helpers.js";
 
-
 async function testConcurrentLockAcquisition() {
   console.log("\n🧪 TESTING SLOT BOOKING RACE CONDITION FIX");
   console.log("=" + "=".repeat(60) + "\n");
 
-  const consultantId = "test-consultant-123";
+  const expertId = "test-expert-123";
   const slotTime = new Date("2025-12-01T10:30:00.000Z").toISOString();
 
   console.log("📋 Test Configuration:");
-  console.log(`   Consultant ID: ${consultantId}`);
+  console.log(`   Expert ID: ${expertId}`);
   console.log(`   Slot Time: ${slotTime}`);
   console.log(`   Concurrent Attempts: 3`);
   console.log("\n" + "-".repeat(62) + "\n");
@@ -44,14 +43,24 @@ async function testConcurrentLockAcquisition() {
 
   // Step 1: User A successfully acquires the lock (simulating booking in progress)
   console.log("   [User A] Attempting to acquire lock...");
-  const lockA = await lockSlotBooking(consultantId, slotTime, thirtyAfter(slotTime), 20000); // 20s TTL
+  const lockA = await lockSlotBooking(
+    expertId,
+    slotTime,
+    thirtyAfter(slotTime),
+    20000,
+  ); // 20s TTL
   locks.push(lockA);
   console.log(
     "   [User A] ✅ Lock acquired! Simulating booking process (2s)...\n",
   );
 
   // Step 2: While User A holds the lock, Users B & C try to acquire (should fail quickly)
-  const attemptBPromise = lockSlotBooking(consultantId, slotTime, thirtyAfter(slotTime), 2000) // Short TTL for quick failure
+  const attemptBPromise = lockSlotBooking(
+    expertId,
+    slotTime,
+    thirtyAfter(slotTime),
+    2000,
+  ) // Short TTL for quick failure
     .then((lock) => {
       locks.push(lock);
       return {
@@ -60,7 +69,7 @@ async function testConcurrentLockAcquisition() {
         message: "Lock acquired while User A holds it!",
       };
     })
-    .catch((error) => {
+    .catch(() => {
       locks.push(null);
       return {
         user: "User B",
@@ -69,7 +78,12 @@ async function testConcurrentLockAcquisition() {
       };
     });
 
-  const attemptCPromise = lockSlotBooking(consultantId, slotTime, thirtyAfter(slotTime), 2000) // Short TTL for quick failure
+  const attemptCPromise = lockSlotBooking(
+    expertId,
+    slotTime,
+    thirtyAfter(slotTime),
+    2000,
+  ) // Short TTL for quick failure
     .then((lock) => {
       locks.push(lock);
       return {
@@ -78,7 +92,7 @@ async function testConcurrentLockAcquisition() {
         message: "Lock acquired while User A holds it!",
       };
     })
-    .catch((error) => {
+    .catch(() => {
       locks.push(null);
       return {
         user: "User C",
@@ -118,9 +132,6 @@ async function testConcurrentLockAcquisition() {
   }
 
   // Analyze results
-  const successes = resultsTable.filter(
-    (r) => r.status.includes("SUCCESS") && !r.status.includes("BUG"),
-  ).length;
   const blocked = bcResults.filter((r) => r.status.includes("BLOCKED")).length;
 
   console.log("\n   " + "-".repeat(58));
@@ -147,13 +158,23 @@ async function testConcurrentLockAcquisition() {
   console.log("\n" + "=".repeat(62));
   console.log("\n⚡ TEST 2: Lock Release and Re-acquisition\n");
 
-  const lock1 = await lockSlotBooking(consultantId, slotTime, thirtyAfter(slotTime), 5000);
+  const lock1 = await lockSlotBooking(
+    expertId,
+    slotTime,
+    thirtyAfter(slotTime),
+    5000,
+  );
   console.log("   ✅ First lock acquired");
 
   await unlockSlotBooking(lock1);
   console.log("   🔓 First lock released");
 
-  const lock2 = await lockSlotBooking(consultantId, slotTime, thirtyAfter(slotTime), 5000);
+  const lock2 = await lockSlotBooking(
+    expertId,
+    slotTime,
+    thirtyAfter(slotTime),
+    5000,
+  );
   console.log("   ✅ Second lock acquired (after release)");
 
   await unlockSlotBooking(lock2);
@@ -171,8 +192,8 @@ async function testConcurrentLockAcquisition() {
   const slot2 = new Date("2025-12-01T11:00:00.000Z").toISOString();
 
   const [lock3, lock4] = await Promise.all([
-    lockSlotBooking(consultantId, slot1, thirtyAfter(slot1), 5000),
-    lockSlotBooking(consultantId, slot2, thirtyAfter(slot2), 5000),
+    lockSlotBooking(expertId, slot1, thirtyAfter(slot1), 5000),
+    lockSlotBooking(expertId, slot2, thirtyAfter(slot2), 5000),
   ]);
 
   console.log("   ✅ Lock acquired for slot 10:00");

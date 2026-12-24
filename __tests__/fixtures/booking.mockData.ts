@@ -3,9 +3,9 @@
  *
  * Provides factories and fixtures for:
  * - Time slots (30-min, 1-hour, multi-hour)
- * - Subscription plans & subscriptions
+ * - Mentorship plans & mentorships
  * - Appointments with slot records
- * - Consultant availability (weekly & custom)
+ * - Expert availability (weekly & custom)
  */
 
 import { vi } from "vitest";
@@ -125,9 +125,9 @@ export function makeWeekOfAvailability(
   return slots;
 }
 
-// ─── Subscription / Plan Mocks ──────────────────────────────────────────────
+// ─── Mentorship / Plan Mocks ──────────────────────────────────────────────
 
-export function makeSubscriptionPlan(overrides: Record<string, unknown> = {}) {
+export function makeMentorshipPlan(overrides: Record<string, unknown> = {}) {
   return {
     id: "plan-1",
     title: "Test Plan",
@@ -140,19 +140,19 @@ export function makeSubscriptionPlan(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The purchase-frozen Subscription columns a row sold before the freeze carries. */
+/** The purchase-frozen Mentorship columns a row sold before the freeze carries. */
 export const SOLD_TERMS_DEFAULTS = {
   sessionsPerWeek: null,
   sessionMinutes: null,
   sessionsRefunded: 0,
 };
 
-export function makeSubscription(overrides: Record<string, unknown> = {}) {
+export function makeMentorship(overrides: Record<string, unknown> = {}) {
   return {
     id: "sub-1",
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00.000Z"), // Monday
     schedulingPeriodEndsAt: new Date("2025-02-02T23:59:59.000Z"), // Sunday
-    mentorshipPlan: makeSubscriptionPlan(),
+    mentorshipPlan: makeMentorshipPlan(),
     ...SOLD_TERMS_DEFAULTS,
     requestedBy: {
       user: { name: "Test User", id: "user-1" },
@@ -192,12 +192,12 @@ export function makeAppointmentWithSlots(
 // ─── Prisma Mock Factory ────────────────────────────────────────────────────
 
 export function makeMockPrisma(
-  subscriptionData: unknown = null,
+  mentorshipData: unknown = null,
   appointmentData: unknown[] = [],
 ) {
   return {
     mentorship: {
-      findUnique: vi.fn().mockResolvedValue(subscriptionData),
+      findUnique: vi.fn().mockResolvedValue(mentorshipData),
     },
     appointment: {
       findMany: vi.fn().mockResolvedValue(appointmentData),
@@ -218,9 +218,9 @@ export function makeMockPrisma(
   } as unknown as PrismaLike;
 }
 
-// ─── Consultant Mock Data ───────────────────────────────────────────────────
+// ─── Expert Mock Data ───────────────────────────────────────────────────
 
-export function makeConsultantData(overrides: Record<string, unknown> = {}): {
+export function makeExpertData(overrides: Record<string, unknown> = {}): {
   userId: string;
   scheduleType: string;
   availabilityWindowsWeekly: unknown[];
@@ -228,7 +228,7 @@ export function makeConsultantData(overrides: Record<string, unknown> = {}): {
   timezone?: string;
 } {
   return {
-    userId: "consultant-user-1",
+    userId: "expert-user-1",
     scheduleType: ScheduleType.WEEKLY,
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],

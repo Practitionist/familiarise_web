@@ -36,9 +36,9 @@ import { ScheduleType, DayOfWeek } from "@prisma/client";
 const MON_0900 = "2025-01-06T09:00:00.000Z";
 const MON_0930 = "2025-01-06T09:30:00.000Z";
 
-function makeConsultantProfile() {
+function makeExpertProfile() {
   return {
-    user: { id: "consultant-user-1", timezone: "UTC" },
+    user: { id: "expert-user-1", timezone: "UTC" },
     scheduleType: ScheduleType.WEEKLY,
     availabilityWindowsWeekly: [weeklyRow(DayOfWeek.MONDAY, 9, 11)],
     availabilityWindowsCustom: [],
@@ -51,11 +51,11 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
     classPlanId: "class-plan-1",
     classPlan: {
       id: "class-plan-1",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
       classContents: [],
     },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -71,9 +71,9 @@ function makeWebinarEvent(overrides: Record<string, unknown> = {}) {
     webinarPlanId: "webinar-plan-1",
     webinarPlan: {
       id: "webinar-plan-1",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInHours: 1,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
     },
     ...overrides,
   };
@@ -281,11 +281,11 @@ describe("AE-2 — non-collaborative event types skip the guard", () => {
     mockTx.consultation.findUnique.mockResolvedValue({
       id: "consult-1",
       consultationPlan: {
-        expertProfileId: "consultant-profile-1",
+        expertProfileId: "expert-profile-1",
         durationInHours: 1,
-        expertProfile: makeConsultantProfile(),
+        expertProfile: makeExpertProfile(),
       },
-      requestedBy: { user: { id: "consultee-1" } },
+      requestedBy: { user: { id: "learner-1" } },
       appointment: null,
     });
 

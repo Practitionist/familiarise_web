@@ -6,7 +6,7 @@
  * Nobody books, requests, trials or waits on their own plan: every buyer door
  * refuses with 409 SELF_BOOKING through the one `assertNotSelfBooking` rule,
  * and request-for-approval tags an org only through a LEARNER membership.
- * Collaborators are boundary-mocked as in consultant-request-gate.test.ts.
+ * Collaborators are boundary-mocked as in expert-request-gate.test.ts.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,8 +22,8 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: vi.fn(async () => null),
   requestApprovalLimiter: {},
 }));
-vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: vi.fn(async () => undefined),
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
+  ensureLearnerProfile: vi.fn(async () => undefined),
 }));
 const mockLockSlotBooking = vi.hoisted(() =>
   vi.fn(async function () {
@@ -43,10 +43,10 @@ vi.mock("../../utils/appointmentlock", async () => ({
   ).lockDoubles(),
   lockSlotBatch: (...a: unknown[]) => mockLockSlotBooking(...(a as [])),
   unlockSlotInterval: vi.fn(async () => undefined),
-  lockConsulteeBooking: vi.fn(async function () {
-    return { key: "consultee" };
+  lockLearnerBooking: vi.fn(async function () {
+    return { key: "learner" };
   }),
-  unlockConsulteeBooking: vi.fn(async () => undefined),
+  unlockLearnerBooking: vi.fn(async () => undefined),
   lockRequestCap: (...a: unknown[]) => mockLockRequestCap(...(a as [])),
   unlockRequestCap: vi.fn(async () => undefined),
   BookingLockUnavailableError: class extends Error {},
@@ -69,7 +69,7 @@ vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
       mockCheckSlotAvailability(...(a as []));
   },
 }));
-// The expert's notices are pinned in consultant-request-gate.test.ts.
+// The expert's notices are pinned in expert-request-gate.test.ts.
 vi.mock("../../lib/booking/request-notices", () => ({
   prepareNewRequestNotices: vi.fn(async function () {
     return {};
@@ -112,7 +112,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const mockSessionUser: { id: string; expertProfileId?: string } = vi.hoisted(
   () => ({
-    id: "user_consultee",
+    id: "user_learner",
   }),
 );
 const mockOrgMembership: { status: string; persona: string | null } =
@@ -121,7 +121,7 @@ const mockOrgMembership: { status: string; persona: string | null } =
     persona: "LEARNER",
   }));
 const mockConsultationCount = vi.hoisted(() => vi.fn(async () => 0));
-const mockSubscriptionCount = vi.hoisted(() => vi.fn(async () => 0));
+const mockMentorshipCount = vi.hoisted(() => vi.fn(async () => 0));
 const mockTrialCount = vi.hoisted(() => vi.fn(async () => 0));
 const mockProfile = await vi.hoisted(async () => {
   const { requestDoorProfile } = await import("../fixtures/request-door-db");
@@ -144,7 +144,7 @@ vi.mock("../../lib/prisma", async () => ({
     () => mockProfile,
     {
       consultation: (...a: unknown[]) => mockConsultationCount(...(a as [])),
-      subscription: (...a: unknown[]) => mockSubscriptionCount(...(a as [])),
+      mentorship: (...a: unknown[]) => mockMentorshipCount(...(a as [])),
       trial: (...a: unknown[]) => mockTrialCount(...(a as [])),
     },
     {
@@ -218,7 +218,7 @@ describe("assertNotSelfBooking", () => {
     }
   });
 
-  it("lets a learner without a consultant profile, or another expert, through", () => {
+  it("lets a learner without an expert profile, or another expert, through", () => {
     expect(() =>
       assertNotSelfBooking(null, { expertProfileId: "cp_1" }),
     ).not.toThrow();

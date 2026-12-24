@@ -4,7 +4,7 @@
 
 /**
  * A publicly CDN-cached list must name every query key it reads in
- * `Netlify-Vary`, or Netlify serves one consultant's reviews for another.
+ * `Netlify-Vary`, or Netlify serves one expert's reviews for another.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,7 +83,7 @@ describe("publicCacheHeaders", () => {
 
 describe("GET /api/user/reviews", () => {
   it.each([
-    ["by expert", "consultantId=0190a000-0000-7000-8000-000000000001"],
+    ["by expert", "expertId=0190a000-0000-7000-8000-000000000001"],
     ["unfiltered", ""],
     ["by rating", "rating=4"],
     ["by search", "search=clear"],
@@ -106,7 +106,7 @@ describe("GET /api/user/reviews", () => {
   it("refuses an unbounded filter value", async () => {
     const res = await GET(
       new NextRequest(
-        `http://localhost/api/user/reviews?consultantId=${"x".repeat(65)}`,
+        `http://localhost/api/user/reviews?expertId=${"x".repeat(65)}`,
       ),
     );
     expect(res.status).toBe(400);
@@ -116,7 +116,7 @@ describe("GET /api/user/reviews", () => {
 describe("GET /api/user/reviews with a malformed expert id", () => {
   it("answers 400 without reading", async () => {
     const res = await GET(
-      new NextRequest("http://localhost/api/user/reviews?consultantId=abc"),
+      new NextRequest("http://localhost/api/user/reviews?expertId=abc"),
     );
     expect(res.status).toBe(400);
   });
@@ -240,7 +240,7 @@ describe("the expert-level review reads leave out organisation-only plans", () =
   const predicate = JSON.stringify(PUBLIC_REVIEW_WHERE);
 
   it.each([
-    ["by expert", "consultantId=0190a000-0000-7000-8000-000000000001"],
+    ["by expert", "expertId=0190a000-0000-7000-8000-000000000001"],
     ["unfiltered", ""],
     ["by rating", "rating=4"],
   ])("the list %s", async (_case, query) => {

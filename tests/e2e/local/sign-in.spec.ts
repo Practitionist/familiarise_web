@@ -22,6 +22,6 @@ test("a wrong password is refused, and the right one opens the dashboard", async
   expect(await sessions()).toBe(before);
 
   await screen.signIn(LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   await expect.poll(sessions).toBe(before + 1);
 });

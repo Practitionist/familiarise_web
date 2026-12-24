@@ -46,7 +46,7 @@ test("a learner opens a support case, staff answer it, and the learner reads the
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(ASKING_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   const mine = supportCasesScreen(page);
   await mine.open();

@@ -651,8 +651,12 @@ describe("history", () => {
         'CREATE UNIQUE INDEX "gone_key" ON "t" ("a") NULLS NOT DISTINCT;',
       ),
       wrap('DROP INDEX "gone_key";'),
+      wrap(
+        'CREATE UNIQUE INDEX "old_key" ON "t" ("b") NULLS NOT DISTINCT;',
+        'ALTER INDEX "old_key" RENAME TO "new_key";',
+      ),
     ]);
-    expect([...owned]).toEqual(["kept_key"]);
+    expect([...owned]).toEqual(["kept_key", "new_key"]);
     const plan = `-- DropIndex\nDROP INDEX "kept_key";\n\n-- DropIndex\nDROP INDEX "other_key";\n`;
     expect(unexpectedDiff(plan, owned)).toEqual(['DROP INDEX "other_key"']);
     expect(unexpectedDiff("-- This is an empty migration.", owned)).toEqual([]);

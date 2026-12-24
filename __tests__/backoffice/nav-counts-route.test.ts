@@ -22,7 +22,7 @@ import {
   OPEN_PRODUCT_REPORT_WHERE,
   ORG_AWAITING_VERIFICATION_WHERE,
   PARKED_CAPTURE_WHERE,
-  PENDING_CONSULTANT_VERIFICATION_WHERE,
+  PENDING_EXPERT_VERIFICATION_WHERE,
   PENDING_REPORT_WHERE,
   REPORTED_PRODUCT_WHERE,
   STUCK_AUTO_REFUND_WHERE,
@@ -270,7 +270,7 @@ describe("the Home call (detail=1)", () => {
     expect(where("moderationReport")).toEqual(PENDING_REPORT_WHERE);
     expect(where("digitalProductReport")).toEqual(OPEN_PRODUCT_REPORT_WHERE);
     expect(where("expertProfileVerification")).toEqual(
-      PENDING_CONSULTANT_VERIFICATION_WHERE,
+      PENDING_EXPERT_VERIFICATION_WHERE,
     );
     expect(where("organization")).toEqual(ORG_AWAITING_VERIFICATION_WHERE);
     expect(where("blogSubmission")).toEqual({ status: "SUBMITTED" });

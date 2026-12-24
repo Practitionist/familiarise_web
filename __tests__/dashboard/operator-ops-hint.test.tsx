@@ -12,7 +12,7 @@ vi.mock("react", async () => ({
 const mockPush = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
-  useParams: () => ({ consulteeId: "ce-learner" }),
+  useParams: () => ({ learnerId: "ce-learner" }),
   notFound: () => {
     throw new Error("notFound");
   },
@@ -27,13 +27,13 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
 vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
-vi.mock("../../components/appointments/consultee/useEventActions", () => ({
+vi.mock("../../components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
+    useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
       handleRetime: vi.fn(),
       isLoading: false,
@@ -41,7 +41,7 @@ vi.mock(
   }),
 );
 vi.mock(
-  "../../components/appointments/consultee/CancelConfirmationDialog",
+  "../../components/appointments/learner/CancelConfirmationDialog",
   () => ({ CancelConfirmationDialog: () => null }),
 );
 vi.mock("../../components/appointments/RetimeDialog", () => ({
@@ -82,22 +82,22 @@ vi.mock("../../lib/scheduling/time-picker-subject", () => ({
     title: "Career chat",
     typeLabel: "Consultation",
     subject: {},
-    consultantName: "Expert",
+    expertName: "Expert",
   }),
 }));
 vi.mock(
-  "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
+  "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
   () => ({ RescheduleClient: () => <p>time picker</p> }),
 );
 
 import type { AppointmentVM } from "../../lib/appointments/view-model";
 import { OPS_HINT_LABEL } from "../../components/appointments/OperatorOpsHint";
-import { useConsulteeAppointmentsAdapter } from "../../components/appointments/consultee/ConsulteeAppointmentsAdapter";
-import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "../../app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
-import ConsulteeReschedulePage, {
-  generateMetadata as consulteeRescheduleMetadata,
-} from "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page";
+import LearnerReschedulePage, {
+  generateMetadata as learnerRescheduleMetadata,
+} from "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 const OPS = `/dashboard/staff/appointments/${APPT}`;
@@ -163,9 +163,9 @@ beforeEach(() => {
   });
 });
 
-describe("consultee appointments overflow", () => {
+describe("learner appointments overflow", () => {
   const overflow = () =>
-    renderHook(() => useConsulteeAppointmentsAdapter(), {
+    renderHook(() => useLearnerAppointmentsAdapter(), {
       wrapper,
     }).result.current.overflowItems(vm());
 
@@ -192,7 +192,7 @@ describe("consultee appointments overflow", () => {
     expect(mockPush).toHaveBeenCalledWith(OPS);
   });
 
-  it("keeps them for an ADMIN who is the booking's consultant", () => {
+  it("keeps them for an ADMIN who is the booking's expert", () => {
     mockSession = {
       id: "u-expert",
       role: "ADMIN",
@@ -213,13 +213,13 @@ describe("consultee appointments overflow", () => {
   });
 });
 
-describe("consultant appointments overflow", () => {
+describe("expert appointments overflow", () => {
   const overflow = () =>
-    renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), {
+    renderHook(() => useExpertAppointmentsAdapter("ca-expert"), {
       wrapper,
     }).result.current.overflowItems(vm());
 
-  it("keeps Reschedule and Cancel for the consultant", () => {
+  it("keeps Reschedule and Cancel for the expert", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
@@ -231,7 +231,7 @@ describe("consultant appointments overflow", () => {
     expect(keys(overflow())).not.toContain("ops-hint");
   });
 
-  it("swaps them for the Ops panel hint for an ADMIN inspecting the consultant", () => {
+  it("swaps them for the Ops panel hint for an ADMIN inspecting the expert", () => {
     mockSession = { id: "u-admin", role: "ADMIN" };
     const items = overflow();
     expect(keys(items)).not.toContain("reschedule");
@@ -268,7 +268,7 @@ describe("OrgActorDetail", () => {
     },
     canCancel: true,
     canReschedule: true,
-    isSubscription: false,
+    isMentorship: false,
   };
 
   it("offers the org's Reschedule and Cancel to an org operator", () => {
@@ -294,7 +294,7 @@ describe("OrgActorDetail", () => {
   });
 });
 
-describe("consultee reschedule page", () => {
+describe("learner reschedule page", () => {
   const detail = {
     appointment: {
       appointmentType: "CONSULTATION",
@@ -309,9 +309,9 @@ describe("consultee reschedule page", () => {
   async function renderPage() {
     mockReadDetail.mockResolvedValue(detail);
     render(
-      await ConsulteeReschedulePage({
+      await LearnerReschedulePage({
         params: Promise.resolve({
-          consulteeId: "ce-learner",
+          learnerId: "ce-learner",
           appointmentId: APPT,
         }),
         searchParams: Promise.resolve({}),
@@ -338,7 +338,7 @@ describe("consultee reschedule page", () => {
     );
   });
 
-  it("draws the picker for an ADMIN who is the consultant", async () => {
+  it("draws the picker for an ADMIN who is the expert", async () => {
     mockAccess.mockResolvedValue({ userId: "u-expert", isInspecting: true });
     mockGetSession.mockResolvedValue({
       user: { id: "u-expert", role: "ADMIN" },
@@ -352,8 +352,8 @@ describe("reschedule page metadata", () => {
   it("names nothing to a viewer who does not own the profile in the URL", async () => {
     mockOwns.mockResolvedValue(false);
     mockReadDetail.mockClear();
-    const meta = await consulteeRescheduleMetadata({
-      params: Promise.resolve({ consulteeId: "ce-1", appointmentId: "a-1" }),
+    const meta = await learnerRescheduleMetadata({
+      params: Promise.resolve({ learnerId: "ce-1", appointmentId: "a-1" }),
       searchParams: Promise.resolve({}),
     });
     expect(meta).toEqual({ title: "Reschedule — Familiarise" });

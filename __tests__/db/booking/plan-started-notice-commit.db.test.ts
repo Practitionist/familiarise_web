@@ -1,6 +1,6 @@
 /**
  * A plan's first approval commits the learner's started bell and required
- * SUBSCRIPTION_STARTED email with it, on real Postgres, through both approval
+ * MENTORSHIP_STARTED email with it, on real Postgres, through both approval
  * doors: the allocator (requested times, placed by hand, placed automatically)
  * and the detail PATCH. A stop after the commit loses neither, a failed email
  * write or template rolls the approval back, and no later approval of the same
@@ -15,11 +15,11 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
-  type SeededConsultee,
+  seedPaidMentorship,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import {
@@ -90,16 +90,16 @@ vi.mock("../../../actions/stream/chat/channel.action", () => ({
 }));
 
 import { allocate } from "../../../lib/booking/allocation";
-import { PATCH as patchPlan } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchPlan } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { learnerCancels } from "./harness-class-series";
 
-const STARTED = "SUBSCRIPTION_STARTED";
-const STARTED_BELL = "subscription-started";
+const STARTED = "MENTORSHIP_STARTED";
+const STARTED_BELL = "mentorship-started";
 
 interface Plan {
   host: SeededHost;
-  learner: SeededConsultee;
+  learner: SeededLearner;
   mentorshipId: string;
   appointmentId: string;
 }
@@ -108,10 +108,10 @@ interface Plan {
 async function requestedPlan(organizationId?: string): Promise<Plan> {
   const host = await seedHost();
   await publishEveryHour(host);
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(5, 10);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -139,8 +139,8 @@ async function requestedPlan(organizationId?: string): Promise<Plan> {
 async function unplacedPlan(): Promise<Plan> {
   const host = await seedHost();
   await publishEveryHour(host);
-  const learner = await seedConsultee();
-  const sub = await seedPaidSubscription(host, learner, futureAt(3, 0), {
+  const learner = await seedLearner();
+  const sub = await seedPaidMentorship(host, learner, futureAt(3, 0), {
     sessionsPerWeek: 1,
     totalSessions: 4,
     firstCycleDays: 7,
@@ -155,7 +155,7 @@ const actAs = (session: Record<string, unknown>) => {
 const actAsHost = (plan: Plan) =>
   actAs({
     id: plan.host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: plan.host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
@@ -166,14 +166,14 @@ async function decide(plan: Plan, status: "APPROVED" | "REJECTED") {
   actAsHost(plan);
   const res = await patchPlan(
     new NextRequest(
-      `http://localhost/api/bookings/subscriptions/${plan.mentorshipId}`,
+      `http://localhost/api/bookings/mentorships/${plan.mentorshipId}`,
       {
         method: "PATCH",
         body: JSON.stringify({ status }),
         headers: { "Content-Type": "application/json" },
       },
     ),
-    { params: Promise.resolve({ subscriptionId: plan.mentorshipId }) },
+    { params: Promise.resolve({ mentorshipId: plan.mentorshipId }) },
   );
   return { status: res.status, body: (await res.json()) as unknown };
 }
@@ -182,7 +182,7 @@ const detailApprove = (plan: Plan) => decide(plan, "APPROVED");
 /** The allocator door the request inbox's Approve uses: the learner's requested times. */
 const approveRequested = (plan: Plan, idempotencyKey?: string) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: plan.mentorshipId,
     mode: "requested",
     idempotencyKey,
@@ -192,7 +192,7 @@ const approveRequested = (plan: Plan, idempotencyKey?: string) =>
 /** The expert places one session by hand, `days` ahead at 10:00 UTC. */
 const placeByHand = (plan: Plan, days: number, topUp = false) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: plan.mentorshipId,
     mode: "manual",
     slots: halfHourStarts(futureAt(days, 10)),
@@ -211,7 +211,7 @@ const statusOf = async (plan: Plan) =>
   ).status;
 
 const startedRows = (plan: Plan) =>
-  emailRows(STARTED, `subscription:${plan.mentorshipId}`);
+  emailRows(STARTED, `mentorship:${plan.mentorshipId}`);
 const startedBells = (plan: Plan) =>
   bellRows(STARTED_BELL, [plan.learner.userId])();
 const toldOnce = (plan: Plan) => requiredFor([plan.learner.userId]);
@@ -491,7 +491,7 @@ describe("what a learner receives over a mentorship's life", () => {
       "automatically",
       (plan: Plan) =>
         allocate({
-          eventType: "subscription",
+          eventType: "mentorship",
           eventId: plan.mentorshipId,
           mode: "auto",
           actorUserId: plan.host.userId,
@@ -574,7 +574,7 @@ describe("what a learner receives over a mentorship's life", () => {
 describe("an organisation-funded plan", () => {
   it("tells only the attending member, required, linked to the organisation's appointments", async () => {
     const org = await seedFundingOrg();
-    const [owner, maintainer] = [await seedConsultee(), await seedConsultee()];
+    const [owner, maintainer] = [await seedLearner(), await seedLearner()];
     await prisma.orgMembership.createMany({
       data: [
         { userId: owner.userId, organizationId: org.id, role: "OWNER" },

@@ -1,10 +1,10 @@
 /**
- * Auto-confirmation of a consultee's reschedule proposal: when the picked time
- * is inside the consultant's published availability and both calendars are
+ * Auto-confirmation of a learner's reschedule proposal: when the picked time
+ * is inside the expert's published availability and both calendars are
  * free, publishing availability is the consent, so nothing is asked of them.
  * The proposed times go to the allocator (`manual`), which validates them
  * under the booking's locks and writes nothing unless it commits. A
- * consultant-initiated proposal never takes this path.
+ * expert-initiated proposal never takes this path.
  */
 
 import prisma from "@/lib/prisma";
@@ -69,7 +69,7 @@ export async function tryAutoConfirmProposal(
     return { confirmed: false, reason: "PROPOSAL_NOT_OPEN" };
   }
   if (!mayAutoConfirm(request.initiatorRole)) {
-    return { confirmed: false, reason: "CONSULTANT_INITIATED" };
+    return { confirmed: false, reason: "EXPERT_INITIATED" };
   }
   // A move from or to a time under 24 hours away waits for the other side.
   const released = ReleasedSessionsSchema.safeParse(request.releasedSessions);
@@ -89,7 +89,7 @@ export async function tryAutoConfirmProposal(
 
   // #1340 — hold the appointment atom across the allocation AND the
   // AUTO_ACCEPTED write. Cancel and reschedule already serialise on it; the
-  // allocator's own locks are keyed by consultant and consultee, so without
+  // allocator's own locks are keyed by expert and learner, so without
   // this an auto-confirm could interleave with a concurrent cancel of the same
   // booking. The route calls this helper after releasing its own grant, so
   // this is the only holder — no nesting, same lock order as accept.
@@ -150,7 +150,7 @@ export async function tryAutoConfirmProposal(
       if (!result.success) {
         // Nothing was written, so there is nothing to undo. The released slots are
         // untouched and still carry their original times; the request stays open
-        // for the consultant to answer unless it was closed under us.
+        // for the expert to answer unless it was closed under us.
         return {
           confirmed: false,
           reason: result.errorCode ?? "VALIDATION_FAILED",
@@ -234,7 +234,7 @@ export async function checkProposalPlaceable(
 /**
  * Drop the times of a proposal whose auto-confirm was refused for the times
  * themselves: Accept would repeat the same refusal, so the request stays open
- * as preference-only and the consultant places the session. A request answered
+ * as preference-only and the expert places the session. A request answered
  * meanwhile keeps its times.
  */
 export async function dropRefusedProposalTimes(

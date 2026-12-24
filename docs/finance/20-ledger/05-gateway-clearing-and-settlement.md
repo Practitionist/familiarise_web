@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Gateway clearing and settlement
 
-Razorpay keeps a learner's money for a day or two, takes its fee, and settles the net to the bank. `GATEWAY_CLEARING` holds that gap: captures, gateway refunds and chargebacks move it instead of `CASH`, and a daily job moves the settled net to `CASH` once Razorpay's own report confirms it. RazorpayX payouts post against `CASH` directly ([consultant payouts](../40-payouts/03-consultant-payouts.md)).
+Razorpay keeps a learner's money for a day or two, takes its fee, and settles the net to the bank. `GATEWAY_CLEARING` holds that gap: captures, gateway refunds and chargebacks move it instead of `CASH`, and a daily job moves the settled net to `CASH` once Razorpay's own report confirms it. RazorpayX payouts post against `CASH` directly ([expert payouts](../40-payouts/03-expert-payouts.md)).
 
 ## Where card money is
 

@@ -215,7 +215,7 @@ describe("ensure-webhook-subscription", () => {
     }
   });
 
-  it("replaces a wildcard subscription with the explicit handled events", async () => {
+  it("replaces a wildcard mentorship with the explicit handled events", async () => {
     mockGetAppSettings.mockResolvedValue(
       appWith([{ ...liveWebhook, event_types: ["*"] }]),
     );

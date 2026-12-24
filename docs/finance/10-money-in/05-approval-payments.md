@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Approval payments
 
-Two bookings are paid through a pay link instead of at checkout: a consultation that an expert approves before payment, and a paid trial, whose order is created when the learner books it. A subscription never gets one. It is charged at checkout, and approving or allocating a paid subscription with no successful payment is refused (`SUBSCRIPTION_UNPAID`). Capture is the same as for checkout ([capture confirmation](02-capture-confirmation-and-webhooks.md)).
+Two bookings are paid through a pay link instead of at checkout: a consultation that an expert approves before payment, and a paid trial, whose order is created when the learner books it. A mentorship never gets one. It is charged at checkout, and approving or allocating a paid mentorship with no successful payment is refused (`MENTORSHIP_UNPAID`). Capture is the same as for checkout ([capture confirmation](02-capture-confirmation-and-webhooks.md)).
 
 ## 1. The request's states
 

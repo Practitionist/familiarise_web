@@ -26,7 +26,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -184,7 +184,7 @@ async function lapsedApproval() {
   return seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -205,7 +205,7 @@ async function closedOrder(minutesAgo: number) {
   const request = await seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "EXPIRED",

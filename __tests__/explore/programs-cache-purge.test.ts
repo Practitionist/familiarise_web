@@ -94,7 +94,7 @@ vi.mock("next/cache", () => ({
 vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: vi.fn().mockResolvedValue({
-    user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+    user: { id: "user-1", role: "EXPERT", expertProfileId: "cp-1" },
   }),
 }));
 
@@ -105,7 +105,7 @@ vi.mock("../../lib/auth-helpers", async () => ({
   )),
   requireApiAuth: async () => ({
     session: {
-      user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+      user: { id: "user-1", role: "EXPERT", expertProfileId: "cp-1" },
     },
   }),
   requireOrgAccess: async () => ({ member: { id: "member-1" } }),
@@ -114,7 +114,7 @@ vi.mock("../../lib/auth-helpers", async () => ({
 
 vi.mock("../../lib/verification", () => ({
   __esModule: true,
-  checkConsultantVerification: vi
+  checkExpertVerification: vi
     .fn()
     .mockResolvedValue({ isVerified: true, status: "VERIFIED" }),
 }));
@@ -173,8 +173,8 @@ import { PATCH as classArchive } from "@/app/api/plans/classes/[classPlanId]/rou
 import { PATCH as webinarArchive } from "@/app/api/plans/webinars/[webinarPlanId]/route";
 import * as consultationRoute from "@/app/api/plans/consultations/[consultationPlanId]/route";
 import { POST as consultationPost } from "@/app/api/plans/consultations/route";
-import * as mentorshipRoute from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
-import { POST as mentorshipPost } from "@/app/api/plans/subscriptions/route";
+import * as mentorshipRoute from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
+import { POST as mentorshipPost } from "@/app/api/plans/mentorships/route";
 import { PUT as classInstancePut } from "@/app/api/bookings/classes/[classId]/route";
 import { DELETE as orgCatalogDelete } from "@/app/api/organizations/[orgId]/catalog/route";
 import {
@@ -439,7 +439,7 @@ const consultationParams = {
   params: Promise.resolve({ consultationPlanId: "plan-1" }),
 };
 const mentorshipParams = {
-  params: Promise.resolve({ subscriptionPlanId: "plan-1" }),
+  params: Promise.resolve({ mentorshipPlanId: "plan-1" }),
 };
 
 const ONE_ON_ONE_EDITS: [string, () => Promise<Response>][] = [

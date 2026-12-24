@@ -17,7 +17,7 @@ import { sessionUser } from "./harness-session";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -88,7 +88,7 @@ async function paidConsultation(
   completionStatus: OccurrenceCompletionStatus = "SCHEDULED",
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     "consultation",

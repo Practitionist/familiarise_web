@@ -47,7 +47,7 @@ const policy = {
     { hoursBefore: 24, refundPct: 100 },
     { hoursBefore: 0, refundPct: 50 },
   ],
-  consultantInitiatedPct: 100,
+  expertInitiatedPct: 100,
 };
 const sessionsAhead = (ledger: ReturnType<typeof ledgerFor>) => ({
   remaining: ledger.remaining.map((r) => ({
@@ -59,7 +59,7 @@ const sessionsAhead = (ledger: ReturnType<typeof ledgerFor>) => ({
 const quote = (ledger: ReturnType<typeof ledgerFor>) =>
   quoteClassSeatRefund({
     policy,
-    isConsultantInitiated: false,
+    isExpertInitiated: false,
     ...sessionsAhead(ledger),
     refundablePaise: 80_000,
     nowMs: NOW.getTime(),
@@ -120,7 +120,7 @@ it("a session the seat already took back (skip, occ:*) leaves the exit quote (#1
   const exit = (alreadyRefundedPaise: number) =>
     quoteClassSeatRefund({
       policy,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
       ...sessionsAhead(ledger),
       alreadyRefundedPaise,
       refundablePaise: 80_000,

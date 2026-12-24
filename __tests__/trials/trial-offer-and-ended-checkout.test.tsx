@@ -33,7 +33,7 @@ vi.mock("@/app/explore/programs/plans/components/PlanDetailBody", () => ({
 }));
 
 import TrialCheckoutPage from "@/app/checkout/plans/trial/[trialId]/page";
-import { SubscriptionDetails } from "@/app/explore/programs/plans/subscriptions/[subscriptionPlanId]/components/SubscriptionDetails";
+import { MentorshipDetails } from "@/app/explore/programs/plans/mentorships/[mentorshipPlanId]/components/MentorshipDetails";
 import { TRIAL_LAPSED_REASON } from "@/lib/trials/eligibility";
 import { trialOfferFor, type TrialOffer } from "@/lib/trials/plan-offer";
 
@@ -110,7 +110,7 @@ describe("whether a plan offers this viewer a trial", () => {
 describe("the mentorship page's booking card", () => {
   const show = (offer: TrialOffer | null, change = {}, fullyBooked = false) =>
     render(
-      <SubscriptionDetails
+      <MentorshipDetails
         plan={{ ...plan, ...change } as never}
         fullyBooked={fullyBooked}
         trialOffer={offer}
@@ -120,7 +120,7 @@ describe("the mentorship page's booking card", () => {
   it("books a free trial of this plan through the expert's page", () => {
     show("open");
     expect(href("Book a free 30-minute trial")).toBe(TRIAL_LINK);
-    expect(href("Start mentorship")).toContain("/checkout/plans/subscription/");
+    expect(href("Start mentorship")).toContain("/checkout/plans/mentorship/");
     expect(
       screen.getByText(/doesn't start the mentorship/),
     ).toBeInTheDocument();
@@ -173,7 +173,7 @@ describe("a trial's checkout that can no longer be paid", () => {
       await TrialCheckoutPage({ params: Promise.resolve({ trialId: "t-1" }) }),
     );
   };
-  const APPOINTMENT = "/dashboard/consultee/lp-1/appointments/appt-1";
+  const APPOINTMENT = "/dashboard/learner/lp-1/appointments/appt-1";
 
   it("a booked trial says so and opens it", async () => {
     await visit({});

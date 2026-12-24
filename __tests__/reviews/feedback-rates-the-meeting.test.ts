@@ -128,7 +128,7 @@ beforeEach(() => {
 });
 
 describe("#1540 — one read for the whole booking", () => {
-  /** #1554 — the subscription shape is ONE wrapper; there are no siblings. */
+  /** the mentorship shape is ONE wrapper; there are no siblings. */
   const withSiblings = {
     userId: "u1",
     isOrgParty: false,
@@ -231,7 +231,7 @@ describe("a rating identifies the meeting — the occurrence row (#1554)", () =>
     });
     const created = mockedCreate.mock.calls[0][0].data;
     expect(created.appointmentOccurrenceId).toBe("slot-a");
-    // #1550 — the consultant rides on the row for the org rollup.
+    // the expert rides on the row for the org rollup.
     expect(created.expertProfileId).toBe("cp-1");
   });
 

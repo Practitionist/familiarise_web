@@ -197,7 +197,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
         name: "Target User",
         email: "secret@example.com",
         image: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
         deletedAt: null,
         deactivatedAt: null,
       });

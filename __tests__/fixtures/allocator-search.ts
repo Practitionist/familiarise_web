@@ -21,8 +21,8 @@ vi.mock("../../lib/prisma", () => ({
 vi.mock("../../utils/appointmentlock", () => ({
   lockAutoAllocate: vi.fn(),
   unlockAutoAllocate: vi.fn(),
-  lockConsulteeBooking: vi.fn(),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
 }));
 
 /** A search client on which nobody is booked: every candidate the availability allows is placeable. */

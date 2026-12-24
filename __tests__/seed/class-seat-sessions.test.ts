@@ -29,12 +29,12 @@ import { eventParticipants } from "../../prisma/seedFiles/6a-create-appointments
 import type { UserWithProfiles } from "../../prisma/seedFiles/1a-create-users";
 
 const person = (id: string) => ({ id }) as UserWithProfiles;
-const consultees = ["l-1", "l-2", "l-3", "l-4"].map(person);
+const learners = ["l-1", "l-2", "l-3", "l-4"].map(person);
 
 const rows = (classSessions?: number) => {
   const created = eventParticipants(
-    consultees[0],
-    consultees,
+    learners[0],
+    learners,
     "SCHEDULED",
     "host-1",
     classSessions,

@@ -99,7 +99,7 @@ export interface CaseBookingFacts {
   /** Sessions parked for ops, as the lists count them. */
   parkedSessions?: number;
   reschedule: {
-    by: "CONSULTANT" | "REQUESTER";
+    by: "EXPERT" | "REQUESTER";
     proposedStartsAt: string | null;
     originalStartsAt: string | null;
     expiresAt: string | null;

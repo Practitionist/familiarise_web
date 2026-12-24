@@ -15,7 +15,7 @@
  * of the OR below is the one that resolves a row directly. As of #1333 every
  * helper in `lib/booking/transitions.ts` fills it from the row's own pre-image,
  * so new rows carry it — but two cases still leave it NULL and both are by
- * design: a subscription or class that owns several live appointments has no
+ * design: a mentorship or class that owns several live appointments has no
  * single id to stamp, and a trial that has not been placed yet has no
  * appointment at all. Every row written before #1333 is NULL too, and there is
  * no backfill (doctrine rule 6).
@@ -120,7 +120,7 @@ export interface BookingTimeline {
 }
 
 /**
- * A year-long subscription with a weekly session accumulates hundreds of slot
+ * A year-long mentorship with a weekly session accumulates hundreds of slot
  * transitions, and this feeds a modal. Operators want the recent story; the
  * flag below tells them when there is more behind it.
  */

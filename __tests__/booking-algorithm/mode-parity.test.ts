@@ -61,7 +61,7 @@ afterAll(() => {
 
 describe("required-count parity across the surviving modes", () => {
   const base: AllocationOptions = {
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "sub-1",
     sessionsPerWeek: 1,
     sessionDurationInHours: 1,
@@ -135,7 +135,7 @@ describe("required-count parity across the surviving modes", () => {
 
 describe("getSlotLimits defensive bounds", () => {
   it("maxSlots floors at 0 when past sessions exceed the plan total (over-allocated data)", () => {
-    const limits = getSlotLimits("subscription", {
+    const limits = getSlotLimits("mentorship", {
       sessionDurationInHours: 1,
       maxTotalCalls: 4,
       // 6 past sessions × 2 atoms — more than the plan's 4 sessions

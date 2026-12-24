@@ -20,7 +20,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
 } from "../../utilities/fixtures.js";
 import type { TestConfig, SummaryReport } from "../../utilities/types.js";
 
@@ -32,17 +32,17 @@ async function runTest() {
     category: "06-real-world-scenarios",
     concurrentUsers: 3,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 2,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 18, 0); // 6:00 PM UTC
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   // Calculate display times for different timezones
   const utcTime = new Date(slot.start);
@@ -58,7 +58,7 @@ async function runTest() {
     "PST Time": `${pstTime.toLocaleTimeString()} (10:00 AM)`,
     "IST Time": `${istTime.toLocaleTimeString()} (11:30 PM)`,
     "Concurrent Users": config.concurrentUsers,
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
 
@@ -71,7 +71,7 @@ async function runTest() {
   const startTime = Date.now();
   const results = await executeConcurrentBookings(
     slot.start,
-    consultantId,
+    expertId,
     config.concurrentUsers,
   );
   const duration = Date.now() - startTime;

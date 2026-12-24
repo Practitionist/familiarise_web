@@ -115,7 +115,7 @@ const detail = {
 } as unknown as TAppointmentDetail;
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultee",
+  role: "learner",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [],
@@ -127,7 +127,7 @@ function render(query: Record<string, unknown>) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
-      role="consultee"
+      role="learner"
       adapter={adapter}
       backHref="/back"
       resourceHrefs={{ documents: "/d", recordings: "/r" }}

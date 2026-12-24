@@ -18,7 +18,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const mockSessionUser = vi.hoisted(() => ({
   id: "u_expert",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp_expert",
   organizationMemberships: [],
 }));
@@ -63,10 +63,10 @@ vi.mock(
   }),
 );
 
-import { ShareProfilePrompt } from "../../app/dashboard/consultant/[consultantId]/(features)/home/ThisMonthCard";
-import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
+import { ShareProfilePrompt } from "../../app/dashboard/expert/[expertId]/(features)/home/ThisMonthCard";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 import OrgCatalogPage from "../../app/dashboard/organization/[orgId]/catalog/page";
-import type { TConsulteeEventsResponse } from "../../types/consultee-events";
+import type { TLearnerEventsResponse } from "../../types/learner-events";
 
 const originalFetch = global.fetch;
 afterEach(() => {
@@ -96,7 +96,7 @@ describe("Share your page on an expert's Home", () => {
   const renderPrompt = () =>
     render(
       <QueryClientProvider client={client()}>
-        <ShareProfilePrompt consultantId="cp_expert" />
+        <ShareProfilePrompt expertId="cp_expert" />
       </QueryClientProvider>,
     );
 
@@ -256,12 +256,12 @@ describe("Delivered by picker", () => {
   });
 });
 
-const NO_EVENTS: TConsulteeEventsResponse = {
+const NO_EVENTS: TLearnerEventsResponse = {
   trials: [],
   classes: [],
   webinars: [],
   consultations: [],
-  subscriptions: [],
+  mentorships: [],
 };
 
 describe("learner Home empty state", () => {
@@ -272,7 +272,7 @@ describe("learner Home empty state", () => {
           learner={{ userId: "u_learner", name: "Daniel Brown", image: null }}
           viewerOwnsProfile={viewerOwnsProfile}
           eventsData={NO_EVENTS}
-          consulteeId="cp_learner"
+          learnerId="cp_learner"
           viewerZone={{ zone: "Asia/Kolkata", own: viewerOwnsProfile }}
         />
       </QueryClientProvider>,

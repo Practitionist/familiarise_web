@@ -3,15 +3,15 @@
  */
 
 /**
- * #1504 — the consultant no-show refund was structurally unreachable.
+ * the expert no-show refund was structurally unreachable.
  *
  * `auto-complete-appointments` runs at :07 and claims every APPROVED/SCHEDULED
  * consultation whose slots ended more than an hour ago;
- * `detect-consultant-no-shows` runs at :57, reads the same two statuses, and
+ * `detect-expert-no-shows` runs at :57, reads the same two statuses, and
  * only considers a booking whose slots ended more than two hours ago. The
  * completing job therefore always got there first, the booking was COMPLETED
  * before the detector could look at it, and the promised full refund for a
- * consultant who never joined could not fire in production.
+ * expert who never joined could not fire in production.
  *
  * These pins hold the partition: an unattended consultation belongs to the
  * detector, an attended one belongs to auto-complete, and no consultation
@@ -142,15 +142,15 @@ vi.mock("../../lib/prisma", () => {
 
 import prisma from "../../lib/prisma";
 import { autoCompleteAppointments } from "../../scripts/appointments/auto-complete-appointments";
-import { detectConsultantNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../scripts/appointments/detect-expert-no-shows";
 import {
   NO_SHOW_GRACE_MINUTES,
   NO_SHOW_HANDOFF_MINUTES,
   isPastNoShowHandoff,
 } from "../../lib/booking/attendance";
 
-const CONSULTANT = "user-consultant";
-const LEARNER = "user-consultee";
+const EXPERT = "user-expert";
+const LEARNER = "user-learner";
 const HOURLY_MINUTES = 60;
 
 const db = prisma as unknown as Record<string, Record<string, Mock>> & {
@@ -183,9 +183,9 @@ function consultation(
     status: "APPROVED",
     consultationPlan: {
       title: "Career strategy",
-      expertProfile: { userId: CONSULTANT, user: { name: "Consultant" } },
+      expertProfile: { userId: EXPERT, user: { name: "Expert" } },
     },
-    requestedBy: { userId: LEARNER, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER, user: { name: "Learner" } },
     appointment: {
       id: "apt-1",
       organizationId: null,
@@ -265,7 +265,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
       consultation(NO_SHOW_GRACE_MINUTES + 30, [LEARNER]),
     ]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(1);
     expect(db.appointmentOccurrence.updateManyAndReturn).toHaveBeenCalledWith(
@@ -287,15 +287,15 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     ]);
     db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("auto-complete still completes a consultation the consultant attended", async () => {
+  it("auto-complete still completes a consultation the expert attended", async () => {
     db.consultation.findMany.mockResolvedValue([
-      consultation(90, [LEARNER, CONSULTANT], "COMPLETED"),
+      consultation(90, [LEARNER, EXPERT], "COMPLETED"),
     ]);
 
     const result = await autoCompleteAppointments();
@@ -321,7 +321,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     expect(result.consultationsCompleted).toBe(1);
   });
 
-  it("does not complete a subscription with entitlement remaining (#1766)", async () => {
+  it("does not complete a mentorship with entitlement remaining (#1766)", async () => {
     // Cycle one of a 12-plan is delivered and nothing is live: the old sweep
     // flipped the request to COMPLETED (terminal) and stranded the other 8.
     const delivered = Array.from({ length: 4 }, (_, i) => ({
@@ -343,7 +343,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
           totalSessions: 12,
           sessionsPerWeek: 4,
           durationInMonths: 3,
-          expertProfile: { userId: CONSULTANT, user: { name: "C" } },
+          expertProfile: { userId: EXPERT, user: { name: "C" } },
         },
         requestedBy: { userId: LEARNER, user: { name: "B" } },
         appointment: {
@@ -356,7 +356,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
 
     const result = await autoCompleteAppointments();
 
-    expect(result.subscriptionsCompleted).toBe(0);
+    expect(result.mentorshipsCompleted).toBe(0);
     expect(db.mentorship.updateMany).not.toHaveBeenCalled();
   });
 
@@ -386,7 +386,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
       ]);
       settlement.current = unsettled;
 
-      const result = await detectConsultantNoShows();
+      const result = await detectExpertNoShows();
 
       expect(result).toMatchObject({ detected: 0, unsettled: 1 });
       expect(refundBookingPayment).not.toHaveBeenCalled();

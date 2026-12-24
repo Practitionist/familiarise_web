@@ -99,7 +99,7 @@ function classDetail(over: {
 }
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultant",
+  role: "expert",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => overflowItems,
@@ -113,7 +113,7 @@ function page(detail: TAppointmentDetail) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
-      role="consultant"
+      role="expert"
       adapter={adapter}
       backHref="/back"
       resourceHrefs={{
@@ -121,7 +121,7 @@ function page(detail: TAppointmentDetail) {
         recordings: "/back/appt-1/recordings",
       }}
       supportRequestsBase="/support/requests"
-      consultantId="cp-1"
+      expertId="cp-1"
       operatorView={false}
     />,
   );

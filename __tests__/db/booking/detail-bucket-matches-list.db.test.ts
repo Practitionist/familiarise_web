@@ -4,17 +4,17 @@
  * both, so its page offers "Book again".
  */
 import { describe, expect, it } from "vitest";
-import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
 import {
   readAppointmentDetail,
   scopeAppointmentDetail,
 } from "../../../lib/data/appointment-detail";
-import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
 import { mapAppointmentDetail } from "../../../lib/appointments/map-detail";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -28,12 +28,12 @@ async function booking(shape: {
   bookingSource: "DIRECT_CHECKOUT" | "REQUEST_SUBMITTED";
   expiresAt: Date;
 }) {
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(4, 11);
   const seeded = await seedOneToOne(
     "consultation",
     await seedHost(),
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: shape.status,
@@ -42,27 +42,27 @@ async function booking(shape: {
       payment: { status: "PENDING", expiresAt: shape.expiresAt },
     },
   );
-  return { consultee, appointmentId: seeded.appointmentId };
+  return { learner, appointmentId: seeded.appointmentId };
 }
 
 async function buckets(
-  consultee: { userId: string; learnerProfileId: string },
+  learner: { userId: string; learnerProfileId: string },
   appointmentId: string,
 ) {
   const now = new Date();
-  const events = await readConsulteeEvents(consultee.learnerProfileId, {
+  const events = await readLearnerEvents(learner.learnerProfileId, {
     kind: "personal",
   });
-  const row = mapConsulteeEvents(events, now).find(
+  const row = mapLearnerEvents(events, now).find(
     (vm) => vm.appointmentId === appointmentId,
   );
   const detail = await readAppointmentDetail(appointmentId);
   const { vm } = mapAppointmentDetail(
     scopeAppointmentDetail(detail!, {
-      userId: consultee.userId,
+      userId: learner.userId,
       managesGroupPlan: false,
     }),
-    "consultee",
+    "learner",
     now,
   );
   return {
@@ -101,8 +101,8 @@ describe("the booking page buckets a booking as the list does", () => {
       ["needsAction", "PAY_NOW"],
     ],
   ] as const)("%s", async (_name, shape, expected) => {
-    const { consultee, appointmentId } = await booking(shape);
-    const { list, detail } = await buckets(consultee, appointmentId);
+    const { learner, appointmentId } = await booking(shape);
+    const { list, detail } = await buckets(learner, appointmentId);
     expect(list).toEqual(expected);
     expect(detail).toEqual(list);
   });
@@ -117,7 +117,7 @@ describe("the booking page buckets a booking as the list does", () => {
         userId: webinar.host.userId,
         managesGroupPlan: true,
       }),
-      "consultee",
+      "learner",
       new Date(),
       undefined,
       webinar.host.userId,

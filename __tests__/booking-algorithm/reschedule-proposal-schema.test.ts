@@ -5,7 +5,7 @@
  * manual mode reads each string as ONE 30-minute start, so `endsAt` is never
  * consulted — a 60-minute proposal books 30 minutes. The count check passes
  * (one proposed row per released slot), which is exactly what makes it
- * invisible: the consultee asks to move a 1-hour session and silently gets
+ * invisible: the learner asks to move a 1-hour session and silently gets
  * half of one.
  */
 

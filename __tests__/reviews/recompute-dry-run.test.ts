@@ -31,10 +31,10 @@ vi.mock("@/lib/prisma", async () => {
 });
 
 import prisma from "@/lib/prisma";
-import { recomputeAllConsultantRatings } from "@/lib/reviews-recompute";
+import { recomputeAllExpertRatings } from "@/lib/reviews-recompute";
 
 it("diffs the profile score and issues no write for the expert or their plans", async () => {
-  const result = await recomputeAllConsultantRatings({ dryRun: true });
+  const result = await recomputeAllExpertRatings({ dryRun: true });
 
   expect(result).toMatchObject({ profiles: 1, recomputed: 0, wouldChange: 1 });
   expect(result.failed).toEqual([]);

@@ -27,7 +27,7 @@ vi.mock("../../lib/rate-limit", async () => ({
 
 import prisma from "../../lib/prisma";
 import {
-  addConsultantIdentityAction,
+  addExpertIdentityAction,
   updateOnboardingInformationAction,
 } from "../../actions/forms/onboarding.action";
 import { completeOnboardingGateAction } from "../../actions/onboarding-gate.action";
@@ -91,7 +91,7 @@ const FORMS = [
     onboarded: true,
     prepare: async (userId: string) => {
       const body = await expertBody();
-      return () => addConsultantIdentityAction(userId, body);
+      return () => addExpertIdentityAction(userId, body);
     },
   },
   {

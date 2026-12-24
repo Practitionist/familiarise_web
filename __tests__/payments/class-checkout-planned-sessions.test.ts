@@ -80,7 +80,7 @@ function txWith(
           totalSessions: 4,
           lateJoinUntilSession: null,
           ...plan,
-          expertProfile: { userId: "consultant-user" },
+          expertProfile: { userId: "expert-user" },
         },
         appointment: { id: "appt-class", occurrences, participants },
       }),

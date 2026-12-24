@@ -45,7 +45,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 let mockSession: { user: { id: string; role: string } } | null = vi.hoisted(
   () => ({
-    user: { id: "buyer-1", role: "consultee" },
+    user: { id: "buyer-1", role: "learner" },
   }),
 );
 vi.mock("@/lib/auth-client", () => ({
@@ -87,8 +87,8 @@ vi.mock("@/utils/purchase-intent", () => ({
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { backupBookHref } from "@/lib/booking/interest/backup-interest-list";
-import { chooseAnotherTimeHref } from "@/app/explore/experts/[consultantId]/hooks/useChooseAnotherTime";
-import ConsultationPricingToggle from "@/app/explore/experts/[consultantId]/components/ConsultationPricingToggle";
+import { chooseAnotherTimeHref } from "@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
+import ConsultationPricingToggle from "@/app/explore/experts/[expertId]/components/ConsultationPricingToggle";
 import type { BookingMode } from "@prisma/client";
 
 const DAY = Date.parse("2026-11-04T00:00:00.000Z");
@@ -133,7 +133,7 @@ function Dialog({
       consultationOptions={[plan("plan-a", "A"), plan("plan-b", "B")]}
       selectedPlanId={selectedPlanId}
       onSelectPlanId={setSelectedPlanId}
-      consultantDetails={{
+      expertDetails={{
         id: "cp-1",
         bookingMode: mode,
         isAcceptingRequests: true,
@@ -162,7 +162,7 @@ beforeAll(() => {
 beforeEach(() => {
   mockReadAt = 0;
   mockSearch = new URLSearchParams();
-  mockSession = { user: { id: "buyer-1", role: "consultee" } };
+  mockSession = { user: { id: "buyer-1", role: "learner" } };
   mockStoredIntent = null;
   mockPush.mockReset();
   window.history.replaceState(null, "", "/");
@@ -287,7 +287,7 @@ it("checkout's choose-another-time link opens that plan's dialog with nothing pi
 });
 
 const savedIntentForPlanA = () => ({
-  consultantId: "cp-1",
+  expertId: "cp-1",
   consultationPlanId: "plan-a",
   slot: {
     startsAt: new Date(DAY + 11 * HOUR).toISOString(),
@@ -309,7 +309,7 @@ it.each([
     if (sessionArrivesLate) mockSession = null;
     const { rerender } = render(<Dialog />);
     if (sessionArrivesLate) {
-      mockSession = { user: { id: "buyer-1", role: "consultee" } };
+      mockSession = { user: { id: "buyer-1", role: "learner" } };
       act(() => rerender(<Dialog />));
     }
     expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
@@ -331,7 +331,7 @@ function returnFromSignIn(unmount: () => void, mode: BookingMode) {
   unmount();
   window.history.replaceState(null, "", callback.pathname + callback.search);
   mockSearch = callback.searchParams;
-  mockSession = { user: { id: "buyer-1", role: "consultee" } };
+  mockSession = { user: { id: "buyer-1", role: "learner" } };
   render(<Dialog mode={mode} />);
 }
 

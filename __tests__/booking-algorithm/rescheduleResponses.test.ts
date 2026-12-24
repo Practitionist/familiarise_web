@@ -95,7 +95,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
       consultationPlan: {
         title: "Test Plan",
         expertProfileId: "cp-001",
-        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfile: { user: { id: "expert-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -106,7 +106,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
   };
 }
 
-function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
+function makeMentorshipAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
     appointmentType: "MENTORSHIP",
@@ -118,7 +118,7 @@ function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
       mentorshipPlan: {
         title: "Monthly Plan",
         expertProfileId: "cp-001",
-        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfile: { user: { id: "expert-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -218,13 +218,13 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
 describe("Reschedule — Type mismatch returns proper 400", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Authenticated as consultant (participant)
+    // Authenticated as expert (participant)
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });
@@ -244,8 +244,8 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     expect(body.error).toContain("mismatch");
   });
 
-  it("should return 400 when query type CONSULTATION doesn't match subscription", async () => {
-    const appointment = makeSubscriptionAppointment();
+  it("should return 400 when query type CONSULTATION doesn't match mentorship", async () => {
+    const appointment = makeMentorshipAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
@@ -284,10 +284,10 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     vi.clearAllMocks();
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });
@@ -309,10 +309,10 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     expect(body.rescheduleType).toBe("entire_booking");
   });
 
-  it("should succeed for subscription without ?type param via derivedType", async () => {
-    const appointment = makeSubscriptionAppointment();
+  it("should succeed for mentorship without ?type param via derivedType", async () => {
+    const appointment = makeMentorshipAppointment();
     const mockTx = makeMockTx(appointment);
-    // For subscription entire reschedule, the route calls findMany twice
+    // For mentorship entire reschedule, the route calls findMany twice
     mockTx.appointment.findMany
       .mockResolvedValueOnce([
         { id: "apt-1", occurrences: appointment.occurrences },
@@ -344,7 +344,7 @@ describe("Reschedule — 24-hour policy", () => {
         id: "user-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });
@@ -382,7 +382,7 @@ describe("Reschedule — 24-hour policy", () => {
   });
 
   it("should fail if ANY slot is within 24h even if others are far out", async () => {
-    const appointment = makeSubscriptionAppointment([
+    const appointment = makeMentorshipAppointment([
       makeSlot("slot-1", FUTURE_DATE), // 48h out — OK
       makeSlot("slot-2", NEAR_DATE), // 12h out — too close
     ]);
@@ -428,10 +428,10 @@ describe("Reschedule — Response shape", () => {
     vi.clearAllMocks();
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });
@@ -456,8 +456,8 @@ describe("Reschedule — Response shape", () => {
     );
   });
 
-  it("should return individual_session for single slotId in subscription", async () => {
-    const appointment = makeSubscriptionAppointment();
+  it("should return individual_session for single slotId in mentorship", async () => {
+    const appointment = makeMentorshipAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
@@ -477,7 +477,7 @@ describe("Reschedule — Response shape", () => {
   // it is ONE session (individual_session), not multiple_sessions.
   it("should return individual_session for a one-hour session — #448", async () => {
     const oneRow = [makeSlot("slot-1", FUTURE_DATE)];
-    const appointment = makeSubscriptionAppointment(oneRow);
+    const appointment = makeMentorshipAppointment(oneRow);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
@@ -501,7 +501,7 @@ describe("Reschedule — Response shape", () => {
       new Date(FUTURE_DATE.getTime() + 24 * 60 * 60 * 1000),
       "apt-1",
     );
-    const appointment = makeSubscriptionAppointment([slotA, slotB]);
+    const appointment = makeMentorshipAppointment([slotA, slotB]);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),

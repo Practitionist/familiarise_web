@@ -12,7 +12,7 @@
  * #1569 D4 — a VOIDED class, webinar or consultation session rides the same
  * machine (a webinar or consultation seat gets its full refundable balance).
  *
- * A subscription whose plan end has passed settles once: every session not
+ * A mentorship whose plan end has passed settles once: every session not
  * delivered (voided, returned or never placed) is refunded pro rata through a
  * durable `plan-end:` owed marker stamped in the commit that completes the plan.
  * A plan already COMPLETED with a void still unsettled settles it through the
@@ -73,7 +73,7 @@ import {
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
-  subscriptionIsOver,
+  mentorshipIsOver,
 } from "@/lib/booking/entitlement";
 import {
   goodwillPaise,
@@ -81,8 +81,8 @@ import {
   lockBookingPayments,
 } from "@/lib/booking/plan-advances";
 import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
-import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { transitionMentorshipRequest } from "@/lib/booking/transitions";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
   awaitsDisputeFigure,
@@ -147,9 +147,9 @@ type CancelledSession = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof DUE_SELECT;
 }>;
 
-/** The plan-end refund of a subscription's undelivered sessions, one per payment. */
-export const planEndRefundKey = (subscriptionId: string, paymentId: string) =>
-  `plan-end:${subscriptionId}:pay:${paymentId}`;
+/** The plan-end refund of a mentorship's undelivered sessions, one per payment. */
+export const planEndRefundKey = (mentorshipId: string, paymentId: string) =>
+  `plan-end:${mentorshipId}:pay:${paymentId}`;
 const PLAN_ENDED_HISTORY_REASON = "PLAN_ENDED";
 const PLAN_LIVE_STATUSES: AppointmentStatus[] = [AppointmentStatus.APPROVED];
 
@@ -239,7 +239,7 @@ async function settleUnlocked(
  * The cohort: a host-cancelled class session or a voided class, webinar or
  * consultation session whose make-up window is over; not yet settled.
  * A void whose negative verdict is unconfirmed waits for it, and its 14 days
- * then run from the confirmation. Subscription voids settle with their plan instead.
+ * then run from the confirmation. Mentorship voids settle with their plan instead.
  */
 function dueWhere(now: Date): Prisma.AppointmentOccurrenceWhereInput {
   const windowOver = new Date(now.getTime() - MAKEUP_WINDOW_DAYS * DAY_MS);
@@ -693,7 +693,7 @@ async function refundAndTell(
         payload: {
           planTitle: planTitleOf(session),
           amount: formattedAmount,
-          // The seat holder is always a consultee.
+          // The seat holder is always a learner.
           dashboardUrl,
           ...(pending ? { refundStarted: true } : {}),
           returnedTo,
@@ -1096,7 +1096,7 @@ async function settleEndedPlans(
     for (const plan of plans) {
       if (outOfTime()) return false;
       result.plansScanned += 1;
-      if (subscriptionIsOver(plan, now)) {
+      if (mentorshipIsOver(plan, now)) {
         try {
           if (!(await settleEndedPlan(plan, now, result, signal))) {
             result.plansWaiting += 1;
@@ -1218,7 +1218,7 @@ async function settleEndedPlan(
             if (
               !sub ||
               !PLAN_LIVE_STATUSES.includes(sub.status) ||
-              !subscriptionIsOver(sub, now)
+              !mentorshipIsOver(sub, now)
             ) {
               throw new PlanWaiting();
             }
@@ -1276,7 +1276,7 @@ async function settleEndedPlan(
             const delivered = rows.filter(isCompletedOccurrence).length;
             const unused = total > 0 ? Math.max(0, total - delivered) : 0;
 
-            await transitionSubscriptionRequest(tx, {
+            await transitionMentorshipRequest(tx, {
               where: { id: plan.id, planEndsAt: sub.planEndsAt },
               to: AppointmentStatus.COMPLETED,
               fromIn: [sub.status],
@@ -1415,7 +1415,7 @@ async function settlePlanPayments(
 /** Drives each committed marker; a failure, or a marker left once the lease is lost, stays for the retry sweep. */
 async function driveMarkers(
   markers: RefundOwedMarker[],
-  subscriptionId: string,
+  mentorshipId: string,
   result: SettleCancelledSessionsResult,
   signal: AbortSignal,
 ): Promise<void> {
@@ -1427,7 +1427,7 @@ async function driveMarkers(
     } else if (outcome.kind === "failed") {
       // The marker stays; the retry-auto-refunds sweep re-drives it.
       runFailures.add("settle-cancelled-sessions-plan-end", outcome.error, {
-        mentorshipId: subscriptionId,
+        mentorshipId,
         paymentId: marker.paymentId,
       });
     }
@@ -1437,7 +1437,7 @@ async function driveMarkers(
 /** Both parties hear that the plan ended, once per plan. */
 async function stagePlanEndedBell(
   tx: Parameters<typeof stageBell>[0],
-  subscriptionId: string,
+  mentorshipId: string,
   sub: Prisma.MentorshipGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
 ): Promise<StagedTrigger | null> {
   const expert = sub.mentorshipPlan.expertProfile.user;
@@ -1450,12 +1450,12 @@ async function stagePlanEndedBell(
       ...notificationScope(organizationId),
       appointmentId: sub.appointment?.id,
       appointmentType: "mentorship",
-      consultantName: expert.name ?? "Consultant",
-      consulteeName: learner.name ?? "Client",
+      expertName: expert.name ?? "Expert",
+      learnerName: learner.name ?? "Client",
       planTitle: sub.mentorshipPlan.title,
       dashboardUrl: notificationHref(organizationId, "appointments"),
     },
-    dedupeKey: `plan-end:${subscriptionId}`,
+    dedupeKey: `plan-end:${mentorshipId}`,
   });
 }
 
@@ -1472,7 +1472,7 @@ class PlanWaiting extends Error {
  * was delivered, and goes to a human when some was; money is pro-rata.
  */
 export function planEndSettlement(
-  subscriptionId: string,
+  mentorshipId: string,
   payment: Parameters<typeof planEndMarker>[1] & { paymentIntent: string },
   unused: number,
   total: number,
@@ -1484,12 +1484,12 @@ export function planEndSettlement(
       marker: {
         paymentId: payment.id,
         amountPaise: null,
-        key: planEndRefundKey(subscriptionId, payment.id),
+        key: planEndRefundKey(mentorshipId, payment.id),
         reason: PLAN_END_REFUND_REASON,
       },
     };
   }
-  const marker = planEndMarker(subscriptionId, payment, unused, total);
+  const marker = planEndMarker(mentorshipId, payment, unused, total);
   return marker ? { marker } : null;
 }
 
@@ -1534,7 +1534,7 @@ function planEndDuePaise(
 
 /** The refund an ended plan stamps: what it owes, up to the balance. */
 export function planEndMarker(
-  subscriptionId: string,
+  mentorshipId: string,
   payment: PlanEndPayment,
   unused: number,
   total: number,
@@ -1547,7 +1547,7 @@ export function planEndMarker(
   return {
     paymentId: payment.id,
     amountPaise,
-    key: planEndRefundKey(subscriptionId, payment.id),
+    key: planEndRefundKey(mentorshipId, payment.id),
     reason: PLAN_END_REFUND_REASON,
   };
 }

@@ -21,7 +21,7 @@ import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
 import {
   countRequestsToAnswer,
   pendingConsultationWhere,
-  pendingSubscriptionWhere,
+  pendingMentorshipWhere,
 } from "@/lib/data/needs-you";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import { assertExpectedTentativeSlotCount } from "@/lib/booking/allocation/guards";
@@ -119,7 +119,7 @@ describe("direct checkout holds", () => {
   it("the request predicates every counter reads exclude an unpaid checkout", () => {
     for (const where of [
       pendingConsultationWhere(CP, { kind: "personal" }),
-      pendingSubscriptionWhere(CP, { kind: "personal" }),
+      pendingMentorshipWhere(CP, { kind: "personal" }),
     ]) {
       expect(where.AND).toEqual(
         expect.arrayContaining([

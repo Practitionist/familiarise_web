@@ -23,7 +23,7 @@ vi.mock("../../lib/prisma", async () =>
     )
   ).prismaOnPricingTx(),
 );
-vi.mock("../../lib/profiles/ensure-consultee-profile", async () =>
+vi.mock("../../lib/profiles/ensure-learner-profile", async () =>
   (
     await vi.importActual<typeof import("../fixtures/noop-module")>(
       "../fixtures/noop-module",
@@ -55,7 +55,7 @@ import {
 } from "@/lib/payments/checkout/order-reuse";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
-  arrangeMarketplaceSubscription,
+  arrangeMarketplaceMentorship,
   arrangeReferredFirstPurchase,
   pricingTx as tx,
 } from "../fixtures/checkout-pricing-world";
@@ -159,7 +159,7 @@ async function expectPriceChanged(
 beforeEach(() => {
   stored = quarterOff;
   tx.discountCode.findUnique.mockImplementation(async () => stored);
-  arrangeMarketplaceSubscription(LIST_PAISE);
+  arrangeMarketplaceMentorship(LIST_PAISE);
 });
 
 describe("a code that can no longer be used at the commit", () => {
@@ -366,7 +366,7 @@ describe("on a GST-registered platform", () => {
 
 describe("a new total under the ₹1 gateway minimum", () => {
   // A ₹1.10 plan: the 22 paise fee less the 4 paise gateway estimate funds 18 paise of promo.
-  beforeEach(() => arrangeMarketplaceSubscription(110));
+  beforeEach(() => arrangeMarketplaceMentorship(110));
 
   it("is refused the way the pricing read refuses it, not shown as 99 paise, when a flat 10 paise becomes 11", async () => {
     const priced = await pricedThenChanged(flat(10), flat(11));
@@ -496,7 +496,7 @@ it("resumes an order already minted with the code without reading the code again
         checkout,
         "buyer",
         null,
-        priced.subscriptionSchedulingPeriod,
+        priced.mentorshipSchedulingPeriod,
       )!,
       expectedAmountPaise: priced.amount,
       expectedDiscountCodeId: priced.discountCodeId,

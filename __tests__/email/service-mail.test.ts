@@ -140,7 +140,7 @@ import {
   stageAppointmentCompletedEmails,
   stageClassExitAvailableEmails,
   stageSessionOutcomeEmails,
-  stageSubscriptionLifecycleEmailOrAbort,
+  stageMentorshipLifecycleEmailOrAbort,
   stageTrialLifecycleEmail,
 } from "@/lib/email/senders/booking";
 import {
@@ -231,9 +231,9 @@ const reminder = (windowLabel: ReminderWindowLabel, attendee = LEARNER) =>
       userIds: [attendee, HOST, COHOST],
       collaboratorUserIds: [COHOST],
       windowLabel,
-      consultantUserId: HOST,
-      consultantName: "Hannah",
-      consulteeName: attendee,
+      expertUserId: HOST,
+      expertName: "Hannah",
+      learnerName: attendee,
       planTitle: "Deep work",
       appointmentType: "class",
       startsAt,
@@ -246,7 +246,7 @@ const paymentLink = (id: string) =>
   sendPaymentLinkEmail({
     email: email(id),
     name: id,
-    consultantName: "Hannah",
+    expertName: "Hannah",
     appointmentType: "consultation",
     amount: 50_000,
     currency: "INR",
@@ -329,7 +329,7 @@ it("service emails to the buyer carry no unsubscribe header and no category", as
   const receipt = await renderPaymentSuccessEmail({
     email: email(LEARNER),
     name: LEARNER,
-    consultantName: "Hannah",
+    expertName: "Hannah",
     appointmentType: "class",
     amount: 50_000,
     currency: "INR",
@@ -490,10 +490,10 @@ const JOINED: [string, () => Promise<unknown>, boolean][] = [
       const prepared = await prepareTrialScheduledEmail({
         ...plan,
         trialId: "trial_1",
-        consulteeUserId: LEARNER,
-        consultantUserId: HOST,
-        consulteeName: LEARNER,
-        consultantName: HOST,
+        learnerUserId: LEARNER,
+        expertUserId: HOST,
+        learnerName: LEARNER,
+        expertName: HOST,
         startsAt,
         awaitingPayment: false,
       });
@@ -515,13 +515,13 @@ const JOINED: [string, () => Promise<unknown>, boolean][] = [
       true,
     ],
   ),
-  ...(["SUBSCRIPTION_STARTED", "SUBSCRIPTION_RENEWED"] as const).map(
+  ...(["MENTORSHIP_STARTED", "MENTORSHIP_RENEWED"] as const).map(
     (kind): [string, () => Promise<unknown>, boolean] => [
       kind,
       () =>
-        stageSubscriptionLifecycleEmailOrAbort(tx, {
+        stageMentorshipLifecycleEmailOrAbort(tx, {
           ...plan,
-          subscriptionId: "sub_1",
+          mentorshipId: "sub_1",
           kind,
           userIds: [LEARNER],
         }),

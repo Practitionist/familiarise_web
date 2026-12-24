@@ -363,12 +363,12 @@ it("keeps the request open while an earlier signed upload URL still works and de
   );
   fakeStorage.put(
     "upload-staging",
-    `documents/appointments/${erasure.appointmentId}/consultee-x/${randomUUID()}.pdf`,
+    `documents/appointments/${erasure.appointmentId}/learner-x/${randomUUID()}.pdf`,
     PDF_BYTES,
   );
-  const stranger = `documents/appointments/${randomUUID()}/consultee-x/${randomUUID()}.pdf`;
+  const stranger = `documents/appointments/${randomUUID()}/learner-x/${randomUUID()}.pdf`;
   // The staging bucket outlives the database, so it can hold a folder no uuid names.
-  const oldBooking = `documents/appointments/cm4k2x9a00001abcdefghijkl/consultee-x/${randomUUID()}.pdf`;
+  const oldBooking = `documents/appointments/cm4k2x9a00001abcdefghijkl/learner-x/${randomUUID()}.pdf`;
   fakeStorage.put("upload-staging", stranger, PDF_BYTES);
   fakeStorage.put("upload-staging", oldBooking, PDF_BYTES);
 
@@ -461,13 +461,13 @@ it("aborts the expert's running upload of the erased learner's session and tells
 
 it("deletes a session document copy whose commit never wrote its row", async () => {
   const erasure = await seedLearnerErasure();
-  const stranger = `appointments/${randomUUID()}/consultee-x/${randomUUID()}.pdf`;
+  const stranger = `appointments/${randomUUID()}/learner-x/${randomUUID()}.pdf`;
   fakeStorage.put("documents", stranger, PDF_BYTES);
   await process(erasure);
   // The copy lands after the first pass; the write that would have named it fails.
   fakeStorage.put(
     "documents",
-    `appointments/${erasure.appointmentId}/consultee-x/${randomUUID()}.pdf`,
+    `appointments/${erasure.appointmentId}/learner-x/${randomUUID()}.pdf`,
     PDF_BYTES,
   );
 

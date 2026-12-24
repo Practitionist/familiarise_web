@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -30,7 +30,7 @@ afterAll(() => {
 /** A registered supply with no buyer state, charged `amount` with `taxAmount` of it GST. */
 async function seedInvoicedSale(amount = 99_999, taxAmount = 15_254) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(3, 10);
   const booking = await seedOneToOne(
     "consultation",

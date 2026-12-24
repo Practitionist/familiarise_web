@@ -39,7 +39,7 @@ it("tells the author nothing about their own submission", async () => {
   expect(email).not.toHaveBeenCalled();
 });
 
-const PAGE = "/dashboard/consultant/p1/blog";
+const PAGE = "/dashboard/expert/p1/blog";
 
 describe.each([
   ["CHANGES_REQUESTED", PAGE, "Add your sources."],

@@ -78,7 +78,7 @@ const answer = (extras: unknown[], over = {}) => ({
   ...over,
 });
 
-const show = (role: "consultant" | "consultee", canAdd = true) =>
+const show = (role: "expert" | "learner", canAdd = true) =>
   render(
     <QueryClientProvider
       client={
@@ -108,7 +108,7 @@ afterEach(() => vi.useRealTimers());
 
 describe("the host", () => {
   it("sees what is used and adds one, told first that it is free and who is told", async () => {
-    show("consultant");
+    show("expert");
     expect(await screen.findByText("1 of 4 used")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Add an extra session" }),
@@ -144,7 +144,7 @@ describe("the host", () => {
   });
 
   it("drops the picked time when the length changes", async () => {
-    show("consultant");
+    show("expert");
     fireEvent.click(
       await screen.findByRole("button", { name: "Add an extra session" }),
     );
@@ -159,7 +159,7 @@ describe("the host", () => {
 
   it("can't add one when all are used, and reads why", async () => {
     mock.answer = answer([extra(1, AHEAD)], { used: 4 });
-    show("consultant");
+    show("expert");
     const add = await screen.findByRole("button", {
       name: "Add an extra session",
     });
@@ -172,7 +172,7 @@ describe("the host", () => {
       extra(1, "2020-01-01T06:00:00.000Z"),
       extra(2, AHEAD),
     ]);
-    show("consultant");
+    show("expert");
     const cancels = await screen.findAllByRole("button", {
       name: /^Cancel Extra/,
     });
@@ -190,7 +190,7 @@ describe("the host", () => {
   });
 
   it("sees the list but no controls on a class they don't manage", async () => {
-    show("consultant", false);
+    show("expert", false);
     expect(await screen.findByText("Extra 1")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Add an extra session" }),
@@ -202,7 +202,7 @@ describe("the host", () => {
 describe("a learner", () => {
   it("sees each extra with its time, a cancelled one as cancelled, and no host controls", async () => {
     mock.answer = answer([extra(1, AHEAD, true), extra(2, AHEAD)]);
-    show("consultee");
+    show("learner");
     expect(await screen.findByText("Extra 2")).toBeTruthy();
     expect(screen.getByText("Cancelled")).toBeTruthy();
     expect(screen.queryByText(/used/)).toBeNull();
@@ -212,7 +212,7 @@ describe("a learner", () => {
   it("joins one that is about to start, by its own booking and session", async () => {
     const soon = extra(1, new Date(Date.now() + 60_000).toISOString());
     mock.answer = answer([soon]);
-    show("consultee");
+    show("learner");
     fireEvent.click(await screen.findByRole("button", { name: "Join" }));
     expect(mock.join).toHaveBeenCalledWith(
       expect.objectContaining({ id: "extra-1" }),
@@ -225,7 +225,7 @@ describe("a learner", () => {
 
   it("sees nothing at all when the class has no extras", async () => {
     mock.answer = answer([]);
-    const { container } = show("consultee");
+    const { container } = show("learner");
     await waitFor(() => expect(mock.fetch).toHaveBeenCalled());
     expect(container.textContent).toBe("");
   });
@@ -233,7 +233,7 @@ describe("a learner", () => {
 
 it("says so with a retry when the extras can't be read, and offers no add", async () => {
   mock.readFails = true;
-  show("consultant");
+  show("expert");
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Add an extra session" }),

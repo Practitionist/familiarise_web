@@ -6,7 +6,7 @@
 import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { settlePlatformIncidents } from "../../../scripts/appointments/settle-platform-incidents";
-import { seedConsultee, seedHost, seedOneToOne } from "../booking/harness";
+import { seedLearner, seedHost, seedOneToOne } from "../booking/harness";
 
 vi.mock("../../../lib/novu", async () =>
   (
@@ -28,7 +28,7 @@ async function seedClaimedSession(daysAgo: number) {
   const booking = await seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt, endsAt },
     { status: "CANCELLED", isTentative: false, completionStatus: "CANCELLED" },
   );

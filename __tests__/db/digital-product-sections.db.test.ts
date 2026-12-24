@@ -24,10 +24,10 @@ import { DELETE as deleteSection } from "../../app/api/digital-products/[product
 import { PUT as moveFile } from "../../app/api/digital-products/[productId]/assets/[assetId]/section/route";
 import { readBuyerFiles } from "../../lib/digital-products/buyer-files";
 
-async function seedProduct(consultantProfileId: string) {
+async function seedProduct(expertProfileId: string) {
   const product = await prisma.digitalProduct.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       title: "Database tier product",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",

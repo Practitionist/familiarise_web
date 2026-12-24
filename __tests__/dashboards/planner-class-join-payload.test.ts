@@ -26,7 +26,7 @@ import {
   type Mock,
 } from "vitest";
 import { matchesWhere, type Where } from "../fixtures/mem-db";
-import { GET } from "../../app/api/dashboard/consultant/[consultantId]/planner/route";
+import { GET } from "../../app/api/dashboard/expert/[expertId]/planner/route";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import {
@@ -35,10 +35,7 @@ import {
   getOccurrenceJoinState,
 } from "@/lib/appointments/occurrences";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
-import {
-  consultantProfileValues,
-  isBare,
-} from "../fixtures/consultant-projection";
+import { expertProfileValues, isBare } from "../fixtures/expert-projection";
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/auth-helpers", () => ({
@@ -76,7 +73,7 @@ const db = prisma as unknown as {
 };
 const mockedAuth = requireApiAuth as unknown as Mock;
 
-const CONSULTANT_PROFILE_ID = "cp-1";
+const EXPERT_PROFILE_ID = "cp-1";
 const NOW = new Date("2026-08-01T10:20:00.000Z");
 const hoursFromNow = (h: number) => new Date(NOW.getTime() + h * 3_600_000);
 
@@ -166,7 +163,7 @@ function seedClass(appointment: StoredAppointment | null) {
       classPlan: {
         id: "plan-1",
         title: "Systems design, eight weeks",
-        expertProfileId: CONSULTANT_PROFILE_ID,
+        expertProfileId: EXPERT_PROFILE_ID,
         topics: [{ name: "architecture" }],
         classContents: [],
       },
@@ -184,9 +181,9 @@ beforeEach(() => {
   mockedAuth.mockResolvedValue({
     session: {
       user: {
-        id: "user-consultant",
+        id: "user-expert",
         role: "USER",
-        expertProfileId: CONSULTANT_PROFILE_ID,
+        expertProfileId: EXPERT_PROFILE_ID,
       },
     },
   });
@@ -194,7 +191,7 @@ beforeEach(() => {
   db.collaborator.findMany.mockResolvedValue([]);
   db.orgMembership.findMany.mockResolvedValue([]);
   db.expertProfile.findUnique.mockResolvedValue({
-    userId: "user-consultant",
+    userId: "user-expert",
   });
 
   // #1346 — the unwindowed firstSessionAt lookup; unlike classInclude's
@@ -261,7 +258,7 @@ beforeEach(() => {
         }));
       }
       // Only the owned-plans query matches; the collaborated one returns none.
-      if (args.where?.classPlan?.expertProfileId !== CONSULTANT_PROFILE_ID) {
+      if (args.where?.classPlan?.expertProfileId !== EXPERT_PROFILE_ID) {
         return [];
       }
       const spec = args.include.appointment;
@@ -306,9 +303,9 @@ interface PayloadSlot {
 async function plannerClasses() {
   const res = await GET(
     new Request(
-      `http://localhost/api/dashboard/consultant/${CONSULTANT_PROFILE_ID}/planner`,
+      `http://localhost/api/dashboard/expert/${EXPERT_PROFILE_ID}/planner`,
     ) as never,
-    { params: Promise.resolve({ consultantId: CONSULTANT_PROFILE_ID }) },
+    { params: Promise.resolve({ expertId: EXPERT_PROFILE_ID }) },
   );
   expect(res.status).toBe(200);
   const body = await res.json();
@@ -429,9 +426,9 @@ describe("the planner payload carries what a class join reads", () => {
 
     const res = await GET(
       new Request(
-        `http://localhost/api/dashboard/consultant/${CONSULTANT_PROFILE_ID}/planner`,
+        `http://localhost/api/dashboard/expert/${EXPERT_PROFILE_ID}/planner`,
       ) as never,
-      { params: Promise.resolve({ consultantId: CONSULTANT_PROFILE_ID }) },
+      { params: Promise.resolve({ expertId: EXPERT_PROFILE_ID }) },
     );
     const body = await res.json();
 
@@ -462,7 +459,7 @@ describe("planner GET projects expertProfile", () => {
 
   it("hands the owner select to every webinar and class query", async () => {
     const res = await GET(new Request("http://localhost/api/x"), {
-      params: Promise.resolve({ consultantId: "cp-1" }),
+      params: Promise.resolve({ expertId: "cp-1" }),
     });
     expect(res.status).toBe(200);
 
@@ -484,14 +481,14 @@ describe("planner GET projects expertProfile", () => {
 
   it("never passes a bare or included expertProfile to Prisma", async () => {
     await GET(new Request("http://localhost/api/x"), {
-      params: Promise.resolve({ consultantId: "cp-1" }),
+      params: Promise.resolve({ expertId: "cp-1" }),
     });
     const calls = [
       ...db.webinar.findMany.mock.calls,
       ...db.class.findMany.mock.calls,
       ...db.expertProfile.findUnique.mock.calls,
     ];
-    const values = consultantProfileValues(calls);
+    const values = expertProfileValues(calls);
     expect(values.length).toBeGreaterThan(0);
     expect(values.filter(isBare)).toEqual([]);
   });
@@ -510,7 +507,7 @@ describe("planner GET projects expertProfile", () => {
       },
     ]);
     const res = await GET(new Request("http://localhost/api/x"), {
-      params: Promise.resolve({ consultantId: "cp-1" }),
+      params: Promise.resolve({ expertId: "cp-1" }),
     });
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(["data", "success"]);
@@ -563,7 +560,7 @@ describe("planner GET projects expertProfile", () => {
         stored(standing).filter((row) => matchesWhere(row, args.where)),
       );
       const res = await GET(new Request("http://localhost/api/x"), {
-        params: Promise.resolve({ consultantId: "cp-1" }),
+        params: Promise.resolve({ expertId: "cp-1" }),
       });
       const body = await res.json();
       return body.data.webinars.map((w: { id: string }) => w.id);
@@ -588,7 +585,7 @@ describe("planner GET projects expertProfile", () => {
     ]);
     db.appointmentWaitlist.groupBy.mockResolvedValueOnce([]);
     const res = await GET(new Request("http://localhost/api/x"), {
-      params: Promise.resolve({ consultantId: "cp-1" }),
+      params: Promise.resolve({ expertId: "cp-1" }),
     });
     const body = await res.json();
     expect(body.data.participantCounts["w-1"]).toBe(2);

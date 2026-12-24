@@ -16,11 +16,11 @@ import {
   decideSlotOutcome,
   OUTCOME_SLOT_SELECT,
 } from "../../../lib/booking/session-outcome-sweep";
-import { stampTranchesOnCancel } from "../../../lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "../../../lib/booking/mentorship-cycle";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { PAYOUT_CONSTANTS } from "../../../lib/payments/payouts/constants";
-import { HOUR_MS, seedApprovedPlan, seedConsultee } from "./harness";
+import { HOUR_MS, seedApprovedPlan, seedLearner } from "./harness";
 import { declareOver } from "./harness-incident";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -70,7 +70,7 @@ it.each<[string, OccurrenceOutcome, { dated: boolean; status: string }]>([
     await releaseEarningsFromHold();
     expect((await firstTranche(plan.paymentId)).status).toBe("PENDING");
 
-    const operator = await seedConsultee();
+    const operator = await seedLearner();
     const ruledAt = new Date();
     await prisma.$transaction((tx) =>
       setSessionOutcome(tx, {
@@ -122,7 +122,7 @@ it("a cancel dates a week whose session is parked UNVERIFIED, and the release ru
   await releaseEarningsFromHold();
   const held = await firstTranche(plan.paymentId);
 
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
   await prisma.$transaction((tx) =>
     setSessionOutcome(tx, {
       occurrenceId: plan.sessionId,
@@ -157,7 +157,7 @@ async function seedTwoHeldWeeks() {
   const plan = await seedApprovedPlan(
     new Date(Date.now() - PLAN_HOLD_MS - 10 * DAY_MS),
   );
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
   const held = async (ordinal: number, endsAt: Date) => {
     const { id } = await plan.session(
       ordinal,

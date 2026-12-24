@@ -37,7 +37,7 @@ type MockPrisma = Parameters<typeof serveInboxFixture>[0];
 const viewer = { zone: "Asia/Kolkata", own: true };
 
 async function fixtureRows(): Promise<InboxRowInput[]> {
-  const read = (type: "consultation" | "subscription" | "trial") =>
+  const read = (type: "consultation" | "mentorship" | "trial") =>
     readRequestsInbox({
       expertProfileId: CP,
       type,
@@ -47,7 +47,7 @@ async function fixtureRows(): Promise<InboxRowInput[]> {
     });
   const [c, s, t] = await Promise.all([
     read("consultation"),
-    read("subscription"),
+    read("mentorship"),
     read("trial"),
   ]);
   return [...c.rows, ...s.rows, ...t.rows];

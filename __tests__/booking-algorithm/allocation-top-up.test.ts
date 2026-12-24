@@ -80,7 +80,7 @@ function confirmedOccurrence(ordinal: number, startISO: string) {
 
 const WRAPPER_ID = "apt-sub-topup";
 
-/** The subscription's ONE purchase wrapper carrying its held calls (#1554). */
+/** The mentorship's ONE purchase wrapper carrying its held calls. */
 function wrapperWith(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
   return {
     id: WRAPPER_ID,
@@ -88,7 +88,7 @@ function wrapperWith(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
     cancellationPolicyId: null,
     payments: [],
     // #1554 — the roster the delete branches harvest for the re-seat.
-    participants: [{ userId: "consultee-1" }],
+    participants: [{ userId: "learner-1" }],
     occurrences,
   };
 }
@@ -101,9 +101,7 @@ const WEEK_2 = confirmedOccurrence(2, "2025-01-07T09:00:00.000Z");
 const WEEK_3 = confirmedOccurrence(3, "2025-01-13T09:00:00.000Z");
 const WEEK_4 = confirmedOccurrence(4, "2025-01-14T09:00:00.000Z");
 
-function makeSubscription(
-  occurrences: ReturnType<typeof confirmedOccurrence>[],
-) {
+function makeMentorship(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
   return {
     id: "sub-topup",
     sessionsTotal: 4,
@@ -113,13 +111,13 @@ function makeSubscription(
     schedulingTimezone: "UTC",
     mentorshipPlan: {
       title: "Weekly coaching",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 2,
       sessionDurationInHours: 1,
       totalSessions: 4,
       expertProfile: {
-        user: { id: "consultant-1", name: "Consultant", timezone: "UTC" },
+        user: { id: "expert-1", name: "Expert", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [
           morningOn(DayOfWeek.MONDAY),
@@ -128,7 +126,7 @@ function makeSubscription(
         availabilityWindowsCustom: [],
       },
     },
-    requestedBy: { user: { id: "consultee-1", name: "Consultee" } },
+    requestedBy: { user: { id: "learner-1", name: "Learner" } },
     appointment: wrapperWith(occurrences),
   };
 }
@@ -147,7 +145,7 @@ function makeNoDeleteTx() {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     expertProfile: {
-      findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
     },
     appointment: {
       // #1569 — the earnings-hold recompute reads the wrapper; none paid here.
@@ -184,7 +182,7 @@ function makeNoDeleteTx() {
       createMany: vi.fn().mockResolvedValue({ count: 2 }),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       // #1554 — the top-up reads the surviving seats off the roster.
-      findMany: vi.fn().mockResolvedValue([{ userId: "consultee-1" }]),
+      findMany: vi.fn().mockResolvedValue([{ userId: "learner-1" }]),
     },
     bookingStatusHistory: {
       create: vi.fn().mockResolvedValue({}),
@@ -227,12 +225,12 @@ beforeEach(() => {
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
   notifyBooked.mockResolvedValue([{ success: true, staged: STAGED_ROW }]);
-  mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription([WEEK_1]));
+  mockTx.mentorship.findUnique.mockResolvedValue(makeMentorship([WEEK_1]));
   mockPrisma.mentorship.findUnique.mockImplementation(() =>
     mockTx.mentorship.findUnique(),
   );
   // One array answers all three reads: the event's own wrapper, the
-  // consultant's occupancy scan and the consultee's. The confirmed session
+  // expert's occupancy scan and the learner's. The confirmed session
   // therefore blocks its own interval, which is what a top-up requires.
   mockPrisma.appointment.findMany.mockResolvedValue([wrapperWith([WEEK_1])]);
   // #1766 — the in-txn held-count re-check sees the same one session.
@@ -253,7 +251,7 @@ afterEach(() => {
 describe("#1206 top-up allocation", () => {
   it("places only the missing session of the cycle and deletes nothing", async () => {
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-topup",
       mode: "auto",
       topUp: true,
@@ -291,11 +289,11 @@ describe("#1206 top-up allocation", () => {
   it("returns noChange and notifies nobody once the plan is complete", async () => {
     // Both cycles placed: all four sessions confirmed.
     const complete = [WEEK_1, WEEK_2, WEEK_3, WEEK_4];
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription(complete));
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorship(complete));
     mockPrisma.appointment.findMany.mockResolvedValue([wrapperWith(complete)]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-topup",
       mode: "auto",
       topUp: true,
@@ -310,19 +308,19 @@ describe("#1206 top-up allocation", () => {
     expect(result.placedSessions).toBe(0);
     expect(result.requiredSessions).toBe(4);
     expect(result.unplacedSessions).toBe(0);
-    // Nothing was written, and — the point of the suppressor — the consultee
+    // Nothing was written, and — the point of the suppressor — the learner
     // is not paged by an hourly sweep that changed nothing.
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     expect(notifyBooked).not.toHaveBeenCalled();
   });
 
-  it("without the flag, a held subscription still appends instead of re-planning (#1766)", async () => {
+  it("without the flag, a held mentorship still appends instead of re-planning (#1766)", async () => {
     // Before #1766 the ordinary auto path re-planned, which started by
-    // deleting the paid session. A subscription with held sessions now takes
+    // deleting the paid session. A mentorship with held sessions now takes
     // the additive arm whatever the flag says — and this transaction has no
     // delete members, so any regression throws instead of quietly passing.
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-topup",
       mode: "auto",
     });

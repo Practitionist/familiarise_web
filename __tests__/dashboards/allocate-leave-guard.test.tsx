@@ -42,7 +42,7 @@ vi.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   ),
 }));
 
-import { AllocateClient } from "@/app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/AllocateClient";
+import { AllocateClient } from "@/app/dashboard/expert/[expertId]/(features)/requests/[requestId]/allocate/AllocateClient";
 
 const NEXT = "/in-app/requests/r2/allocate?type=subscription";
 
@@ -80,7 +80,7 @@ it("holds Next request while picks are unsaved and lets it through once they are
     <AllocateClient
       subject={{
         expertProfileId: "c1",
-        eventType: "subscription",
+        eventType: "mentorship",
         eventId: "r1",
         sessionDurationInHours: 1,
       }}

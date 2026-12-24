@@ -134,7 +134,7 @@ describe("upload commit", () => {
         method: "POST",
         body: JSON.stringify({
           storagePath:
-            "appointments/apt-1/consultee-p-l/11111111-2222-4333-8444-555555555555.pdf",
+            "appointments/apt-1/learner-p-l/11111111-2222-4333-8444-555555555555.pdf",
           originalName: "a.pdf",
           mimeType: "application/pdf",
           fileSize: 1000,
@@ -156,7 +156,7 @@ describe("download", () => {
     signedIn("l");
     (prisma.appointmentDocument.findFirst as Mock).mockResolvedValue({
       appointmentId: "apt-1",
-      storagePath: "appointments/apt-1/consultee-p-l/a.pdf",
+      storagePath: "appointments/apt-1/learner-p-l/a.pdf",
       originalName: "a.pdf",
       mimeType: "application/pdf",
       isStorageMissing: false,
@@ -380,7 +380,7 @@ describe("review", () => {
     const res = await post({
       reply: {
         storagePath:
-          "appointments/apt-1/consultant-p-e/22222222-2222-4333-8444-555555555555.pdf",
+          "appointments/apt-1/expert-p-e/22222222-2222-4333-8444-555555555555.pdf",
         originalName: "reply.pdf",
         mimeType: "application/pdf",
         fileSize: 1000,

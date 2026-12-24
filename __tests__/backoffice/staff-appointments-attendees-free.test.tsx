@@ -100,7 +100,7 @@ const freeConsultation = {
   class: null,
 };
 
-it("counts consultee seats in a live status, never the host's row", async () => {
+it("counts learner seats in a live status, never the host's row", async () => {
   const where = APPOINTMENT_HEADLINE_SELECT._count.select.participants.where;
   expect(where).toMatchObject({
     role: "LEARNER",

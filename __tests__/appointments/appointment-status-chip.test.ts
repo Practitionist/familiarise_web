@@ -11,7 +11,7 @@ type ChipInput = Parameters<typeof appointmentStatusChip>[0];
 
 function chip(
   vm: Partial<ChipInput>,
-  role: "consultee" | "consultant" = "consultee",
+  role: "learner" | "expert" = "learner",
 ): string {
   return appointmentStatusChip(
     { status: "APPROVED", kind: "CONSULTATION", ...vm } as ChipInput,
@@ -65,7 +65,7 @@ describe("appointmentStatusChip", () => {
     expect(
       chip({
         reschedule: {
-          by: "CONSULTANT",
+          by: "EXPERT",
           proposedStartsAt: null,
           originalStartsAt: null,
           expiresAt: null,
@@ -75,13 +75,11 @@ describe("appointmentStatusChip", () => {
   });
 
   it("the host sees their own webinar or class in event words", () => {
-    expect(chip({ kind: "WEBINAR", status: "SCHEDULED" }, "consultant")).toBe(
+    expect(chip({ kind: "WEBINAR", status: "SCHEDULED" }, "expert")).toBe(
       "Scheduled",
     );
-    expect(chip({ kind: "CLASS", status: "DRAFT" }, "consultant")).toBe(
-      "Draft",
-    );
-    expect(chip({}, "consultant")).toBe("Confirmed");
+    expect(chip({ kind: "CLASS", status: "DRAFT" }, "expert")).toBe("Draft");
+    expect(chip({}, "expert")).toBe("Confirmed");
   });
 
   it("a session past its time with no outcome stays Confirmed; the host ending the call completes it", () => {

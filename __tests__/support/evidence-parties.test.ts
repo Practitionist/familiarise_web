@@ -85,7 +85,7 @@ function fakeDb(
     return [
       {
         id: "appt-1",
-        participants: [{ userId: "consultant-1" }],
+        participants: [{ userId: "expert-1" }],
         consultation: null,
         mentorship: null,
         webinar: options.webinarCollaborators
@@ -133,7 +133,7 @@ describe("deliveringPartiesByAppointment", () => {
       "org-paid",
     ]);
     expect([...(parties.get("appt-1")?.deliveringIds ?? [])]).toEqual([
-      "consultant-1",
+      "expert-1",
     ]);
   });
 

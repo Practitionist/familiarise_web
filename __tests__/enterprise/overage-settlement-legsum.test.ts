@@ -528,11 +528,11 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
     expect(holds.holds).toEqual([]);
 
     // The checkout's earnings writer runs after the recorder.
-    holds.consultant.push({ id: "ce1", paymentId: "pay1", status: "PENDING" });
+    holds.expert.push({ id: "ce1", paymentId: "pay1", status: "PENDING" });
     holds.org.push({ id: "oe1", paymentId: "pay1", status: "PENDING" });
     await holdNewEarningsForUnpaidMemberOverage(txDouble(tx), "pay1");
 
-    for (const row of [...holds.consultant, ...holds.org]) {
+    for (const row of [...holds.expert, ...holds.org]) {
       expect(row).toMatchObject({ status: "HELD", preHoldStatus: "PENDING" });
       expect(holds.activeReasons(row.id)).toEqual(["OVERAGE"]);
     }
@@ -755,7 +755,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
 
     // Checkout wrote the parent's earning after recording the overage.
     const holds = createEarningsHoldStore();
-    holds.consultant.push({
+    holds.expert.push({
       id: "ce_wallet_1",
       paymentId: "parent_wallet_1",
       status: "PENDING",
@@ -836,7 +836,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       },
       data: { amountPaise: { increment: 40_000 } },
     });
-    expect(holds.consultant[0]).toMatchObject({
+    expect(holds.expert[0]).toMatchObject({
       status: "PENDING",
       preHoldStatus: null,
     });
@@ -870,7 +870,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
 
   it("LICENSE parent: leaves ₹0 LICENSE leg untouched and keeps parent earnings HELD when member side-charge fails", async () => {
     const holds = createEarningsHoldStore();
-    holds.consultant.push({
+    holds.expert.push({
       id: "ce_license_1",
       paymentId: "parent_license_1",
       status: "PENDING",
@@ -929,7 +929,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
     expect(outcome).toBe("none");
     expect(paymentUpdateMany).not.toHaveBeenCalled();
     expect(legUpdate).not.toHaveBeenCalled();
-    expect(holds.consultant[0]).toMatchObject({
+    expect(holds.expert[0]).toMatchObject({
       status: "HELD",
       preHoldStatus: "PENDING",
     });

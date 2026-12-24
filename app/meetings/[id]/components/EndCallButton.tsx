@@ -31,7 +31,7 @@ interface CallExitButtonProps {
  * Industry-standard Zoom / Google Meet exit control:
  * - Participants (`!isHost`) see one red "Leave call" button that leaves locally (`call.leave()`).
  * - Hosts (`isHost`) click one red exit button opening a 2-option popover:
- *   1. "Leave call" (leaves locally, keeps room open for consultees and rejoining)
+ *   1. "Leave call" (leaves locally, keeps room open for learners and rejoining)
  *   2. "End session for everyone" (terminates Stream room & stamps DB synchronously, with an
  *      inline caution banner if more than 10 minutes remain in the scheduled slot).
  */

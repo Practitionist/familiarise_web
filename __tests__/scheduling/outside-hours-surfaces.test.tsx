@@ -23,8 +23,8 @@ import {
   allocatePolicy,
   manageTimingsPolicy,
   rebookIncidentPolicy,
-  rescheduleConsultantPolicy,
-  rescheduleConsulteePolicy,
+  rescheduleExpertPolicy,
+  rescheduleLearnerPolicy,
   type TimePickerPolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
@@ -51,7 +51,7 @@ async function offered(
     <TimePicker
       policy={policy}
       subject={{
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         eventType,
         eventId: `${eventType}-1`,
         sessionDurationInHours: 1,
@@ -66,7 +66,7 @@ async function offered(
 }
 
 describe("where placing outside the published hours is offered", () => {
-  it.each(["consultation", "subscription"] as const)(
+  it.each(["consultation", "mentorship"] as const)(
     "the allocate page offers it for a %s",
     async (eventType) => {
       expect(
@@ -87,8 +87,8 @@ describe("where placing outside the published hours is offered", () => {
   it("no move or rebook offers it", () => {
     expect(
       [
-        rescheduleConsulteePolicy(handlers, { settled: true }),
-        rescheduleConsultantPolicy(handlers, { settled: true }),
+        rescheduleLearnerPolicy(handlers, { settled: true }),
+        rescheduleExpertPolicy(handlers, { settled: true }),
         rebookIncidentPolicy(handlers),
         manageTimingsPolicy(handlers),
       ].map((policy) => policy.placesOutsideHours),

@@ -196,9 +196,7 @@ it("releases the auto-closed case's payout holds as the system actor and ends it
   const result = await runSupportSlaSweep({ now, limit: 20 });
 
   expect(result.success).toBe(true);
-  expect(mockReleaseEarnings).toHaveBeenCalledWith(db.tx, "consultant", [
-    "ce1",
-  ]);
+  expect(mockReleaseEarnings).toHaveBeenCalledWith(db.tx, "expert", ["ce1"]);
   expect(eventsOfKind("HOLD_RELEASED")).toEqual([
     expect.objectContaining({
       caseId: "case",

@@ -108,7 +108,7 @@ export default async function MyProgramPage({
   const orgCatalog = await getOrgMemberCatalog(orgId);
 
   // Stay inside the org dashboard. This used to deep-link into the personal
-  // consultee dashboard with `?orgScope=<orgId>`, which stopped working when
+  // learner dashboard with `?orgScope=<orgId>`, which stopped working when
   // #1023 pinned personal scope to `organizationId: null` — org-funded
   // sessions were exactly what that link was meant to show, and exactly what
   // the personal dashboard now excludes. The org appointments page's "mine"
@@ -581,7 +581,7 @@ export default async function MyProgramPage({
 // member evaluating an internal offering should read it before paying.
 const CATALOG_DETAIL_PATH: Record<string, string> = {
   CONSULTATION: "consultations",
-  MENTORSHIP: "subscriptions",
+  MENTORSHIP: "mentorships",
   WEBINAR: "webinars",
   CLASS: "classes",
 };

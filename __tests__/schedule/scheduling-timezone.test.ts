@@ -32,7 +32,7 @@ const hourSlot = (startIso: string): CalendarInterval => {
 };
 
 describe("resolveSchedulingTimezone", () => {
-  it("uses the consultant's recorded zone", () => {
+  it("uses the expert's recorded zone", () => {
     expect(resolveSchedulingTimezone("Europe/London")).toBe("Europe/London");
     expect(resolveSchedulingTimezone("America/New_York")).toBe(
       "America/New_York",
@@ -79,14 +79,14 @@ describe("the resolved zone moves the cap buckets", () => {
   // Tuesday in Kolkata — the 5.5h offset puts the two on different days.
   const straddling = new Date("2026-07-20T20:00:00Z");
 
-  it("a London consultant's sessions bucket on London days", () => {
+  it("a London expert's sessions bucket on London days", () => {
     const london = resolveSchedulingTimezone("Europe/London");
     expect(ScheduleCalculationService.dayKey(straddling, london)).toBe(
       "2026-07-20",
     );
   });
 
-  it("a consultant with no zone keeps the Indian day boundaries", () => {
+  it("an expert with no zone keeps the Indian day boundaries", () => {
     const fallback = resolveSchedulingTimezone(null);
     expect(ScheduleCalculationService.dayKey(straddling, fallback)).toBe(
       "2026-07-21",

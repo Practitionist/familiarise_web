@@ -9,9 +9,9 @@
  * commits; a failure there is recorded and stepped past. `syncPaymentEarnings`
  * is the only thing that repairs the result, and it looked back thirty days —
  * so a payment that stayed unaccrued for a month left the cohort silently and
- * the consultant was simply never paid for a session they had already
+ * the expert was simply never paid for a session they had already
  * delivered. Meanwhile a payment the sweep could NOT heal (a booking that
- * resolves no consultant at all) was re-read on every run and skipped with a
+ * resolves no expert at all) was re-read on every run and skipped with a
  * `console.warn`, forever, which is not an alert.
  *
  * These tests pin the three behaviours that fixes that: the cohort ignores the
@@ -25,7 +25,7 @@ const mockPaymentCount = vi.hoisted(() => vi.fn());
 const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
 const mockPaymentUpdateMany = vi.hoisted(() => vi.fn());
 const mockReportSentryMessage = vi.hoisted(() => vi.fn());
-const mockConsultantEarningsFindMany = vi.hoisted(() => vi.fn());
+const mockExpertEarningsFindMany = vi.hoisted(() => vi.fn());
 const mockSystemEventFindMany = vi.hoisted(() => vi.fn());
 const mockCreateEarningsFromPayment = vi.hoisted(() => vi.fn());
 const mockRecordSystemError = vi.hoisted(() => vi.fn());
@@ -40,7 +40,7 @@ vi.mock("../../lib/prisma", () => ({
       updateMany: (...a: unknown[]) => mockPaymentUpdateMany(...a),
     },
     expertEarnings: {
-      findMany: (...a: unknown[]) => mockConsultantEarningsFindMany(...a),
+      findMany: (...a: unknown[]) => mockExpertEarningsFindMany(...a),
     },
     systemEvent: {
       findMany: (...a: unknown[]) => mockSystemEventFindMany(...a),
@@ -85,9 +85,9 @@ import { notSettledElsewhereWhere } from "@/lib/payments/webhooks/auto-refund-ma
 import { matchesWhere, type Where } from "../fixtures/mem-db";
 
 const DAY = 24 * 60 * 60 * 1000;
-const CONSULTANT_PROFILE = "cp-1";
+const EXPERT_PROFILE = "cp-1";
 
-/** A SUCCEEDED payment on a consultation whose plan names a consultant. */
+/** A SUCCEEDED payment on a consultation whose plan names an expert. */
 function healablePayment(id: string, ageDays: number) {
   return {
     id,
@@ -99,7 +99,7 @@ function healablePayment(id: string, ageDays: number) {
     appointment: {
       appointmentType: "CONSULTATION",
       consultation: {
-        consultationPlan: { expertProfileId: CONSULTANT_PROFILE },
+        consultationPlan: { expertProfileId: EXPERT_PROFILE },
       },
       mentorship: null,
       webinar: null,
@@ -139,7 +139,7 @@ beforeEach(() => {
   mockPaymentCount.mockResolvedValue(0);
   mockPaymentFindFirst.mockResolvedValue(null);
   mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
-  mockConsultantEarningsFindMany.mockResolvedValue([]);
+  mockExpertEarningsFindMany.mockResolvedValue([]);
   mockSystemEventFindMany.mockResolvedValue([]);
   mockRecordSystemError.mockResolvedValue(undefined);
   mockCreateEarningsFromPayment.mockResolvedValue("earn-1");
@@ -216,7 +216,7 @@ describe("the cohort has no age window", () => {
   });
 
   it("#1766 — a payment with tranche rows is not a candidate, so no whole-plan row can be minted", async () => {
-    // A subscription accrues several ConsultantEarnings rows in one
+    // A mentorship accrues several ExpertEarnings rows in one
     // transaction (one per cycle). `earnings: { none: {} }` is a row-count
     // predicate, so one tranche is enough to keep the payment out of the
     // cohort; the table stub applies it the way the database would.
@@ -374,7 +374,7 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
         appointmentId: "appt-pay-stuck",
       }),
     );
-    expect(call.message).toContain("EARNINGS_UNACCRUABLE_NO_CONSULTANT");
+    expect(call.message).toContain("EARNINGS_UNACCRUABLE_NO_EXPERT");
 
     // And it did not pretend to heal it.
     expect(mockCreateEarningsFromPayment).not.toHaveBeenCalled();
@@ -410,7 +410,7 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
     expect(mockRecordSystemError).toHaveBeenCalledTimes(3);
     expect(
       mockReportSentryMessage.mock.calls.filter(([m]) =>
-        String(m).startsWith("EARNINGS_UNACCRUABLE_NO_CONSULTANT"),
+        String(m).startsWith("EARNINGS_UNACCRUABLE_NO_EXPERT"),
       ),
     ).toHaveLength(1);
     expect(mockSystemEventFindMany).toHaveBeenCalledTimes(1);
@@ -438,7 +438,7 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
       }),
       data: {
         description: expect.stringMatching(
-          /^REQUIRES_MANUAL_RECOVERY: EARNINGS_UNACCRUABLE_NO_CONSULTANT/,
+          /^REQUIRES_MANUAL_RECOVERY: EARNINGS_UNACCRUABLE_NO_EXPERT/,
         ),
       },
     });
@@ -510,14 +510,12 @@ describe("the healed case still accrues", () => {
     expect(
       mockCreateEarningsFromPayment.mock.calls[0][0].payment.appointment
         .expertProfile,
-    ).toEqual({ id: CONSULTANT_PROFILE });
+    ).toEqual({ id: EXPERT_PROFILE });
   });
 
   it("skips a payment that already grew earnings between the read and now", async () => {
     servePayments([healablePayment("pay-raced", 10)]);
-    mockConsultantEarningsFindMany.mockResolvedValue([
-      { paymentId: "pay-raced" },
-    ]);
+    mockExpertEarningsFindMany.mockResolvedValue([{ paymentId: "pay-raced" }]);
 
     const result = await syncPaymentEarnings();
 

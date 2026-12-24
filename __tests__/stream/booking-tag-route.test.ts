@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { pickSessionAnchor } from "@/lib/stream/booking-tag";
 
-let mockUserId = vi.hoisted(() => "consultee-u");
+let mockUserId = vi.hoisted(() => "learner-u");
 let mockPair: { low: string; high: string } | null = vi.hoisted(() => null);
 const mockFindFirst = vi.hoisted(() => vi.fn());
 const mockEligible = vi.hoisted(() =>
@@ -49,7 +49,7 @@ vi.mock("../../lib/stream/dm-eligibility", async () => ({
     mockEligible(a, b, channelId),
 }));
 
-const CID = "messaging:dm-consultee-u-expert-u";
+const CID = "messaging:dm-learner-u-expert-u";
 const at = (iso: string) => new Date(iso);
 
 const consultation = {
@@ -68,7 +68,7 @@ const consultation = {
   participants: [],
   consultation: {
     status: "APPROVED",
-    requestedBy: { userId: "consultee-u" },
+    requestedBy: { userId: "learner-u" },
     consultationPlan: {
       title: "Career coaching",
       expertProfile: { userId: "expert-u" },
@@ -88,8 +88,8 @@ async function getTag(query: Record<string, string>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockUserId = "consultee-u";
-  mockPair = { low: "consultee-u", high: "expert-u" };
+  mockUserId = "learner-u";
+  mockPair = { low: "learner-u", high: "expert-u" };
   mockFindFirst.mockResolvedValue(consultation);
   mockEligible.mockResolvedValue(true);
 });
@@ -105,14 +105,14 @@ describe("GET /api/stream/booking-tag", () => {
       lastSessionAt: null,
     });
     expect(mockEligible).toHaveBeenCalledWith(
-      "consultee-u",
+      "learner-u",
       "expert-u",
-      "dm-consultee-u-expert-u",
+      "dm-learner-u-expert-u",
     );
   });
 
   it("refuses when the other person of the pair is not a party", async () => {
-    mockPair = { low: "consultee-u", high: "stranger-u" };
+    mockPair = { low: "learner-u", high: "stranger-u" };
     expect((await getTag({ appointmentId: "apt-1", cid: CID })).status).toBe(
       404,
     );

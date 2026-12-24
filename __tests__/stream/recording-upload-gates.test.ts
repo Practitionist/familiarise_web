@@ -405,7 +405,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
   it.each([
     ["an unauthenticated caller", null, 401],
     [
-      "a caller with no consultant profile",
+      "a caller with no expert profile",
       { user: { id: "u-2", expertProfileId: null } },
       403,
     ],

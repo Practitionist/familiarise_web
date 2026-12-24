@@ -83,7 +83,7 @@ function withQuery(ui: React.ReactElement) {
 
 it("Mentorships opens the booking on Appointments, never the missing /bookings page", async () => {
   serve(() => ({
-    subscriptions: [
+    mentorships: [
       {
         id: "pay-1",
         paymentId: "pay-1",
@@ -93,8 +93,8 @@ it("Mentorships opens the booking on Appointments, never the missing /bookings p
         userName: "Priya Anderson",
         userEmail: "priya@example.test",
         userId: "user-1",
-        consultantUserId: "user-2",
-        consultantName: "Aarav Anderson",
+        expertUserId: "user-2",
+        expertName: "Aarav Anderson",
         planTitle: "Career coaching, monthly",
         startDate: null,
         endDate: null,
@@ -229,9 +229,9 @@ it("a payout waiting for approval counts one earning in the singular", async () 
       {
         id: "cm9pendpayout3344ccdd",
         expertProfileId: "cp-1",
-        consultantUserId: "user-2",
-        consultantName: "Aarav Anderson",
-        consultantEmail: "aarav@example.test",
+        expertUserId: "user-2",
+        expertName: "Aarav Anderson",
+        expertEmail: "aarav@example.test",
         amountPaise: 75_000,
         currency: "INR",
         status: "PENDING",

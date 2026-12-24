@@ -1,5 +1,5 @@
 /**
- * The ONE read behind the consultant Requests inbox: the RSC page seeds
+ * The ONE read behind the expert Requests inbox: the RSC page seeds
  * react-query with it, `/api/bookings/inbox` answers with it, and the Home
  * preview shows its first rows. Every row carries the input
  * `deriveBookingPresentation` (lib/dashboard/money-state.ts) reads, built the
@@ -7,8 +7,8 @@
  * Home and the detail page cannot disagree about a booking.
  *
  * Sources per type: consultation requests in PENDING and
- * APPROVED_PENDING_PAYMENT, subscription requests in PENDING (the needs-you
- * predicates), subscriptions whose
+ * APPROVED_PENDING_PAYMENT, mentorship requests in PENDING (the needs-you
+ * predicates), mentorships whose
  * live cycle is finished, trials in AWAITING_PAYMENT, and unpaid
  * direct checkouts still inside their pay window (listed, never counted).
  * Chips narrow the sources server-side. A time sort over one source pages in
@@ -17,7 +17,7 @@
  * several sources cannot be merged at the column's precision.
  *
  * Auth stays with the caller: the route checks the session against
- * `consultantProfileId`, the page runs `requirePersonalProfileAccess`.
+ * `expertProfileId`, the page runs `requirePersonalProfileAccess`.
  */
 
 import { UTC_ZONE } from "@/lib/time/viewer-zone";
@@ -35,9 +35,9 @@ import { isSponsoredPayment } from "@/lib/appointments/payment-display";
 import {
   soldSessionMinutes,
   soldTermsOf,
-  subscriptionEntitlement,
-  subscriptionPlanEnd,
-  type SubscriptionEntitlement,
+  mentorshipEntitlement,
+  mentorshipPlanEnd,
+  type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 import {
@@ -71,10 +71,10 @@ import {
 } from "@/lib/dashboard/requests-inbox-state";
 import {
   consultationRequestWhere,
-  nextCycleSubscriptionWhere,
+  nextCycleMentorshipWhere,
   pendingConsultationWhere,
-  pendingSubscriptionWhere,
-  subscriptionRequestWhere,
+  pendingMentorshipWhere,
+  mentorshipRequestWhere,
   trialRequestWhere,
 } from "@/lib/data/needs-you";
 import { BUYER_PAYMENT_DISPLAY_SELECT } from "@/lib/data/payments-select";
@@ -130,7 +130,7 @@ const INBOX_APPOINTMENT_SELECT = {
     },
     organization: { select: { name: true } },
     // #1760 — the EXPIRED edge tells a lapsed pay link from an unanswered
-    // request. #1846 added the second arm: a consultant's withdraw-approval now
+    // request. added the second arm: an expert's withdraw-approval now
     // ends in CANCELLED rather than EXPIRED, so the `toStatus: "EXPIRED"` filter
     // alone would drop the edge that says WHO ended the booking. Added, not
     // substituted — the EXPIRED edge is still what proves a pay link lapsed, and
@@ -141,7 +141,7 @@ const INBOX_APPOINTMENT_SELECT = {
           { toStatus: "EXPIRED" as const },
           {
             toStatus: "CANCELLED" as const,
-            reason: "WITHDRAWN_BY_CONSULTANT",
+            reason: "WITHDRAWN_BY_EXPERT",
           },
         ],
       },
@@ -177,7 +177,7 @@ const CONSULTATION_SELECT = {
   appointment: INBOX_APPOINTMENT_SELECT,
 } satisfies Prisma.ConsultationSelect;
 
-const SUBSCRIPTION_SELECT = {
+const MENTORSHIP_SELECT = {
   id: true,
   status: true,
   pendingPaymentUrl: true,
@@ -290,13 +290,13 @@ const findConsultations = (
     orderBy: orderOf(w.dir),
     take: w.take,
   });
-const findSubscriptions = (where: Prisma.MentorshipWhereInput, w: ReadWindow) =>
+const findMentorships = (where: Prisma.MentorshipWhereInput, w: ReadWindow) =>
   prisma.mentorship.findMany({
     where: {
       AND: [where, keysetWhere(w.dir, w.after)],
       deletedAt: null,
     },
-    select: SUBSCRIPTION_SELECT,
+    select: MENTORSHIP_SELECT,
     orderBy: orderOf(w.dir),
     take: w.take,
   });
@@ -309,7 +309,7 @@ const findTrials = (where: Prisma.TrialWhereInput, w: ReadWindow) =>
   });
 
 type ConsultationRow = Awaited<ReturnType<typeof findConsultations>>[number];
-type SubscriptionRow = Awaited<ReturnType<typeof findSubscriptions>>[number];
+type MentorshipRow = Awaited<ReturnType<typeof findMentorships>>[number];
 type TrialRow = Awaited<ReturnType<typeof findTrials>>[number];
 type AppointmentRow = NonNullable<ConsultationRow["appointment"]>;
 type PaymentRow = AppointmentRow["payments"][number];
@@ -386,11 +386,11 @@ function requestUrgency(
 /** The same rule as presentationNames: the requester pays, the plan's owner delivers. */
 function namesOf(
   requester: { user: { name: string | null } } | null,
-  consultant: { user: { name: string | null } } | null,
+  expert: { user: { name: string | null } } | null,
 ): InboxRowInput["names"] {
   return {
     payer: requester?.user.name ?? "The attendee",
-    consultant: consultant?.user.name ?? "The consultant",
+    expert: expert?.user.name ?? "The expert",
   };
 }
 
@@ -402,7 +402,7 @@ function wrapperFacts(a: AppointmentRow | null, appointmentType: string) {
     payments: (a?.payments ?? []).map(toPaymentInput),
     refunds: (a?.payments ?? []).flatMap((p) => p.refunds),
     disputes: (a?.payments ?? []).flatMap((p) => p.disputes),
-    // The consultant is never the co-payer, so no child rows are theirs.
+    // The expert is never the co-payer, so no child rows are theirs.
     childPayments: [] as PaymentInput[],
     sponsorOrgName: (a?.payments ?? []).some(isSponsoredPayment)
       ? (a?.organization?.name ?? null)
@@ -432,18 +432,18 @@ const money = (v: bigint | number | null | undefined): number | null =>
   v === null || v === undefined ? null : Number(v);
 
 function hrefsFor(
-  consultantProfileId: string,
+  expertProfileId: string,
   requestId: string,
   appointmentId: string | null,
-  type: "consultation" | "subscription" | null,
+  type: "consultation" | "mentorship" | null,
 ): InboxRowInput["hrefs"] {
-  const cp = encodeURIComponent(consultantProfileId);
+  const cp = encodeURIComponent(expertProfileId);
   return {
     detail: appointmentId
-      ? `/dashboard/consultant/${cp}/appointments/${encodeURIComponent(appointmentId)}`
+      ? `/dashboard/expert/${cp}/appointments/${encodeURIComponent(appointmentId)}`
       : null,
     allocate: type
-      ? `/dashboard/consultant/${cp}/requests/${encodeURIComponent(requestId)}/allocate?type=${type}`
+      ? `/dashboard/expert/${cp}/requests/${encodeURIComponent(requestId)}/allocate?type=${type}`
       : null,
   };
 }
@@ -487,7 +487,7 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
 
 function consultationRow(
   stored: ConsultationRow,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date,
 ): InboxRowInput {
   // A move past its deadline reads as the original until the sweep ends it.
@@ -528,7 +528,7 @@ function consultationRow(
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
-        consultantProfileId,
+        expertProfileId,
         c.id,
         c.appointment?.id ?? null,
         "consultation",
@@ -599,10 +599,10 @@ type EntitlementRow = Prisma.MentorshipGetPayload<{
 function entitlementOf(
   s: EntitlementRow,
   now: Date,
-): SubscriptionEntitlement | null {
+): MentorshipEntitlement | null {
   const terms = soldTermsOf(s);
   if (terms.sessionsTotal <= 0 || !s.schedulingPeriodStartsAt) return null;
-  return subscriptionEntitlement({
+  return mentorshipEntitlement({
     ...terms,
     occurrences: (s.appointment?.occurrences ?? []).map((o) => ({
       startsAt: o.startsAt,
@@ -618,11 +618,11 @@ function entitlementOf(
   });
 }
 
-function subscriptionRow(
-  stored: SubscriptionRow,
-  consultantProfileId: string,
+function mentorshipRow(
+  stored: MentorshipRow,
+  expertProfileId: string,
   now: Date,
-  kind: "subscription" | "next-cycle",
+  kind: "mentorship" | "next-cycle",
 ): InboxRowInput {
   const s = withLapsedRequestRestored(stored, now);
   const request = lifecycleOf({ mentorship: s });
@@ -678,10 +678,10 @@ function subscriptionRow(
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
-        consultantProfileId,
+        expertProfileId,
         s.id,
         s.appointment?.id ?? null,
-        "subscription",
+        "mentorship",
       ),
       requestNotes: s.requestNotes,
       bookingSource: s.bookingSource,
@@ -692,7 +692,7 @@ function subscriptionRow(
       proposal: facts.proposal,
       schedulingPeriod: {
         start: s.schedulingPeriodStartsAt,
-        end: subscriptionPlanEnd(s),
+        end: mentorshipPlanEnd(s),
       },
       schedulingTimezone: s.schedulingTimezone,
       entitlement,
@@ -706,7 +706,7 @@ function subscriptionRow(
 
 function trialRow(
   t: TrialRow,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date,
 ): InboxRowInput {
   const request = lifecycleOf({ trial: t });
@@ -740,12 +740,7 @@ function trialRow(
       currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
-      hrefs: hrefsFor(
-        consultantProfileId,
-        t.id,
-        t.appointment?.id ?? null,
-        null,
-      ),
+      hrefs: hrefsFor(expertProfileId, t.id, t.appointment?.id ?? null, null),
       requestNotes: t.notes,
       bookingSource: null,
       slots: facts.slots,
@@ -758,7 +753,7 @@ function trialRow(
       entitlement: null,
       trial: {
         durationMinutes: t.mentorshipPlan.trialDurationMinutes,
-        consulteeUserId: t.learnerProfile.user.id,
+        learnerUserId: t.learnerProfile.user.id,
       },
       checkoutHold: null,
       requestedStartPassed: false,
@@ -770,7 +765,7 @@ function trialRow(
 const PERSONAL: Scope = { kind: "personal" };
 
 const CONSULTATION_HOLD_MS = 48 * HOUR_MS;
-const SUBSCRIPTION_HOLD_MS = 30 * DAY_MS;
+const MENTORSHIP_HOLD_MS = 30 * DAY_MS;
 
 /**
  * "Answer today" server-side, the same rule the bucket applies: the hold has
@@ -805,7 +800,7 @@ function answerToday(holdMs: number, now: Date) {
  * expired) after its original time was claimed by another booking: its only
  * occurrences are still `RESCHEDULED`, no live confirmed session exists, and
  * no `PENDING_REVIEW` proposal remains open. Surface it in the Requests inbox
- * so the consultant can allocate a replacement slot.
+ * so the expert can allocate a replacement slot.
  */
 function strandedApprovedConsultationWhere(
   cp: string,
@@ -861,7 +856,7 @@ function consultationSource(
   };
 }
 
-function subscriptionSource(
+function mentorshipSource(
   cp: string,
   where: Prisma.MentorshipWhereInput,
   now: Date,
@@ -872,8 +867,8 @@ function subscriptionSource(
     count: () =>
       prisma.mentorship.count({ where: { ...where, deletedAt: null } }),
     read: async (w) =>
-      (await findSubscriptions(where, w)).map((s) =>
-        subscriptionRow(s, cp, now, "subscription"),
+      (await findMentorships(where, w)).map((s) =>
+        mentorshipRow(s, cp, now, "mentorship"),
       ),
   };
 }
@@ -891,7 +886,7 @@ const NEXT_CYCLE_COUNT_CAP = 10 * NEXT_CYCLE_BATCH;
  * NEXT_CYCLE_COUNT_CAP candidates.
  */
 function nextCycleSource(cp: string, scope: Scope, now: Date): InboxSource {
-  const where = nextCycleSubscriptionWhere(cp, scope);
+  const where = nextCycleMentorshipWhere(cp, scope);
   return {
     onTab: true,
     count: async () => {
@@ -923,14 +918,14 @@ function nextCycleSource(cp: string, scope: Scope, now: Date): InboxSource {
       const rows: InboxRowInput[] = [];
       let after = w.after;
       for (;;) {
-        const batch = await findSubscriptions(where, {
+        const batch = await findMentorships(where, {
           ...w,
           after,
           take: NEXT_CYCLE_BATCH,
         });
         rows.push(
           ...batch
-            .map((s) => subscriptionRow(s, cp, now, "next-cycle"))
+            .map((s) => mentorshipRow(s, cp, now, "next-cycle"))
             .filter((row) => (row.entitlement?.remaining ?? 0) > 0),
         );
         const last = batch[batch.length - 1];
@@ -1015,19 +1010,19 @@ function planSources(
     };
     return byChip[key] ?? [];
   }
-  if (type === "subscription") {
+  if (type === "mentorship") {
     // A plan is paid at checkout, so it is never awaiting payment.
-    const pending = pendingSubscriptionWhere(cp, scope, now);
+    const pending = pendingMentorshipWhere(cp, scope, now);
     const nextCycle = nextCycleSource(cp, scope, now);
     const byChip: Partial<Record<ChipKey, InboxSource[]>> = {
       all: [
-        subscriptionSource(cp, pending, now),
+        mentorshipSource(cp, pending, now),
         nextCycle,
-        subscriptionSource(
+        mentorshipSource(
           cp,
           {
             AND: [
-              subscriptionRequestWhere(cp, scope, "PENDING"),
+              mentorshipRequestWhere(cp, scope, "PENDING"),
               liveCheckoutHold(now),
             ],
           },
@@ -1036,17 +1031,17 @@ function planSources(
         ),
       ],
       "answer-today": [
-        subscriptionSource(
+        mentorshipSource(
           cp,
-          { AND: [pending, answerToday(SUBSCRIPTION_HOLD_MS, now)] },
+          { AND: [pending, answerToday(MENTORSHIP_HOLD_MS, now)] },
           now,
         ),
       ],
       "next-cycle": [nextCycle],
       declined: [
-        subscriptionSource(
+        mentorshipSource(
           cp,
-          subscriptionRequestWhere(cp, scope, "REJECTED"),
+          mentorshipRequestWhere(cp, scope, "REJECTED"),
           now,
         ),
       ],
@@ -1095,7 +1090,7 @@ export async function readRequestsInbox(
   // in ONE pool-bounded queue, so the inbox never exceeds poolLimit().
   const counts: Record<InboxType, number> = {
     consultation: 0,
-    subscription: 0,
+    mentorship: 0,
     trial: 0,
   };
   let extra = 0;

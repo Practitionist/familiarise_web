@@ -52,13 +52,13 @@ import prisma from "@/lib/prisma";
 import { getHomeExperts } from "@/lib/data/home";
 import {
   getCuratedExperts,
-  getDefaultConsultantsPage,
+  getDefaultExpertsPage,
   getTopExpertsInDomain,
 } from "@/lib/data/explore-experts";
 import { getCuratedPrograms } from "@/lib/data/explore-programs";
 
 const db = prisma as unknown as Record<string, Record<string, Mock>>;
-const OLD_SHAPE = [{ id: "stale", subscriptionPlans: [{ price: 50000 }] }];
+const OLD_SHAPE = [{ id: "stale", mentorshipPlans: [{ price: 50000 }] }];
 
 const cases: {
   name: string;
@@ -82,10 +82,10 @@ const cases: {
     reader: () => db.expertProfile.findMany,
   },
   {
-    name: "default consultants page",
-    oldKey: "default-consultants-page",
+    name: "default experts page",
+    oldKey: "default-experts-page",
     args: ["rating", 12, null],
-    read: () => getDefaultConsultantsPage("rating", 12, null),
+    read: () => getDefaultExpertsPage("rating", 12, null),
     reader: () => db.expertProfile.findMany,
   },
   {
@@ -168,11 +168,11 @@ describe("Data Cache keys after the single review score", () => {
       () => getTopExpertsInDomain("d1", 12),
     ],
     [
-      "default consultants page",
-      "default-consultants-page",
+      "default experts page",
+      "default-experts-page",
       "v3",
       ["rating", 12, null],
-      () => getDefaultConsultantsPage("rating", 12, null),
+      () => getDefaultExpertsPage("rating", 12, null),
     ],
     ["home experts", "home-experts", "v3", [], () => getHomeExperts()],
     [

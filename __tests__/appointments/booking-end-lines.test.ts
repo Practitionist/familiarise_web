@@ -57,7 +57,7 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
       holdExpiresAt: WINDOW_END,
       history,
       source: "DIRECT_CHECKOUT",
-      names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+      names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
     },
     "LEARNER",
     { viewerZone: "UTC", now: NOW },
@@ -70,7 +70,7 @@ const closedHold = (viewer: "LEARNER" | "EXPERT") =>
       status: "EXPIRED",
       source: "DIRECT_CHECKOUT",
       history: [requestedAgain],
-      names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+      names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
     },
     viewer,
     { now: NOW },
@@ -126,7 +126,7 @@ describe("a cancelled booking's reason line", () => {
             createdAt: new Date("2026-11-12T10:00:00Z"),
           },
         ],
-        names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+        names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
       }).line,
     ).toBe("Cancelled by Daniel Brown on 12 Nov.");
   });
@@ -134,7 +134,7 @@ describe("a cancelled booking's reason line", () => {
 
 describe("a refunded booking's reason line", () => {
   const refunded = (
-    by: "CONSULTANT" | "REQUESTER" | null,
+    by: "EXPERT" | "REQUESTER" | null,
     viewer: "LEARNER" | "EXPERT",
   ) =>
     bookingStatus(
@@ -155,15 +155,15 @@ describe("a refunded booking's reason line", () => {
             createdAt: new Date("2026-11-12T10:00:00Z"),
           },
         ],
-        names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+        names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
       },
       viewer,
       { now: NOW, zone: "UTC" },
     );
 
   it.each([
-    ["CONSULTANT", "LEARNER", "Cancelled by Lauren Anderson on 12 Nov."],
-    ["CONSULTANT", "EXPERT", "Cancelled by you on 12 Nov."],
+    ["EXPERT", "LEARNER", "Cancelled by Lauren Anderson on 12 Nov."],
+    ["EXPERT", "EXPERT", "Cancelled by you on 12 Nov."],
     ["REQUESTER", "LEARNER", "Cancelled by you on 12 Nov."],
     [null, "LEARNER", "Cancelled on 12 Nov."],
   ] as const)(

@@ -149,7 +149,7 @@ beforeEach(() => {
   counters.ownedBytes = 0;
   counters.outstanding = 0;
   mockGetSession.mockResolvedValue({
-    user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
+    user: { id: "u1", role: "EXPERT", onboardingCompleted: false },
   });
   db.expertProfile.findUnique.mockResolvedValue({ id: "cp1" });
   db.profileVerificationDocument.findFirst.mockResolvedValue(null);
@@ -369,13 +369,13 @@ describe("GET /api/verification/documents/[documentId]/download", () => {
       originalName: "degree.pdf",
       mimeType: "application/pdf",
       uploadedByUserId: "uploader",
-      verification: { expertProfile: { userId: "consultant" } },
+      verification: { expertProfile: { userId: "expert" } },
     });
   });
 
   it.each([
     ["the uploader", { id: "uploader", role: "LEARNER" }],
-    ["the owning consultant", { id: "consultant", role: "CONSULTANT" }],
+    ["the owning expert", { id: "expert", role: "EXPERT" }],
     ["ADMIN", { id: "a", role: "ADMIN" }],
     ["STAFF", { id: "s", role: "STAFF" }],
   ])("redirects %s to a signed link", async (_label, user) => {
@@ -392,7 +392,7 @@ describe("GET /api/verification/documents/[documentId]/download", () => {
 
   it("answers 404 to anyone else, and for a missing row", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "other", role: "CONSULTANT" },
+      user: { id: "other", role: "EXPERT" },
     });
     expect((await get()).status).toBe(404);
     db.profileVerificationDocument.findUnique.mockResolvedValue(null);

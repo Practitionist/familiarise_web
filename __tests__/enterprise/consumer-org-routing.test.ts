@@ -29,7 +29,7 @@ vi.mock("../../lib/auth-server", () => ({
 }));
 
 vi.mock("../../lib/labels/personal-dashboard", () => ({
-  resolvePersonalDashboardHref: vi.fn(() => "/dashboard/consultee/c-1/home"),
+  resolvePersonalDashboardHref: vi.fn(() => "/dashboard/learner/c-1/home"),
 }));
 
 import prisma from "@/lib/prisma";
@@ -69,7 +69,7 @@ async function expectRedirect(call: () => Promise<unknown>): Promise<string> {
 describe("/dashboard/organization/[orgId] entry-point routing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedResolveHref.mockReturnValue("/dashboard/consultee/c-1/home");
+    mockedResolveHref.mockReturnValue("/dashboard/learner/c-1/home");
   });
 
   it("redirects unauthenticated users to /auth/signin", async () => {
@@ -163,7 +163,7 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce(null);
 
     const path = await expectRedirect(() => OrgRoot(makeParams("org-1")));
-    expect(path).toBe("/dashboard/consultee/c-1/home");
+    expect(path).toBe("/dashboard/learner/c-1/home");
     expect(mockedResolveHref).toHaveBeenCalled();
   });
 
@@ -191,6 +191,6 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     });
 
     const path = await expectRedirect(() => OrgRoot(makeParams("org-1")));
-    expect(path).toBe("/dashboard/consultee/c-1/home");
+    expect(path).toBe("/dashboard/learner/c-1/home");
   });
 });

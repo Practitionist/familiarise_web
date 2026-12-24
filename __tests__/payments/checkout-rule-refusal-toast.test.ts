@@ -44,11 +44,7 @@ it.each([
     "REQUEST_APPROVAL_REQUIRED",
     "This expert reviews requests first",
   ],
-  [
-    "SUBSCRIPTION_ALREADY_ACTIVE_ERROR",
-    undefined,
-    "You already have this plan",
-  ],
+  ["MENTORSHIP_ALREADY_ACTIVE_ERROR", undefined, "You already have this plan"],
 ])("the %s refusal keeps its typed title", (errorType, code, title) => {
   onPaymentError({
     description: "The thrown sentence.",
