@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { reportSentryError } from "@/lib/observability/report";
 import { isUnknownIdAnswer } from "@/lib/payments/core/razorpay-unknown-id";
 import Razorpay from "razorpay";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import {
   PaymentIntentParams,
   PaymentIntent,
@@ -296,7 +296,7 @@ export function readRazorpayList<T>(
         !!error && typeof error === "object" && razorpayStatusOf(error) === 429;
       if (!limited || wait === undefined) throw error;
       await new Promise((resolve) =>
-        setTimeout(resolve, wait * (0.5 + Math.random() / 2)),
+        setTimeout(resolve, randomInt(wait / 2, wait + 1)),
       );
       return attempt(tried + 1);
     }
