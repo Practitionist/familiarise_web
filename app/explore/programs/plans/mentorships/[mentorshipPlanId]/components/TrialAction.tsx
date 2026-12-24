@@ -5,7 +5,6 @@ import Link from "next/link";
 import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { trialBookingHref } from "@/lib/explore/plan-selection";
-import type { TrialOffer } from "@/lib/trials/plan-offer";
 import { cn } from "@/utils/tailwind";
 
 export interface TrialPlan {
@@ -13,14 +12,6 @@ export interface TrialPlan {
   expertProfileId: string;
   trialDurationMinutes: number;
   trialPricePaise: number;
-}
-
-/** Why there is no trial to book, or null when there is one. */
-export function trialClosedReason(offer: TrialOffer, mentorName: string) {
-  if (offer === "open") return null;
-  return offer === "held"
-    ? `You have already booked or had a trial with ${mentorName}.`
-    : `${mentorName} isn’t taking new trials right now.`;
 }
 
 /** Books this plan's trial on the expert's page. */

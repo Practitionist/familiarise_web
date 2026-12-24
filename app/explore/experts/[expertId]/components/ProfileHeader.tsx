@@ -171,7 +171,7 @@ export function ProfileHeader({
               <span
                 role="img"
                 aria-label="Verified"
-                className="ml-[0.2em] inline-block align-middle text-[0.3em] text-page-deep"
+                className="ml-[0.6em] inline-block align-middle text-[0.3em] text-page-deep"
               >
                 <BadgeCheck aria-hidden="true" className="h-[1em] w-[1em]" />
               </span>

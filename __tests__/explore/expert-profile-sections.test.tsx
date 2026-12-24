@@ -255,7 +255,7 @@ it("a Sessions card selects its plan", () => {
   );
 });
 
-it("marks the section being read, and the first one until it is reached", () => {
+it("marks the section being read, and the first one until it is reached", async () => {
   const tops: Record<string, number> = { about: 500, plans: 900 };
   for (const id of Object.keys(tops)) {
     const el = document.createElement("div");
@@ -276,15 +276,22 @@ it("marks the section being read, and the first one until it is reached", () => 
     screen
       .getAllByRole("link")
       .find((a) => a.getAttribute("aria-current") === "true")?.textContent;
-  const visible = (id: string) => ({
-    target: document.getElementById(id) as Element,
-    isIntersecting: true,
-  });
+  const scroll = async () =>
+    act(async () => {
+      fireEvent.scroll(window);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
 
-  act(() => fire([visible("plans")]));
+  await scroll();
   expect(active()).toBe("About");
 
   tops.about = -500;
-  act(() => fire([visible("plans")]));
+  tops.plans = 100;
+  await scroll();
   expect(active()).toBe("Plans");
+
+  tops.about = 500;
+  tops.plans = 900;
+  await scroll();
+  expect(active()).toBe("About");
 });

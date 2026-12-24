@@ -53,7 +53,8 @@ import {
   planSectionsPresent,
 } from "../../../components/PlanSections";
 import { MentorshipMonth } from "./MentorshipMonth";
-import { TrialLink, TrialTerms, trialClosedReason } from "./TrialAction";
+import { trialClosedReason } from "./trial-closed-reason";
+import { TrialLink, TrialTerms } from "./TrialAction";
 
 type MentorshipPlanDetail = NonNullable<
   Awaited<ReturnType<typeof getMentorshipPlanDetail>>
