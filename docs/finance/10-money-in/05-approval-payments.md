@@ -135,7 +135,7 @@ The rules:
 - `lib/booking/approve-request.ts`, `lapse-approved-request.ts`, `pay-link-persist.ts`, `remind-payment.ts`, `lib/trials/pay-link.ts`.
 - `lib/payments/operations/approval-payment.ts`, `lib/payments/pay-page.ts`, `lib/payments/constants.ts`.
 - `scripts/payments/cleanup-abandoned-payments.ts`, `scripts/appointments/expire-stale-requests.ts`, `scripts/trials/expire-unpaid-trials.ts`.
-- Tests: `__tests__/payments/approval-path-correctness.vt.test.ts`, `__tests__/db/booking/lapse-returns-what-checkout-consumed.db.vt.test.ts`, `approval-remint-returns-what-checkout-consumed.db.vt.test.ts`.
+- Tests: `__tests__/payments/approval-path-correctness.test.ts`, `__tests__/db/booking/lapse-returns-what-checkout-consumed.db.test.ts`, `approval-remint-returns-what-checkout-consumed.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

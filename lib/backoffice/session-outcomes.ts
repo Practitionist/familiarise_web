@@ -91,6 +91,7 @@ import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { flushPlanSessionNotices } from "@/lib/booking/plan-session-notices";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
 import { lateOutageShortfall, readPlanClose } from "@/lib/booking/late-outage";
+import { settleCancelledClassMissTx } from "@/lib/booking/cancelled-class-miss";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {
   driveRefundOwed,
@@ -148,10 +149,14 @@ const paymentsOfSession = (occurrenceId: string) =>
     appointment: { occurrences: { some: { id: occurrenceId } } },
   }) satisfies Prisma.PaymentWhereInput;
 
-/** The payments refunded for this session: a refund under a key that names it, or a hand refund recorded as paying one. */
+/**
+ * The payments refunded for this session: a refund under a key that names it, or a hand refund recorded as paying one.
+ * `paidFor` as `refundSettlesPaise` leaves out a payment a hand refund paid only a part of the session to.
+ */
 export async function paymentsRefundedForSession(
   tx: Pick<Tx, "refund">,
   occurrenceId: string,
+  paidFor: typeof refundPaidForPaise = refundPaidForPaise,
 ): Promise<ReadonlySet<string>> {
   const refunds = await tx.refund.findMany({
     where: {
@@ -169,7 +174,7 @@ export async function paymentsRefundedForSession(
     refunds
       .filter(
         (r) =>
-          refundPaidForPaise(r, r.paymentId, (key) =>
+          paidFor(r, r.paymentId, (key) =>
             refundNamesSession(key, occurrenceId),
           ) > 0,
       )
@@ -927,6 +932,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   if (args.outcome === "PLATFORM_OUTAGE" && occ.appointment.classId) {
     await oweReleasedSeatsTx(tx, occ);
   }
+  if (occ.appointment.classId) await settleCancelledClassMissTx(tx, occ.id);
   const reviewed = await stageReviewedNotices(tx, occ, args);
   return {
     before: { completionStatus: occ.completionStatus, outcome: occ.outcome },
@@ -1065,6 +1071,13 @@ export async function confirmSessionOutcome(
         })
       : null;
   if (proposal) return confirmNoShowProposal(tx, args.occurrenceId, args, now);
+  const booked = await tx.appointmentOccurrence.findUnique({
+    where: { id: args.occurrenceId },
+    select: { appointmentId: true, appointment: { select: { classId: true } } },
+  });
+  if (booked?.appointment.classId) {
+    await lockBookingPayments(tx, booked.appointmentId);
+  }
   const { count } = await tx.appointmentOccurrence.updateMany({
     where: {
       id: args.occurrenceId,
@@ -1096,6 +1109,9 @@ export async function confirmSessionOutcome(
     },
   });
   const isVoid = stamped?.completionStatus === "VOIDED";
+  if (isVoid && stamped.appointment.classId) {
+    await settleCancelledClassMissTx(tx, args.occurrenceId);
+  }
   const voided =
     isVoid && stamped.appointment.classId
       ? await onClassVoidConfirmed(tx, {

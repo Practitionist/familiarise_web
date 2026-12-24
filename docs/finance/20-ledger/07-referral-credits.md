@@ -120,7 +120,7 @@ Checkout ignores a credit once its date passes. `expire-referral-credits` runs o
 | One bonus credit per referrer and referral        | unique `[userId, referralId, source]`                                                                        |
 | The liability equals vested unused credit         | the auditor, [`REFERRAL_CREDIT_LIABILITY_DRIFT`](06-integrity-and-reconciliation.md#what-the-auditor-checks) |
 
-Tests: `__tests__/referrals/referral-v2-money.vt.test.ts`, `__tests__/referrals/chargeback-voids-referral-credit.vt.test.ts`.
+Tests: `__tests__/referrals/referral-v2-money.test.ts`, `__tests__/referrals/chargeback-voids-referral-credit.test.ts`.
 
 ## Where in code
 

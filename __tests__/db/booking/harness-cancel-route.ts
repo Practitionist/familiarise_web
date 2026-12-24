@@ -4,17 +4,34 @@
  * signed-in user, the rate limiter, Novu, Stream chat revocation) before any of
  * those modules load.
  */
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
+import { vi } from "vitest";
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).authAsSessionUser(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).rateLimitOff(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 export {};

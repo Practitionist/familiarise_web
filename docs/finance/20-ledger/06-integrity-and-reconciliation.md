@@ -134,7 +134,7 @@ sequenceDiagram
 
 ## Tests
 
-In `__tests__/`: `payments/ledger-post-replay.vt.test.ts`, `payments/ledger-findings-baseline.vt.test.ts`, `maintenance/reconcile-ledgers-resume.vt.test.ts`, `maintenance/ledger-drift-response.vt.test.ts`, `payments/wallet-freeze-auto-release.vt.test.ts`, `enterprise/wallet-doors.vt.test.ts`.
+In `__tests__/`: `payments/ledger-post-replay.test.ts`, `payments/ledger-findings-baseline.test.ts`, `maintenance/reconcile-ledgers-resume.test.ts`, `maintenance/ledger-drift-response.test.ts`, `payments/wallet-freeze-auto-release.test.ts`, `enterprise/wallet-doors.test.ts`.
 
 ## Where in code
 

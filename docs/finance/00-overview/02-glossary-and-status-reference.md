@@ -170,7 +170,7 @@ A free or sponsored booking reads Free or Sponsored instead.
 
 ### Why the money line says only what the rows prove
 
-**Decided** 20 November 2026 by the owner. **Enforced by** `deriveBookingPresentation`, `__tests__/dashboards/money-state-provable.vt.test.ts` and `__tests__/db/booking/late-capture-money-line.db.vt.test.ts`.
+**Decided** 20 November 2026 by the owner. **Enforced by** `deriveBookingPresentation`, `__tests__/dashboards/money-state-provable.test.ts` and `__tests__/db/booking/late-capture-money-line.db.test.ts`.
 
 An order can capture after its window closed or the booking was cancelled, so only an order that never existed (no row, or the pre-mint placeholder of `isPreMintIntent`) proves nothing was charged. The order id is read on the server and never sent to the screen.
 

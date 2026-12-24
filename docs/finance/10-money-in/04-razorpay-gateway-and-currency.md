@@ -80,7 +80,7 @@ Every money column is `BigInt` paise and named `…Paise`, so a per-row currency
 
 **Example.** A ₹1,000.00 wallet top-up stores `amountPaise = 100000`; the order and the email both say `INR`.
 
-`__tests__/payments/gateway-money-entry-points.vt.test.ts` lists every file that reads Razorpay with its currency check, and fails when a new one appears.
+`__tests__/payments/gateway-money-entry-points.test.ts` lists every file that reads Razorpay with its currency check, and fails when a new one appears.
 
 Request bodies no longer take a currency. `displayCurrency` on an organisation invoice is a 400, while `priceCurrency` on plans and `currency` on purchase orders and organisations are stripped. **Look again when** a second currency is really charged: its column is then `…Minor` beside its own code (`prisma/AGENTS.md`).
 
@@ -123,7 +123,7 @@ Every price shown is the INR amount charged. There is no currency selector or ex
 ## Where in code
 
 - `lib/payments/core/razorpay.ts`, `lib/payments/validation/`, `lib/payments/webhooks/unapplied-capture.ts`, `lib/payments/tax/tax-engine.ts`.
-- Tests: `__tests__/payments/currency-and-tax-gates.vt.test.ts`, `gateway-money-entry-points.vt.test.ts`, `razorpay-test-key-guard.vt.test.ts`, `__tests__/db/booking/non-inr-gateway-events.db.vt.test.ts`.
+- Tests: `__tests__/payments/currency-and-tax-gates.test.ts`, `gateway-money-entry-points.test.ts`, `razorpay-test-key-guard.test.ts`, `__tests__/db/booking/non-inr-gateway-events.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

@@ -91,17 +91,17 @@ that created it or in a later one that changed it. The
 `0_baseline_NN_*` migrations hold everything that existed at the cutover, one
 domain each:
 
-| Migration                                   | Holds                                                                                                  |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `0_baseline_01_data_api_lockdown`           | Revokes every grant `anon` and `authenticated` hold in `public`, so the Data API reaches no table.     |
-| `0_baseline_02_extensions`                  | `btree_gist`, in the `extensions` schema.                                                              |
-| `0_baseline_03_uuidv7`                      | `public.uuidv7()`, the version-7 uuid raw SQL mints row ids with on Postgres 17.                       |
-| `0_baseline_04_booking_guards`              | `occurrence_no_confirmed_overlap` and the other booking constraints.                                   |
-| `0_baseline_05_payment_guards`              | `payment_legs_sum_to_amount` and the payment, refund and checkout constraints.                         |
-| `0_baseline_06_ledger_guards`               | The double-entry ledger constraint triggers, `ledger_txn_balanced` among them.                         |
-| `0_baseline_07_earnings_tax_guards` to `11` | Earnings and tax, organisations, digital products, support and trust, and the platform tables.         |
-| `0_baseline_12_analytics_views`             | The analytics view.                                                                                    |
-| `0_baseline_13_row_level_security`          | Row-level security, with no policy, on every table (`__tests__/schema/row-level-security.vt.test.ts`). |
+| Migration                                   | Holds                                                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `0_baseline_01_data_api_lockdown`           | Revokes every grant `anon` and `authenticated` hold in `public`, so the Data API reaches no table.  |
+| `0_baseline_02_extensions`                  | `btree_gist`, in the `extensions` schema.                                                           |
+| `0_baseline_03_uuidv7`                      | `public.uuidv7()`, the version-7 uuid raw SQL mints row ids with on Postgres 17.                    |
+| `0_baseline_04_booking_guards`              | `occurrence_no_confirmed_overlap` and the other booking constraints.                                |
+| `0_baseline_05_payment_guards`              | `payment_legs_sum_to_amount` and the payment, refund and checkout constraints.                      |
+| `0_baseline_06_ledger_guards`               | The double-entry ledger constraint triggers, `ledger_txn_balanced` among them.                      |
+| `0_baseline_07_earnings_tax_guards` to `11` | Earnings and tax, organisations, digital products, support and trust, and the platform tables.      |
+| `0_baseline_12_analytics_views`             | The analytics view.                                                                                 |
+| `0_baseline_13_row_level_security`          | Row-level security, with no policy, on every table (`__tests__/schema/row-level-security.test.ts`). |
 
 `prisma/sql/` holds the SQL those domain migrations were generated from. It is
 frozen: nothing applies it, no check reads it, and editing it changes no
@@ -207,7 +207,7 @@ and a test's mock row are invisible to the compiler. After the compiler is clean
 each old name as a string before you push: `git grep -n -P '\bOLD\b' -- . ':(exclude)docs'`
 (the `-P` is required, BSD `-E` ignores `\b`), read every hit that is a mock row, a
 `select`/`include`/`where` key, a hand-typed response type or a raw SQL string, and
-fix it; then run the jest directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
+fix it; then run the test directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
 
 ## Audit guards
 
@@ -334,7 +334,7 @@ it.
 ## Calendar days and instants
 
 Every `DateTime` is an instant, `@db.Timestamptz(3)`, or one of nine calendar
-days, `@db.Date`. `__tests__/schema/datetime-columns.vt.test.ts` fails on any other
+days, `@db.Date`. `__tests__/schema/datetime-columns.test.ts` fails on any other
 native type and on a `@db.Date` outside the nine, so a new field picks one on
 purpose. An instant holds milliseconds, as a `Date` does, so a cursor carries
 the exact key and a plain `(timestamp, id)` comparison pages without a gap; a
@@ -391,7 +391,7 @@ The schema gives every primary key `@default(uuid(7)) @db.Uuid`, and every
 foreign key and soft reference that holds a row id `@db.Uuid`; an id-named
 column that stays `text` (a vendor id, a client key, a label, the deterministic
 `LedgerAccount.id`) is listed with its reason in
-`__tests__/schema/uuid-row-ids.vt.test.ts`, which fails on any other. Better Auth
+`__tests__/schema/uuid-row-ids.test.ts`, which fails on any other. Better Auth
 runs with `advanced.database.generateId: "uuid"`, so it omits ids and Prisma's
 default fills them. TypeScript that must know an id before the insert mints it
 with `newId()` from `lib/ids/new-id.ts`; a raw SQL insert calls `uuidv7()`
@@ -407,7 +407,7 @@ the row id (`Invitation.token`). Portable background: `id-strategy.md`. Record:
 An `@@index` is declared only when no key already serves it. A plain `@@index`
 whose columns are the whole of an `@unique`, `@id`, `@@unique` or `@@id`, or a
 leading prefix of another `@@index` or key on the same model, is dead weight on
-every write: `__tests__/schema/no-redundant-indexes.vt.test.ts` fails the build on
+every write: `__tests__/schema/no-redundant-indexes.test.ts` fails the build on
 it. A unique that Prisma cannot express (a partial unique, `NULLS NOT DISTINCT`)
 lives in a migration; when the schema declares the same columns plain, keep the
 migration's form only if it enforces more, and drop the other. A nullable unique allows many NULLs, which is why a vendor id that a
@@ -433,7 +433,7 @@ The ordering is what matters.
    goes only in a folder ending `_contract` (`references/ci-migrations.md`).
 3. Update the seed suite so it populates the new shape from the first day,
    because new tables are written from every code path rather than backfilled.
-4. Run `npx prisma generate`, the type-check and the affected jest suites, and
+4. Run `npx prisma generate`, the type-check and the affected Vitest suites, and
    `scripts/dev/db-tier-local.sh` when the change touches booking, payment or
    Stream state. CI builds its database from the history, runs the history gate
    (`check-migrations.ts`: transaction shape, destructive DDL only in a contract
@@ -540,7 +540,7 @@ record is `docs/decisions/2026-12-09-baseline-adds.md`.
 
 ### Product drops the baseline made
 
-The baseline schema has no replay-sale model or columns, no `RegularTime`, `PlanEndChoice` or `MeetingAttendance`, no rating column on `SupportFlowOutcome`, and none of the other dead product columns and enum values listed under DR-01, DR-07 and DR-09 to DR-14 in `docs/prisma/04-baseline-drops.md`. Their CHECKs went with them, and `Recording_storage_check` replaces `Recording_storage_and_publish_check`. `__tests__/schema/baseline-drops-product-absent.vt.test.ts` fails when any of them returns. A column with a reader is dropped in the same pull request as the reader, and a seed that writes it changes in that pull request too.
+The baseline schema has no replay-sale model or columns, no `RegularTime`, `PlanEndChoice` or `MeetingAttendance`, no rating column on `SupportFlowOutcome`, and none of the other dead product columns and enum values listed under DR-01, DR-07 and DR-09 to DR-14 in `docs/prisma/04-baseline-drops.md`. Their CHECKs went with them, and `Recording_storage_check` replaces `Recording_storage_and_publish_check`. `__tests__/schema/baseline-drops-product-absent.test.ts` fails when any of them returns. A column with a reader is dropped in the same pull request as the reader, and a seed that writes it changes in that pull request too.
 
 ## Related skills and documents
 

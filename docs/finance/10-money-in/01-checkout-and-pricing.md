@@ -37,7 +37,7 @@ The order is created inside the lock and outside the database transaction, becau
 
 ## 2. How the amount is derived
 
-`deriveCheckoutAmount` (`lib/payments/pricing/derive-checkout-amount.ts`) is a pure function used by checkout, pay links and replays. The preview (`calculatePricing` in `app/checkout/plans/math.ts`) applies the same stages and caps (`__tests__/payments/checkout-price-parity.vt.test.ts`).
+`deriveCheckoutAmount` (`lib/payments/pricing/derive-checkout-amount.ts`) is a pure function used by checkout, pay links and replays. The preview (`calculatePricing` in `app/checkout/plans/math.ts`) applies the same stages and caps (`__tests__/payments/checkout-price-parity.test.ts`).
 
 The stages run in a fixed order, and the cap limits the two that the platform pays for.
 
@@ -189,7 +189,7 @@ The buyer-side rules, with examples, are in [late joiners](../../booking/24-late
 - `app/api/checkout/route.ts`, `lib/payments/checkout/orchestrate.ts` (`handleCheckout`), `pricing.ts`, `shown-total.ts`, `commit/`.
 - `lib/payments/pricing/`, `lib/payments/tax/tax-engine.ts`, `lib/referrals/attribution.ts`, `lib/referrals/promo-math.ts`.
 - `lib/payments/checkout/seats.ts`, `lib/booking/class-enrolment.ts`.
-- Tests: `__tests__/payments/pricing-levers-invariants.vt.test.ts`, `checkout-shown-total.vt.test.ts`, `class-checkout-planned-sessions.vt.test.ts`.
+- Tests: `__tests__/payments/pricing-levers-invariants.test.ts`, `checkout-shown-total.test.ts`, `class-checkout-planned-sessions.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

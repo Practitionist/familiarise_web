@@ -6,6 +6,7 @@
  * `holds: { some }`.
  */
 
+import { vi } from "vitest";
 import type { EarningStatus, EarningsHoldReason } from "@prisma/client";
 
 /** The columns the hold helper reads; a suite may widen the row type. */
@@ -131,18 +132,18 @@ export function createEarningsHoldStore<
     fk: "expertEarningsId" | "organizationEarningsId",
   ) {
     return {
-      findMany: jest.fn(async (args: { where?: Where; select?: Where } = {}) =>
+      findMany: vi.fn(async (args: { where?: Where; select?: Where } = {}) =>
         rows
           .filter((r) => matches(r, args.where, fk))
           .map((r) => pick(r, args.select)),
       ),
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async (args: { where: { id: string }; select?: Where }) => {
           const r = rows.find((x) => x.id === args.where.id);
           return r ? pick(r, args.select) : null;
         },
       ),
-      updateMany: jest.fn(async (args: { where?: Where; data: Where }) => {
+      updateMany: vi.fn(async (args: { where?: Where; data: Where }) => {
         let count = 0;
         for (const r of rows) {
           if (!matches(r, args.where, fk)) continue;
@@ -155,12 +156,12 @@ export function createEarningsHoldStore<
   }
 
   const earningsHold = {
-    findMany: jest.fn(async (args: { where?: Where; select?: Where } = {}) =>
+    findMany: vi.fn(async (args: { where?: Where; select?: Where } = {}) =>
       holds
         .filter((h) => matches(h, args.where))
         .map((h) => pick(h, args.select)),
     ),
-    createMany: jest.fn(async (args: { data: Partial<FakeHold>[] }) => {
+    createMany: vi.fn(async (args: { data: Partial<FakeHold>[] }) => {
       for (const d of args.data) {
         holds.push({
           id: `hold_${++seq}`,
@@ -176,7 +177,7 @@ export function createEarningsHoldStore<
       }
       return { count: args.data.length };
     }),
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async (args: { where?: Where; data: Partial<FakeHold> }) => {
         let count = 0;
         for (const h of holds) {
@@ -198,7 +199,11 @@ export function createEarningsHoldStore<
       organizationEarnings: earningsTable(org, "organizationEarningsId"),
       earningsHold,
       // The reversal writer's row for each consultant earning it reverses.
-      expertEarningsReversal: { create: jest.fn(async () => ({})) },
+      expertEarningsReversal: {
+        create: vi.fn(async function () {
+          return {};
+        }),
+      },
     },
     activeReasons(id: string): EarningsHoldReason[] {
       return holds

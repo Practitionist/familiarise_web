@@ -66,6 +66,7 @@ import {
 import {
   oweStartedSessions,
   seatSessionsStartedBeforePayment,
+  sessionsAtCapture,
   startedBeforePayment,
   type StartedBeforePayment,
 } from "@/lib/payments/webhooks/late-class-sessions";
@@ -2299,9 +2300,9 @@ async function heldSeatRefusal(
         pricePaise: batch.classPlan.pricePaise,
         N: batch.classPlan.totalSessions,
         lateJoinUntilSession: batch.classPlan.lateJoinUntilSession,
-        sessions,
+        sessions: sessionsAtCapture(sessions, { now, paidAt: args.paidAt }),
       };
-      // Checkout's own enrolment rule, judged when the gateway took the money.
+      // Checkout's own enrolment rule, judged when the gateway took the money and on the sessions as they stood then.
       const closesAt = classEnrolmentClosesAt(plan);
       const enrolment = classEnrolmentFrom({
         ...plan,

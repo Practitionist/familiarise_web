@@ -207,7 +207,7 @@ The rules:
 - `lib/payments/checkout/order-reuse.ts`, `new-sale.ts`, `gateway-intent.ts`, `seat-pre-mint.ts`, `lib/payments/operations/checkout-replay.ts`, `cancel-pending.ts`.
 - `app/checkout/plans/utils.ts` (`useCheckoutAttemptKey`, `fetchCheckoutWithBusyRetry`), `components/booking/RequestAgainButton.tsx`.
 - `scripts/payments/cleanup-abandoned-payments.ts`, `reconcile-payment-status.ts`, `lib/booking/pending-payment-expiry.ts`.
-- Tests: `__tests__/payments/checkout-open-order-reuse.vt.test.ts`, `__tests__/db/booking/checkout-deadline-after-order.db.vt.test.ts`, `refused-checkout-keeps-open-order.db.vt.test.ts`, `request-again-closes-old-order.db.vt.test.ts`.
+- Tests: `__tests__/payments/checkout-open-order-reuse.test.ts`, `__tests__/db/booking/checkout-deadline-after-order.db.test.ts`, `refused-checkout-keeps-open-order.db.test.ts`, `request-again-closes-old-order.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

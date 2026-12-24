@@ -33,7 +33,12 @@ import {
   discardRecording,
   recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
+import { meetingHostIds } from "@/lib/stream/recording-consent";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
+import {
+  orderRecordingStop,
+  recordRecordingStopped,
+} from "@/lib/stream/recording-stop";
 import type {
   streamRecordingFailedSchema,
   streamRecordingReadySchema,
@@ -164,26 +169,6 @@ function eventTime(value: string): Date {
   return Number.isNaN(at.getTime()) ? new Date() : at;
 }
 
-/**
- * Clear the REC flag only for the meeting's current call and a segment that
- * began no later than `at`, so a late event for an earlier segment or a
- * rotated call never clears a live one.
- */
-function clearRecordingFlag(
-  meetingId: string,
-  streamCallId: string,
-  at: Date,
-): Promise<{ count: number }> {
-  return prisma.meeting.updateMany({
-    where: {
-      id: meetingId,
-      streamCallId,
-      OR: [{ recordingStartedAt: null }, { recordingStartedAt: { lte: at } }],
-    },
-    data: { isRecording: false },
-  });
-}
-
 /** Statuses a ready notice may describe; a removed or expired row is never announced. */
 const NOTIFIABLE_STATUSES: RecordingStatus[] = [
   RecordingStatus.READY,
@@ -265,20 +250,34 @@ export async function handleRecordingStarted(
         : {}),
     };
 
-    // Guard isRecording=true via CAS on endedAt=null so out-of-order starts never re-arm ended meetings.
-    const activated = await prisma.meeting.updateMany({
-      where: { id: meeting.id, streamCallId, endedAt: null },
-      data: {
-        isRecording: true,
-        ...metadataUpdate,
-      },
-    });
-
-    if (activated.count === 0 && Object.keys(metadataUpdate).length > 0) {
+    if (Object.keys(metadataUpdate).length > 0) {
       await prisma.meeting.updateMany({
         where: { id: meeting.id },
         data: metadataUpdate,
       });
+    }
+
+    // Only our start route records, and it claims the room first: a recording nobody claimed was started by a
+    // request that gave up on it, so nobody's answer covers it. An old event finds nothing running and clears itself.
+    const unclaimed = await prisma.meeting.count({
+      where: {
+        id: meeting.id,
+        streamCallId,
+        endedAt: null,
+        isRecording: false,
+      },
+    });
+    if (unclaimed > 0) {
+      const [host] = await meetingHostIds(meeting.id);
+      const owedBy = meeting.recordingStartedBy ?? host;
+      if (!owedBy) throw new Error("An unclaimed recording has nobody to owe");
+      const stopped = await orderRecordingStop(meeting.id, owedBy);
+      streamLogger.warn("An unclaimed recording was ordered to stop", {
+        sessionId: meeting.id,
+        streamCallId,
+        stopped,
+      });
+      return;
     }
 
     streamLogger.info("Meeting session updated - recording started", {
@@ -321,12 +320,12 @@ export async function handleRecordingStopped(
       return;
     }
 
-    const cleared = await clearRecordingFlag(
+    const cleared = await recordRecordingStopped(
       meeting.id,
       streamCallId,
       eventTime(event.created_at),
     );
-    if (cleared.count === 0) {
+    if (!cleared) {
       streamLogger.info(
         "Stale recording stop ignored; a later segment is live",
         {
@@ -796,7 +795,7 @@ export async function handleRecordingReady(
         filename,
         reason: discard,
       });
-      await clearRecordingFlag(meeting.id, streamCallId, endDate);
+      await recordRecordingStopped(meeting.id, streamCallId, endDate);
       return;
     }
 
@@ -814,7 +813,7 @@ export async function handleRecordingReady(
     });
 
     if (meeting.isRecording) {
-      await clearRecordingFlag(meeting.id, streamCallId, endDate);
+      await recordRecordingStopped(meeting.id, streamCallId, endDate);
     }
 
     const recordingId = recording.id;
@@ -962,7 +961,7 @@ export async function handleRecordingFailed(
       return;
     }
 
-    await clearRecordingFlag(
+    await recordRecordingStopped(
       meeting.id,
       streamCallId,
       eventTime(event.created_at),

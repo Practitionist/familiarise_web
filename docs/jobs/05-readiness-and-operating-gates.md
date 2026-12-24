@@ -218,7 +218,7 @@ or an independent observer surviving a Sentry outage.
 
 Changes to SQL, Redis, environment state and deployment/merges remain owner
 controlled. Do not operate on the shared database to make an unverified test
-pass. Network-denied Jest validates local logic and mocks, not provider behavior.
+pass. Network-denied unit testing validates local logic and mocks, not provider behavior.
 
 ## Adapting the architecture elsewhere
 

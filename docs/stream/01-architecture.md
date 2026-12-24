@@ -125,7 +125,7 @@ erDiagram
     AppointmentOccurrence ||--|| Meeting : "isolates 1 active room"
     Meeting ||--o{ MeetingPresence : "stores Stream's settled device stays"
     Meeting ||--o{ Recording : "owns captured segments"
-    Meeting ||--o{ MeetingRecordingConsent : "stores opt-out/ack"
+    Meeting ||--o{ RecordingConsent : "stores each person's answer"
     Recording ||--o{ RecordingTransfer : "tracks R2 multipart copies"
     Recording ||--o| RecordingListing : "publishes replay"
 

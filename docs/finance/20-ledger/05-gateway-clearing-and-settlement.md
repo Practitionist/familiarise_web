@@ -141,12 +141,12 @@ A parked payment can never earn: earnings creation refuses it. An organisation i
 
 ## Rules and their enforcers
 
-| Rule                                            | Enforcer                    | Test (`__tests__/`)                                      |
-| ----------------------------------------------- | --------------------------- | -------------------------------------------------------- |
-| One fee journal per capture, one per settlement | the unique `idempotencyKey` | `payments/gateway-settlement-recon.vt.test.ts`           |
-| The first fee booking stands                    | `postGatewayFee`            | `payments/gateway-fee-first-booking.vt.test.ts`          |
-| A settlement is booked only when complete       | `postSettlementJournals`    | `db/booking/settlement-recon-completeness.db.vt.test.ts` |
-| Two runs never overlap                          | `withCronLock`, fail-closed | `maintenance/cron-lock-registry.vt.test.ts`              |
+| Rule                                            | Enforcer                    | Test (`__tests__/`)                                   |
+| ----------------------------------------------- | --------------------------- | ----------------------------------------------------- |
+| One fee journal per capture, one per settlement | the unique `idempotencyKey` | `payments/gateway-settlement-recon.test.ts`           |
+| The first fee booking stands                    | `postGatewayFee`            | `payments/gateway-fee-first-booking.test.ts`          |
+| A settlement is booked only when complete       | `postSettlementJournals`    | `db/booking/settlement-recon-completeness.db.test.ts` |
+| Two runs never overlap                          | `withCronLock`, fail-closed | `maintenance/cron-lock-registry.test.ts`              |
 
 The ledger [auditor](06-integrity-and-reconciliation.md) does not check the clearing balance or unmatched lines; only this job does.
 
