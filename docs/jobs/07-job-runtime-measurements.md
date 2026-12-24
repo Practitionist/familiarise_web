@@ -84,7 +84,7 @@ A cold first burst barely benefits. The database pooler held 15–16 backends th
 - On real Netlify a 30 s step got a 504 and ran twice. Checkpointing did not combine steps there (the function could not reach the dev server): one request a step. The dev server needed a manual sync and polled about every 5 s, each poll billed.
 - Inngest holds sleeps and cron.
 
-**QStash EU** (06). Twenty messages arrived with a median of 1,366 ms from publish (95th percentile 2,115 ms). It retries a failure three times by default (DOCS). A 30 s function got a 504 at 30.1 s and was retried at about 12 s, 160 s and 33 min: three effects from one message. That is not a ceiling: the message was cancelled before its fourth attempt.
+**QStash EU** (06). Twenty messages arrived with a median of 1,366 ms from publish (95th percentile 2,115 ms). It retries only non-2xx, three times by default (DOCS). A 30 s function got a 504 at 30.1 s and was retried at about 12 s, 160 s and 33 min: three effects from one message. That is not a ceiling: the message was cancelled before its fourth attempt.
 
 **Upstash Workflow** (05, 06). A three-step run made four requests. Each request replays the handler while step bodies run once, so code outside a step repeats. A run took 9.6 to 13.2 s, and about 20 s with a 10 s sleep. Two tests ran on the local QStash dev server, through a tunnel, with retries 0 (05): a 30 s step failed at 31.4 s, and `context.call` to a 40 s address still hit the edge limit.
 

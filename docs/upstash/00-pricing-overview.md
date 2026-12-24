@@ -303,6 +303,6 @@ Only the Redis column is current spend. The QStash, Vector and Workflow columns 
 ## Related Documents
 
 - `docs/upstash/redis/locking/00_README.md` — Distributed locking implementation
-- `docs/stream/00-pricing-overview.md` — Stream.io pricing overview and cost cliff
-- `docs/stream/14-pricing-and-cost-model.md` — Stream.io full rate tables (verified Apr 2026)
+- `docs/stream/40-platform/05-costs-and-limits.md` — Stream.io pricing overview and cost cliff
+- `docs/stream/40-platform/05-costs-and-limits.md` — Stream.io full rate tables (verified Apr 2026)
 - Screenshots: `docs/upstash-redis-pricing-apr2026.png`, `docs/upstash-qstash-pricing-apr2026.png`

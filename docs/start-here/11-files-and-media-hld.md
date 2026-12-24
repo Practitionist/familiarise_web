@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Files and Media — High-Level Design
 
-Where every file lives, how it gets there, who can open it again, and what happens to it when its owner is erased. The reasons and the rejected alternatives are in [the files and media decision](../decisions/2026-11-29-files-and-media.md). The depth is in [storage map and buckets](../storage/01-storage-map-and-buckets.md), [multipart upload](../storage/02-browser-multipart-upload.md), [file runbooks](../storage/03-file-runbooks.md) and [uploaded recordings](../stream/20-uploaded-recordings.md).
+Where every file lives, how it gets there, who can open it again, and what happens to it when its owner is erased. The reasons and the rejected alternatives are in [the files and media decision](../decisions/2026-11-29-files-and-media.md). The depth is in [storage map and buckets](../storage/01-storage-map-and-buckets.md), [multipart upload](../storage/02-browser-multipart-upload.md), [file runbooks](../storage/03-file-runbooks.md) and [uploaded recordings](../stream/30-recordings/05-uploaded-recordings.md).
 
 ## The storage rule
 

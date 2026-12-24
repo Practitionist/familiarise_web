@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-07)
 - **Date**: 2026-11-07
 - **Author**: Platform engineering
-- **Related**: [Notification preferences have one owner](2026-11-06-notification-single-preference-owner.md), [A group room needs a fulfilled entitlement](2026-11-02-group-room-fulfilled-entitlement.md), `docs/booking/13-cron-jobs-and-background-tasks.md`, `docs/notifications/02-workflows-and-api.md`
+- **Related**: [Notification preferences have one owner](2026-11-06-notification-single-preference-owner.md), [joining and access](../stream/20-video/02-joining-and-access.md), `docs/booking/13-cron-jobs-and-background-tasks.md`, `docs/notifications/02-workflows-and-api.md`
 
 ## Context
 

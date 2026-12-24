@@ -84,7 +84,7 @@ stateDiagram-v2
   Sealed --> Live: host Reopen with a fresh call id
 ```
 
-The join window opens 15 minutes before the start and closes 30 minutes after the room end, which is the booked end plus any extension. `MeetingEndReason` is an enum, so the database refuses any other value, and `END_REASON_POLICY` answers per reason: a **deliberate** end (`call_ended`, `maintenance`, organisation closure) is never overwritten by a later webhook; the host may reopen only after `call_ended`, `maintenance` or `stream_ended`; `maintenance` counts as a platform outage for money and `call_ended` as the host's own close. The full table is in [video implementation](../stream/05-video-implementation.md#end-reasons-the-decision-table).
+The join window opens 15 minutes before the start and closes 30 minutes after the room end, which is the booked end plus any extension. `MeetingEndReason` is an enum, so the database refuses any other value, and `END_REASON_POLICY` answers per reason: a **deliberate** end (`call_ended`, `maintenance`, organisation closure) is never overwritten by a later webhook; the host may reopen only after `call_ended`, `maintenance` or `stream_ended`; `maintenance` counts as a platform outage for money and `call_ended` as the host's own close. The full table is in [rooms and calls](../stream/20-video/01-rooms-and-calls.md).
 
 ### 4.2 Recording
 
@@ -104,7 +104,7 @@ stateDiagram-v2
   EXPIRED --> [*]
 ```
 
-Every move is a CAS on the previous status. A copy that finishes after an erasure or delete cannot publish, because publishing requires `TRANSFERRING`. The file pointers are cleared only after R2 and Stream confirm the delete. Retention: 90 days after a 1:1 session or a mentorship ends, 365 days after a webinar or a class's last session; an organisation can shorten it. Detail is in [recordings lifecycle](../stream/19-recordings-lifecycle-and-access.md) and [the storage and retention decision](../decisions/2026-10-09-recording-storage-retention-visibility.md).
+Every move is a CAS on the previous status. A copy that finishes after an erasure or delete cannot publish, because publishing requires `TRANSFERRING`. The file pointers are cleared only after R2 and Stream confirm the delete. Retention: 90 days after a 1:1 session or a mentorship ends, 365 days after a webinar or a class's last session; an organisation can shorten it. Detail is in [who may watch a recording](../stream/30-recordings/03-who-may-watch.md) and [the storage and retention decision](../decisions/2026-10-09-recording-storage-retention-visibility.md).
 
 ## 5. Joining, extending and recording
 
@@ -140,7 +140,7 @@ sequenceDiagram
 
 **Extension.** From 5 minutes before the booked end the host may add 15 minutes, once, if nothing is booked into that time (else 409 `SESSION_NOT_EXTENDABLE`). The booked end never moves, so leaving on time is never counted as cutting short. If Stream cannot be told, the answer is 503 `EXTEND_SYNC_PENDING` and a retry only re-mirrors. The overlap constraint sees booked ends only, so this route's conflict check is the only guard.
 
-**Recording consent** is opt-in and a missing answer means no. A 1:1 needs a yes from every learner; a host or anyone else who can be heard is waited for only while in the room, and silenced until they say yes. If the app cannot confirm that everyone agreed, it stops the recording and owes the stop until Stream confirms it. A 1:1 learner's no, at or before a recording's end, discards that recording ([who a recording waits for](../stream/13-recording-webhooks.md#who-a-recording-waits-for)).
+**Recording consent** is opt-in and a missing answer means no. A 1:1 needs a yes from every learner; a host or anyone else who can be heard is waited for only while in the room, and silenced until they say yes. If the app cannot confirm that everyone agreed, it stops the recording and owes the stop until Stream confirms it. A 1:1 learner's no, at or before a recording's end, discards that recording ([recording storage](../stream/30-recordings/02-storage-and-retention.md)).
 
 ## 6. Access: taking someone out
 
@@ -171,7 +171,7 @@ sequenceDiagram
 - After writing a membership, `/join`, seat adds and room setup re-check the seat, so a grant racing a cancel cannot restore access. If that re-check cannot be read, a non-host gets 503 `SEAT_UNVERIFIED`.
 - The waits between tries are 1 min, 5 min, 30 min, 2 h and 8 h. Six attempts give up as `DEAD_LETTER` with one Sentry error, except rows that would leave someone access they lost (seat, refund, erasure, collaborator, conduct block, recording stop), which then retry daily.
 - A conduct removal blocks the person from the booking's rooms until it is overturned.
-- **The reconciler** (`reconcile-chat-channels`, 30 channels a run) owns chat membership, read-only state (30 days after the last session for a DM, 7 for an event or team chat) and deletion (180 days, never while a message is younger). It refuses an audit that would remove more than half a channel's people. See [channel lifecycle](../stream/17-channel-lifecycle.md).
+- **The reconciler** (`reconcile-chat-channels`, 30 channels a run) owns chat membership, read-only state (30 days after the last session for a DM, 7 for an event or team chat) and deletion (180 days, never while a message is younger). It refuses an audit that would remove more than half a channel's people. See [channel lifecycle](../stream/10-chat/02-channel-lifecycle.md).
 - The browser takes no part in revocation.
 
 ## 7. Webhooks: durable receipt, then work
@@ -225,7 +225,7 @@ No service level is promised beyond the schedule below. The copy job runs one re
 | `wind-down-deactivated-orgs`                           | 03:55, 04:55, 05:55 | Background function           |
 | `stream-sync`                                          | 08:50, 09:50, 10:50 | Background function           |
 
-A background job answers 202 on admission, which proves nothing: `/api/health/jobs` wants a completed run within a budget derived from each job's schedule. These background adapters are Netlify functions, so another active host needs equivalents first ([background sync](../stream/09-background-sync.md), [worker runbook](../stream/recording-background-worker.md)).
+A background job answers 202 on admission, which proves nothing: `/api/health/jobs` wants a completed run within a budget derived from each job's schedule. These background adapters are Netlify functions, so another active host needs equivalents first ([Stream webhooks and jobs](../stream/40-platform/03-webhooks-and-jobs.md), [the recording transfer runbook](../stream/30-recordings/06-transfer-worker-runbook.md)).
 
 ## 11. Worked example: one hour with an extension and a recording
 
@@ -250,7 +250,7 @@ What if Grace had dropped for good at 16:40? Twenty booked minutes had no host, 
 
 - After a change to the Stream contract run `npx tsx scripts/stream/ensure.ts` (dry run), then `--apply --additive`; then `ensure-chat-text-only.ts --apply` after any restore and `ensure-webhook-subscription.ts` (`--check`, then `--apply`). `--routes-are-deployed` also removes grants, so use it only when no open call was created by a person ([setup](../stream/02-setup-configuration.md)).
 - One Stream app serves development, preview and production until launch; production then gets a new one ([vendor separation](../deployment/vendor-environment-separation.md)). Keep the `streamio` MCP read-only.
-- Symptoms and live checks are in [troubleshooting](../stream/troubleshooting.md).
+- Symptoms and live checks are in [Stream troubleshooting](../stream/40-platform/04-troubleshooting.md).
 
 **Open, not confirmed.** On 25 October 2026 a read-only settings read showed one video hook and `reminders_interval` of 300 seconds, not the contract's 1,800 with a chat hook, so the unread digest received no events. The code cannot show whether the owner has applied them since; the drift job reports it daily.
 

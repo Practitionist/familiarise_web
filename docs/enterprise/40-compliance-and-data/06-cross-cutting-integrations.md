@@ -44,7 +44,7 @@ A seat in a group event names its own payer on `AppointmentParticipant.organizat
 
 `Payment` refuses the deletion of an organisation it names. `Appointment`, `Meeting` and `Recording` clear their tag instead.
 
-**`Meeting` and `Recording` use different rules, so they can disagree.** A licence-funded session on a hosting organisation's plan tags the meeting to the host and the recording to the sponsor. The organisation's call list reads the meeting's tag. Per-organisation recording retention (`Organization.streamRecordingRetentionDays`) reads the recording's ([retention](../../stream/13-recording-webhooks.md#retention--pre-expiry-stream-url-refresh)).
+**`Meeting` and `Recording` use different rules, so they can disagree.** A licence-funded session on a hosting organisation's plan tags the meeting to the host and the recording to the sponsor. The organisation's call list reads the meeting's tag. Per-organisation recording retention (`Organization.streamRecordingRetentionDays`) reads the recording's ([recording storage](../../stream/30-recordings/02-storage-and-retention.md)).
 
 ### Worked example
 
