@@ -4,21 +4,22 @@
  * REH_ZONE; the app's pool normally refuses any zone but UTC, so this file swaps that one function to reach
  * the other zone, which is the only way the application can. Results go to the JSON file named by REH_RESULT.
  *
- * Not a jest test file by name: scripts/dev/cutover-rehearsals/08-time-zone.sh runs it with
- * `jest -c jest.db.config.ts --testMatch <this file>`.
+ * Not a test file by name: scripts/dev/cutover-rehearsals/08-time-zone.sh runs it with the
+ * `vitest.config.mts` beside it.
  */
+import { afterAll, expect, it, vi } from "vitest";
 import { newId } from "../../../lib/ids/new-id";
 import { writeFileSync } from "node:fs";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-
-import type basePrisma from "../../../lib/prisma";
 
 const NOW = new Date("2026-12-10T20:30:00.000Z"); // 02:00 IST on the 11th: the two zones disagree on the day
 const INSTANT = new Date("2026-12-02T20:00:00.000Z");
@@ -38,8 +39,10 @@ afterAll(() => {
 it("reads and writes the same data in this session's zone", async () => {
   // The tier's setup has already built the shared client on a UTC pool, so a fresh module registry
   // is loaded behind one swapped function: the pool config. REH_ZONE unset keeps the application's own.
-  jest.doMock("../../../lib/db/utc-session", () => {
-    const actual = jest.requireActual("../../../lib/db/utc-session");
+  vi.doMock("../../../lib/db/utc-session", async () => {
+    const actual = await vi.importActual<
+      typeof import("../../../lib/db/utc-session")
+    >("../../../lib/db/utc-session");
     return {
       ...actual,
       utcPoolConfig: (config: object) =>
@@ -53,23 +56,14 @@ it("reads and writes the same data in this session's zone", async () => {
   });
   // lib/prisma reuses globalThis.prisma outside production, so the shared client is dropped first.
   delete (globalThis as { prisma?: unknown }).prisma;
-  jest.resetModules();
-  const fresh = <T extends object>(path: string) => jest.requireActual<T>(path);
-  const prisma = fresh<{ default: typeof basePrisma }>(
-    "../../../lib/prisma",
-  ).default;
-  const { readPendingAges } = fresh<
-    typeof import("../../../lib/cron/pending-ages")
-  >("../../../lib/cron/pending-ages");
-  const { getConsultantMonthlyEarnings } = fresh<
-    typeof import("../../../lib/data/consultant-earnings-analytics")
-  >("../../../lib/data/consultant-earnings-analytics");
-  const { getOrgAnalytics } = fresh<
-    typeof import("../../../lib/data/org-analytics")
-  >("../../../lib/data/org-analytics");
-  const { defaultMetricsEnvironment, readJobRunMetrics } = fresh<
-    typeof import("../../../lib/backoffice/job-run-metrics")
-  >("../../../lib/backoffice/job-run-metrics");
+  vi.resetModules();
+  const { default: prisma } = await import("../../../lib/prisma");
+  const { readPendingAges } = await import("../../../lib/cron/pending-ages");
+  const { getConsultantMonthlyEarnings } =
+    await import("../../../lib/data/consultant-earnings-analytics");
+  const { getOrgAnalytics } = await import("../../../lib/data/org-analytics");
+  const { defaultMetricsEnvironment, readJobRunMetrics } =
+    await import("../../../lib/backoffice/job-run-metrics");
 
   results.requestedZone = process.env.REH_ZONE ?? "(the real pool)";
   results.session = (
@@ -82,9 +76,12 @@ it("reads and writes the same data in this session's zone", async () => {
       { s: string }[]
     >`SELECT coalesce((SELECT array_to_string(setconfig, ',') FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database()) AND setrole = 0), 'none') AS s`
   )[0].s;
+  const { utcPoolConfig } = await vi.importActual<
+    typeof import("../../../lib/db/utc-session")
+  >("../../../lib/db/utc-session");
   const refusal = (() => {
     try {
-      jest.requireActual("../../../lib/db/utc-session").utcPoolConfig({
+      utcPoolConfig({
         connectionString:
           "postgresql://u:p@localhost:5432/d?options=-c%20timezone%3DAsia%2FKolkata",
       });
