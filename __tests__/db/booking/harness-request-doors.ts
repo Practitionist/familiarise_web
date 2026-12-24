@@ -4,44 +4,65 @@
  * rate limiter, Novu, email, content checks and Sentry) before any of those
  * modules load. The gateway and lock mocks stay in each suite.
  */
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
-  captureException: jest.fn(),
+import { vi } from "vitest";
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
+  captureException: vi.fn(),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).authHelpersMock(),
 );
-jest.mock("../../../lib/auth-server", () => ({
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({
-    user: jest.requireActual("./harness-edges").sessionUser.current,
+    user: (
+      await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+    ).sessionUser.current,
   }),
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock()),
   trialRequestRefusal: async () => null,
   spendTrialRequest: async () => undefined,
 }));
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule({
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule({
     success: true,
   }),
 );
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
+vi.mock(
+  "../../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../../fixtures/content-validation-stub")
+    >("../../fixtures/content-validation-stub"),
 );
 
 export {};

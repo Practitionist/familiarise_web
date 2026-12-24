@@ -1,13 +1,14 @@
 /**
  * Module stand-ins for rendering the learner's appointments adapter as the
- * learner `u-l` on consultee `cee-1`, each used as a `jest.mock` factory
- * through `jest.requireActual`. Nothing here imports app code.
+ * learner `u-l` on consultee `cee-1`, each used as a `vi.mock` factory
+ * through `vi.importActual`. Nothing here imports app code.
  */
 
 /** `next/navigation` on the learner's appointments route. */
+import { vi } from "vitest";
 export function learnerNavigationModule(): object {
   return {
-    useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+    useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
     useParams: () => ({ consulteeId: "cee-1" }),
   };
 }
@@ -23,15 +24,17 @@ export function learnerSessionModule(): object {
 
 /** `hooks/scheduling/useLazyJoinMeeting`: a join that does nothing. */
 export function lazyJoinModule(): object {
-  return { useLazyJoinMeeting: () => jest.fn() };
+  return { useLazyJoinMeeting: () => vi.fn() };
 }
 
 /** Rows each list model answers in {@link learnerListPrismaModule}, set by the test before it reads. */
 export const learnerRows: Record<string, Record<string, unknown>[]> = {};
 
 /** `lib/prisma` answering the learner's list reads from {@link learnerRows}, projected through each query's select. */
-export function learnerListPrismaModule(): object {
-  const { projectRow } = jest.requireActual("./prisma-projection") as {
+export async function learnerListPrismaModule(): Promise<object> {
+  const { projectRow } = (await vi.importActual<
+    typeof import("./prisma-projection")
+  >("./prisma-projection")) as {
     projectRow: (
       row: Record<string, unknown>,
       args: Record<string, unknown>,
@@ -58,7 +61,7 @@ export function learnerListPrismaModule(): object {
 }
 
 /** The toast every learner adapter suite reads back. */
-export const learnerToast = jest.fn();
+export const learnerToast = vi.fn();
 
 /** `hooks/use-toast` answering {@link learnerToast}. */
 export function learnerToastModule(): object {
@@ -69,7 +72,7 @@ export function learnerToastModule(): object {
 export function noEventActionsModule(): object {
   return {
     useEventActions: () => ({
-      handleCancelConfirm: jest.fn(),
+      handleCancelConfirm: vi.fn(),
       isLoading: false,
     }),
   };

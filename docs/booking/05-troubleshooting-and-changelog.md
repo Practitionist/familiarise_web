@@ -440,7 +440,7 @@ Serializable retries), `booking-availability` (weekly versus custom rows,
 coalescing on save, union coverage validation, occupancy and the dead-hold rule,
 and the three allocation modes), `booking-money-boundary` (the hold, the one
 price derivation, the one refund quote, the funding rails, and what checkout
-re-validates under its lock) and `booking-verification` (which jest suites cover
+re-validates under its lock) and `booking-verification` (which test suites cover
 what, the shared-`node_modules` worktree trap, what CI actually blocks on, and
 the prohibition on `db push` against the shared project).
 

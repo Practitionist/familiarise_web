@@ -263,8 +263,8 @@ Every report from this subsystem carries `subsystem: "collaborators"` and an `op
 Two tiers. The mocked tier runs everywhere; the database tier runs the real triggers and needs a disposable Postgres.
 
 ```bash
-node_modules/.bin/jest __tests__/collaborators __tests__/payments/collaborator-split-as-of.test.ts \
-  __tests__/payments/multi-party-split.test.ts --coverage=false
+node_modules/.bin/vitest run __tests__/collaborators __tests__/payments/collaborator-split-as-of.test.ts \
+  __tests__/payments/multi-party-split.test.ts
 scripts/dev/db-tier-local.sh /tmp/collab-db.log __tests__/db/collaborators
 ```
 

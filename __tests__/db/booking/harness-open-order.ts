@@ -1,4 +1,5 @@
 /** Reads and pays a buyer's open order after another of their checkouts was refused. */
+import { expect } from "vitest";
 import prisma from "../../../lib/prisma";
 
 /** The order is still PENDING on its held booking, and its capture confirms that booking. */

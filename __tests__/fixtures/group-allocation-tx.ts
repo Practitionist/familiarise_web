@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { allocationTx } from "./allocation-tx";
 import type { DayOfWeek } from "@prisma/client";
 
@@ -22,9 +23,9 @@ export const weeklyRow = (
 
 /** A model whose event row is read and claimed. */
 const eventRow = () => ({
-  findUnique: jest.fn(),
-  update: jest.fn(),
-  updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+  findUnique: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn().mockResolvedValue({ count: 1 }),
 });
 
 /** The transaction client an allocation of a webinar or class writes through, with nothing booked and nobody on the team. */
@@ -33,14 +34,14 @@ export function groupAllocationTx() {
   return {
     ...oneToOne,
     // The expert-standing read under a share lock; no row reads as standing.
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: vi.fn(async () => []),
     class: eventRow(),
     webinar: eventRow(),
     mentorship: eventRow(),
     appointmentParticipant: {
       ...oneToOne.appointmentParticipant,
       // Live seats on the event; a sold webinar or class refuses a re-plan.
-      count: jest.fn().mockResolvedValue(0),
+      count: vi.fn().mockResolvedValue(0),
     },
   };
 }

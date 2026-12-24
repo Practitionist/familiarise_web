@@ -3,8 +3,8 @@
  *
  * Split out from `dm-eligibility.ts` deliberately: that module imports Prisma,
  * and this constant is needed by callers that must NOT drag a database client
- * into their module graph — most sharply the Jest suites, where importing it
- * transitively evaluated `@/lib/prisma` before the hoisted `jest.mock` factory's
+ * into their module graph — most sharply the unit suites, where importing it
+ * transitively evaluated `@/lib/prisma` before the hoisted `vi.mock` factory's
  * `mockPrisma` binding was initialized, failing the whole suite with a temporal
  * dead-zone error rather than a test failure.
  *

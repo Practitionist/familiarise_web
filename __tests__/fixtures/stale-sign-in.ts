@@ -1,3 +1,4 @@
+import { afterEach, vi } from "vitest";
 import { registerReauthHandler } from "@/lib/auth/reauth-client";
 
 /** A door's 403 for a sign-in older than 15 minutes, as `fetchWithReauth` reads it. */
@@ -16,7 +17,7 @@ afterEach(() => registerReauthHandler(null));
  * is answered yes; `writes` holds the body of every write, the refused one first.
  */
 export function refuseNextWriteAsStale() {
-  const signIn = jest.fn(async () => true);
+  const signIn = vi.fn(async () => true);
   registerReauthHandler(signIn);
   const answer = global.fetch;
   const writes: unknown[] = [];

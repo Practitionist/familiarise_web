@@ -1,3 +1,4 @@
+import { afterAll, beforeAll } from "vitest";
 /** A valid GSTIN in Haryana (06), the registered office's state in lib/company.ts. */
 export const REGISTERED_TEST_GSTIN = "06AAFCF1234Q1ZN";
 
