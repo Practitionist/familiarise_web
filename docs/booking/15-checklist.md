@@ -16,7 +16,7 @@
 - [ ] Expert-only operations (webinar/class reschedule) reject learner callers
 - [ ] Admin/Staff override paths explicitly check privileged roles
 - [ ] GET endpoints that return PII (email, phone) are scoped or redacted
-- [ ] Org lists stay metadata-only: no drill-in from an org appointments table into session content (ADR 20, `docs/enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md`)
+- [ ] Org lists stay metadata-only: no drill-in from an org appointments table into session content (ADR 20, `docs/enterprise/20-iam-and-security/05-what-organisations-see.md`)
 
 ## 2. Data Validation
 

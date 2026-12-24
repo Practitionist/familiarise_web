@@ -399,7 +399,7 @@ integrator-reported issues.
 
 - **`DeliveryStatus` and its `SUCCESS` value.** The webhook table now uses
   the shared `OutboxStatus`, and a delivered row is `SENT`
-  ([decision record](../../decisions/2026-12-08-outbox-status-unification.md)).
+  ([why one `OutboxStatus`](../../jobs/05-outboxes-and-owed-work.md#why-one-outboxstatus)).
   The deliveries list returns the new value to the organisation's dashboard.
 - **"A delivery ends `FAILED` after its last attempt, about 10 h 36 min
   after the first."** The worker has always written `DEAD_LETTER` on the

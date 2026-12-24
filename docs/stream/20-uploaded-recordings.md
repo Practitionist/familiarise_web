@@ -120,7 +120,7 @@ The sweeps run inside the existing `expire-recordings` job, in `lib/stream/recor
 
 **The uploader is told when a sweep closes their upload.** When the expired-upload arm CASes a session to `ABORTED`, or the unverified-upload arm's verify (`verifyRecordingUpload` with `notifyUploader`) CASes it to `REJECTED` (the probe or size refused the file) or to `ABORTED` (a gate refused it on the re-read under the lock, or a room was recording), the same transaction stages one `upload-closed` bell and one `UPLOAD_EXPIRED` or `UPLOAD_REJECTED` email to the session's uploader (`stageRecordingUploadClosedNotice`, `lib/storage/upload-closed-notice.ts`), naming the file, the session and, for a rejection or a refusal, the reason (one sentence per refusal code in `REFUSAL_REASONS`). The CAS matches once, so each session is told once; the open route's inline reap and the browser's own verify tell nobody, because the uploader is on the page. The relays send the rows.
 
-Until the job fleet is resumed at launch ([pausing scheduled jobs before launch](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md)), none of the sweeps runs. The happy path does not need them: the interface's resume calls verify.
+None of the sweeps runs while the job fleet is paused ([how to tell](../jobs/10-monitoring-and-tracing-failures.md#reading-pausing-and-resuming)). The happy path does not need them: the interface's resume calls verify.
 
 ## Host-pinned batch sharing
 

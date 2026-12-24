@@ -9,15 +9,17 @@ last-reviewed: 2026-12-08
 
 # Go-live alerting runbook
 
-This is the checklist for turning the job fleet and everything that watches it back on at launch. It is step 1 of the [go-live sequence](../../.claude/skills/go-live/SKILL.md) and the alerting half of step 8. It does not repeat the vendor setup: the Better Stack monitors, heartbeats and alert definitions are created in [the Better Stack setup guide](../maintenance/00-betterstack-setup.md), and the pause itself is recorded in [the pause decision](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md). This page gives the order, the evidence to require before each step, and the two owner decisions of 7 December 2026 that change what pages.
+This is the checklist for turning the job fleet and everything that watches it back on at launch. It is step 1 of the [go-live sequence](../../.claude/skills/go-live/SKILL.md) and the alerting half of step 8. It does not repeat the vendor setup: the Better Stack monitors, heartbeats and alert definitions are created in [the Better Stack setup guide](../maintenance/00-betterstack-setup.md), and the pause itself is recorded in [the pause decision](../jobs/10-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch). This page gives the order, the evidence to require before each step, and the two owner decisions of 7 December 2026 that change what pages.
 
 Never run a step here yourself: they change live vendor settings. Prepare, explain and verify; the owner acts.
 
-## 1. What is paused today
+## 1. What was paused before launch
 
-The fleet is paused on purpose until launch. The switch is the Upstash key `ops:active_cron_platform`, set to `paused-prelaunch`, so each five-minute tick of `netlify/functions/cron-tick.mts` stands down before it claims a slot. Every monitor that would page on the silence is paused with it. The state below was read from the vendors on 8 December 2026.
+**This is the state of 8 December 2026.** On 24 December the ticker heartbeat, the digest heartbeat and the fleet probe at Better Stack were up and jobs were completing, so steps 4, 6 and 7 are at least partly done. The Sentry rows and the telemetry alerts were not read again: check each before you rely on it.
 
-| Watcher                                                                           | Vendor       | State today      | Resume step |
+The switch is the Upstash key `ops:active_cron_platform`, set to `paused-prelaunch`, so each five-minute tick of `netlify/functions/cron-tick.mts` stands down before it claims a slot. Every monitor that would page on the silence is paused with it. The table was read from the vendors on 8 December 2026.
+
+| Watcher                                                                           | Vendor       | State on 8 Dec   | Resume step |
 | --------------------------------------------------------------------------------- | ------------ | ---------------- | ----------- |
 | Heartbeat `familiarise cron-tick (prod)` (521597, period 300 s)                   | Better Stack | paused           | 4           |
 | Heartbeat `familiarise ops digest (prod)` (523773, period 86,400 s)               | Better Stack | paused           | 6           |

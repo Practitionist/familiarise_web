@@ -34,7 +34,7 @@ import type { PrismaLike } from "@/lib/prisma";
  * ------------------------------------------------
  * The delivery table IS the queue: an indexed (status, nextRetryAt) walk
  * is plenty for the volume, and a broker would still need this outbox
- * (docs/decisions/2026-12-08-no-message-broker.md). Revisit only on that
+ * (docs/jobs/05-outboxes-and-owed-work.md). Revisit only on that
  * record's triggers.
  */
 

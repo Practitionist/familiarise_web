@@ -2,7 +2,7 @@
 
 > **Verified:** April 23, 2026 via Chrome DevTools live page interaction
 > **Exchange rate:** ₹90.7/$1 (Feb 2026 baseline — adjust for current rate)
-> **Current status:** Free tier on Redis. QStash is not used: scheduled work runs on the Netlify ticker ([no-broker decision](../decisions/2026-12-08-no-message-broker.md)).
+> **Current status:** Free tier on Redis. QStash is not used: scheduled work runs on the Netlify ticker ([no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker)).
 > **Products used:** Redis (rate limiting, maintenance mode and the fleet switch, short interactive mutexes)
 > **Products not used:** QStash, Vector DB, Workflow
 
@@ -151,7 +151,7 @@ Set a Redis alert at **400K commands/month (80% of free tier)** in the Upstash d
 
 ## 4. QStash Pricing
 
-QStash is the serverless message queue / HTTP scheduler. **Familiarise does not use it** (decision of 31 October 2026; see the [no-broker decision](../decisions/2026-12-08-no-message-broker.md)). The plan and usage tables below are a price reference for what it would cost to adopt it, using these hypothetical uses:
+QStash is the serverless message queue / HTTP scheduler. **Familiarise does not use it** (decision of 31 October 2026; see the [no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker)). The plan and usage tables below are a price reference for what it would cost to adopt it, using these hypothetical uses:
 
 - Scheduled cron jobs (payout batches, invoice generation, cleanup jobs, lifecycle events)
 - Delayed task execution (booking reminders, expiry triggers)

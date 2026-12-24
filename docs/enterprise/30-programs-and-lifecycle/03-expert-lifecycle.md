@@ -1,240 +1,152 @@
 ---
 title: Expert lifecycle
+type: explanation
 band: 30-programs-and-lifecycle
-audience: sde2
+audience: engineers changing how an expert joins, is paid or leaves a host organisation
 status: live
-last-reviewed: 2026-06-05
+last-reviewed: 2026-12-24
 ---
 
 # Expert lifecycle
 
-EXPERT is the `OrgRole` value for anyone who delivers services on
-behalf of an org (`canHost=true`). It replaces the pre-Arch-4 term
-"Expert" in the org-side vocabulary. The underlying
-`ExpertProfile` model is unchanged — the rename lives in the org
-layer so logs and UI don't have to disambiguate platform experts
-from org experts.
+An organisation's expert is a member of a host organisation (`canHost = true`) with the `EXPERT` persona. The role is separate and says what the person may do as an operator ([roles and permissions](../00-foundations/04-roles-and-permissions.md)). Their `ExpertProfile` stays their own: the membership links to it (`OrgMembership.expertProfileId`), and they keep selling and working for others as before. This page covers joining, being paid and leaving.
 
-## Prerequisites
+## Joining
 
-An expert can only join an org whose `canHost = true`. The API
-refuses EXPERT membership on sponsor-only orgs at
-`POST /api/organizations/[orgId]/members` — the body's `role = EXPERT`
-is rejected when the organization's capability booleans don't support
-hosting.
+There are two ways in, an invitation or SSO. There is no application queue, and nobody adds a member directly.
 
-Each expert still owns a personal `ExpertProfile` on the platform.
-The `OrgMembership.expertProfileId` foreign key links to that
-profile, so the org side can read the expert's domain, reviews, and
-availability without duplicating data.
+| Way in     | What it needs                                                                                                                                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invitation | A host organisation (`EXPERT_REQUIRES_CANHOST`) and, at acceptance, an `ExpertProfile` that already exists, else 400 `NOT_AN_EXPERT`; the invitation page links to the expert set-up and the same link then works |
+| SSO        | A pending expert invitation or an expert default persona. The join creates a placeholder profile if there is none ([joining](../20-iam-and-security/02-jit-and-session-refresh.md))                               |
 
-## How experts join an org
+Creating a host organisation also needs `ENABLE_HOST_ORGS` ([feature flags](06-feature-flags-and-rollout.md)). The membership is `ACTIVE` as soon as the person accepts, and the organisation approves nothing further. A removed member who accepts again gets the same row back, with the invitation's role and persona.
 
-EXPERT and LEARNER are **disjoint roles** — a member cannot flip between
-them on the same OrgMembership (see `lib/enterprise/role-transitions.ts`).
-That boundary removed the in-org "apply to deliver" workflow that used
-to live on `OrgMembership.applicationNote / appliedAt / approvedAt /
-approvedBy`; those columns were dropped in
-`prisma/migrations/20260420100000_drop_membership_application_fields`.
-
-Today there are two entry points to EXPERT membership:
-
-1. **Invitation** — an OWNER/MAINTAINER sends an EXPERT invite; on
-   acceptance (`app/api/organizations/invitations/accept/route.ts`) the
-   server requires a pre-existing `ExpertProfile` and rejects with
-   `NOT_AN_EXPERT` (400, humanized on the invite page) otherwise —
-   an expert identity carries domain/rates/verification/payout
-   prerequisites that no invite click can substitute for (who-is-acting
-   rule, #819). The invitee finishes expert onboarding first; the
-   emailed link still accepts afterwards. Platform verification still
-   gates their visibility in `/explore/experts`.
-2. **Direct admin add** — a MAINTAINER posts to
-   `POST /api/organizations/[orgId]/members` with `role = EXPERT`. This
-   path requires the target user to already have an `ExpertProfile`.
-
-If the product decides later to bring back an in-org application queue,
-build it around a dedicated model (e.g. `ExpertApplication`) rather than
-re-adding fields to `OrgMembership` — keeping join state separate from
-membership state avoids the LEARNER↔EXPERT ambiguity this refactor
-fixed.
-
-## The expert journey, end to end
-
-Two facts trip up new readers: there is **no org-side "approve" step** (the
-membership is `ACTIVE` the instant the invite is accepted), and the review that
-_does_ gate visibility is **platform** verification of the underlying
-`ExpertProfile`, not anything the org does. So the journey has two
-independent axes — org membership status, and platform verification status —
-plus the settlement fork that decides whose books an earning lands on:
+Membership and verification are separate. Only the platform verifies a profile, and until it does the expert is active in the organisation but not public. Look for which moves the organisation makes and which the platform makes.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Invited: OWNER/MAINTAINER sends EXPERT invite
-  [*] --> AdminAdded: MAINTAINER POST members role=EXPERT (profile must pre-exist)
-  Invited --> Active: accept → OrgMembership ACTIVE\n(profile must pre-exist: NOT_AN_EXPERT otherwise)
-  AdminAdded --> Active: OrgMembership ACTIVE (existing profile)
-
-  state Active {
-    [*] --> Hidden: profile PENDING_VERIFICATION
-    Hidden --> Discoverable: platform admin verifies\n→ surfaces in /explore/experts
-    note right of Hidden: org-active but NOT on the marketplace yet
-  }
-
-  Active --> Removed: DELETE member → status REMOVED\n(row retained for audit)
-  Removed --> [*]
-  note right of Removed: platform ExpertProfile untouched —\nexpert keeps operating independently
+  accTitle: Expert membership and platform verification
+  accDescr: An expert joins by invitation or SSO as active, listed or unlisted by verification. The platform verifies. The organisation suspends, reactivates and removes. An invitation brings a removed expert back.
+  [*] --> Unlisted: join, profile not verified
+  [*] --> Listed: join, profile verified
+  Unlisted --> Listed: platform verifies
+  Unlisted --> Suspended: suspend
+  Listed --> Suspended: suspend
+  Suspended --> Listed: reactivate
+  Unlisted --> Removed: remove or leave
+  Listed --> Removed: remove or leave
+  Suspended --> Removed: remove or leave
+  Removed --> Listed: accept a new invitation
 ```
+
+`Unlisted` and `Listed` are both `ACTIVE` memberships. A reactivated or returning expert whose profile is not verified is `Unlisted`. While unlisted, the organisation's plans that name the expert are hidden from the marketplace and the member catalogue and cannot be booked, and the Members page shows "Waiting for verification" ([public pages](05-public-pages-and-discovery.md)).
+
+An organisation cannot vouch for an identity the platform is liable for, so accepting is not an approval step. Waiting for platform review before joining would also stop the expert from finishing their profile and schedule.
+
+### Changing the persona
+
+An expert cannot become a learner on the same membership, or the reverse (409 `ROLE_TRANSITION_BLOCKED`). Remove the member and invite them again with the new persona. A persona can be taken off a member only while they have no booking, seat, delivered session or earning there (409 `REMOVE_AND_REINVITE`). Adding the `EXPERT` persona to a member needs an existing profile.
+
+## Who is paid
+
+`payoutRecipient` is stored on the membership, not the profile, so one expert can be a freelancer for one organisation and salaried at another. It defaults to `SELF` on every join and every persona change.
+
+| Value          | The expert's share                               | The organisation's share  |
+| -------------- | ------------------------------------------------ | ------------------------- |
+| `SELF`         | Becomes `ExpertEarnings`, paid to the expert     | Its `orgBps` of the price |
+| `ORGANIZATION` | Added to `OrganizationEarnings`; expert gets nil | `orgBps` plus `expertBps` |
+
+With `ORGANIZATION` the organisation pays its own person, through its own payroll. Only an `OWNER` or `BILLING_ADMIN` changes the value (`members.payoutRecipient.change`), from the member page or the Payouts page, and each change writes a `PAYOUT_RECIPIENT_CHANGED` audit row. The value is read when a booking's earnings are written and kept on them, so a later change rewrites no sale.
+
+**Which organisation earns.** For a webinar or class plan, the organisation that owns it comes first, if the expert is its member. Otherwise it is the expert's oldest active membership at an active host, so an expert's own plans also split with that organisation. No split happens while `ENABLE_HOST_ORGS` is off.
+
+**Example.** A booking listed at ₹1,000.00 (100,000 paise) by a LearnPro Academy expert uses LearnPro's card of 10 % platform, 10 % organisation and 80 % expert. With `SELF`, the platform takes ₹100.00, LearnPro ₹100.00 and the expert ₹800.00. With `ORGANIZATION`, the platform takes ₹100.00, LearnPro ₹900.00 (90,000 paise) and the expert nothing. In the seed, IIT Madras's professors Andrew and Angela Anderson are `ORGANIZATION`, and Arjun Anderson on its external panel is `SELF`.
+
+**Rate-card override.** `OrgMembership.rateCardOverrideId` gives one expert their own split, ahead of every other card ([rate cards](../../finance/50-b2b/03-rate-cards-and-overage.md)). It exists for a split negotiated with one expert. No route or screen writes it, so today it is set only in the database.
+
+**`isIndependent`.** `ExpertProfile.isIndependent` is true while the expert has no `ACTIVE` expert membership at a host. Every membership write recomputes it (`recomputeExpertIsIndependent`), and the expert directory's independent or agency filter reads it. The "hosted by" badge does not: it reads the membership itself.
+
+## Leaving
+
+Removing, suspending, taking the Expert persona away and leaving all pass the same check. Look for what stops it, and what happens to the expert's plans after it.
 
 ```mermaid
-stateDiagram-v2
-  [*] --> SELF: default on accept (roleEffects → SELF)
-  SELF --> ORGANIZATION: MAINTAINER PATCH member (flip mid-relationship)
-  ORGANIZATION --> SELF: MAINTAINER PATCH member
-  note right of SELF: booking → ExpertEarnings →\nexpert's own payout pipeline
-  note right of ORGANIZATION: booking → OrganizationEarnings →\norg pays the expert via its own payroll
+flowchart TB
+  accTitle: An expert's exit
+  accDescr: An exit is refused while the expert hosts open bookings on the organisation's plans. Otherwise the membership changes and the plans are archived in one transaction, to be restored on reactivation or from the catalog.
+  A["Remove, suspend, drop persona<br/>or leave"] --> B{"Open booking on an<br/>organisation plan?"}
+  B -->|"yes"| X["409 EXPERT_HOSTS_SESSIONS,<br/>lists each booking"]
+  X --> C["Cancel them or<br/>let them finish"]
+  C --> A
+  B -->|"no"| D["Change membership and<br/>archive the plans"]
+  D --> E{"Suspended?"}
+  E -->|"yes"| F["Reactivating restores<br/>those plans"]
+  E -->|"no"| G["Restore from Catalog<br/>after they rejoin"]
 ```
 
-The fork is read **at booking time** and snapshotted onto that booking's
-earnings, so flipping `payoutRecipient` later never rewrites money already
-settled — `SELF` and `ORGANIZATION` are per-org on the `OrgMembership`, which is
-exactly why a freelancer can earn independently at one org while being salaried
-at another (e.g. Arjun, the solo expert, takes `SELF` at his own org but
-joins IIT Madras as an external-panel EXPERT also on `SELF`, whereas IIT's
-internal professors are seeded `ORGANIZATION`).
+An **open booking** is one on a plan the organisation owns that names this expert, whoever paid:
 
-> **Design note — why org accept is not an approval gate.** Folding "platform
-> verification" into the org's accept step was rejected: an org admin can't
-> vouch for KYC/identity the platform is liable for, and making the org wait on
-> platform review would block the expert from completing their own profile +
-> schedule. Splitting the axes lets the expert be productive inside the org
-> (visible to managers, assignable) the moment they accept, while the
-> marketplace stays gated on the verification the platform actually owns.
+| It counts                                                                                 | It does not count                               |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| A session ahead, or one whose room has not reached its end, the host's extension included | A finished booking                              |
+| A session released for a move and waiting for its new time                                | A draft webinar or class                        |
+| A consultation request still open with no session booked yet                              | A lapsed checkout or request                    |
+| A mentorship that is not over and has sessions left to book                               | A voided consultation, which its remedy refunds |
+| A class with sessions left to place, or a missed one with neither a make-up nor a refund  | A place on someone else's team as a co-host     |
+| A trial that is booked, with its session ahead                                            | A free extra session, even one still ahead      |
 
-## `PayoutRecipient`
+The expert leaves by themself from **Compensation**, the page about their own arrangement (`LeaveOrganization.tsx`, which My Program shares for learners). A refused exit returns to the page it came from, with the reason. A person who leaves releases their own seats, but every other obligation still applies ([removing and leaving](../00-foundations/05-organization-lifecycle.md#removing-and-leaving)). There is no handover of a booking to another expert. In an urgent case the organisation cancels first, or asks our support team. A removed membership row is kept, because earnings and audit rows refer to it.
 
-Every EXPERT membership carries `payoutRecipient: PayoutRecipient`:
+**Clearing the bookings.** The Members page links each booking to its appointment page, where a member with `catalog.manage` (`OWNER`, `MAINTAINER` or `MANAGER`) cancels it, including a webinar, a class, a trial or a booking the learner paid for (`mayCancelForOrg`). The organisation's cancel is never the expert's: the learner is refunded as when the host cancels, nobody gets a strike, and no page or notice names the expert. A cancel is refused from 15 minutes before a session until it ends, on a paid booking while a voided session waits for its verdict, and, for a consultation or mentorship, during an open payment dispute. Each of these holds the expert until it passes.
 
-```prisma
-enum PayoutRecipient {
-  SELF          // default marketplace case — expert keeps their share
-  ORGANIZATION  // internal/salaried expert — org captures the share
-}
-```
+**A trial** cancelled by the organisation refunds the learner in full whatever the notice, and tells learner and expert once each (`resolveTrialCancelActor`). A member who booked the trial cancels as its learner. An organisation that only pays for a trial, a former or suspended member and a manager of another organisation cannot cancel it. The trial's page opens in the organisation's dashboard for `catalog.manage` holders only, and trials stay out of the organisation's lists. When the learner, the expert and the organisation cancel together, one wins, one refund is made and the others get a 409.
 
-The column is stored on `OrgMembership`, not on the `ExpertProfile`,
-because the same expert can belong to two orgs with different
-arrangements (a freelancer earning independently at one org and
-salaried at another).
+A ban or suspension by our own administrators is a different event: it cancels and refunds by itself.
 
-Settlement reads `payoutRecipient` at booking time:
+**Plans leave sale.** The same transaction archives the expert's plans there (`withdrawExpertPlans`). Reactivating a suspended expert restores exactly those plans, and a plan the organisation archived itself stays archived. After a removal, nothing returns by itself: once the expert has rejoined, restore the plans from Catalog, which refuses while the expert is not active (409 `PLAN_EXPERT_NOT_ACTIVE`). Checkout, the request door and the trial door each ask again as they write, and answer `PLAN_ARCHIVED` ("no longer offered") without naming the expert.
 
-- `SELF` — the expert's share lands in `ExpertEarnings` and flows
-  to the expert's own payout pipeline.
-- `ORGANIZATION` — the expert's share is added to `OrganizationEarnings`
-  and disappears from the expert's books for that booking. The org's
-  `OrganizationPayout` cycle pays the expert separately through its
-  own payroll.
+**Once out, the expert hosts none of them.** `mayHostSession` is asked wherever a host is admitted: joining, ending, extending, going live, the stage, questions, recording consent and start, reopening, and the room's member list. The plan's own expert must be an active expert member. A co-host or crew member must not be suspended there, and a guest with no membership is admitted as before. An extra session follows its class or mentorship. A trial on the organisation's plan follows the same rule for its room, its reschedule and its cancel, and chat already follows membership. The plans and past bookings still name the expert, who can read them but can no longer approve, allocate, move, cancel or edit ([who the named expert is](../00-foundations/04-roles-and-permissions.md)). Their own plans and their work elsewhere are untouched.
 
-`payoutRecipient` defaults to `SELF` when an OrgMembership is created. The accept
-handler and the direct-add path both stamp it from
-`applyMembershipPersonaEffects` (`lib/api/organizations/membership-transitions.ts`),
-which returns `SELF` for every role today. An operator then flips it to
-`ORGANIZATION` for an internal expert via `PATCH …/members/[memberId]`
-(MAINTAINER-editable; a role change resets it back to the `SELF` default).
-Flipping it mid-cycle does not retroactively rewrite already-booked earnings,
-because those carry the bps snapshot and their own recipient decision.
+**Team places** on the organisation's webinar and class plans end on removal. A suspension keeps the place and takes the member out of rooms already open (`suspendTeamPlacesInTx`); the sweep finishes what Stream refused, and reinstating restores the role on the next join.
 
-## Rate-card overrides
+### Why an expert's sessions come before the expert
 
-`OrgMembership.rateCardOverrideId` points at an optional per-expert
-`RateCard`. When present, the rate-card resolver uses it at position 1
-in the override chain (see `booking-to-earnings`). Use cases:
+**Decided** 22 December 2026 by the owner. **Enforced by** `assertHostsNoSessions` (`lib/enterprise/hosted-sessions.ts`) for the exit and `mayHostSession` for the rooms.
 
-- A star expert negotiates a 90/10 split instead of the default 80/20.
-- An internal expert with `payoutRecipient = ORGANIZATION` gets a
-  platform-only card (100 bps platform, 9900 bps org, 0 bps expert)
-  so the split math still validates.
+A learner books a plan and its expert together. When the organisation ends the relationship, it deals with the open bookings first, and no role overrides this: an owner's `?force=true` passes the other obligations only.
 
-## Removal
+**Both races are closed.** The removal and the member edit are Serializable, and so is checkout, so when they cross Postgres aborts one and its retry sees the other. The request and trial doors are Read Committed, so they write the membership row (a no-op update): a removal that waited for one then fails to serialise and reads again. A share lock would not do, because the waiting removal would keep the snapshot it took before the booking committed (`__tests__/db/enterprise/expert-offboarding.db.test.ts`).
 
-`DELETE /api/organizations/[orgId]/members/[memberId]` sets
-`status = REMOVED` and emits `MEMBER_REMOVED`. The `OrgMembership` row is
-retained — it back-references earnings (via
-`OrganizationEarnings.orgPayoutId` chains to the expert's bookings) and
-deleting it would orphan the audit trail.
+| Considered                                  | Why not                                                                                  |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Let the expert finish what is booked        | The organisation has ended the relationship and would still have them with its learners  |
+| Cancel and refund everything on removal     | One click would move money on many bookings, and tomorrow's session might be wanted      |
+| Hand the sessions to another expert         | Nothing can change who delivers a booking, and the learner chose the expert              |
+| Filter plans in every list by a live lookup | One Prisma filter cannot compare the plan's expert with the member, twenty readers would |
 
-An EXPERT's platform `ExpertProfile` is untouched by org removal.
-They continue to operate as an independent marketplace expert.
+The archive flag is already read by every list, so plans are archived instead.
 
-**Their sessions come first.** An org cannot remove an expert, suspend
-them or take their Expert persona away, and the expert cannot leave,
-while they still host an open booking on a plan the org owns, whoever
-paid for it. The refusal is `409 EXPERT_HOSTS_SESSIONS` with the list of
-bookings (`readHostedSessions` in `lib/enterprise/hosted-sessions.ts`),
-and no role overrides it: `?force=true` passes the other obligations
-only. The members page links each booking to its appointment page, where
-an operator with `catalog.manage` cancels it and the learner is refunded.
-Letting the session finish works too. There is no reassignment to
-another expert. A trial on the org's plan is in the same list and is
-cancelled the same way.
+**Example.** Suppose Aarav Anderson has a webinar on a LearnPro Academy plan on Thursday 14 January 2027 at 18:00 IST, with seats sold at ₹1,500.00 (150,000 paise). On Monday at 10:00 IST Daniel Anderson, LearnPro's owner, removes Aarav and gets `409 EXPERT_HOSTS_SESSIONS` naming the webinar. Daniel cancels it from its appointment page, every learner is refunded, and the removal then succeeds: Aarav's LearnPro plans leave sale, and his own plans stay on sale.
 
-**The expert leaves by themself from Compensation**, the page about their
-own arrangement (`LeaveOrganization.tsx`, which My Program shares for
-learners). A refused exit returns to the page it was sent from
-(`LeavePageSchema`) with the reason.
+**Look again when** a booking can change its expert.
 
-**Then the plans leave sale.** The same transaction archives the
-expert's plans at that org (`lib/enterprise/expert-plans.ts`). Making a
-suspended expert active again puts those plans back; after a removal the
-org restores them from Catalog, 1:1 and mentorship plans included,
-which refuses while the expert is not active (`PLAN_EXPERT_NOT_ACTIVE`).
+## Where in code
 
-**From then on they act for nobody there.** The plans and past bookings
-stay named on them, but they no longer act as the expert of any
-org-owned plan (`isNamedExpertOfPlan` in
-`lib/enterprise/membership-guards.ts`): approving, allocating, the
-expert side of a reschedule, dropping a session, cancelling, the host
-doors of a webinar or class and a trial are refused, and `mayHostSession`
-refuses them the room. They can still read the booking. Their own plans
-and their work for another org are untouched. The rule and the options
-not chosen are in
-[the decision record](../../decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md).
+| What                      | Where                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accept and SSO join       | `app/api/organizations/invitations/accept/route.ts`, `lib/sso/jit-membership.ts`, `lib/api/organizations/membership-transitions.ts`                     |
+| Guards                    | `lib/enterprise/membership-guards.ts`, `lib/enterprise/role-transitions.ts`                                                                             |
+| Open bookings and plans   | `lib/enterprise/hosted-sessions.ts`, `lib/enterprise/expert-plans.ts`, `lib/booking/expert-standing.ts`                                                 |
+| Exits                     | `lib/enterprise/member-removal.ts`, `app/api/organizations/[orgId]/members/[memberId]/route.ts`, `app/api/organizations/[orgId]/members/leave/route.ts` |
+| Team places               | `lib/collaborators/ending.ts`                                                                                                                           |
+| Organisation cancels      | `lib/booking/org-actor.ts`, `lib/booking/cancel-actor.ts`, `lib/trials/cancel-actor.ts`                                                                 |
+| Payout routing and splits | `app/api/organizations/[orgId]/expert-payout-routing/route.ts`, `lib/payments/payouts/earnings-service.ts`                                              |
 
-## `isIndependent` flag on `ExpertProfile`
+## Deprecated & Superseded Approaches
 
-`ExpertProfile.isIndependent: Boolean @default(true)` denotes that
-a profile has no active EXPERT membership. Maintained by the membership
-write path — when an expert's first ACTIVE membership lands, the flag
-flips to false; when the last one is removed, it flips back to true.
-
-The explore surface reads this flag to decide whether to render the
-"hosted by <org>" badge on an expert card.
-
-## Promoting a learner to expert (or vice versa)
-
-Not supported on the same OrgMembership row — the transition is blocked
-at the API (`409 ROLE_TRANSITION_BLOCKED`, see
-`lib/enterprise/role-transitions.ts`). The correct recipe is:
-
-1. `DELETE /api/organizations/[orgId]/members/[memberId]` on the
-   existing row (sets `status = REMOVED`, retains the row for audit).
-2. `POST /api/organizations/[orgId]/invitations` with the new role.
-3. The user accepts the invite. A fresh OrgMembership lands with the
-   right profile FKs — `LearnerProfile` for LEARNER (lazy-created on
-   accept) or the user's existing `ExpertProfile` for EXPERT
-   (`NOT_AN_EXPERT` if they have none yet — they onboard as a
-   expert first). Audit rows show the
-   removal and the new member cleanly, rather than a single
-   `ROLE_CHANGE` hiding the profile-swap.
-
-See `roles-and-permissions` for the policy and its UX copy.
-
-## Related docs
-
-- `booking-to-earnings` — rate-card resolution and the
-  `payoutRecipient` fork.
-- `roles-and-permissions` — where EXPERT sits on the rank ladder
-  and the LEARNER ↔ EXPERT disjoint rule.
-- `payout-pipeline` — how EXPERT earnings reconcile.
-- `public-pages-and-discovery` — how the explore surface surfaces
-  org-hosted experts.
+- **`EXPERT` as an `OrgRole`, and adding one with `POST /members`.** `EXPERT` is a persona and that route answers 405.
+- **An in-organisation "apply to deliver" flow** on the membership row. If it returns, give it its own model rather than fields on `OrgMembership`.
+- **Forcing past upcoming sessions.** `?force=true` once removed an expert with sessions booked.
+- **Only the expert, the learner or staff could cancel a trial**, and trials and rooms ignored the expert's membership. Both now ask.
+- **A new membership row on re-invitation.** The removed row is reactivated.

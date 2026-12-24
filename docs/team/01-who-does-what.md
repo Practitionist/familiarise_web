@@ -13,7 +13,7 @@ This page says how the business is run once it is live: one founder who is the o
 
 Three limits on what it contains. It holds no money figures: staff refund limits, the starting payout controls and fee rates live in code constants named below, and the business values behind them are kept in Notion (Familiarise / Finance and Pricing / Finance Lever Register). It holds no secrets, vendor project ids or monitor ids. And it labels anything not built as **(planned)**.
 
-**State today.** Until go-live step 1 resumes the job fleet ([go-live alerting runbook](../observability/03-go-live-alerting-runbook.md)), the scheduled jobs are paused on purpose. The digest email, the weekly payout batch and the alerts in sections 2, 3 and 5 only start once that step is done. Read this page as the operating routine for the live platform.
+**Scheduled jobs.** They were paused before launch and were running again on 24 December 2026. While they are paused ([how to tell](../jobs/10-monitoring-and-tracing-failures.md#reading-pausing-and-resuming)), the digest email, the weekly payout batch and the alerts in sections 2, 3 and 5 do not run. Read this page as the operating routine for the live platform.
 
 ## 1. Roles: who holds what
 
