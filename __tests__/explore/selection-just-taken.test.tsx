@@ -286,6 +286,66 @@ it("checkout's choose-another-time link opens that plan's dialog with nothing pi
   expect(continueToReview()).toBeDisabled();
 });
 
+/** Checkout's way back names the time it could not sell. */
+function openRefusedTime(hour: number) {
+  const startsAt = new Date(DAY + 7 * 24 * HOUR + hour * HOUR).toISOString();
+  mockSearch = new URL(
+    chooseAnotherTimeHref("cp-1", "plan-b", startsAt),
+    "https://x.test",
+  ).searchParams;
+}
+const NEXT_WEEK = () => ({
+  "2026-11-11": atoms([10]).map((atom) => ({
+    ...atom,
+    startsAt: new Date(Date.parse(atom.startsAt) + 7 * 24 * HOUR).toISOString(),
+    endsAt: new Date(Date.parse(atom.endsAt) + 7 * 24 * HOUR).toISOString(),
+  })),
+});
+
+it("choose another time reopens on the refused time's day, not on the first free one", () => {
+  mockMonth = { "2026-11-04": atoms(), ...NEXT_WEEK() };
+  openRefusedTime(10);
+  render(<Dialog />);
+  expect(screen.getByRole("heading", { name: /11 November/ })).toBeVisible();
+  expect(continueToReview()).toBeDisabled();
+  // The refused time is in the open list, with its own way to wait.
+  expect(
+    screen.getByRole("button", { name: "Hide taken times" }),
+  ).toHaveAttribute("aria-expanded", "true");
+});
+
+it("choose another time ignores a day already gone", () => {
+  mockMonth = { "2026-11-04": atoms() };
+  mockSearch = new URL(
+    chooseAnotherTimeHref("cp-1", "plan-b", "2020-01-01T10:00:00.000Z"),
+    "https://x.test",
+  ).searchParams;
+  render(<Dialog />);
+  expect(time(/^11:00 am to 11:30 am, free/)).toBeVisible();
+});
+
+it("a time the buyer is busy at says so, and offers no waiting for it", () => {
+  mockMonth = {
+    "2026-11-04": atoms([10, 11]).map((atom, i) =>
+      i === 0 ? { ...atom, viewerBusy: true } : atom,
+    ),
+  };
+  render(<Dialog />);
+  bookNow(1);
+  fireEvent.click(screen.getByRole("button", { name: /taken times/ }));
+  const rows = within(screen.getByRole("dialog")).getAllByRole("listitem");
+  const mine = rows.find((row) => /10:00 am to/.test(row.textContent ?? ""));
+  const other = rows.find((row) => /11:00 am to/.test(row.textContent ?? ""));
+  expect(mine).toHaveTextContent("You are already busy then");
+  expect(
+    within(mine as HTMLElement).queryByRole("button", { name: "Notify me" }),
+  ).toBeNull();
+  expect(other).not.toHaveTextContent("already busy");
+  expect(
+    within(other as HTMLElement).getByRole("button", { name: "Notify me" }),
+  ).toBeVisible();
+});
+
 const savedIntentForPlanA = () => ({
   expertId: "cp-1",
   consultationPlanId: "plan-a",
@@ -413,6 +473,21 @@ it("browser Back to a time that has gone since says so on the same day", () => {
   expect(screen.getByRole("status")).toHaveTextContent(/just taken/);
   expect(time(/^11:00 am to 11:30 am, free/)).toBeVisible();
   expect(continueToReview()).toBeDisabled();
+});
+
+it("a guest who signs in busy at the picked time is told so, on the same day", () => {
+  backOutOfSignIn("INSTANT", "Continue to Checkout");
+  mockSession = { user: { id: "buyer-1", role: "learner" } };
+  mockMonth = {
+    "2026-11-04": atoms([10]).map((atom, i) =>
+      i === 0 ? { ...atom, viewerBusy: true } : atom,
+    ),
+  };
+  render(<Dialog />);
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "You are already busy at that time",
+  );
+  expect(time(/^11:00 am to 11:30 am, free/)).toBeVisible();
 });
 
 it("a guest's request sends the picked time along to sign-in as the way back", () => {

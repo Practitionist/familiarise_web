@@ -21,6 +21,7 @@ import { eventCapacityFromCount } from "@/lib/events/capacity";
 import type { TSessionStatus } from "../types";
 import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
+import { BuyerBusyHint } from "@/app/checkout/plans/components/BuyerBusyHint";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
 
@@ -311,6 +312,16 @@ export function ClientWebinarRegistration({
             startsAt={nextSessionDate}
             windowHours={refundWindowHours}
           />
+        )}
+        {checkoutUrl && webinarId && (
+          <div className="mt-3">
+            <BuyerBusyHint
+              appointmentType="WEBINAR"
+              planId={webinarPlanId}
+              eventId={webinarId}
+              zone={sessionZone}
+            />
+          </div>
         )}
         <GroupSessionDisclosure className="mt-2" />
       </CardContent>

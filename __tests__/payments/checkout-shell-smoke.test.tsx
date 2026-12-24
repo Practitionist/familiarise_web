@@ -432,7 +432,7 @@ describe("shared plan checkout", () => {
     ).toBeTruthy();
   });
 
-  it("prints the first cycle in the zone the server cuts it in, with its label", async () => {
+  it("prints the first cycle in the buyer's zone, cut in the zone the server uses", async () => {
     // 20:00 UTC, ten days out: the next calendar day in India.
     const day = new Date(Date.now() + 10 * 86_400_000);
     day.setUTCHours(20, 0, 0, 0);
@@ -461,7 +461,12 @@ describe("shared plan checkout", () => {
         searchParams={search({ schedulingPeriodStartsAt: start })}
       />,
     );
-    const lines = firstCycleLines(start, basePlan, "Asia/Kolkata");
+    const lines = firstCycleLines(
+      start,
+      basePlan,
+      "Asia/Kolkata",
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    );
     expect(
       await screen.findByText(lines.starts, {}, { timeout: 4000 }),
     ).toBeTruthy();

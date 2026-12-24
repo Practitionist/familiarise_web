@@ -87,6 +87,8 @@ const NO_HELD: {
 const chooseAgainLinkSchema = z.object({
   conflict: z.literal("1"),
   plan: z.string().min(1),
+  /** The refused time; anything unreadable opens the picker on its usual day. */
+  day: z.string().datetime().optional().catch(undefined),
 });
 
 interface ExpertDetailsForBooking {
@@ -323,7 +325,7 @@ export default function ConsultationPricingToggle({
   const heldStarts =
     held.planId === activeConsultationOption ? held.starts : NO_HELD.starts;
   const [isRequestingApproval, setIsRequestingApproval] = useState(false);
-  // A taken time the visitor asked to wait on before signing in.
+  // A taken time to open on: asked to wait on before signing in, or refused at checkout.
   const [revealTakenAt, setRevealTakenAt] = useState<string | null>(null);
 
   const activePlanOption = useMemo(
@@ -442,6 +444,7 @@ export default function ConsultationPricingToggle({
     if (choosingAgain) {
       query.delete("conflict");
       query.delete("plan");
+      query.delete("day");
     }
     const search = query.toString();
     const callbackUrl = `${window.location.pathname}${search ? `?${search}` : ""}`;
@@ -488,7 +491,11 @@ export default function ConsultationPricingToggle({
           }
         : null,
     );
-    setStep(link.success ? REVIEW_STEP : DATE_STEP);
+    const refused = chooseAgain.success ? chooseAgain.data.day : undefined;
+    const reopenDay = refused && Date.parse(refused) > Date.now();
+    if (reopenDay) setRevealTakenAt(refused);
+    if (link.success) setStep(REVIEW_STEP);
+    else setStep(reopenDay ? TIME_STEP : DATE_STEP);
   }, [searchParams, consultationOptions, onSelectPlanId]);
 
   const handleRequestForApproval = async (planId: string) => {

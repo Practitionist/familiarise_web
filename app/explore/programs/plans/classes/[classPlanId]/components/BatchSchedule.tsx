@@ -19,6 +19,7 @@ import { cn } from "@/utils/tailwind";
 import { Button } from "@/components/ui/button";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { useSession } from "@/lib/auth-client";
+import { BuyerBusyHint } from "@/app/checkout/plans/components/BuyerBusyHint";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { WAITLIST_RETURN_PARAM } from "@/lib/booking/interest/waitlist-return";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
@@ -288,6 +289,15 @@ function BatchPanel({
           </Button>
         )}
       </div>
+      {userId && !enrolled && card.canEnrol && (
+        <BuyerBusyHint
+          appointmentType="CLASS"
+          planId={plan.id}
+          eventId={card.classId}
+          zone={zone}
+          many
+        />
+      )}
       {sessions.length > 0 && (
         <p
           className="text-xs text-muted-foreground"

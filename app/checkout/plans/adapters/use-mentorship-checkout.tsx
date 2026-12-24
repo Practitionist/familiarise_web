@@ -178,8 +178,9 @@ export function useMentorshipCheckout(
   const firstWeekBlocked =
     !unjudgedRenewal && feasibility?.firstWeekPlaceable === 0;
 
-  // The first cycle in the zone the server cuts it in (the expert's scheduling
-  // zone, from the feasibility read), so the buyer reads the dates it stores.
+  // The server cuts the first cycle in the expert's scheduling zone (from the
+  // feasibility read); the buyer reads the date they picked, in their own zone.
+  // A renewal's start was not picked: it stays in the zone it was cut in.
   const cycleZone = feasibility?.zone ?? null;
   const startIso = effectiveSearchParams?.schedulingPeriodStartsAt;
   // A renewal shows the start the server stores (the renewed plan's end), never the sent one.
@@ -198,9 +199,18 @@ export function useMentorshipCheckout(
               durationInMonths: durationInMonthsTerm,
             },
             cycleZone,
+            isRenewal ? cycleZone : viewer.zone,
           )
         : null,
-    [cycleZone, plan, shownStartIso, sessionsPerWeekTerm, durationInMonthsTerm],
+    [
+      cycleZone,
+      plan,
+      shownStartIso,
+      sessionsPerWeekTerm,
+      durationInMonthsTerm,
+      isRenewal,
+      viewer.zone,
+    ],
   );
 
   // The elapsed-start check must not wait on feasibility, so it falls back to

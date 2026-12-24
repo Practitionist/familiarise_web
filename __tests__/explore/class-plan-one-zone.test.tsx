@@ -46,6 +46,9 @@ vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   BuyerPrice: () => null,
   useBuyerPrice: () => ({ formatBuyerPriceLabel: () => "₹500" }),
 }));
+vi.mock("@/app/checkout/plans/components/BuyerBusyHint", () => ({
+  BuyerBusyHint: () => null,
+}));
 vi.mock("@/components/booking/GroupSessionDisclosure", () => ({
   GroupSessionDisclosure: () => null,
 }));

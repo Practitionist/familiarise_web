@@ -26,6 +26,8 @@ export type AvailabilityDaySlots = (TIntervalTiming & {
   beyondHorizon?: boolean;
   /** An accepted co-host has not published it. */
   outsideCoHostHours?: boolean;
+  /** The signed-in viewer's own session covers it. */
+  viewerBusy?: boolean;
   /** Time the host has not published, sent only to say a co-host has closed it. */
   hostClosed?: boolean;
 })[];

@@ -21,6 +21,7 @@ import { eventCapacityFromCount } from "@/lib/events/capacity";
 import { CLASS_LEAVE_RULE } from "@/lib/payments/operations/cancellation-policy";
 import type { BatchCard } from "@/lib/booking/batch-cards";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
+import { BuyerBusyHint } from "@/app/checkout/plans/components/BuyerBusyHint";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
 
@@ -285,6 +286,17 @@ export function ClientClassRegistration({
             : "Start date to be announced"}
         </p>
         <p className="text-sm text-muted-foreground">{CLASS_LEAVE_RULE}</p>
+        {batch?.canEnrol && (
+          <div className="mt-3">
+            <BuyerBusyHint
+              appointmentType="CLASS"
+              planId={classId}
+              eventId={batch.classId}
+              zone={zone}
+              many
+            />
+          </div>
+        )}
         <GroupSessionDisclosure className="mt-2" />
       </CardContent>
       <CardFooter className="flex flex-col gap-2">

@@ -81,6 +81,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 **Expect:**
 
 - DB: `schedulingPeriodStartsAt` = 00:00 Sydney on the picked date = 13:00Z the day before = 18:30 IST the day before. The first plan week runs on IST days, starting the **day before** the date DR picked (in IST). `planEndsAt` = `planEndOf(start, 2 months)` on H1's wall clock (calendar months, clamped to month end), `sessionsTotal = 16`.
+- Checkout: "Starts" is the picked date and "First cycle" is \<picked date\> → \<picked + 6\>, both labelled with DR's zone, never IST.
 - UI: DR's dialog said "First cycle: <picked date> → <picked + 6>" in Sydney days. H1's allocate heading range starts on the IST day before.
 
 **Probe further:**

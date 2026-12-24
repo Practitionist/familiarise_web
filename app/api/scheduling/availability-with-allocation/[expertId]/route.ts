@@ -81,6 +81,8 @@ type SlotTimingWithOverlap = TIntervalTiming & {
   outsideCoHostHoursOf?: string[];
   /** Starts later than a 1:1 booking may be placed. */
   beyondHorizon?: true;
+  /** The caller's own session covers it; never sent about anyone else. */
+  viewerBusy?: true;
   /** A booked session of the host's own that no published window covers; only for a viewer who sees booking details. */
   outsidePublishedHours?: true;
   /** Wholly held for a host booking that is not confirmed yet; only for a viewer who sees booking details. */
@@ -372,6 +374,7 @@ export async function GET(
     // be a busy/free oracle for any user id. You may ask about yourself, or the
     // expert (and staff) may ask about a learner booking with them.
     let learnerUserId: string | null = null;
+    let learnerIsCaller = false;
     if (requestedLearnerUserId) {
       // The org-admin arm belongs here too. This parameter only marks cells
       // BUSY — it carries no titles or names — so it is metadata, which ADR 20
@@ -407,6 +410,7 @@ export async function GET(
         );
       }
       learnerUserId = requestedLearnerUserId;
+      learnerIsCaller = isSelf;
     }
 
     if (!startDateInUtc || !endDateInUtc) {
@@ -991,11 +995,17 @@ export async function GET(
     // time is taken, not what it is taken by (ADR 20). Already resolved by the
     // Promise.all above — this await does not add a round-trip.
     const otherPartySlots: { startsAt: Date; endsAt: Date }[] = [];
+    let callerSessions: { startsAt: Date; endsAt: Date }[] = [];
     if (learnerUserId || coHostProfiles.length > 0) {
       const [learnerAppointments, coHostAppointments] = await Promise.all([
         learnerOccupancy,
         coHostOccupancy,
       ]);
+      if (learnerIsCaller) {
+        callerSessions = learnerAppointments
+          .filter((appt) => isOccupiedByLiveAppointment(appt, occupancyNow))
+          .flatMap((appt) => appt.occurrences);
+      }
 
       const seen = new Set(rawSlotsOfAppointment.map((s) => s.id));
       for (const appt of [...learnerAppointments, ...coHostAppointments]) {
@@ -1303,6 +1313,14 @@ export async function GET(
           ) {
             slot.onHold = true;
           }
+        }
+        if (
+          callerSessions.some(
+            (own) =>
+              own.startsAt.getTime() < endMs && own.endsAt.getTime() > startMs,
+          )
+        ) {
+          slot.viewerBusy = true;
         }
         // The writers refuse a start at or before the cutoff.
         if (endMs > nowMs && startMs <= leadCutoffMs) slot.tooSoon = true;

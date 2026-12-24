@@ -274,7 +274,11 @@ export function useConsultationCheckout(
   );
 
   const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
-  const chooseAnotherTime = useChooseAnotherTime(expertProfileId, planId);
+  const chooseAnotherTime = useChooseAnotherTime(
+    expertProfileId,
+    planId,
+    validatedSearchParams?.startsAt,
+  );
   // A time that can never be bought as picked (taken, too soon, off the grid) sends the
   // buyer back to the plan's refreshed grid; contention and payment failures toast in place.
   const onCheckoutRefusal = useCallback(
@@ -408,7 +412,11 @@ export function useConsultationCheckout(
         ? {
             title: "This time can't be booked",
             label: "Choose another time",
-            href: chooseAnotherTimeHref(expertProfileId, planId),
+            href: chooseAnotherTimeHref(
+              expertProfileId,
+              planId,
+              validatedSearchParams?.startsAt,
+            ),
           }
         : null,
     missingMessage: null,
@@ -448,7 +456,11 @@ export function useConsultationCheckout(
             expertProfileId
               ? {
                   label: "Choose another time",
-                  href: chooseAnotherTimeHref(expertProfileId, planId),
+                  href: chooseAnotherTimeHref(
+                    expertProfileId,
+                    planId,
+                    validatedSearchParams?.startsAt,
+                  ),
                 }
               : null
           }
