@@ -370,3 +370,13 @@ export async function pausingTransitionsMock(): Promise<object> {
     },
   };
 }
+
+/** The Razorpay core answering that no order holds a payment, so an unpaid one may lapse. */
+export async function emptyOrdersMock(): Promise<object> {
+  return {
+    ...(await vi.importActual<
+      typeof import("../../../lib/payments/core/razorpay")
+    >("../../../lib/payments/core/razorpay")),
+    cancelRazorpayOrder: async () => "no_live_payment",
+  };
+}

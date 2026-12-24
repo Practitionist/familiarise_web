@@ -20,6 +20,11 @@ import {
 import { refundDoor, sessionUser } from "./harness-edges";
 import { LATE_CAPTURE_ANSWERS } from "../../fixtures/late-capture-status-answers";
 
+vi.mock("../../../lib/payments/core/razorpay", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).emptyOrdersMock(),
+);
 vi.mock("../../../lib/novu", async () =>
   (
     await vi.importActual<typeof import("../../fixtures/noop-module")>(

@@ -13,6 +13,11 @@ import {
   seedOneToOne,
 } from "./harness";
 
+vi.mock("../../../lib/payments/core/razorpay", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).emptyOrdersMock(),
+);
 vi.mock("../../../lib/novu", async () =>
   (
     await vi.importActual<typeof import("../../fixtures/noop-module")>(

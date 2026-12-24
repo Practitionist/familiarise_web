@@ -11,6 +11,11 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
+vi.mock("../../../lib/payments/core/razorpay", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).emptyOrdersMock(),
+);
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createPaymentIntent: vi.fn(async function () {
