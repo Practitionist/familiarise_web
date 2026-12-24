@@ -50,7 +50,7 @@ The same start and length again answers with the extra already there and tells n
 | Notice      | The old and the new time both at least 24 hours ahead           | Any time before it starts                      |
 | Checks      | Those of adding. The parent must still stand and have a learner | Only that it has not started                   |
 | What stays  | The row, number, length and place in the allowance              | The number. The place comes back               |
-| How often   | No limit                                                        | Once; a repeat answers the same                |
+| A repeat    | The time it is already at answers the same and tells nobody     | Answers the same                               |
 | Who is told | Learners get a required bell and email with both times          | Every learner gets the required bell and email |
 
 A move is recorded as that session's history row with its old start. `movedAt` stays empty on purpose: that stamp opens a class seat's [free leave](./27-leaving-removal-and-freezes.md#a-moves-free-leave). The expert and co-hosts who did not act are told too. A cancel is not a host miss, and the notice says the class or plan itself goes ahead.
