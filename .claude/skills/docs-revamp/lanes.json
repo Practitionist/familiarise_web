@@ -185,10 +185,7 @@
         "docs/enterprise/30-programs-and-lifecycle/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md",
-        "docs/decisions/2026-09-27-org-role-matrix.md",
-        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md",
-        "docs/decisions/2026-12-22-sending-an-invitation-again.md"
+        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md"
       ]
     },
     {
