@@ -429,7 +429,7 @@ export async function readExpertAppointmentsPage(
   ];
 
   const include = {
-    // Live buyer seats gate the host's Timings action on a webinar or class.
+    // Live buyer seats gate the host's Set times and Move actions on a webinar or class.
     _count: {
       select: {
         participants: { where: { ...liveParticipant(), role: "LEARNER" } },

@@ -10,8 +10,11 @@ import prisma from "@/lib/prisma";
 import { PERSONAL_PLAN_HOST } from "@/lib/api/scope/parse";
 import {
   MAKEUP_WINDOW_DAYS,
+  OPEN_WEBINAR_ABSENCE,
   UNSETTLED_MISS,
   makeUpWindowStart,
+  newDateWindow,
+  webinarAbsenceDueWhere,
 } from "@/lib/booking/misses";
 import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
 import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
@@ -36,6 +39,8 @@ export interface ExpertNeedsYou {
     /** Made up and HELD by this instant, or every seat is refunded one unit. */
     deadline: string;
   }[];
+  /** A webinar this expert confirmedly missed, with days left to set its new date. */
+  missedWebinars: { appointmentId: string; title: string; deadline: string }[];
   /** Learner uploads waiting on this expert's review. */
   documentsAwaitingReview: number;
   /** Collaboration invitations this expert has not answered. */
@@ -160,6 +165,47 @@ async function readOwedMakeUps(expertProfileId: string, now: Date) {
     .slice(0, LIST_TAKE);
 }
 
+/** Missed webinars whose host may still set a new date; one that already had its new date waits for nothing. */
+async function readMissedWebinars(expertProfileId: string, now: Date) {
+  const missed = await prisma.appointmentOccurrence.findMany({
+    where: {
+      ...OPEN_WEBINAR_ABSENCE,
+      NOT: webinarAbsenceDueWhere(now),
+      appointment: {
+        webinar: {
+          status: "SCHEDULED",
+          webinarPlan: { expertProfileId, ...PERSONAL_PLAN_HOST },
+        },
+      },
+    },
+    orderBy: { outcomeConfirmedAt: "asc" },
+    take: LIST_TAKE,
+    select: {
+      appointmentId: true,
+      outcomeConfirmedAt: true,
+      appointment: {
+        select: {
+          webinar: { select: { webinarPlan: { select: { title: true } } } },
+        },
+      },
+    },
+    relationLoadStrategy: "join",
+  });
+  return missed.flatMap((row) =>
+    row.outcomeConfirmedAt
+      ? [
+          {
+            appointmentId: row.appointmentId,
+            title: row.appointment.webinar?.webinarPlan.title ?? "Webinar",
+            deadline: newDateWindow(
+              row.outcomeConfirmedAt,
+            ).offerBy.toISOString(),
+          },
+        ]
+      : [],
+  );
+}
+
 export async function readExpertNeedsYou(
   expertProfileId: string,
   now: Date = new Date(),
@@ -169,6 +215,7 @@ export async function readExpertNeedsYou(
   });
   const rescheduleReplies = await readRescheduleReplies(expertProfileId, now);
   const owedMakeUps = await readOwedMakeUps(expertProfileId, now);
+  const missedWebinars = await readMissedWebinars(expertProfileId, now);
   const documentsAwaitingReview = await prisma.appointmentDocument.count({
     where: {
       deletedAt: null,
@@ -190,6 +237,7 @@ export async function readExpertNeedsYou(
     requestsToAnswer,
     rescheduleReplies,
     owedMakeUps,
+    missedWebinars,
     documentsAwaitingReview,
     collabInvites,
     reviewsToReply,

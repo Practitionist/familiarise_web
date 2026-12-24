@@ -9,6 +9,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { stopRecordingNow } from "@/lib/stream/recording-stop";
 import { getMeetingOwnershipInfo } from "@/lib/stream/recording-utils";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
+import { RECORDING_PLANS_INCLUDE } from "@/lib/stream/recording-plans";
 import prisma from "@/lib/prisma";
 import {
   answerFileRoute,
@@ -35,85 +37,24 @@ export async function POST(req: NextRequest) {
     const { meetingId } = await parseJsonBody(req, stopRecordingSchema);
 
     // Verify the meeting session exists
-    const meeting = await prisma.meeting.findUnique({
+    const stored = await prisma.meeting.findUnique({
       relationLoadStrategy: "join",
       where: { id: meetingId },
       include: {
         occurrence: {
-          include: {
-            appointment: {
-              include: {
-                webinar: {
-                  include: {
-                    webinarPlan: {
-                      select: {
-                        expertProfileId: true,
-                        // #1580 C-P1-4 — the accepted co-presenter may stop too.
-                        collaborators: {
-                          where: {
-                            status: "ACCEPTED" as const,
-                            expertProfile: { deletedAt: null },
-                          },
-                          select: { expertProfileId: true, role: true },
-                        },
-                      },
-                    },
-                  },
-                },
-                class: {
-                  include: {
-                    classPlan: {
-                      select: {
-                        expertProfileId: true,
-                        // #1580 C-P1-4 — the accepted co-presenter may stop too.
-                        collaborators: {
-                          where: {
-                            status: "ACCEPTED" as const,
-                            expertProfile: { deletedAt: null },
-                          },
-                          select: { expertProfileId: true, role: true },
-                        },
-                      },
-                    },
-                  },
-                },
-                // #1134 P1-6 — mirror the start route: without these the owner
-                // of a 1:1 cannot stop a recording they were able to start.
-                consultation: {
-                  include: {
-                    consultationPlan: {
-                      select: {
-                        expertProfileId: true,
-                      },
-                    },
-                  },
-                },
-                mentorship: {
-                  include: {
-                    mentorshipPlan: {
-                      select: {
-                        expertProfileId: true,
-                      },
-                    },
-                  },
-                },
-                trial: {
-                  include: {
-                    mentorshipPlan: {
-                      select: {
-                        expertProfileId: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
+          include: { appointment: { include: RECORDING_PLANS_INCLUDE } },
         },
       },
     });
 
-    if (!meeting) return fileApiError("NOT_FOUND");
+    if (!stored) return fileApiError("NOT_FOUND");
+    const meeting = {
+      ...stored,
+      occurrence: {
+        ...stored.occurrence,
+        appointment: withParentPlan(stored.occurrence.appointment),
+      },
+    };
 
     // Look up expert profile for the logged-in user
     const expertProfile = await prisma.expertProfile.findUnique({

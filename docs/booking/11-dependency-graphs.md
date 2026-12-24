@@ -229,7 +229,7 @@ sequenceDiagram
   UC->>USA: User selects slots (manual/requested)
   USA->>UC: Update UI (selected slots, progress)
 
-  Note over UC: User clicks "Allocate"
+  Note over UC: User clicks "Set times"
 
   UC->>USA: autoAllocate / manualAllocate / allocateRequestedSlots
 
