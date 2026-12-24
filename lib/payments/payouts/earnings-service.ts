@@ -104,12 +104,14 @@ type PaymentRow = Omit<
   | "taxAmountPaise"
   | "welcomeDiscountPaise"
   | "refundOwedPaise"
+  | "goodwillCoveredPaise"
 > & {
   amountPaise: number;
   originalAmountPaise: number;
   taxAmountPaise: number;
   welcomeDiscountPaise: number | null;
   refundOwedPaise: number | null;
+  goodwillCoveredPaise: number;
 };
 
 export interface CreateEarningsParams {
@@ -2011,6 +2013,21 @@ async function settleSingleOwnerEarningsInTx(
   return ownerId;
 }
 
+/** What already stands against new earnings: their holds and, once the capture has committed, all that followed it. */
+async function settleNewEarnings(
+  tx: Tx,
+  payment: CreateEarningsParams["payment"],
+  isLate: boolean,
+): Promise<void> {
+  await applyCaseHoldsToNewEarnings(tx, payment);
+  await holdNewEarningsForUnpaidMemberOverage(tx, payment.id);
+  if (!isLate) return;
+  // Late-bound: the refund writers import this service.
+  const { settleLateAccrualTx } =
+    await import("@/lib/payments/operations/late-accrual");
+  await settleLateAccrualTx(tx, payment.id);
+}
+
 async function executeEarningsCreationInTx(
   tx: Tx,
   params: {
@@ -2024,11 +2041,14 @@ async function executeEarningsCreationInTx(
     holdUntilAt: Date | null;
     teamAt: Date;
     preplanned?: PreplannedEarningsContext | null;
+    /** Written outside the capture's own transaction, so refunds may have settled already. */
+    isLate: boolean;
   },
 ): Promise<string | null> {
   const {
     payment,
     appointmentType,
+    isLate,
     expertProfileId: consultantProfileId,
     planType,
     planId,
@@ -2089,8 +2109,7 @@ async function executeEarningsCreationInTx(
       preplanned,
       splitPlan,
     });
-    await applyCaseHoldsToNewEarnings(tx, payment);
-    await holdNewEarningsForUnpaidMemberOverage(tx, payment.id);
+    await settleNewEarnings(tx, payment, isLate);
     return ownerEarningsId;
   }
 
@@ -2139,8 +2158,7 @@ async function executeEarningsCreationInTx(
     partySettlements,
     preplanned,
   });
-  await applyCaseHoldsToNewEarnings(tx, payment);
-  await holdNewEarningsForUnpaidMemberOverage(tx, payment.id);
+  await settleNewEarnings(tx, payment, isLate);
 
   return ownerId;
 }
@@ -2233,6 +2251,7 @@ export async function createEarningsFromPayment(
         holdUntilAt,
         teamAt,
         preplanned,
+        isLate: !outerTx,
       }),
     );
   } catch (error) {

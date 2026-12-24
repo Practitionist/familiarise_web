@@ -172,6 +172,7 @@ The consultant and the fee are computed on the ₹1,000 list price, so the platf
 5. **The completing refund takes the exact remainder.** A refund completes the payment when it plus the refunds already cascaded reach `Payment.amountPaise`. That refund takes `share total − already reversed` for the consultant, the organisation, the GST and the `DISCOUNT`, instead of a floor, so a payment refunded in one go or in pieces ends with every share at exactly zero. Only refunds already cascaded count, because an uncascaded refund has reversed nothing yet.
 6. Past the CGST s.34(2) cutoff (30 November after the supply's financial year) no GST is reversed; `GST_PAYABLE` keeps that part and the fee plug absorbs it.
 7. A failure here rolls the whole cascade back and records a `LEDGER` system error; the gateway redelivery or the reconcile sweep retries the refund atomically. The refund is never half applied.
+8. A refund that settled before the payment's earnings were written had no shares to debit and no booked `DISCOUNT` to credit back, so its plug took both. When the earnings are written late, the journal `refund-shares:<refundId>` (kind `REFUND`) debits each `EXPERT_PAYABLE` and `ORG_PAYABLE` by that refund's part, credits its part of `DISCOUNT` and returns the difference to `PLATFORM_FEE`, so every account ends where rules 1 to 5 leave it.
 
 **Worked example, discount booking.** Booking 3 above (card ₹944) is refunded in two halves of 47,200 paise.
 
@@ -192,6 +193,8 @@ Debits 57,200, credits 57,200. The second refund completes the payment: `EXPERT_
 **Org-funded.** A full refund of booking 5 (wallet) debits fee 100,000, consultant 400,000 and GST 90,000 and credits `WALLET` 590,000, while the wallet cache is credited by `walletCredit` in the same transaction. A full refund of an unbilled invoice-accrued booking credits `ORG_RECEIVABLE` 590,000 instead and adds a negative `INVOICE_ACCRUAL_REVERSAL` leg. A licensed booking has no funding line, so the cascade credits `DISCOUNT` by the same proportion and the plug and payables are debited, the exact inverse of example 7.
 
 **Credit-funded.** A booking paid entirely with credits is refunded by restoring the credits (a zero-amount `Refund` row) and `refund:<refundId>` credits `PLATFORM_PROMO` (and `DISCOUNT` for a coupon) while debiting the payables, GST and fee plug.
+
+**Goodwill.** ₹500 of goodwill on a ₹6,000 plan: `Dr PLATFORM_GOODWILL 50,000 / Cr GATEWAY_CLEARING 50,000` under `refund:<refundId>`, with the GST of the credit note, if any, debited to `GST_PAYABLE` instead of that part of the cost. No payable and no fee line moves. When a later close owes ₹6,000 and can send ₹5,500, `goodwill-covered:<close>:<paymentId>` posts `Dr EXPERT_PAYABLE 40,000 / Dr PLATFORM_FEE 10,000 / Cr PLATFORM_GOODWILL 50,000`, and `refund:<refundId>` reverses the rest as usual.
 
 **Parked capture.** Covered in section 4: only `UNAPPLIED_RECEIPTS` and `GATEWAY_CLEARING` move.
 

@@ -58,7 +58,7 @@ it("the in-room control sends a body the route's schema accepts, and holds Other
       }),
   );
   globalThis.fetch = fetchMock as unknown as typeof fetch;
-  render(<AttendeeModeration eventTitle="Intro to SIPs" />);
+  render(<AttendeeModeration eventTitle="Intro to SIPs" canRemove />);
 
   // The people who run the room are never offered for removal.
   expect(screen.queryByTestId("remove-attendee-host-1")).toBeNull();

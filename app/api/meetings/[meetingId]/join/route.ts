@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import { meetingJoinLimiter } from "@/lib/rate-limit";
 import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 import {
   getStreamVideoClient,
   streamErrorCode,
@@ -94,14 +95,9 @@ export async function POST(
 
     const resolvedCallId = toCallId(access.streamCallId ?? meetingId);
 
-    const appointmentType =
-      access.appointment?.appointmentType ??
-      (access.appointment?.webinar
-        ? "WEBINAR"
-        : access.appointment?.class
-          ? "CLASS"
-          : null);
-    const isOneToMany = isOneToManyAppointmentType(appointmentType);
+    const isOneToMany = isOneToManyAppointmentType(
+      roomAppointmentType(access.appointment),
+    );
     const role = callRoleFor(access, isOneToMany);
 
     // Whoever is heard here by role and can be recorded by someone else: their voice follows their answer.
@@ -112,7 +108,9 @@ export async function POST(
           .length > 1;
 
     await upsertUsersToStream([userId]);
-    const appointmentId = access.appointment?.id;
+    // An extra session is fenced on the seat of its class or mentorship.
+    const appointmentId = (access.appointment?.extraOf ?? access.appointment)
+      ?.id;
     const teamPlan = teamPlanOf(access.appointment);
     let lowered = false;
     const grant = withStreamCircuitBreaker(async () => {

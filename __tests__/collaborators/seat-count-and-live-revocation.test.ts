@@ -161,6 +161,7 @@ describe("learner seat counts and live-room revocation", () => {
       (prisma.appointmentOccurrence.findMany as jest.Mock).mockResolvedValue([
         {
           appointmentId: "appt-live",
+          appointment: { extraOfAppointmentId: null },
           meeting: { streamCallId: "occurrence-occ-live" },
         },
       ]);

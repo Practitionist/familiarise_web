@@ -389,6 +389,8 @@ export interface PartialAllocationOffer {
   requiredSessions: number;
   /** Which path asked: auto (what fits) or manual (what the expert picked). */
   mode: "auto" | "manual";
+  /** The search's own sentence, which says whether a co-host's hours were the limit. */
+  reason?: string;
 }
 
 // ============================================================================
@@ -719,7 +721,12 @@ export function useEventSlotAllocation(
               taken.map((date) => date.getTime()),
             ),
           );
-          toast(timesJustTaken(taken, options.displayZone));
+          // Closed hours were not taken by anyone: the server's sentence says whose, in this grid's zone.
+          toast(
+            result.errorCode === "COHOST_OUTSIDE_HOURS"
+              ? allocationFailedWithCode(errorMessage, result.errorCode)
+              : timesJustTaken(taken, options.displayZone),
+          );
           onStaleData?.();
           break;
         }
@@ -1153,6 +1160,7 @@ export function useEventSlotAllocation(
           totalSessions: options.maxTotalCalls, // maxTotalCalls is already totalSessions-aware
           pastConfirmedSlotCount: options.pastConfirmedSlotCount,
           schedulingTimezone: options.schedulingTimezone,
+          displayZone: options.displayZone,
           idempotencyKey: attempt.key,
           initialAllocation: options.initialAllocation || undefined,
           expectedTentativeSlotCount: options.expectedTentativeSlotCount,
@@ -1276,6 +1284,7 @@ export function useEventSlotAllocation(
             expectedTentativeSlotCount: options.expectedTentativeSlotCount,
             allowPartial: allocateOptions?.allowPartial,
             topUp: options.topUp || undefined,
+            displayZone: options.displayZone,
           },
         );
 
@@ -1326,6 +1335,7 @@ export function useEventSlotAllocation(
               placeableSessions: placeable,
               requiredSessions: required,
               mode: "auto",
+              reason: response.error,
             });
             return;
           }

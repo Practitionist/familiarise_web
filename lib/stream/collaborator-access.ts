@@ -1,5 +1,7 @@
 import prisma from "@/lib/prisma";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import {
+  accountInStanding,
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
@@ -55,39 +57,46 @@ export async function teamCallRole(
 type OpenRoom = { meetingId: string; streamCallId: string; seated: boolean };
 
 /**
- * The plan's rooms that can still be joined. Room rule: any live row that is
- * not the collaborator's own marks the room `seated`, and keeps them in it.
+ * The plan's rooms that can still be joined, its extra sessions' included. Room rule: any live row
+ * on the class or webinar that is not the collaborator's own marks the room `seated`, and keeps them in it
+ * while their account is in standing.
  */
 async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
   const occurrences = await prisma.appointmentOccurrence.findMany({
     where: {
       deletedAt: null,
       endsAt: { gt: new Date(Date.now() - MAX_CALL_DURATION_MS) },
-      appointment: livePlanAppointmentsWhere(ref),
+      appointment: withExtraSessions(livePlanAppointmentsWhere(ref)),
       meeting: { is: { endedAt: null } },
     },
     select: {
       appointmentId: true,
+      appointment: { select: { extraOfAppointmentId: true } },
       meeting: { select: { id: true, streamCallId: true } },
     },
   });
   if (occurrences.length === 0) return [];
+  const rooms = occurrences.map(({ appointmentId, appointment, meeting }) => ({
+    seatedOn: appointment.extraOfAppointmentId ?? appointmentId,
+    meeting,
+  }));
   const seats = await prisma.appointmentParticipant.findMany({
     where: {
       ...liveParticipant(userId),
       ...NOT_COLLABORATOR_ROW,
-      appointmentId: { in: occurrences.map((o) => o.appointmentId) },
+      user: accountInStanding(),
+      appointmentId: { in: rooms.map((room) => room.seatedOn) },
     },
     select: { appointmentId: true },
   });
   const seated = new Set(seats.map((seat) => seat.appointmentId));
-  return occurrences.flatMap(({ appointmentId, meeting }) =>
+  return rooms.flatMap(({ seatedOn, meeting }) =>
     meeting
       ? [
           {
             meetingId: meeting.id,
             streamCallId: meeting.streamCallId,
-            seated: seated.has(appointmentId),
+            seated: seated.has(seatedOn),
           },
         ]
       : [],

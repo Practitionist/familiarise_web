@@ -184,6 +184,8 @@ export interface AppointmentVM {
   reschedule?: OpenRescheduleInput | null;
   /** Refunds that have landed on the booking, summed; null when none. */
   refunded?: BookingStatusFacts["refunded"];
+  /** A refund recorded and not sent yet, where the learner's own read carries it. */
+  refundOnItsWay?: BookingStatusFacts["refundOnItsWay"];
   /** An unpaid pay link was minted at some point, so a history-less EXPIRED row lapsed unpaid. */
   unpaidLinkSeen?: boolean;
   /** The booking's EXPIRED edge, where the read carries it, for its end reason. */

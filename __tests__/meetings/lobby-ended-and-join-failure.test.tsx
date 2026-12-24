@@ -54,6 +54,7 @@ jest.mock("@stream-io/video-react-sdk", () => ({
       useMicrophoneState: () => device,
       useCameraState: () => device,
       useCallEndedAt: () => endedAt,
+      useOwnCapabilities: () => ["join-call", "send-audio"],
     };
   },
 }));

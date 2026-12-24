@@ -200,6 +200,10 @@ const config: Config = {
     "/setup\\.ts$",
     "/\\.claude/worktrees/",
     "/__tests__/fixtures/",
+    // Playwright journeys (`playwright.config.ts`).
+    "<rootDir>/tests/e2e/",
+    // Vitest suites and helpers (`vitest.config.mts`).
+    String.raw`\.vt(\.test)?\.tsx?$`,
     ...DB_TIER_PATTERNS,
   ],
 

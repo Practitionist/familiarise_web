@@ -14,14 +14,17 @@ import type { TAppointment } from "@/types/appointment";
 import { bookingEntitlement } from "./presentation-input";
 import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
-import { classProgress, classTakesSessions } from "./class-progress";
+import {
+  classProgress,
+  classSessionCount,
+  classTakesSessions,
+} from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
   REJOIN_GRACE_MS,
   getAnchorTime,
   isDeadOccurrence,
   isDeliberateEnd,
-  isOccurrenceOver,
   liveOccurrences,
   occurrencesOfAppointment,
 } from "./occurrences";
@@ -146,10 +149,6 @@ export function mapAppointmentDetail(
     appointment.appointmentType === "CLASS";
   // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
-  // A parked session is over but not done; a mentorship's count is its plan's below.
-  const completed = live.filter(
-    (s) => isOccurrenceOver(s, now) && !s.parked,
-  ).length;
   const entitlement = bookingEntitlement(appointment, now);
   const subscriptionGroup =
     appointment.appointmentType === "MENTORSHIP"
@@ -161,8 +160,8 @@ export function mapAppointmentDetail(
         })
       : null;
 
-  // A host's class that can still take sessions counts against its plan; a
-  // learner's count, and a scoped roster's, stays the sessions that exist.
+  // A host's class that can still take sessions counts against its plan. A
+  // learner's counts the sessions their seat was sold, below.
   const liveSeats = appointment.participants.filter(
     (p) => p.role === "LEARNER",
   ).length;
@@ -228,6 +227,13 @@ export function mapAppointmentDetail(
             (detail.rosterVisible ? p.userId === viewerUserId : true),
         )
       : undefined;
+  // A class counts by session number: a learner's own, else the class's.
+  const counted = classSessionCount(
+    ownSeat?.sessionsSold,
+    appointment.occurrences,
+    live,
+    now,
+  );
   // The list's own facts and input, so the page files the booking in the list's tab.
   const holdFacts = appointment.trial
     ? trialHoldFacts({
@@ -274,10 +280,10 @@ export function mapAppointmentDetail(
         (classPlan
           ? {
               total: classPlan.total,
-              completed,
+              completed: counted.completed,
               scheduled: classPlan.scheduled,
             }
-          : { total: live.length, completed }))
+          : counted))
       : null,
     meta: appointment.trial
       ? trialMeta(

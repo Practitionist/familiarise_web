@@ -16,8 +16,8 @@
  *
  * Bucket: `org-invoices` (private, and self-provisioning — see
  * `ensurePrivateFinanceBucket`). It holds the org invoice PDFs under
- * `<orgId>/<invoiceId>.pdf`, the quarterly TDS return CSVs under
- * `compliance/tds/` and the monthly GST outward register CSVs under
+ * `<orgId>/<invoiceId>.pdf`, the quarterly TDS return CSVs with the ids of
+ * their records under `compliance/tds/` and the monthly GST outward register CSVs under
  * `compliance/gst/`.
  */
 
@@ -141,6 +141,22 @@ export async function privateFinanceObjectExists(
   }
   // `search` is a prefix match, so confirm the exact name.
   return (data ?? []).some((o) => o.name === name);
+}
+
+/** The object's bytes, or null when there is none at the path. */
+export async function readPrivateFinanceObject(
+  storagePath: string,
+): Promise<Buffer | null> {
+  if (!(await privateFinanceObjectExists(storagePath))) return null;
+  const { data, error } = await requireAdminClient()
+    .storage.from(BUCKET)
+    .download(storagePath);
+  if (error || !data) {
+    throw new Error(
+      `Failed to read ${storagePath} from ${BUCKET}: ${error?.message ?? "unknown"}`,
+    );
+  }
+  return Buffer.from(await data.arrayBuffer());
 }
 
 export async function createPrivateFinanceSignedUrl(

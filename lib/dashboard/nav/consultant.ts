@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   MessageSquare,
   Package,
+  PenLine,
   Settings,
   Star,
   UserRound,
@@ -75,6 +76,7 @@ export function buildConsultantNav(consultantId: string): DashboardNav {
           { name: "Recordings", icon: Video, path: "recordings" },
           { name: "Session documents", icon: FileText, path: "documents" },
           { name: "Products", icon: Package, path: "products" },
+          { name: "Write for the blog", icon: PenLine, path: "blog" },
         ],
       },
       {
@@ -145,6 +147,7 @@ export const CONSULTANT_PAGE_LABELS: Record<string, string> = {
   sessions: "1:1 & subscriptions",
   programs: "Group programs",
   products: "Products",
+  blog: "Write for the blog",
   availability: "Availability",
   requests: "Booking requests",
   timings: "Timings",

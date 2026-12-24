@@ -26,7 +26,7 @@ jest.mock("stream-chat-react", () => ({
   Attachment: () => null,
   useChatContext: () => ({
     client: { userID: "me" },
-    channel: { cid: "messaging:dm-me-them" },
+    channel: { cid: "messaging:dm-me-them", getConfig: () => undefined },
   }),
   useMessageContext: () => ({ message: currentMessage }),
   useMessageComposerController: () => ({ setQuotedMessage: jest.fn() }),

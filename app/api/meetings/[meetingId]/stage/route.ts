@@ -19,10 +19,12 @@ import {
 } from "@/lib/meetings/stage-holders";
 import {
   STAGE_QA_EVENT_TYPES,
+  type stageChangedEventSchema,
   stageRequestSchema,
 } from "@/lib/meetings/stage-qa";
 import { meetingStageLimiter } from "@/lib/rate-limit";
 import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 import prisma from "@/lib/prisma";
 import {
   getStreamVideoClient,
@@ -63,13 +65,7 @@ function stageRefusal(
       { status: 403 },
     );
   }
-  const appointmentType =
-    access.appointment?.appointmentType ??
-    (access.appointment?.webinar
-      ? "WEBINAR"
-      : access.appointment?.class
-        ? "CLASS"
-        : null);
+  const appointmentType = roomAppointmentType(access.appointment);
   if (appointmentType && !isOneToManyAppointmentType(appointmentType)) {
     return NextResponse.json(
       { error: "Stage moderation is only used for webinar and class rooms." },
@@ -109,7 +105,8 @@ async function stageTargetRefusal(
   targetUserId: string,
   action: z.infer<typeof stageRequestSchema>["action"],
 ): Promise<{ error: string; reason: string } | null> {
-  const appointmentId = access.appointment?.id;
+  // An extra session's learner holds the seat on the class itself.
+  const appointmentId = (access.appointment?.extraOf ?? access.appointment)?.id;
   if (!appointmentId) return null;
   const targetSeat = await prisma.appointmentParticipant.findFirst({
     where: {
@@ -154,14 +151,21 @@ async function stageTargetRefusal(
   return null;
 }
 
-/** Tells every open People tab to read the stage again. Best effort: the grant has already changed. */
-async function announceStageChange(callId: string, hostUserId: string) {
+/** Tells every host's room whose place on the stage changed. Best effort: the grant has already changed. */
+async function announceStageChange(
+  callId: string,
+  hostUserId: string,
+  targetUserId: string,
+) {
   try {
     await getStreamVideoClient()
       .video.call(STREAM_CALL_TYPE, callId)
       .sendCallEvent({
         user_id: hostUserId,
-        custom: { type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED },
+        custom: {
+          type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
+          targetUserId,
+        } satisfies z.infer<typeof stageChangedEventSchema>,
       });
   } catch (error) {
     streamLogger.warn("Could not announce a stage change", {
@@ -313,7 +317,7 @@ export async function POST(
     ) {
       await removeStageHolder(resolvedCallId, targetUserId);
     }
-    await announceStageChange(resolvedCallId, userId);
+    await announceStageChange(resolvedCallId, userId, targetUserId);
 
     streamLogger.info("Updated attendee stage permissions", {
       hostUserId: userId,

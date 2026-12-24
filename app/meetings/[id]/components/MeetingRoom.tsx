@@ -5,9 +5,7 @@ import {
   CallParticipantsList,
   CallStatsButton,
   CallingState,
-  PaginatedGridLayout,
   SfuModels,
-  SpeakerLayout,
   SpeakingWhileMutedNotification,
   useCall,
   useCallStateHooks,
@@ -74,29 +72,13 @@ import {
   isInCallChatAllowed,
   isOneToManyAppointmentType,
 } from "@/lib/meetings/room-ready";
+import { CallLayout, type CallLayoutType } from "./CallLayout";
 import { useRoomQaAndChat, type SideDrawerTab } from "./useRoomQaAndChat";
 
 export { isInCallChatAllowed };
 
 const useDefaultTrue = () => true;
 const useDefaultUndefined = () => undefined;
-
-type CallLayoutType = "grid" | "speaker-left" | "speaker-right";
-
-type CallLayoutProps = {
-  layout: string;
-};
-
-const CallLayout = ({ layout }: CallLayoutProps) => {
-  switch (layout) {
-    case "grid":
-      return <PaginatedGridLayout />;
-    case "speaker-right":
-      return <SpeakerLayout participantsBarPosition="left" />;
-    default:
-      return <SpeakerLayout participantsBarPosition="right" />;
-  }
-};
 
 const layoutOptions = [
   { value: "grid", label: "Grid View", icon: Grid3X3 },
@@ -327,12 +309,16 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
     <StreamVideoErrorBoundary>
       <section
         data-in-call-chat-blocked={inCallChatAllowed ? "false" : "true"}
-        className="relative h-dvh w-full overflow-hidden bg-gradient-to-br from-zinc-950 via-zinc-900 to-zinc-950"
+        className="relative flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-br from-zinc-950 via-zinc-900 to-zinc-950"
       >
         <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wMiI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-50" />
 
-        <div className="relative flex h-full w-full">
-          <div className="flex-1 flex items-center justify-center px-6 pt-16 pb-24">
+        {/* Below 640px the control bar takes its own rows, so it never covers the stage or a drawer. */}
+        <div className="relative flex min-h-0 w-full flex-1">
+          <div
+            data-testid="stage-area"
+            className="flex min-w-0 flex-1 items-center justify-center px-2 pt-16 pb-2 sm:px-6 sm:pb-24"
+          >
             <div className="w-full h-full max-w-6xl flex items-center justify-center">
               {awaitingGoLive && !isHost ? (
                 <div
@@ -370,7 +356,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
             inert={!activeSideTab || undefined}
             aria-hidden={!activeSideTab}
             className={cn(
-              "fixed right-0 top-0 flex h-full w-full flex-col pb-20 sm:w-80 sm:pb-0 bg-zinc-900/95 backdrop-blur-xl border-l border-zinc-800 transform transition-transform duration-300 ease-in-out z-40",
+              "absolute right-0 top-0 flex h-full w-full flex-col sm:fixed sm:w-80 bg-zinc-900/95 backdrop-blur-xl border-l border-zinc-800 transform transition-transform duration-300 ease-in-out z-40",
               activeSideTab ? "translate-x-0" : "translate-x-full",
             )}
           >
@@ -477,6 +463,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
                   {isHost && isOneToMany && (
                     <AttendeeModeration
                       eventTitle={info.offeringTitle ?? info.fallbackTitle}
+                      canRemove={!info.isExtraSession}
                     />
                   )}
                   <CallParticipantsList
@@ -503,7 +490,10 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
           )}
         </div>
 
-        <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-50">
+        <div
+          data-testid="control-bar"
+          className="pointer-events-none relative z-50 shrink-0 sm:fixed sm:inset-x-0 sm:bottom-0"
+        >
           <div className="flex items-center justify-center px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
             <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-4 py-3 bg-zinc-900/90 backdrop-blur-xl rounded-2xl border border-zinc-800 shadow-2xl max-w-[calc(100vw-2rem)]">
               <SpeakingWhileMutedNotification>

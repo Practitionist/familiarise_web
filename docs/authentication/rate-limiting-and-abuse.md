@@ -49,9 +49,11 @@ normalisation.
 | `/sign-up/email`                       | 5 / hour      | Each call sends mail to an address the caller chose                 |
 | `/request-password-reset`              | 3 / hour      | Mails anyone's inbox                                                |
 | `/email-otp/send-verification-otp`     | 5 / hour      | Mails anyone's inbox                                                |
+| `/two-factor-recovery/request`         | 3 / hour      | An ADMIN's emailed second-factor recovery link                      |
 | `/reset-password`                      | 20 / hour     | Single-use token                                                    |
 | `/reset-password/*`                    | 10 / hour     | Token in the path, so effectively per token                         |
 | `/email-otp/verify-email`              | 10 / 15 min   | Code guessing; the code itself also locks after 5 wrong tries       |
+| `/two-factor-recovery/confirm`         | 10 / 15 min   | Single-use 32-byte token                                            |
 | `/sign-in/social`, `/callback/*`       | 30 / 15 min   | IdP retries on flaky networks; a 429 reads as "Google is broken"    |
 | `/sign-in/sso`                         | 300 / 15 min  | Enforce-on signs a whole office out at once behind one NAT address  |
 | `/sso/callback/*`                      | 1000 / 15 min | Same; state and PKCE are single-use, so this only stops floods      |
@@ -80,6 +82,7 @@ paths are disabled.
 | session management, per user  | same                                             | 60 / 15 min per user | Handler |
 | `platform.staff-create`       | `POST /api/admin/team/members`, `.../setup-link` | 20 / hour per ADMIN  | Handler |
 | re-authentication             | `POST /api/user/reauthenticate`                  | 5 / 15 min per user  | Handler |
+| second-factor recovery        | `POST /api/auth/two-factor-recovery/request`     | 3 / 24 h per account | Plugin  |
 | referral check                | `GET /api/referrals/code/check/[code]`           | 10 / min per IP      | Handler |
 
 The referral check keys on `getClientIp` (the middleware-stamped IP) and
@@ -274,7 +277,9 @@ and skips only the receipt when capped; the case and the on-screen reference
 are unaffected. Staff
 invitations are sent as `STAFF_INVITE` and capped in their own bucket, because
 a forgot-password request for an operator who has not enrolled 2FA also sends
-one, and a reset flood must not spend the invitation's budget. Auth mail is sent after the
+one, and a reset flood must not spend the invitation's budget. An ADMIN's
+second-factor recovery link (`TWO_FACTOR_RECOVERY`) is capped in its own bucket
+too, a second guard behind its per-account limiter. Auth mail is sent after the
 response, so the endpoint cannot say whether a mail was dropped; instead the
 verify-email and forgot-password pages always state the limit ("You can
 request at most 5 codes a day"), which reveals nothing about the address. See

@@ -29,6 +29,7 @@ import {
   type StoredSessionNumber,
 } from "@/lib/appointments/stored-session-numbers";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
+import { voidedSessionLabel } from "@/lib/labels/session-labels";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { useZonedFormat, useZoneSwitch } from "@/lib/time/zoned-format";
 import { cn } from "@/utils/tailwind";
@@ -78,6 +79,9 @@ const STATUS_TEXT: Partial<Record<RowStatus, string>> = {
   completed: "Done",
   cutShort: "Cut short",
   noShow: "No-show",
+  outage: voidedSessionLabel("PLATFORM_OUTAGE"),
+  hostAbsent: voidedSessionLabel("HOST_ABSENT"),
+  missed: voidedSessionLabel(null),
   inconclusive: "Verifying",
   waitingDecision: "Waiting on a decision",
   noRecord: "No record",
@@ -88,6 +92,9 @@ const STATUS_DOT: Partial<Record<RowStatus, string>> = {
   completed: "bg-muted-foreground/40",
   cutShort: "bg-amber-500",
   noShow: "bg-amber-500",
+  outage: "bg-amber-500",
+  hostAbsent: "bg-amber-500",
+  missed: "bg-amber-500",
   inconclusive: "bg-sky-500",
   waitingDecision: "bg-amber-500",
   noRecord: "bg-amber-500",
@@ -97,6 +104,9 @@ const STATUS_DOT: Partial<Record<RowStatus, string>> = {
 const STATUS_TITLE: Partial<Record<RowStatus, string>> = {
   cutShort: "This session ended earlier than the scheduled duration.",
   noShow: "One or more participants did not attend this session.",
+  outage: "Lost to a platform problem on our side.",
+  hostAbsent: "The expert did not join this session.",
+  missed: "This session does not count.",
   inconclusive: "Session attendance is being verified.",
   waitingDecision: "Our team is checking what happened in this session.",
   noRecord:
@@ -109,6 +119,9 @@ const PAST: ReadonlySet<RowStatus> = new Set([
   "completed",
   "cutShort",
   "noShow",
+  "outage",
+  "hostAbsent",
+  "missed",
   "inconclusive",
   "waitingDecision",
   "noRecord",
@@ -132,6 +145,8 @@ interface SessionScheduleProps {
   footnote?: ReactNode;
   /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
   cancelledNote?: (session: OccurrenceVM) => string | null;
+  /** One more fact on a live session's line, e.g. the time it was moved from. */
+  sessionNote?: (session: OccurrenceVM) => string | null;
   /** The files attached to this session, under its time on every live row. */
   renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
   /** A class's stored session numbers by occurrence id; without it rows are numbered by date. */
@@ -197,6 +212,7 @@ function ScheduleBody({
   sessionsPerWeek,
   footnote,
   cancelledNote,
+  sessionNote,
   renderSessionFiles,
   storedNumbers,
   zone,
@@ -225,7 +241,9 @@ function ScheduleBody({
         zone,
         {
           sessionsPerWeek,
-          counts: (row) => !isDeadOccurrence(row.vm),
+          // A voided session does not count towards its week's sessions.
+          counts: (row) =>
+            !isDeadOccurrence(row.vm) && row.vm.completionStatus !== "VOIDED",
         },
       ),
     [live, zone, sessionsPerWeek, storedNumbers],
@@ -261,6 +279,7 @@ function ScheduleBody({
       renderSessionFiles={renderSessionFiles}
       actions={rowActions?.(s.session.vm) ?? []}
       cancelledNote={noteOf(s.session.vm)}
+      note={sessionNote?.(s.session.vm) ?? null}
       makeUp={storedNumbers?.get(s.session.key)?.makeUp ?? false}
       format={format}
       zone={zone}
@@ -402,6 +421,7 @@ function SessionRow({
   renderSessionFiles,
   actions,
   cancelledNote,
+  note,
   makeUp,
   format,
   zone,
@@ -409,6 +429,7 @@ function SessionRow({
 }: Readonly<{
   entry: ScheduleSession<Row>;
   cancelledNote: string | null;
+  note: string | null;
   /** The row replaces a missed class session and carries its number. */
   makeUp: boolean;
   status: RowStatus;
@@ -433,6 +454,7 @@ function SessionRow({
     showLength ? lengthLabel(entry.minutes) : null,
     entry.sharesDay ? "Same day as another session" : null,
     cancelledNote,
+    cancelled ? null : note,
   ].filter(Boolean);
 
   return (

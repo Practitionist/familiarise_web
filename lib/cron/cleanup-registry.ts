@@ -1733,6 +1733,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orphanedFilesFound: r.orphanedFilesFound,
           orphanedFilesDeleted: r.orphanedFilesDeleted,
           missingFilesFound: r.missingFilesFound,
+          privateBucketsRefused: r.privateBucketsRefused.length,
           imageOrphansDeleted: r.imageBuckets.reduce(
             (n, b) => n + b.deleted,
             0,
@@ -2167,9 +2168,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile pending refunds",
       description:
-        "Sync pending refund status with Razorpay and import gateway refunds the database does not hold",
+        "Sync pending refund status with Razorpay, resend refunds it never received and import ones the database does not hold",
       operatorDescription:
-        "Updates pending refunds from the payment gateway and imports refunds made at the gateway",
+        "Updates pending refunds from the payment gateway, sends again a refund the gateway never received and imports refunds made at the gateway",
       category: "Refunds",
       manualRun: "inline",
     },
@@ -2190,6 +2191,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           failedCount: r.failedCount,
           skippedCount: r.skippedCount,
+          resentCount: r.resentCount,
           unknownAtGateway: r.unknownAtGateway,
           redrivenCount: r.redrivenCount,
           redriveFailedCount: r.redriveFailedCount,
@@ -3081,9 +3083,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Verification housekeeping",
       description:
-        "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
+        "Remove unlinked verification uploads and decided verifications' documents and declined blog submissions after 180 days, and expire stale verification state",
       operatorDescription:
-        "Deletes unused verification uploads and old verification documents, and expires stale verification requests",
+        "Deletes unused uploads, old verification documents and declined blog submissions, and expires stale verification requests",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -3101,6 +3103,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
           decidedDeleted: r.decidedDeleted,
+          blogDeleted: r.blogDeleted,
           objectsNotDeleted: r.objectsNotDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
@@ -3111,6 +3114,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           processed:
             r.unlinkedDeleted +
             r.decidedDeleted +
+            r.blogDeleted +
             r.remindersSent +
             r.staleClosed,
         }),

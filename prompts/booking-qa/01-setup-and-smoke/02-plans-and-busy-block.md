@@ -156,7 +156,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Expect:**
 
-- UI: the Sessions description reads "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
+- UI: the Sessions description reads "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
 - DB: two webinars; each occurrence on :00/:30 UTC (18:00 IST = 12:30Z) and `endsAt − startsAt` = 90 and 60 min respectively. R-05 for H2: zero rows.
 
 **Probe further:** none here; 05 owns the picker.
@@ -173,7 +173,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 **Expect:**
 
 - Step 1: published; generated occurrences at the start's local time and weekday, spread (2/week, e.g. day 0 and day +3). R-02 class row `sessionsPerWeek = 2`, `sessionDurationInHours = 1`, `totalSessions` recorded. R-05 for H2: zero rows.
-- Step 2: "Draft saved". Publishing it is blocked with "Add a start date before publishing." The Sell → Programs card shows "Schedule now" (06 tests where it leads).
+- Step 2: "Draft saved". The save opens Manage timings with **Do this later**. The Sell → Programs card then shows "Set times" (06 tests where it leads).
 
 **Probe further:** if any generated session lands outside F-AV2 hours, note it (allowed for host-set times, but 06 checks the labels).
 

@@ -6,6 +6,8 @@
 
 import type { Prisma } from "@prisma/client";
 
+import { governingBooking } from "./extra-sessions";
+
 const OWNER = {
   expertProfile: { select: { userId: true } },
 } satisfies Prisma.ConsultationPlanSelect;
@@ -23,8 +25,7 @@ const COLLABORATOR_PERIODS = {
   },
 } satisfies Prisma.WebinarPlan$collaboratorsArgs;
 
-/** Select on `Appointment`; feed the row to {@link sessionHostUserIds}. */
-export const SESSION_HOSTS_SELECT = {
+const KIND_HOSTS_SELECT = {
   consultation: { select: { consultationPlan: { select: OWNER } } },
   mentorship: { select: { mentorshipPlan: { select: OWNER } } },
   trial: { select: { mentorshipPlan: { select: OWNER } } },
@@ -44,18 +45,32 @@ export const SESSION_HOSTS_SELECT = {
   },
 } satisfies Prisma.AppointmentSelect;
 
-export type SessionHostsRow = Prisma.AppointmentGetPayload<{
-  select: typeof SESSION_HOSTS_SELECT;
+/** Select on `Appointment`; feed the row to {@link sessionHostUserIds}. */
+export const SESSION_HOSTS_SELECT = {
+  ...KIND_HOSTS_SELECT,
+  // An extra session is hosted by its class's or mentorship's side.
+  extraOf: { select: KIND_HOSTS_SELECT },
+} satisfies Prisma.AppointmentSelect;
+
+type KindHostsRow = Prisma.AppointmentGetPayload<{
+  select: typeof KIND_HOSTS_SELECT;
 }>;
+/** An extra's parent is only ever a class or a mentorship, so a reader may leave the other kinds out. */
+export type SessionHostsRow = KindHostsRow & {
+  extraOf?: Partial<KindHostsRow> | null;
+};
 
 type CollaboratorPeriod = NonNullable<
   SessionHostsRow["class"]
 >["classPlan"]["collaborators"][number];
 
 function hostSide(
-  row: SessionHostsRow,
+  appointment: SessionHostsRow,
   counts: (period: CollaboratorPeriod) => boolean,
 ): string[] {
+  const row = governingBooking<Partial<KindHostsRow>, SessionHostsRow>(
+    appointment,
+  );
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan ?? null;
   return [
     ...new Set(

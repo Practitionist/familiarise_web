@@ -57,7 +57,7 @@ Then repeat home, appointments and requests at 390×844.
 
 **Steps:**
 
-1. H2: home, requests, appointments (the two webinars and the class sessions from S-14/S-15), `…/appointments/participants/webinar/[id]`, availability, sell/sessions, sell/programs (draft class shows "Schedule now"), earnings.
+1. H2: home, requests, appointments (the two webinars and the class sessions from S-14/S-15), `…/appointments/participants/webinar/[id]`, availability, sell/sessions, sell/programs (draft class shows "Set times"), earnings.
 2. H3 (America/New_York): home, appointments, availability. Every time on these pages must be New York time.
 3. H4 (Asia/Kathmandu, custom schedule): availability (Custom Schedule active, 6 dates), home, appointments.
 4. OX: home, offerings list, sell/sessions (the S-16 org-hosted plan; any "managed by LearnPro" note), earnings (how org-hosted earnings are labelled).

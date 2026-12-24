@@ -6,7 +6,7 @@ A refined, strictly monochrome dark landing in the spirit of Linear and Vercel. 
 
 From [#1903](https://github.com/Practitionist/familiarise_web/pull/1903), "Refined dark redesign of the landing page": branch `feat/landing-redesign` at `922b663e4`, built on dev `55ad19948` (2026-10-13). Names predate the expert and learner renames and the UUIDv7 cutover, so this code does not compile against today's dev.
 
-Files under `src/` keep their repository paths and end in `.txt`, so the build, linter, type checker and knip skip them. A `.css.diff.txt` file holds only the PR's change to that stylesheet. Tests, API routes, data loaders and PDF code stayed on the branch.
+Files under `src/` keep their repository paths and end in `.txt`, so the build, linter and type checker skip them. A `.css.diff.txt` file holds only the PR's change to that stylesheet. Tests, API routes, data loaders and PDF code stayed on the branch.
 
 | File                                                 | What it is                                            |
 | ---------------------------------------------------- | ----------------------------------------------------- |

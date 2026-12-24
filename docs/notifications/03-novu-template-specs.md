@@ -12,18 +12,18 @@ Every in-app notification (subject, body and the payload field that holds the ta
 | ------------- | --------------------------------------------------------------------------------------------------------------- |
 | `b2c.ts`      | In-app templates for the consultant, consultee, staff and admin events                                          |
 | `org.ts`      | In-app templates for the `ORG_*` events                                                                         |
-| `families.ts` | The 16 workflow families, their opt-out category and `EVENT_FAMILY`, the map from each of the 109 events to one |
+| `families.ts` | The 16 workflow families, their opt-out category and `EVENT_FAMILY`, the map from each of the 110 events to one |
 | `types.ts`    | `WorkflowTemplate`, `InAppTemplate` and `PreferenceCategory`                                                    |
-| `index.ts`    | `toWire` (event to family), the family document the sync writes, and `FAMILY_PREFERENCES`                       |
+| `index.ts`    | `toWire` (event to workflow), the workflow document the sync writes, and `FAMILY_PREFERENCES`                   |
 
-The Novu environment holds one workflow per family, not one per event. Each family's body is one Liquid `case` over `payload.event`, built from the member templates at sync time. The complete list of families and their events is in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families), and the reasoning is in [ADR 30](../enterprise/70-design-decisions/30-novu-templates-as-code-and-workflow-families.md). Email is not a Novu concern: no family has an email step, and email copy lives in `emails/` (see [../email/README.md](../email/README.md)).
+The Novu environment holds a workflow per family, not one per event, except that `appointment` and `mentorship` share `subscription`. Each workflow's body is one Liquid `case` over `payload.event`, built from the member templates at sync time. The complete list of families and their events is in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families), and the reasoning is in [ADR 30](../enterprise/70-design-decisions/30-novu-templates-as-code-and-workflow-families.md). Email is not a Novu concern: no family has an email step, and email copy lives in `emails/` (see [../email/README.md](../email/README.md)).
 
 ## Changing a template
 
 1. Edit the template in `lib/novu/templates/b2c.ts` or `org.ts`. For a new event, also follow "Adding a New Notification" in [02-workflows-and-api.md](./02-workflows-and-api.md).
 2. Run `npm run novu:sync -- --dry-run` to preview the change, then `npm run novu:sync` to write it to Development.
 3. Wait five minutes after a sync, because Novu serves stale reads right after a write, then run `npm run novu:check`. It exits non-zero on any drift, including a leftover `skip` condition or a subscriber-editable preference. Treat the result as clean only after two clean runs.
-4. Production is written only at the release promotion that ships the change, with `npm run novu:sync -- --env production` and then `npm run novu:check -- --env production`. See [05-pre-production-checklist.md](./05-pre-production-checklist.md).
+4. Merging into `dev` syncs Development from CI, and the release push to `prod` syncs Production once a reviewer approves ([07-template-sync.md](./07-template-sync.md)). Guard a new payload field so the old wording still reads when it is missing.
 
 Never create or edit a workflow by hand in the Novu dashboard. The next sync would overwrite it, and a hand-made per-event workflow would also spend one of the plan's few workflow slots ([Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md)).
 

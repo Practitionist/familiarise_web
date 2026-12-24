@@ -1,7 +1,8 @@
 // A class's sessions counted against its plan, for the host's list row, the
 // details header and the scheduling grid.
 
-import { isDeadOccurrence } from "./occurrences";
+import { isDeadOccurrence, isOccurrenceOver } from "./occurrences";
+import type { OccurrenceVM } from "./view-model";
 
 export interface ClassProgress {
   /** The plan's total, or the scheduled count when sessions were added beyond it. */
@@ -51,16 +52,51 @@ export function classTakesSessions(
   );
 }
 
+/**
+ * A class counted by session number: the numbers the seat was sold, else every
+ * live one. A voided session is never done, and its make-up shares its number.
+ */
+export function classSessionCount(
+  sold: readonly number[] | null | undefined,
+  rows: readonly { id: string; ordinal?: number }[],
+  live: readonly OccurrenceVM[],
+  now: Date,
+): { total: number; completed: number } {
+  const numberOf = new Map(rows.map((row) => [row.id, row.ordinal]));
+  const keyOf = (s: OccurrenceVM) =>
+    numberOf.get(s.occurrenceId) ?? s.occurrenceId;
+  const mine = new Set<number | string>(
+    sold?.length ? sold : live.map((s) => keyOf(s)),
+  );
+  const over = new Set(
+    live
+      .filter(
+        (s) =>
+          isOccurrenceOver(s, now) &&
+          !s.parked &&
+          s.completionStatus !== "VOIDED",
+      )
+      .map((s) => keyOf(s))
+      .filter((n) => mine.has(n)),
+  );
+  return { total: mine.size, completed: over.size };
+}
+
 interface GroupCount {
   total: number;
   completed: number;
   scheduled?: number;
 }
 
+/** "25 of 36 scheduled · 11 left": the row and the planning page say it alike. */
+export function classScheduledLine(scheduled: number, total: number): string {
+  return `${scheduled} of ${total} scheduled · ${total - scheduled} left`;
+}
+
 /** The list row's count: how much of the plan has a time while some is missing, else done over total. */
 export function groupProgressLabel(group: GroupCount): string {
   return group.scheduled !== undefined && group.scheduled < group.total
-    ? `${group.scheduled} of ${group.total} scheduled`
+    ? classScheduledLine(group.scheduled, group.total)
     : `${group.completed}/${group.total} sessions`;
 }
 

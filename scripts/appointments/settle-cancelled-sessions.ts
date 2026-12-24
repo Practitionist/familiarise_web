@@ -55,7 +55,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { seatLedger } from "@/lib/booking/class-series";
-import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
+import { queueCreditSessionTx } from "@/lib/booking/credit-session-item";
 import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
 import {
   PAID_SEAT_PAYMENT_WHERE,
@@ -73,7 +73,12 @@ import {
   sessionsTotalOf,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
-import { goodwillPaise, lockPlanPayments } from "@/lib/booking/plan-advances";
+import {
+  goodwillPaise,
+  goodwillRoomPaise,
+  lockBookingPayments,
+} from "@/lib/booking/plan-advances";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -386,7 +391,7 @@ async function settleOne(
   result: SettleCancelledSessionsResult,
   signal: AbortSignal,
 ): Promise<true | string[] | false> {
-  // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
+  // A cancelled parent's cancel settled its seats; an outage found after it is paid by the door that names it.
   const { class: cls, webinar, consultation } = session.appointment;
   if ((cls ?? webinar ?? consultation)?.status === "CANCELLED") return true;
   const madeUp = await prisma.appointmentOccurrence.findFirst({
@@ -464,7 +469,16 @@ async function settleSeat(
     return null;
   }
   if (claim === "credit") {
-    await queueCreditSeatSession(session, payment, { ...seat, joinedAt });
+    await prisma.$transaction((tx) =>
+      queueCreditSessionTx(tx, {
+        appointmentId: session.appointmentId,
+        occurrenceId: session.id,
+        ordinal: session.ordinal,
+        payment,
+        seat: { joinedAt, sessionsSold: seat.sessionsSold },
+        cause: `session ${session.ordinal} missed and not made up`,
+      }),
+    );
     return false;
   }
   if (claim === "human") {
@@ -481,47 +495,6 @@ async function settleSeat(
     return false;
   }
   return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
-}
-
-/** The credit seat's review item for this session number, written once per seat whichever occurrence carried it. */
-async function queueCreditSeatSession(
-  session: CancelledSession,
-  payment: SweptPayment,
-  seat: { joinedAt: Date; sessionsSold: number[] },
-): Promise<void> {
-  const correlationId = `partial-credit:${payment.id}`;
-  await prisma.$transaction(async (tx) => {
-    const carriers = await tx.appointmentOccurrence.findMany({
-      where: { appointmentId: session.appointmentId, ordinal: session.ordinal },
-      select: { id: true },
-    });
-    const seen = await tx.systemEvent.findFirst({
-      where: {
-        correlationId,
-        OR: carriers.map((c) => ({
-          context: { path: ["occurrenceId"], equals: c.id },
-        })),
-      },
-      select: { id: true },
-    });
-    if (seen) return;
-    const ledger = await seatLedger(
-      tx,
-      {
-        appointmentId: session.appointmentId,
-        createdAt: seat.joinedAt,
-        sessionsSold: seat.sessionsSold,
-      },
-      payment.amountPaise,
-    );
-    await recordPartialCreditTx(tx, {
-      paymentId: payment.id,
-      appointmentId: session.appointmentId,
-      delivered: ledger.deliveredHeld,
-      cause: `session ${session.ordinal} missed and not made up`,
-      occurrenceId: session.id,
-    });
-  });
 }
 
 /** A keyed refund that already moved (or is moving) money for this seat. */
@@ -919,7 +892,7 @@ async function settleCompletedPlanVoids(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            await lockPlanPayments(tx, appointmentId);
+            await lockBookingPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: planId },
               select: {
@@ -1256,7 +1229,7 @@ async function settleEndedPlan(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            await lockPlanPayments(tx, appointmentId);
+            await lockBookingPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: plan.id },
               select: PLAN_SETTLE_SELECT,
@@ -1400,6 +1373,7 @@ async function settlePlanPayments(
       id: true,
       amountPaise: true,
       paymentIntent: true,
+      goodwillCoveredPaise: true,
       refunds: { select: { amountPaise: true, status: true, purpose: true } },
       disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
@@ -1438,8 +1412,16 @@ async function settlePlanPayments(
       });
       continue;
     }
-    await stampTranchesOnCancel(tx, { paymentId: payment.id, now: args.now });
     const marker = settlement && !settlement.review ? settlement.marker : null;
+    await coverWithGoodwill(tx, {
+      paymentId: payment.id,
+      owedPaise: planEndDuePaise(payment, args.unused, args.total),
+      sendsPaise: marker?.amountPaise ?? 0,
+      goodwillPaise: goodwillRoomPaise(payment),
+      key: planEndRefundKey(args.planId, payment.id),
+      reason: PLAN_END_REFUND_REASON,
+    });
+    await stampTranchesOnCancel(tx, { paymentId: payment.id, now: args.now });
     if (!marker) continue;
     if (!(await stampRefundOwed(tx, marker))) {
       throw new PlanEndMarkerHeld(payment.id);
@@ -1486,7 +1468,7 @@ async function stagePlanEndedBell(
     payload: {
       ...notificationScope(organizationId),
       appointmentId: sub.appointment?.id,
-      appointmentType: "subscription",
+      appointmentType: "mentorship",
       consultantName: expert.name ?? "Consultant",
       consulteeName: learner.name ?? "Client",
       planTitle: sub.mentorshipPlan.title,
@@ -1530,38 +1512,56 @@ export function planEndSettlement(
   return marker ? { marker } : null;
 }
 
+type PlanEndPayment = {
+  id: string;
+  amountPaise: number;
+  goodwillCoveredPaise: number;
+  refunds: {
+    amountPaise: number;
+    status: string;
+    purpose: RefundPurpose | null;
+  }[];
+  disputes: {
+    amountPaise: number;
+    status: string;
+    deductedAmountPaise: number | null;
+  }[];
+};
+
 /**
  * The pro-rata share of the undelivered sessions, less whatever this payment
- * already returned towards them; a refund marked as goodwill was on top.
- * A dispute with no figure yet is left out: its figure nets the marker later.
+ * already returned towards them; a refund marked as goodwill was on top, unless
+ * it covered money owed. A dispute with no figure yet is left out: its figure
+ * nets the marker later.
  */
-export function planEndMarker(
-  subscriptionId: string,
-  payment: {
-    id: string;
-    amountPaise: number;
-    refunds: {
-      amountPaise: number;
-      status: string;
-      purpose: RefundPurpose | null;
-    }[];
-    disputes: {
-      amountPaise: number;
-      status: string;
-      deductedAmountPaise: number | null;
-    }[];
-  },
+function planEndDuePaise(
+  payment: PlanEndPayment,
   unused: number,
   total: number,
-): RefundOwedMarker | null {
-  if (unused <= 0 || total <= 0) return null;
-  const balance = owedBalancePaise(payment.amountPaise, payment);
+): number {
+  if (unused <= 0 || total <= 0) return 0;
   const returned =
-    payment.amountPaise - balance - goodwillPaise(payment.refunds);
+    payment.amountPaise -
+    owedBalancePaise(payment.amountPaise, payment) -
+    goodwillPaise(payment.refunds) +
+    payment.goodwillCoveredPaise;
   const share = Math.floor(
     (payment.amountPaise * Math.min(unused, total)) / total,
   );
-  const amountPaise = Math.min(share - returned, balance);
+  return Math.max(0, share - returned);
+}
+
+/** The refund an ended plan stamps: what it owes, up to the balance. */
+export function planEndMarker(
+  subscriptionId: string,
+  payment: PlanEndPayment,
+  unused: number,
+  total: number,
+): RefundOwedMarker | null {
+  const amountPaise = Math.min(
+    planEndDuePaise(payment, unused, total),
+    owedBalancePaise(payment.amountPaise, payment),
+  );
   if (amountPaise <= 0) return null;
   return {
     paymentId: payment.id,

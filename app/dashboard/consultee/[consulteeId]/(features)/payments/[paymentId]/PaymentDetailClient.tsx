@@ -14,16 +14,8 @@ import { humanizeEnum, toneTextClass } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { ConsulteePaymentDetail } from "@/lib/data/consultee-payment-detail";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
-
-const DATE_TIME = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "Asia/Kolkata",
-});
-const formatWhen = (value: Date | string) => DATE_TIME.format(new Date(value));
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { datedStamp } from "@/lib/time/zone-clock";
 
 type Money = (paise: number) => string;
 
@@ -31,7 +23,11 @@ type Money = (paise: number) => string;
 const neverCharged = (detail: ConsulteePaymentDetail) =>
   detail.row.status === "EXPIRED" && !detail.gatewayOrderMinted;
 
-function chargeFacts(detail: ConsulteePaymentDetail, money: Money) {
+function chargeFacts(
+  detail: ConsulteePaymentDetail,
+  money: Money,
+  formatWhen: (value: Date | string) => string,
+) {
   const { row, moneyState } = detail;
   return [
     ...(detail.showAmount && moneyState.state !== "SPONSORED"
@@ -131,7 +127,9 @@ export function PaymentDetailClient({
     ? `${basePath}/support/requests/${caseKeyOf({ kind: "booking", id: row.appointmentId })}?intent=PAYMENT_STATUS`
     : `${basePath}/support?context=platform`;
 
-  const facts = chargeFacts(detail, money);
+  const { zone } = useZoneClock();
+  const formatWhen = (value: Date | string) => datedStamp(value, zone);
+  const facts = chargeFacts(detail, money, formatWhen);
   const nothingCharged =
     moneyState.state === "FREE" ||
     (neverCharged(detail) && detail.creditHeldPaise === 0);

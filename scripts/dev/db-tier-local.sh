@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# The database tier (jest.db.config.ts) on a disposable Postgres 17 container
-# for the current worktree. Each heavy step queues in heavy.sh. Never touches a shared
-# database: the URL it builds must be @localhost:<port>/ci.
-# Usage: scripts/dev/db-tier-local.sh [--log-statements] <log-file> [jest args...]
+# The database tier (jest.db.config.ts and vitest.db.config.mts) on a disposable
+# Postgres 17 container for the current worktree. Each heavy step queues in heavy.sh.
+# Never touches a shared database: the URL it builds must be @localhost:<port>/ci.
+# Usage: scripts/dev/db-tier-local.sh [--log-statements] <log-file> [runner args...]
+# Files ending .db.vt.test.ts go to Vitest, other files and patterns to Jest; with
+# neither, both run the whole tier. Options go to each runner that runs.
 # --log-statements runs Postgres with log_statement=all and writes the
-# statements jest issued to <log-file>.statements; exit 3 when jest passed but
+# statements the tests issued to <log-file>.statements; exit 3 when they passed but
 # the count is unavailable (no log, no marker, no statements).
 # Exit 4: the shared Prisma client was rewritten during the run, even with the
 # same content, so the results are void.
@@ -16,7 +18,7 @@ if [[ "${1:-}" == "--log-statements" ]]; then
   shift
 fi
 if [[ "$#" -lt 1 ]]; then
-  echo "usage: $0 [--log-statements] <log-file> [jest args...]" >&2
+  echo "usage: $0 [--log-statements] <log-file> [runner args...]" >&2
   exit 2
 fi
 LOG_ARG="$1"
@@ -40,7 +42,7 @@ die() {
 
 # The installed binaries only: npx could fetch and run a package on demand.
 BIN=node_modules/.bin
-for tool in prisma jest tsx; do
+for tool in prisma jest vitest tsx; do
   [[ -x "$BIN/$tool" ]] || die "missing $BIN/$tool: install or link node_modules in $ROOT first"
 done
 command -v docker >/dev/null || die "docker is not installed"
@@ -147,7 +149,7 @@ client_fingerprint() {
   ' "$CLIENT/index.js" "$CLIENT/schema.prisma"
 }
 
-# Compares the schema inside the index.js that jest loads with the given file,
+# Compares the schema inside the index.js that the tests load with the given file,
 # without whitespace: generate formats the schema and writes LF.
 client_schema_check() {
   local schema="$1"
@@ -188,8 +190,53 @@ if [[ "$LOG_STATEMENTS" == true ]]; then
     die "could not write the statement-log marker"
 fi
 
-heavy db-jest 3072 "$BIN/jest" -c jest.db.config.ts --maxWorkers=1 --coverage=false "$@"
-JEST_RC=$?
+# Each runner gets its own files and every option; `-t <name>` stays one option.
+VITEST_FILES=()
+JEST_FILES=()
+OPTIONS=()
+ARGS=("$@")
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    -t | --testNamePattern)
+      OPTIONS+=("$1")
+      if [[ "$#" -gt 1 ]]; then
+        OPTIONS+=("$2")
+        shift
+      fi
+      ;;
+    -*) OPTIONS+=("$1") ;;
+    *.db.vt.test.ts) VITEST_FILES+=("$1") ;;
+    *) JEST_FILES+=("$1") ;;
+  esac
+  shift
+done
+
+JEST_RC=skipped
+VITEST_RC=skipped
+if [[ "${#VITEST_FILES[@]}" -eq 0 ]]; then
+  # No Vitest file named: Jest takes the arguments as written.
+  JEST_ARGS=("${ARGS[@]+"${ARGS[@]}"}")
+  [[ "${#JEST_FILES[@]}" -gt 0 ]] || JEST_ARGS+=(--passWithNoTests)
+else
+  JEST_ARGS=("${OPTIONS[@]+"${OPTIONS[@]}"}" "${JEST_FILES[@]+"${JEST_FILES[@]}"}")
+fi
+if [[ "${#VITEST_FILES[@]}" -eq 0 || "${#JEST_FILES[@]}" -gt 0 ]]; then
+  heavy db-jest 3072 "$BIN/jest" -c jest.db.config.ts --maxWorkers=1 --coverage=false \
+    "${JEST_ARGS[@]+"${JEST_ARGS[@]}"}"
+  JEST_RC=$?
+fi
+if [[ "${#VITEST_FILES[@]}" -gt 0 || "${#JEST_FILES[@]}" -eq 0 ]]; then
+  VITEST_ARGS=("${OPTIONS[@]+"${OPTIONS[@]}"}" "${VITEST_FILES[@]+"${VITEST_FILES[@]}"}")
+  [[ "${#VITEST_FILES[@]}" -gt 0 ]] || VITEST_ARGS+=(--passWithNoTests)
+  heavy db-vitest 3072 env NO_COLOR=1 "$BIN/vitest" run -c vitest.db.config.mts \
+    "${VITEST_ARGS[@]+"${VITEST_ARGS[@]}"}"
+  VITEST_RC=$?
+fi
+# The first failing runner decides the exit status.
+TEST_RC=0
+for rc in "$JEST_RC" "$VITEST_RC"; do
+  if [[ "$TEST_RC" -eq 0 && "$rc" != skipped ]]; then TEST_RC="$rc"; fi
+done
 CLIENT_SWAPPED=false
 CLIENT_END="$(client_fingerprint)" || CLIENT_END=""
 if [[ "$CLIENT_END" != "$CLIENT_START" ]]; then
@@ -224,13 +271,15 @@ fi
 
 HEAD_END="$(git rev-parse --short HEAD)"
 echo "jest rc: $JEST_RC"
+echo "vitest rc: $VITEST_RC"
 echo "wall seconds: $((SECONDS - START))"
 echo "head end: $HEAD_END"
 
 {
   echo "head start: $HEAD_START"
-  grep -E '^(Test Suites|Tests):' "$LOG_FILE"
+  grep -E '^(Test Suites|Tests):|^ +(Test Files|Tests) ' "$LOG_FILE"
   echo "jest rc: $JEST_RC"
+  echo "vitest rc: $VITEST_RC"
   if [[ "$LOG_STATEMENTS" == true ]]; then echo "statements: $STATEMENTS_NOTE"; fi
   echo "head end: $HEAD_END"
   if [[ "$CLIENT_SWAPPED" == true ]]; then
@@ -239,6 +288,6 @@ echo "head end: $HEAD_END"
   echo "log: $LOG_FILE"
 } >&3
 if [[ "$CLIENT_SWAPPED" == true ]]; then exit 4; fi
-# Exit 3: jest passed but the statement measurement is unavailable.
-if [[ "$JEST_RC" -eq 0 && "$STATEMENTS_NOTE" == UNAVAILABLE* ]]; then exit 3; fi
-exit "$JEST_RC"
+# Exit 3: the tests passed but the statement measurement is unavailable.
+if [[ "$TEST_RC" -eq 0 && "$STATEMENTS_NOTE" == UNAVAILABLE* ]]; then exit 3; fi
+exit "$TEST_RC"

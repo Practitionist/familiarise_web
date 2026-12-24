@@ -23,6 +23,7 @@ import {
   isAwaitingHostGoLive,
   isOneToManyAppointmentType,
 } from "@/lib/meetings/room-ready";
+import { stageChangedEventSchema } from "@/lib/meetings/stage-qa";
 import { filterStreamPublishPermissions } from "@/lib/stream/video-contracts";
 import type { RecordingChoice } from "../hooks/useRecordingNotice";
 
@@ -70,8 +71,17 @@ export function StageControls({
     const unsubUpdated = call.on("call.permissions_updated", () => {
       setHasRequestedStage(false);
     });
+    // Any host's answer settles the request in every host's list, so none is answered twice.
+    const unsubAnswered = call.on("custom", ({ custom }) => {
+      const changed = stageChangedEventSchema.safeParse(custom);
+      if (!changed.success) return;
+      setPermissionRequests((prev) =>
+        prev.filter((item) => item.user.id !== changed.data.targetUserId),
+      );
+    });
     return () => {
       unsubRequest?.();
+      unsubAnswered?.();
       unsubUpdated?.();
     };
   }, [call]);
@@ -104,6 +114,20 @@ export function StageControls({
       setHasRequestedStage(false);
     }
   }, [canSendAudio, canSendVideo]);
+
+  // A grant that lands mid-session publishes nothing, so a microphone left on would only look live.
+  const couldSpeak = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (ownCapabilities === undefined) return;
+    const granted = couldSpeak.current === false && canSendAudio;
+    couldSpeak.current = canSendAudio;
+    if (!granted || !isOneToMany || isHost) return;
+    void call?.microphone.disable();
+    toast({
+      title: "You're on stage.",
+      description: "Turn on your microphone to speak.",
+    });
+  }, [ownCapabilities, canSendAudio, isOneToMany, isHost, call, toast]);
 
   // An attendee publishes only while on stage, so losing the right means a host took them off.
   const isOnStage = isOneToMany && !isHost && (canSendAudio || canSendVideo);

@@ -102,6 +102,7 @@ const PARTIES_SELECT = {
   },
   class: {
     select: {
+      status: true,
       classPlan: {
         select: {
           ...TITLED_PLAN,
@@ -434,6 +435,7 @@ export async function prepareProposedOutcomeNotices(
       priorRefund: party.priorRefund,
       hasRecording,
       planReopens,
+      classCancelled: read.row.class?.status === "CANCELLED",
     }),
     href: reportHref(party, session.appointmentId, session.occurrenceId),
   });

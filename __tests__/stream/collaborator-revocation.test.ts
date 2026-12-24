@@ -80,6 +80,11 @@ import { resetThrottledCaptureForTesting } from "../../lib/observability/throttl
 const revocation = () => import("../../lib/stream/access-revocation");
 
 const ref = { planType: "webinar", planId: "plan-1" } as const;
+const liveRoom = (appointmentId: string, streamCallId: string) => ({
+  appointmentId,
+  appointment: { extraOfAppointmentId: null },
+  meeting: { streamCallId },
+});
 const collabIntent = {
   kind: "COLLAB_REVOKE",
   userId: "u-1",
@@ -147,7 +152,7 @@ describe("a collaborator's revocation intent", () => {
 
   it("settles only the generation it owns, so a row re-armed during the drive stays owed", async () => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
     mockCallUpdate.mockImplementationOnce(async () => {
       if (intent) intent.nextRetryAt = new Date(Date.now() + 10 * 60_000);
@@ -165,7 +170,7 @@ describe("a collaboration accepted again", () => {
   it("keeps or gets back its room place from a revocation written before it", async () => {
     mockDb.collaborator.findFirst.mockResolvedValue(acceptedCoHost);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
 
     await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
@@ -202,7 +207,7 @@ describe("a collaboration accepted again", () => {
     mockDb.collaborator.findFirst.mockResolvedValue(acceptedCoHost);
     mockConsent.mockResolvedValue(false);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
 
     await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
@@ -216,8 +221,8 @@ describe("a collaboration accepted again", () => {
 describe("the drive", () => {
   it("keeps a paid learner seat's room without publish, leaves the rest, and leaves chat to the reconciler", async () => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
-      { appointmentId: "a-2", meeting: { streamCallId: "occurrence-2" } },
+      liveRoom("a-1", "occurrence-1"),
+      liveRoom("a-2", "occurrence-2"),
     ]);
     mockDb.appointmentParticipant.findMany.mockResolvedValue([
       { appointmentId: "a-2" },
@@ -245,7 +250,7 @@ describe("the drive", () => {
 
   it("leaves a seat holder's old role in place when their publish could not be taken, so the join route and the sweep still see it", async () => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
     mockDb.appointmentParticipant.findMany.mockResolvedValue([
       { appointmentId: "a-1" },
@@ -271,8 +276,8 @@ describe("the drive's time budget", () => {
     now = 1_000;
     clock = jest.spyOn(Date, "now").mockImplementation(() => now);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
-      { appointmentId: "a-2", meeting: { streamCallId: "occurrence-2" } },
+      liveRoom("a-1", "occurrence-1"),
+      liveRoom("a-2", "occurrence-2"),
     ]);
   });
   afterEach(() => clock.mockRestore());
@@ -358,7 +363,7 @@ describe("the grant fence", () => {
 describe("the re-check after the writes", () => {
   beforeEach(() => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
   });
 

@@ -95,7 +95,7 @@ profile zone in place. Every other route under
 `app/api/scheduling/availability/` only reads: `GET weekly` lists an expert's
 weekly rows for the account page's zone prompt, and `GET weekly/[id]` and
 `GET custom/[id]` return the window checkout was sent with.
-`__tests__/scheduling/availability-routes-read-only.test.ts` pins the verbs
+`__tests__/scheduling/availability-routes-read-only.vt.test.ts` pins the verbs
 each of those modules exports. Send a new kind of edit through the page's save;
 never add a write verb beside the reads.
 
@@ -215,7 +215,7 @@ and refetched on a stale return. Freshness stays a user-experience
 concern (ADR 16, `docs/enterprise/70-design-decisions/16-slot-freshness-without-realtime.md`):
 checkout's recheck under the slot lock is the only correctness mechanism, and a
 taken slot answers 409 `code: "SLOT_TAKEN"`, which returns the buyer to a
-refetched grid with "That time was just taken — pick another." The checkout page re-asks the grid once before Pay, and skips that advisory check while the buyer's own hold marker (`checkout-hold:<planId>:<startsAt>`, in `localStorage` in `use-consultation-checkout.tsx`) is live, so a second tab of the same browser reaches checkout's resume path; a second device still gets the turn-away.
+refetched grid with "That time was just taken — pick another." The checkout page re-asks the grid once before Pay, and skips that advisory check while the buyer's own hold marker (`checkout-hold:<planId>:<startsAt>`, in `localStorage` in `use-consultation-checkout.tsx`) is live, so a second tab of the same browser reaches checkout's resume path. Any other browser asks `POST /api/checkout/own-open-order` whose hold it is: the buyer's own sends them to that order's pay page (`payPagePath`), anyone else's gets the turn-away.
 
 The ETag (`lib/scheduling/availabilityGridMarker.ts`) folds in more than the
 rows, because three things change a cell without any row changing: the earliest
@@ -255,7 +255,7 @@ expert only co-hosts is an ordinary entry. For every other viewer
 (the public, a learner, an organisation operator, who gets the busy/free grid
 without detail) the body carries none of these keys, so a draft is busy time
 and nothing more, pinned in
-`__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
+`__tests__/scheduling/grid-route-flags.vt.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
 revalidated into place. A free cell outside an accepted co-host's published hours is flagged
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
@@ -331,19 +331,27 @@ plans.
 **A draft's placed sessions hold time.** `buildOccupiedAppointmentFilter` has a
 second arm for a webinar and a class: status `DRAFT` with at least one session
 that is confirmed (`isTentative: false`) and passes `OCCUPYING_OCCURRENCE_WHERE`.
-Those are the rows the allocator writes for a draft and the rows
+Those are the rows the allocator and the plan editor write for a draft and the rows
 `occurrence_no_confirmed_overlap` already arbitrates, so every reader of the
 shared definition sees what the database enforces: the grid, the pre-save
 check, the auto search, checkout and capture, the trial and reschedule pickers,
 the co-host checks and the reconcile's double-booking scan. An accepted
 co-host is busy too, through `buildCohostCommitmentFilter`, which rides the same
-status scoping. A draft whose sessions are all tentative (the editor writes them
-so when a draft is saved with a start date, unchecked, and publishing re-checks
-them) holds nothing. The arm qualifies the appointment, not each row: a draft
+status scoping. The editor checks a draft's times before it writes them, as
+publishing does (`assertEditorTimesFree` in `lib/booking/editor-event-times.ts`):
+the host and every accepted co-host free, and each co-host's published hours
+covering the time. A refusal names the time and who is busy and saves nothing. A
+new date re-places a draft's sessions and a cleared one frees them, on the same
+booking row; a booking with a payment or a seat is never touched, and neither is
+an event another tab published since the save read it (`assertStillDraft`, re-read
+under the event lock, 409 `ILLEGAL_TRANSITION`). Only a draft
+saved before that rule has tentative sessions; they hold nothing until its time
+is changed or it is published, which checks and confirms them. The arm qualifies the appointment, not each row: a draft
 holding both confirmed and tentative live sessions would have both counted by
 the readers that then list its sessions with `OCCUPYING_OCCURRENCE_WHERE`; no
-writer produces that mix (the allocator's first save over an editor-saved draft
-is a re-plan that deletes the tentative rows). The draft never blocks itself:
+writer produces that mix. A draft holds time and runs nothing: a job that
+reminds about, judges, voids or cancels sessions reads through `NOT_DRAFT_EVENT`
+(`__tests__/booking/draft-event-runs-nothing.vt.test.ts`). The draft never blocks itself:
 a re-plan and a publish leave out the event's own appointment
 (`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
 sessions are busy to its next pick, as they must be. The weekly pattern form's
@@ -557,6 +565,18 @@ blocks an allocation even though its slot is still tentative. It was previously 
 a class scheduled through the allocator could land on a time a co-host was
 already busy (AE-2, #784).
 
+Beside it, automatic and manual allocation re-read each co-host's published
+hours in the write transaction (`assertInsideCohostHours`, same file) and refuse
+with 409 `COHOST_OUTSIDE_HOURS`, naming the co-host and the session's time and
+carrying its start in `takenSlotStarts`, so the grid drops that pick alone. The
+pre-write check gives the same answer. The automatic search never picks such a
+time: `loadCohostBlockedStarts` (`lib/collaborators/availability.ts`) hands it
+every half-hour a co-host has not published or is busy at, read once per run,
+inside the search budget, and only when the plan has a co-host. A page that
+shows times in another zone than the saved one sends it as `displayZone`, and
+the refusal names the time in it, labelled. Too little shared time is a
+`SLOT_SHORTAGE` with the true `placeableSessions`.
+
 ## 7. Grid states, and how they are painted
 
 `lib/scheduling/interval-status-tokens.ts` is the single status vocabulary the
@@ -757,6 +777,9 @@ stores the selected type only, and the unselected type's note says so.
   grid's "Only N of M sessions fit" dialog placed nothing for a class and
   pointed to Availability. An unsold class is now added to, so it gets the
   mentorship's offer.
+- **An automatic search blind to co-hosts, and a write that re-read only their
+  bookings.** Auto-schedule picked host-only time and was refused; hours a
+  co-host removed between the check and the write were booked into.
 - **Moves that checked a co-host's busy time only.** The class series move, the
   make-up and the webinar move accepted a time a co-host had not published, and
   their pickers showed it as "Open" or "Outside your hours". Both now follow
@@ -792,6 +815,11 @@ stores the selected type only, and the unselected type's note says so.
   picked them and the save was refused by the overlap constraint as "just
   booked", on every retry; a co-host of the draft saw nothing at all. A draft
   now occupies through its confirmed sessions (§5).
+- **A draft's times typed in the editor, unchecked and tentative.** The editor
+  wrote them without asking any calendar, so a draft could sit on a sold booking
+  or be sold over, and the host learned of it at publish; a new date moved the
+  class's period and left its sessions behind. The editor now holds them as
+  Timings does. Never write a draft's sessions tentative.
 - **Every hold painted "Booked", and one grid for every viewer.** A hold and an
   uncovered session read as an ordinary booking, and a learner saw each
   not-pickable reason as its own state. See the host-only flags (§4) and the

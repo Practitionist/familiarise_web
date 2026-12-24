@@ -40,7 +40,7 @@ The nine calendar fields are `User.dateOfBirth`, `WorkExperience.startDate` and 
 
 Worked example: a PO valid until 31 December holds `2026-12-31T00:00Z`, or `2026-12-31` as a `DATE`. At 17:30 IST on 31 December (12:00 UTC) `istCalendarDay` is `2026-12-31T00:00Z`, so the PO draws. At 01:30 IST on 1 January (20:00 UTC on 31 December) it is `2027-01-01T00:00Z`, so the PO has lapsed.
 
-The gateway capture writes `OrganizationInvoiceReceipt.receivedOn` as `istCalendarDay(paidAt)` (`lib/payments/billing/org-invoice-settlement.ts`), and `recordBankTransferReceipt` stores the typed day; taking the day from the gateway's capture time instead of our processing time is issue #3309.
+The gateway capture writes `OrganizationInvoiceReceipt.receivedOn` as `istCalendarDay` of the gateway's time for the payment (`captureInstant`: the signed capture event, else the payment's start; `lib/payments/billing/org-invoice-settlement.ts`), and `recordBankTransferReceipt` stores the typed day.
 
 ### Reporting months are IST calendar months
 
@@ -66,7 +66,7 @@ The baseline converts the columns and carries the rest of this work: [every inst
 
 ## Verification
 
-Red first, then green, under `TZ=Asia/Kolkata` and `TZ=UTC`: `__tests__/maintenance/pending-ages-zone-free.test.ts`, `__tests__/payments/purchase-order-valid-through-ist-day.test.ts`, `__tests__/enterprise/purchase-order-dialog-calendar-days.test.tsx`, `__tests__/profile/calendar-day-display.test.tsx` (also red under `TZ=America/Los_Angeles`), `__tests__/backoffice/money-pages-ist-days.test.ts`, `__tests__/enterprise/org-billing-tile.test.ts`, `__tests__/dashboards/monthly-buckets-ist.test.ts`, `__tests__/compliance/age-ist-birthday.test.ts` and `__tests__/enterprise/contract-dialog-ist-default.test.tsx` (create, a 01:30 IST supersession, and an edit round trip). `__tests__/booking/plan-week-ist-boundary.test.ts` passed before any change, which is the evidence that plan weeks were already cut in the scheduling zone. The database tier reads the converted columns on UTC and non-UTC sessions: `__tests__/db/cron/pending-ages-session-zone.db.test.ts` and `__tests__/db/enterprise/purchase-order-valid-until.db.test.ts`.
+Red first, then green, under `TZ=Asia/Kolkata` and `TZ=UTC`: `__tests__/maintenance/pending-ages-zone-free.test.ts`, `__tests__/payments/purchase-order-valid-through-ist-day.test.ts`, `__tests__/enterprise/purchase-order-dialog-calendar-days.test.tsx`, `__tests__/profile/calendar-day-display.test.tsx` (also red under `TZ=America/Los_Angeles`), `__tests__/backoffice/money-pages-ist-days.test.ts`, `__tests__/enterprise/org-billing-tile.test.ts`, `__tests__/dashboards/monthly-buckets-ist.vt.test.ts`, `__tests__/compliance/age-ist-birthday.test.ts` and `__tests__/enterprise/contract-dialog-ist-default.test.tsx` (create, a 01:30 IST supersession, and an edit round trip). `__tests__/booking/plan-week-ist-boundary.test.ts` passed before any change, which is the evidence that plan weeks were already cut in the scheduling zone. The database tier reads the converted columns on UTC and non-UTC sessions: `__tests__/db/cron/pending-ages-session-zone.db.test.ts` and `__tests__/db/enterprise/purchase-order-valid-until.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

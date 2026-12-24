@@ -125,7 +125,7 @@ export interface AppointmentBookedEmailArgs {
   appointmentType: string;
   /** Null only for `subscribed`. */
   startsAt: Date | null;
-  /** A subscription bought before any session: only its expert is told, to schedule them. */
+  /** A mentorship bought before any session: only its expert is told, to schedule them. */
   subscribed?: boolean;
   /** The organisation that paid, named to the learner alone. */
   paidBy?: string;
@@ -148,7 +148,7 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
       role(r) === "consultee"
         ? `Your ${type} with ${args.consultantName} is confirmed`
         : args.subscribed
-          ? `New subscriber: ${args.consulteeName} for ${args.planTitle}`
+          ? `New mentorship: ${args.consulteeName} for ${args.planTitle}`
           : `New booking: ${args.consulteeName} for ${args.planTitle}`,
     render: (r) =>
       React.createElement(AppointmentBookedEmail, {
@@ -329,6 +329,10 @@ export interface AppointmentRescheduledEmailArgs {
   leaveBy?: Date | null;
   /** MOVED: these recipients already hold another session at the new time. */
   clash?: boolean;
+  /** MOVED: only the listed class sessions moved, the others keep their times. */
+  onlySessions?: true;
+  /** MOVED: a moved session's own share may be taken back until it starts. */
+  shareBack?: true;
   /** A series move: every moved session, old time and new. */
   moves?: readonly SessionMove[];
   /** Recipients the other party's change makes this a required notice for. */
@@ -343,7 +347,9 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
   const type = humanType(args.appointmentType);
   const subjects: Record<RescheduleEmailOutcome, string> = {
     PROPOSED: `New time proposed for your ${type}`,
-    MOVED: `Your ${type} has moved`,
+    MOVED: args.onlySessions
+      ? `A session of your ${type} has moved`
+      : `Your ${type} has moved`,
     RELEASED: `Your ${type} time was released`,
     DECLINED: `Proposed time declined for your ${type}`,
     WITHDRAWN: `Reschedule request withdrawn for your ${type}`,
@@ -379,6 +385,8 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
               ? whenText(args.leaveBy, r.zone)
               : undefined,
           clash: args.outcome === "MOVED" && args.clash === true,
+          onlySessions: args.onlySessions,
+          shareBack: args.shareBack,
           ...movesProps(args, r.zone),
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
@@ -628,13 +636,13 @@ function unscheduledNudgeSpec(
     category: "APPOINTMENTS",
     entityRef: unscheduledNudgeEntityRef(args.subscriptionId, args.nudgeHours),
     subject: () =>
-      `${args.consulteeName}'s subscription is waiting for session times`,
+      `${args.consulteeName}'s mentorship is waiting for session times`,
     render: (r) =>
       React.createElement(NewBookingRequestEmail, {
         consultantName: greet(r),
         consulteeName: args.consulteeName,
         planTitle: args.planTitle,
-        appointmentType: "subscription",
+        appointmentType: "mentorship",
         reviewUrl: absolute(args.timingsUrl),
         unsubscribeUrl: r.unsubscribeUrl,
         nudgeHours: args.nudgeHours,
@@ -877,6 +885,8 @@ export interface EventSeatOpenedEmailArgs {
   kind: "WEBINAR" | "CLASS";
   startsAt: Date | null;
   checkoutUrl: string;
+  /** The class was published without times and now has them all. */
+  datesSet?: true;
 }
 
 /** Renders outside any transaction and stages once per recipient under `claim`; never call it inside `tx`. */
@@ -890,7 +900,10 @@ export function stageEventSeatOpenedEmails(
       emailType: EVENT_SEAT_OPENED_EMAIL_TYPE,
       category: "APPOINTMENTS",
       entityRef: `appointment:${args.appointmentId}`,
-      subject: () => `A seat just opened in ${args.planTitle}`,
+      subject: () =>
+        args.datesSet
+          ? `The dates are set for ${args.planTitle}`
+          : `A seat just opened in ${args.planTitle}`,
       render: (r) =>
         React.createElement(EventSeatOpenedEmail, {
           recipientName: greet(r),
@@ -898,6 +911,7 @@ export function stageEventSeatOpenedEmails(
           eventLabel: args.kind === "CLASS" ? "class" : "webinar",
           startsText: startsAt ? whenText(startsAt, r.zone) : null,
           checkoutUrl: absolute(args.checkoutUrl),
+          datesSet: args.datesSet,
           unsubscribeUrl: r.unsubscribeUrl,
         }),
     },

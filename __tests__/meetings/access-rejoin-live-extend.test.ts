@@ -197,6 +197,8 @@ function makeLiveMeetingRow(opts?: {
         id: "appt-1",
         appointmentType,
         deletedAt: null,
+        extraOf: null,
+        participants: [{ userId: "learner-1" }],
         consultation:
           appointmentType === "CONSULTATION"
             ? {
@@ -216,6 +218,7 @@ function makeLiveMeetingRow(opts?: {
                   id: "wp-1",
                   expertProfileId: hostProfileId,
                   recordingEnabled: true,
+                  collaborators: [],
                 },
               }
             : null,
@@ -227,6 +230,7 @@ function makeLiveMeetingRow(opts?: {
                   id: "cp-1",
                   expertProfileId: hostProfileId,
                   recordingEnabled: true,
+                  collaborators: [],
                 },
               }
             : null,

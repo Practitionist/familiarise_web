@@ -91,8 +91,8 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
    edited, and the history-versus-schema diff on a shadow database), Squawk on
    the new file, and the database tier.
 5. **The owner approves it.** The merge into `dev` starts `db-migrate.yml`,
-   and the run waits in the `database-dev` environment until the owner approves
-   it. It refuses a changed applied migration and an unnamed pending contract,
+   and, because `prisma/migrations` changed, the run waits in the `database-dev`
+   environment until the owner approves it. It refuses a changed applied migration and an unnamed pending contract,
    applies every folder pending at its commit with `migrate deploy`, runs
    `migrate status` and the object check, and fires the `dev` build hook. Until
    it has run, the Netlify build check (`scripts/ci/migrate-gate.ts --build`)
@@ -104,7 +104,7 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
    ends before approval with a notice naming it; the owner
    starts DB Migrate by hand on that branch with every pending `_contract` name
    in its `migration` input. If no migrated commit is found (none of the newest
-   30 successful runs has a successful migrate job, or that commit is not an
+   100 successful runs counts as one, or that commit is not an
    ancestor of the pushed one), the check covers only the pushed commit, and an
    earlier pending contract is refused by the gate after approval and needs the
    same named run. Until it runs, every build there is refused, so a
@@ -125,7 +125,7 @@ application writes is stored 5.5 hours early.
 
 Every instant column is `@db.Timestamptz(3)`, to the millisecond as a
 JavaScript `Date` is, and the nine calendar days are `@db.Date`;
-`__tests__/schema/datetime-columns.test.ts` refuses any other `DateTime`. The
+`__tests__/schema/datetime-columns.vt.test.ts` refuses any other `DateTime`. The
 record, with the in-place conversion recipe, is
 [`docs/decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md`](../decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md).
 

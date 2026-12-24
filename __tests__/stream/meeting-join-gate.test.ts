@@ -127,6 +127,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import "../fixtures/no-open-dispute";
+import { bookingIsFrozen } from "../../lib/payments/dispute-guard";
 import { POST } from "../../app/api/meetings/[meetingId]/join/route";
 // The mocked class — `instanceof` in the route must match what we throw here.
 import { StreamUnavailableError } from "../../lib/stream-client";
@@ -867,6 +868,84 @@ describe("resolveMeetingAccess refuses a booking that is not joinable", () => {
 
     expect(access.hasAccess).toBe(false);
     expect(access.message).toBe("This booking is no longer active.");
+  });
+});
+
+describe("the room of an extra session follows its class or mentorship", () => {
+  const NO_KIND = {
+    consultation: null,
+    mentorship: null,
+    webinar: null,
+    class: null,
+    trial: null,
+  };
+  const PARENT = { id: "parent-1", deletedAt: null, ...NO_KIND };
+  const classPlan = { id: "cp-plan", expertProfileId: "cp-1" };
+  const extraOfClass = (status: string) => ({
+    ...NO_KIND,
+    appointmentType: "EXTRA_SESSION",
+    extraOf: { ...PARENT, class: { status, classPlan } },
+  });
+  const extraOfMentorship = (status: string) => ({
+    ...NO_KIND,
+    appointmentType: "EXTRA_SESSION",
+    extraOf: {
+      ...PARENT,
+      mentorship: { status, mentorshipPlan: { expertProfileId: "cp-1" } },
+    },
+  });
+  const seatAsked = () =>
+    db.appointmentParticipant.findFirst.mock.calls[0][0].where;
+  const enter = () => resolveMeetingAccess("slot-abc", "user_1");
+
+  it("asks for a paid seat on the class, not a copy on the extra", async () => {
+    seedAccess(extraOfClass("SCHEDULED"));
+
+    expect((await enter()).hasAccess).toBe(true);
+    expect(seatAsked().appointmentId).toBe("parent-1");
+    // The paid-seat rule, not the 1:1 rule that admits an unpaid hold.
+    expect(seatAsked().OR).toBeDefined();
+  });
+
+  it("asks for the learner's own seat on the mentorship", async () => {
+    seedAccess(extraOfMentorship("APPROVED"));
+
+    expect((await enter()).hasAccess).toBe(true);
+    expect(seatAsked().appointmentId).toBe("parent-1");
+  });
+
+  it("stays open after the class has completed", async () => {
+    seedAccess(extraOfClass("COMPLETED"));
+    expect((await enter()).hasAccess).toBe(true);
+  });
+
+  it("is closed when the class or mentorship is cancelled", async () => {
+    seedAccess(extraOfClass("CANCELLED"));
+    expect((await enter()).hasAccess).toBe(false);
+    seedAccess(extraOfMentorship("CANCELLED"));
+    expect((await enter()).hasAccess).toBe(false);
+  });
+
+  it("is closed to a seat whose payment is under a bank dispute", async () => {
+    seedAccess(extraOfClass("SCHEDULED"));
+    (bookingIsFrozen as jest.Mock).mockResolvedValueOnce(true);
+
+    const access = await enter();
+
+    expect(access.hasAccess).toBe(false);
+    expect(access.message).toContain("bank dispute");
+    expect(bookingIsFrozen).toHaveBeenCalledWith(expect.anything(), {
+      appointmentId: "parent-1",
+      userId: "user_1",
+    });
+  });
+
+  it("carries the class's plan, so recording and titles follow it", async () => {
+    seedAccess(extraOfClass("SCHEDULED"));
+    const access = await enter();
+    expect(access).toMatchObject({
+      appointment: { id: "appt-1", class: { classPlan } },
+    });
   });
 });
 

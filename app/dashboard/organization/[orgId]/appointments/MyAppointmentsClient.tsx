@@ -21,6 +21,8 @@ import Link from "next/link";
 import { CalendarClock, Loader2, Video } from "lucide-react";
 import type { AppointmentsType } from "@prisma/client";
 
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { datedStamp } from "@/lib/time/zone-clock";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -189,18 +191,6 @@ function displaySlot(
   return upcoming ?? sorted[sorted.length - 1];
 }
 
-function formatSlot(slot: MyAppointmentSlot): string {
-  return new Date(slot.startsAt).toLocaleString("en-IN", {
-    // RSC renders in UTC otherwise; this component is client-side but the
-    // fixed IST zone keeps parity with the compensation page's formatting.
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export function MyAppointmentsClient({
   orgId,
   viewerId,
@@ -219,6 +209,7 @@ export function MyAppointmentsClient({
   const joinMeeting = useLazyJoinMeeting();
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const now = useNowTick();
+  const { zone } = useZoneClock();
 
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
@@ -327,7 +318,9 @@ export function MyAppointmentsClient({
                 )}
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                  {shown ? formatSlot(shown) : "No session scheduled yet"}
+                  {shown
+                    ? datedStamp(shown.startsAt, zone)
+                    : "No session scheduled yet"}
                 </p>
               </div>
 

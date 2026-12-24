@@ -107,8 +107,8 @@ const PAIR_CALL_VIDEO = {
 } as const;
 
 /**
- * Builds per-call Stream settings_override: the staff-chosen video, screen-share and recording
- * quality for every room, duration and participant limits, and 1-to-Many backstage moderation.
+ * Per-call settings_override: quality, limits and 1-to-Many backstage. A block sent here replaces
+ * the call type's block, so each one carries every switch it needs.
  */
 export function buildCallSettingsOverride(
   appointmentType: AppointmentTypeInput,
@@ -146,6 +146,8 @@ export function buildCallSettingsOverride(
         }
       : { ...PAIR_CALL_VIDEO, target_resolution: targetResolution },
     screensharing: {
+      enabled: true,
+      access_request_enabled: true,
       target_resolution:
         TARGET_RESOLUTIONS[videoConfig.screenshareTargetResolution],
     },

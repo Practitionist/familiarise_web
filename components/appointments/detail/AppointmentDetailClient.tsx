@@ -100,7 +100,8 @@ import {
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
-import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
+import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
+import { classSeriesMovable } from "@/lib/appointments/class-series-move";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -108,6 +109,8 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import { ClassExtraSessions } from "./ClassExtraSessions";
+import { useClassSessionMoves } from "./ClassSessionMove";
 import {
   storedSessionNumbers,
   makeUpOf,
@@ -438,6 +441,16 @@ export function AppointmentDetailClient({
     unitLabel: null,
     onChanged: refreshDetail,
   });
+  const moveActions = useClassSessionMoves({
+    appointmentId,
+    classId: detail?.appointment.classId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
+    sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
+    role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
+    onChanged: refreshDetail,
+  });
   // A class names each session by its stored number; other kinds are numbered by date.
   const classSessions = detail?.appointment.class
     ? detail.appointment.occurrences
@@ -587,7 +600,11 @@ export function AppointmentDetailClient({
   const overflow = adapter
     .overflowItems(vm)
     .filter(
-      (item) => item.key !== "reschedule-proposal" && item.key !== "report",
+      (item) =>
+        item.key !== "reschedule-proposal" &&
+        item.key !== "report" &&
+        // This page has the move itself.
+        item.key !== SERIES_MOVE_KEY,
     )
     .filter(
       (item) => item.key !== "cancel" || postApproval || role === "consultee",
@@ -616,11 +633,17 @@ export function AppointmentDetailClient({
     vm.kind === "CLASS" && vm.group?.scheduled !== undefined
       ? { ...vm.group, scheduled: vm.group.scheduled }
       : null;
+  // A class counts by session number, as its list row does; a plan by its entitlement.
+  const groupTotal = vm.group?.total ?? 0;
+  const done =
+    vm.kind === "CLASS" && vm.group?.completed
+      ? ` · ${vm.group.completed} completed`
+      : "";
   const groupCountLine = hostClassGroup
     ? hostClassCountLine(hostClassGroup)
-    : usesSessionProgress
+    : usesSessionProgress && vm.kind === "MENTORSHIP"
       ? presentation.sessionProgress
-      : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+      : `${groupTotal} session${groupTotal === 1 ? "" : "s"}${done}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,
@@ -769,7 +792,7 @@ export function AppointmentDetailClient({
   };
 
   // Each overflow action is placed where it belongs on the page; items the
-  // page already covers (Resources, Participants, the Set schedule button) drop.
+  // page already covers (Resources, Participants, the Set times button) drop.
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
@@ -875,9 +898,13 @@ export function AppointmentDetailClient({
     vm.bucket !== "cancelled" &&
     now.getTime() < joinOpensAt.getTime();
 
+  // With nothing upcoming the anchor is the last session held, whatever tab the booking is in.
+  const lastHeld =
+    vm.bucket === "past" ||
+    (!!anchorSession && isOccurrenceOver(anchorSession, now));
   const heroCaption = canJoinNow
     ? "Your session is open"
-    : vm.bucket === "past"
+    : lastHeld
       ? "Last session"
       : isGroup || (vm.group?.total ?? 0) > 1
         ? "Next session"
@@ -926,10 +953,7 @@ export function AppointmentDetailClient({
   const seriesMove =
     role === "consultant" &&
     classControls &&
-    vm.bucket !== "past" &&
-    vm.kind === "CLASS" &&
-    (vm.raw.liveSeats ?? 0) > 0 &&
-    rescheduleReleasable(detail.appointment.occurrences, now) &&
+    classSeriesMovable(vm, detail.appointment.occurrences, now) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton
@@ -1036,15 +1060,23 @@ export function AppointmentDetailClient({
           heldRowLabel={presentation.sessionRowLabel}
           rowActions={(session): SessionRowAction[] => [
             ...(classControls
-              ? classActions.rowActions(session.occurrenceId)
+              ? [
+                  ...moveActions.rowActions(session.occurrenceId),
+                  ...classActions.rowActions(session.occurrenceId),
+                ]
               : []),
             ...returnActions.rowActions(session.occurrenceId),
             ...dropActions.rowActions(session.occurrenceId),
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
-          footnote={returnActions.footnote ?? dropActions.footnote}
+          footnote={
+            moveActions.problem ??
+            returnActions.footnote ??
+            dropActions.footnote
+          }
           cancelledNote={classCancelledNote}
+          sessionNote={(session) => moveActions.rowNote(session.occurrenceId)}
           storedNumbers={storedNumbers}
           renderSessionFiles={
             isGroup && !resourcesWithheld
@@ -1601,7 +1633,7 @@ export function AppointmentDetailClient({
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {/* The needs-you callout owns Pay/Join/Approve; this row keeps
-                only what it does not (e.g. Set schedule). */}
+                only what it does not (e.g. Set times). */}
             {action.kind !== "view" &&
               action.kind !== "join" &&
               nextAction.kind === "NONE" && (
@@ -1682,6 +1714,16 @@ export function AppointmentDetailClient({
               />
             )}
             {sessionsCard}
+            {detail.appointment.classId && (
+              <ClassExtraSessions
+                appointmentId={appointmentId}
+                classId={detail.appointment.classId}
+                expertProfileId={vm.expertProfileId}
+                role={role}
+                canManage={classControls && (vm.raw.liveSeats ?? 0) > 0}
+                joinWindowMs={joinWindowMs}
+              />
+            )}
             {participantsCard}
           </div>
 
@@ -1722,6 +1764,7 @@ export function AppointmentDetailClient({
       {adapter.renderDialogs()}
       {moveControl.dialog}
       {classActions.dialog}
+      {moveActions.dialog}
       {returnActions.dialog}
       {dropActions.dialog}
       <LazyAppointmentChatSheet target={chatTarget} onClose={closeChat} />

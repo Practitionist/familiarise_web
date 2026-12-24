@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { paidParticipant } from "@/lib/booking/participants";
 import {
   getStreamVideoClient,
@@ -75,9 +76,10 @@ async function addViewers(
 
 /**
  * Adds confirmed webinar or class attendees, as viewers, to the Stream calls already provisioned
- * for the appointment, so their join skips the membership write. A host or team member who also
- * holds a seat keeps their own call role, also one who came to it while this wrote. Best effort and
- * post-commit: a missing call is fine because the join route adds any member the call lacks. The caller fences the seats.
+ * for the appointment and its extra sessions, so their join skips the membership write. A host or
+ * team member who also holds a seat keeps their own call role, also one who came to it while this
+ * wrote. Best effort and post-commit: a missing call is fine because the join route adds any member
+ * the call lacks. The caller fences the seats.
  */
 export async function addSeatHoldersToOpenCalls(
   appointmentId: string,
@@ -87,7 +89,10 @@ export async function addSeatHoldersToOpenCalls(
   const meetings = await prisma.meeting.findMany({
     where: {
       endedAt: null,
-      occurrence: { appointmentId, deletedAt: null },
+      occurrence: {
+        appointment: withExtraSessions({ id: appointmentId }),
+        deletedAt: null,
+      },
     },
     select: { streamCallId: true },
   });

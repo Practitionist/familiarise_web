@@ -344,7 +344,7 @@ export async function returnSessionToPlan(args: {
               workflowId: NOVU_WORKFLOWS.APPOINTMENT_CANCELLED,
               recipients: [expert.id],
               payload: {
-                appointmentType: "subscription session",
+                appointmentType: "mentorship session",
                 planTitle: sub.mentorshipPlan.title,
                 consultantName: expert.name ?? "Consultant",
                 consulteeName,

@@ -18,6 +18,7 @@
  * the ticker every 15 minutes (`TARGET_EVERY_MINUTES` in lib/cron/schedule.ts).
  */
 
+import { TRIAL_LAPSED_REASON } from "@/lib/trials/eligibility";
 import { Prisma, TrialStatus } from "@prisma/client";
 
 import { withCronLock } from "@/lib/cron/with-cron-lock";
@@ -182,7 +183,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
       if (trial.appointmentId) {
         ({ gatewayCancels } = await expirePendingPaymentsInTx(tx, {
           appointmentId: trial.appointmentId,
-          reason: "Trial pay-link lapsed without payment",
+          reason: TRIAL_LAPSED_REASON,
         }));
       }
       await transitionTrial(tx, {
@@ -199,7 +200,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
           pendingPaymentUrl: null,
           paymentDueAt: null,
         },
-        reason: "Trial pay-link lapsed without payment",
+        reason: TRIAL_LAPSED_REASON,
       });
       // The learner's notice commits with the cancel: the bell always, and the
       // email unless it cannot be rendered, which never keeps the hold alive.

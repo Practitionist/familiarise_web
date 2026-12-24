@@ -35,6 +35,7 @@ import {
   isFreePayment,
   paymentFunding,
   paymentRailLabel,
+  refundStillOwedPaise,
   type PaymentDisplayLike,
 } from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -47,6 +48,7 @@ import {
   BOOKING_STAGES,
   bookingStatus,
   expertApproval,
+  missedSessionOf,
   requestedAgainEdge,
   type BookingStage,
   type BookingStatusFacts,
@@ -152,6 +154,8 @@ export type OccurrenceInput = {
 export type PaymentInput = PaymentDisplayLike & {
   amountPaise: bigint | number | string;
   taxAmountPaise?: bigint | number | string | null;
+  /** A refund a door recorded with its cancel and has not sent yet. */
+  refundOwedPaise?: number | null;
   currency: string;
   createdAt: Date | string;
   expiresAt?: Date | string | null;
@@ -229,6 +233,8 @@ export interface BookingPresentationInput {
     /** Sessions refunded off the plan; they leave its progress total. */
     sessionsRefunded?: number;
   } | null;
+  /** False for a plan nobody approved: its progress names no plan total. */
+  planSold?: boolean;
   names: { payer: string; consultant: string };
   /** #1775 C-5 — a subscription's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
@@ -505,10 +511,14 @@ function statusFacts(
       landed.length > 0 && paidRow
         ? {
             paise: landed.reduce((t, r) => t + Number(r.amountPaise), 0),
+            paidPaise: input.payments
+              .filter((x) => x.paymentStatus === "SUCCEEDED")
+              .reduce((t, x) => t + Number(x.amountPaise), 0),
             currency: paidRow.currency,
             at: landedAt ?? null,
           }
         : null,
+    missed: missedSessionOf(input.request?.kind || input.appointmentType, live),
     sessions: {
       live: live.length,
       allTentative: live.length > 0 && live.every((o) => o.isTentative),
@@ -633,7 +643,11 @@ function deriveMoney(
         .filter((r) => normalizeStatus(r.status) === status)
         .reduce((s, r) => s + Number(r.amountPaise), 0);
     const back = sum("SUCCEEDED");
-    const pendingRefund = sum("PENDING");
+    // The recorded amount stays until its own refund settles, so the two never add up.
+    const pendingRefund = Math.max(
+      sum("PENDING"),
+      refundStillOwedPaise(paid, back),
+    );
     if (shown === "REFUNDED") {
       return build(
         "REFUNDED",
@@ -972,13 +986,19 @@ function deriveTimeline(
       booking === "AWAITING_DECISION" ||
       booking === "COMPLETED",
   };
+  const missed = missedSessionOf(
+    input.request?.kind || input.appointmentType,
+    input.occurrences.filter((o) => !isDeadOccurrence(o)),
+  );
   const completed: TimelineEvent = {
     at: null,
-    actor: booking === "AWAITING_DECISION" ? "" : c,
+    actor: booking === "AWAITING_DECISION" || missed ? "" : c,
     label:
       booking === "AWAITING_DECISION"
         ? "Our team decides what happened"
-        : "Completed",
+        : missed
+          ? "Missed"
+          : "Completed",
     done: booking === "COMPLETED",
   };
 
@@ -1194,13 +1214,13 @@ export function deriveBookingPresentation(
     paidRow && (live.length > 0 ? live.every((o) => o.isTentative) : !lazy)
   );
 
-  // #1675 — same "held" the header's bare count used (live.length), so
-  // swapping one for the other never changes what number the viewer sees.
-  // #1766 — the plan size is the frozen entitlement; delivered sessions are
-  // named once they exist (COMPLETED and UNVERIFIED both count as held).
-  const planSessions = input.plan
-    ? Math.max(0, input.plan.sessions - (input.plan.sessionsRefunded ?? 0))
-    : undefined;
+  // A voided session holds no place in the plan; its replacement does.
+  const placed = live.filter((o) => o.completionStatus !== "VOIDED").length;
+  // The plan size is the frozen entitlement, named only once the plan is sold.
+  const planSessions =
+    input.plan && input.planSold !== false
+      ? Math.max(0, input.plan.sessions - (input.plan.sessionsRefunded ?? 0))
+      : undefined;
   // A parked session is UNVERIFIED, so it is held for the entitlement but not completed here.
   const completedCount = Math.max(
     0,
@@ -1208,8 +1228,8 @@ export function deriveBookingPresentation(
   );
   const sessionProgress =
     (planSessions && planSessions > 1
-      ? `${live.length} of ${planSessions} sessions scheduled`
-      : `${live.length} sessions`) +
+      ? `${placed} of ${planSessions} sessions scheduled`
+      : `${placed} session${placed === 1 ? "" : "s"}`) +
     (completedCount > 0 ? ` · ${completedCount} completed` : "");
 
   return {

@@ -269,6 +269,7 @@ const appointmentSelect = {
     orderBy: { startsAt: "asc" as const },
     select: {
       id: true,
+      ordinal: true,
       startsAt: true,
       endsAt: true,
       isTentative: true,
@@ -598,6 +599,7 @@ export async function getConsultantDashboard(
         markParked(
           {
             id: slot.id,
+            ordinal: slot.ordinal,
             startsAt: slot.startsAt,
             endsAt: slot.endsAt,
             isTentative: slot.isTentative,

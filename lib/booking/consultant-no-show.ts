@@ -463,12 +463,12 @@ export async function settleSessionNoShowRefund(
   report: { errors: string[]; failures: RunFailureReporter },
 ): Promise<{ refunded: boolean }> {
   if (held) return { refunded: false };
-  const { succeeded, unannouncedPaise } = await driveNoShowRefund(
+  const { succeeded, unannounced } = await driveNoShowRefund(
     sessionNoShowRefundOwed(refund),
     refund.consultationId,
     report,
   );
-  await notifyNoShowRefund(refund, unannouncedPaise);
+  await notifyNoShowRefund(refund, unannounced);
   return { refunded: succeeded };
 }
 
@@ -602,14 +602,14 @@ type NoShowRefundNotice = {
   /** Where the money went back to, which the cancellation line names. */
   rail: FundingRail;
   /** What no settle path announces: a gateway refund answered with no settlement status. */
-  unannouncedPaise: number;
+  unannounced: { refundRowId: string; paise: number } | null;
 };
 
 const NO_REFUND: NoShowRefundNotice = {
   refundedPaise: 0,
   pending: false,
   rail: "GATEWAY",
-  unannouncedPaise: 0,
+  unannounced: null,
 };
 
 async function railOfPayment(paymentId: string): Promise<FundingRail> {
@@ -634,7 +634,7 @@ async function driveNoShowRefund(
   const claim = { consultationId, payment: { id: marker.paymentId } };
   const outcome = await driveRefundOwed(marker);
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
-    const { amountRefundedPaise, status } = outcome.refund;
+    const { refundId, amountRefundedPaise, status } = outcome.refund;
     // A replayed refund carries no rail; the payment's own intent says where it went.
     const rail = outcome.refund.rail ?? (await railOfPayment(marker.paymentId));
     // A settled refund was announced by its settle; a PENDING one is announced when it settles.
@@ -645,7 +645,9 @@ async function driveNoShowRefund(
       refundedPaise: amountRefundedPaise,
       pending: status === "PENDING",
       rail,
-      unannouncedPaise: unannounced ? amountRefundedPaise : 0,
+      unannounced: unannounced
+        ? { refundRowId: refundId, paise: amountRefundedPaise }
+        : null,
     };
   }
   if (outcome.kind === "settled") return { succeeded: true, ...NO_REFUND };
@@ -718,7 +720,7 @@ async function notifyNoShowParties(
     EMAIL_BUDGET_MS.JOB,
   ).catch((e) => console.error(`[no-show] cancellation email failed:`, e));
 
-  await notifyNoShowRefund(claim, refund.unannouncedPaise);
+  await notifyNoShowRefund(claim, refund.unannounced);
 }
 
 /** The refund's bell and email to the learner, for a refund no settle path announces. */
@@ -731,12 +733,13 @@ async function notifyNoShowRefund(
     | "planTitle"
     | "payment"
   >,
-  refundedPaise: number,
+  refund: NoShowRefundNotice["unannounced"],
 ): Promise<void> {
-  if (refundedPaise <= 0) return;
+  if (!refund || refund.paise <= 0) return;
   await notifyRefundProcessed(party.consulteeUserId, {
     ...notificationScope(party.organizationId),
-    amount: refundedPaise,
+    refundRowId: refund.refundRowId,
+    amount: refund.paise,
     currency: SETTLEMENT_CURRENCY,
     reason: "consultant no-show",
     appointmentType: "consultation",
@@ -747,7 +750,7 @@ async function notifyNoShowRefund(
     {
       userId: party.consulteeUserId,
       paymentId: party.payment.id,
-      amountPaise: refundedPaise,
+      amountPaise: refund.paise,
       currency: SETTLEMENT_CURRENCY,
       planTitle: party.planTitle,
     },
