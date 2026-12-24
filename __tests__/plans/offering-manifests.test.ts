@@ -85,7 +85,7 @@ describe("offering manifests", () => {
   });
 
   it("gives every type the same positioning fields", () => {
-    // These are what ADR 24 added, and the org catalog silently dropped.
+    // Positioning fields that the organisation catalog must not drop.
     for (const manifest of ALL) {
       const names = fieldNames(manifest);
       expect(names).toContain("subtitle");

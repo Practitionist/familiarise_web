@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Booking rules up to the sale
 
-Which rules hold when something is offered, asked for and bought, what enforces each, which test proves it and how a break is repaired? Run the tests of the rows you touched. The rules that apply after money has moved are in [rules after the sale](./rules-after-the-sale.md), and the decisions behind the big ones are in [the overview](./00-architecture-decisions.md).
+Which rules hold when something is offered, asked for and bought, what enforces each, which test proves it and how a break is repaired? Run the tests of the rows you touched. The rules that apply after money has moved are in [rules after the sale](25-rules-after-the-sale.md), and the decisions behind the big ones are in [the overview](./00-architecture-decisions.md).
 
 Test names are files under `__tests__/`. A repair of "refused" means the door writes nothing, so there is nothing to repair.
 

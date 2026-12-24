@@ -110,7 +110,7 @@ The advisory locks and the constraint are the database's guarantee. Redis only k
 | Every booking list names its organisation scope                                               | `lib/api/scope/parse.ts`, `assertNeverScope()`            |
 | A job has one implementation and runs on the ticker                                           | `lib/cron/cleanup-registry.ts`, `lib/cron/schedule.ts`    |
 
-The full rule table, with a test and a repair for each, is [the checklist](./15-checklist.md) and [rules after the sale](./rules-after-the-sale.md).
+The full rule table, with a test and a repair for each, is [the checklist](./15-checklist.md) and [rules after the sale](25-rules-after-the-sale.md).
 
 ## 5. Decisions
 

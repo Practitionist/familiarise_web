@@ -75,7 +75,7 @@ It never expires a request with a live reschedule proposal or a released session
 
 ### g. Complete and judge sessions
 
-`auto-complete-appointments` runs one hour after a session's end. It first writes an outcome per session from Stream's record, then completes parents: a consultation, mentorship, webinar, class or trial. A verdict against the expert is only proposed, and a session nobody can judge waits for a person ([rules after the sale](./rules-after-the-sale.md)). A consultation in the shape of a no-show is left for the detector until four hours after its end (`NO_SHOW_HANDOFF_MINUTES`), so it is never completed out from under it. It completes a mentorship only when no session of the plan remains. It never completes a booking with a session still waiting for a person, or a class between batches. Sessions waiting over 72 hours are reported, and over 7 days escalated.
+`auto-complete-appointments` runs one hour after a session's end. It first writes an outcome per session from Stream's record, then completes parents: a consultation, mentorship, webinar, class or trial. A verdict against the expert is only proposed, and a session nobody can judge waits for a person ([rules after the sale](25-rules-after-the-sale.md)). A consultation in the shape of a no-show is left for the detector until four hours after its end (`NO_SHOW_HANDOFF_MINUTES`), so it is never completed out from under it. It completes a mentorship only when no session of the plan remains. It never completes a booking with a session still waiting for a person, or a class between batches. Sessions waiting over 72 hours are reported, and over 7 days escalated.
 
 Completing a class stamps a refund for seats sold sessions no row ever placed, so this job is a money job.
 

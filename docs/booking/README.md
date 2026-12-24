@@ -30,7 +30,7 @@ How an expert's time is offered, held, sold, moved, cancelled and judged. New he
 | What does each sweep change?                                    | [Booking sweeps](./13-cron-jobs-and-background-tasks.md)                |
 | How do I run and test booking code?                             | [Running and testing](./14-local-development-and-testing.md)            |
 | Which rule, enforced by what, up to the sale?                   | [Checklist](./15-checklist.md)                                          |
-| Which rule holds after the sale?                                | [Rules after the sale](./rules-after-the-sale.md)                       |
+| Which rule holds after the sale?                                | [Rules after the sale](25-rules-after-the-sale.md)                      |
 | How does a plan or a class run?                                 | [Plans and classes](./16-recurring-events-journey.md)                   |
 | What changes when an organisation pays?                         | [Organisation-funded checkout](./17-org-funded-checkout.md)             |
 | Which status may become which?                                  | [State machines](./18-state-machines.md)                                |

@@ -140,7 +140,7 @@ By default enrolment closes when the first session starts. "Let learners join un
 
 ### Missed sessions and completion
 
-A host-cancelled or voided session is a miss. The host owes a make-up within 14 days, or that session is refunded. A learner may leave with a refund of the sessions not yet held after 3 host misses in any 30 days, or total misses of at least 3 or 15 % of the class, whichever is larger (`exitRightFor`; [leaving and removal](./rules-after-the-sale.md)).
+A host-cancelled or voided session is a miss. The host owes a make-up within 14 days, or that session is refunded. A learner may leave with a refund of the sessions not yet held after 3 host misses in any 30 days, or total misses of at least 3 or 15 % of the class, whichever is larger (`exitRightFor`; [leaving and removal](25-rules-after-the-sale.md)).
 
 A class completes when every sold session is placed, counted by session number so a session and its make-up count once, or when its scheduling period ends (`classIsFinished`). A class between batches stays `SCHEDULED` and nothing is refunded. At completion, seats sold sessions that no row ever placed are marked for a refund of those sessions' own prices.
 

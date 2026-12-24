@@ -117,7 +117,7 @@ WHERE "completionStatus" = 'UNVERIFIED' AND "deletedAt" IS NULL
 ORDER BY "startsAt";
 ```
 
-A session Stream could not answer for, one that nobody joined on a paid booking, or one cut by maintenance waits for a person in the back office. Its booking neither completes nor releases earnings until then. After seven days it heads the ops list. Confirm the verdict there, never in SQL ([rules after the sale](./rules-after-the-sale.md)).
+A session Stream could not answer for, one that nobody joined on a paid booking, or one cut by maintenance waits for a person in the back office. Its booking neither completes nor releases earnings until then. After seven days it heads the ops list. Confirm the verdict there, never in SQL ([rules after the sale](25-rules-after-the-sale.md)).
 
 ## 7. Jobs seem idle
 
