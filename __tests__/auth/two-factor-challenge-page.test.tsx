@@ -165,7 +165,7 @@ describe("TwoFactorChallengePage", () => {
     await submit();
 
     expect(container.textContent).toContain(
-      "Your two-factor setup can't be read. Ask another administrator to reset it from the Team page.",
+      "Your two-factor setup can't be read. Ask an administrator to reset it from the Team page. If you are an administrator, sign in again and choose 'Can't use your authenticator or backup codes?'.",
     );
     expect(container.textContent).toContain("Use a backup code");
     expect(codeInput().disabled).toBe(false);

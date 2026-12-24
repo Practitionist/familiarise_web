@@ -160,7 +160,7 @@ describe("step-up two-factor lockout", () => {
     expect(res.status).toBe(422);
     await expect(res.json()).resolves.toMatchObject({
       code: "TWO_FACTOR_SECRET_UNREADABLE",
-      error: expect.stringContaining("Ask another administrator"),
+      error: expect.stringContaining("Ask an administrator"),
     });
     expect(mockDb.twoFactor.update).not.toHaveBeenCalled();
     expect(mockDb.session.updateMany).not.toHaveBeenCalled();

@@ -458,7 +458,7 @@ export const AUTH_ERROR_COPY = {
   ),
   TWO_FACTOR_SECRET_UNREADABLE: entry(
     "Your two-factor setup can't be read",
-    "Ask another administrator to reset it from the Team page.",
+    "Ask an administrator to reset it from the Team page. If you are an administrator, sign in again and choose 'Can't use your authenticator or backup codes?'.",
   ),
   ACCOUNT_TEMPORARILY_LOCKED: entry(
     "Too many wrong codes",
