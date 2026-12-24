@@ -127,6 +127,8 @@ Failure is tested before attention, so a run that failed and also found a proble
 | Redis unreachable                           | Checks on each path               | Checkout and payouts fail closed, the fleet switch fails open, and the edge refuses money writes once its last reading is stale |
 | A sweep finds a state the app never permits | The sweep's own findings          | A needs-human queue or an alert; never a silent repair                                                                          |
 
+**Where load would bite first (an estimate, not a measurement).** A sponsored booking updates one row, `BillingAccount.walletBalancePaise`, and every booking posts to the same few platform ledger accounts. One organisation booking more than about 50 seats a second would queue on its wallet row. The remedy is to split that balance into several rows, not to add a cache.
+
 ## Glossary
 
 - **Compare-and-set.** An update that names the status it expects, so a concurrent writer matches zero rows.

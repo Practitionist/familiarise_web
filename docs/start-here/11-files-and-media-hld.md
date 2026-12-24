@@ -16,7 +16,7 @@ Small or public files go to **Supabase Storage**. Large or privately streamed fi
 
 The split has two reasons. A recording or product video is large and read again and again, and R2 charges nothing for bytes leaving it. A profile image or document is small and Supabase sits beside the database; public images and the intro video also sit on cached pages, where an expiring link cannot live and R2 has no public domain.
 
-Two bytes paths are not uploads. The `transfer-recordings` job streams a recording from Stream to R2 inside a background function. A dispute evidence upload (`app/api/payments/disputes`) still arrives in the request body.
+Two bytes paths are not uploads. The `transfer-recordings` job streams a recording from Stream to R2 inside a background function, so its bytes count against that function's running time and bandwidth. A dispute evidence upload (`app/api/payments/disputes`) still arrives in the request body.
 
 ## What is a file here
 
@@ -165,13 +165,14 @@ If nobody re-runs, the reconciler is the backstop, with these grace periods: 7 d
 - **Replays are share-only.** A recording is part of the booking; a host may share one batch's with another. Selling a recording that shows learners is a consent question that needs counsel first.
 - **Privacy export** carries metadata for session files, blog submissions and product purchases, never the files. The back office has a product review page and a Recordings page ([runbooks](../storage/03-file-runbooks.md)).
 - **Later work:** captions, posters, watermarks, adaptive streaming and DRM.
+- **Not verified:** how Supabase orders a copy against a folder listing, so an erasure purge may miss a file that is being copied at that moment.
 - **Undecided:** whether a recording should keep playing from Stream's own link before the R2 copy, which `getBestRecordingUrl` does today while a row is `READY` or `TRANSFERRING`.
 
 ## Steps only the owner can do
 
 None of these can be seen from code, so treat each as unconfirmed.
 
-1. Confirm production runs the release that reads `VIDEO` products and organisation-owned products before creating either. Both databases were built from the migration history on 12 December 2026, which carries the schema.
+1. Confirm production runs the release that reads `VIDEO` products and organisation-owned products before creating either. An older release fails when it reads an enum value or an empty relation it does not know. Both databases were built from the migration history on 12 December 2026, which carries the schema.
 2. Set CORS on the R2 recordings bucket: method `PUT`, headers `content-type` and `content-length`, `MaxAgeSeconds` 3600, and the production, dev and preview origins. The products bucket needs its own rule ([setup](../digital-products/01-architecture.md#12-setting-up-the-r2-bucket-one-time-done-by-a-human)).
 3. Set a lifecycle rule on both R2 buckets to abort incomplete multipart uploads after 3 days. Add no expiry rule: retention is the app's job.
 4. Confirm Supabase's upload limit is at least 50 MB; the app creates `profile-media` and `upload-staging` itself.
