@@ -61,6 +61,7 @@ export interface IExpertCardData {
     profileDisplayImage?: string | null;
     email?: string;
     workExperiences?: Array<{
+      title: string;
       company: string;
       companyDomain: string | null;
       isCurrent: boolean;

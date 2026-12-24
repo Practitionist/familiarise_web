@@ -1,14 +1,11 @@
-import { ChevronDown } from "lucide-react";
-
-import { Section } from "./Section";
 import type { Faq } from "./types";
+import { Section } from "./Section";
 
 /** Native disclosure, so every answer is in the HTML and works without scripts. */
 export function Faqs({
-  title,
-  intro,
   items,
-}: Readonly<{ title: string; intro?: string; items: Faq[] }>) {
+  flush,
+}: Readonly<{ items: Faq[]; flush?: boolean }>) {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -19,7 +16,7 @@ export function Faqs({
     })),
   };
   return (
-    <Section title={title} intro={intro} split>
+    <Section title="Good to know" split flush={flush}>
       <script
         type="application/ld+json"
         // Escaping `<` stops an answer from closing the script block.
@@ -27,19 +24,18 @@ export function Faqs({
           __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
         }}
       />
-      <div className="border-t border-border">
-        {items.map((faq) => (
-          <details key={faq.question} className="group border-b border-border">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-fluid-lg font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-              {faq.question}
-              <ChevronDown className="h-5 w-5 shrink-0 transition-transform group-open:rotate-180" />
-            </summary>
-            <p className="pb-5 leading-relaxed text-muted-foreground">
-              {faq.answer}
-            </p>
-          </details>
-        ))}
-      </div>
+      {items.map((faq, i) => (
+        <details
+          key={faq.question}
+          open={i === 0}
+          className="border-t-[1.5px] border-page-line"
+        >
+          <summary className="cursor-pointer list-none py-5 text-lg font-semibold md:text-xl [&::-webkit-details-marker]:hidden">
+            {faq.question}
+          </summary>
+          <p className="max-w-[40em] pb-6">{faq.answer}</p>
+        </details>
+      ))}
     </Section>
   );
 }

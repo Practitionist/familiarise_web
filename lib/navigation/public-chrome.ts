@@ -36,8 +36,7 @@ export const TRANSPARENT_HERO_ROUTES = [
   "/explore/experts",
   "/explore/programs",
   "/explore/enterprise/organisations",
-  // The four persona pages open on the same full-bleed dark hero.
-  "/use-cases/college-students",
+  // These persona pages open on the same full-bleed dark hero.
   "/use-cases/early-career",
   "/use-cases/career-switchers",
   "/use-cases/mentorship",

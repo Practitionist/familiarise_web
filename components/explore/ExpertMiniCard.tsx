@@ -1,143 +1,112 @@
 "use client";
 
 import { memo } from "react";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { BadgeCheck, Star } from "lucide-react";
 import Link from "next/link";
-import {
-  User,
-  Star,
-  ArrowRight,
-  Flame,
-  Clock,
-  BadgeCheck,
-  Globe,
-} from "lucide-react";
-import { CompanyLogo } from "@/components/ui/company-logo";
+
+import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 import type { IExpertCardData } from "@/types/expert";
+import { cn } from "@/utils/tailwind";
 
 interface ExpertMiniCardProps {
   expert: IExpertCardData;
   badge?: "trending" | "new";
+  className?: string;
 }
 
-function ExpertMiniCardImpl({ expert, badge }: ExpertMiniCardProps) {
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const last = words.length > 1 ? words[words.length - 1] : "";
+  return `${words[0]?.[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
+}
+
+function sessionLength(hours: number): string {
+  const minutes = Math.round(hours * 60);
+  if (minutes < 60 || minutes % 60 !== 0) return `${minutes} min`;
+  return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+}
+
+function ExpertMiniCardImpl({ expert, badge, className }: ExpertMiniCardProps) {
+  // Rows arrive with the current job first.
+  const job = expert.user.workExperiences?.[0];
+  const role = job
+    ? `${job.isCurrent ? "" : "Formerly "}${job.title}, ${job.company}`
+    : expert.domain?.name;
+  const session = expert.consultationPlans?.[0];
+  const plan = expert.mentorshipPlans?.[0];
+
   return (
     <Link
       href={`/explore/experts/${expert.id}`}
-      className="group flex-shrink-0 w-[260px] block"
+      className={cn(
+        "flex w-[260px] flex-shrink-0 flex-col rounded-[18px] bg-page-soft p-5 text-foreground transition-shadow hover:shadow-lg focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-page-deep",
+        className,
+      )}
     >
-      <div className="bg-card rounded-2xl p-5 border border-border hover:border-border hover:shadow-lg transition-all duration-300 h-full flex flex-col">
-        {/* Badge */}
-        {badge && (
-          <div className="mb-3">
-            {/* Neutral taxonomy, not a status — monochrome, and unlike the
-                previous *-100/*-700 pairs these survive dark mode. */}
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide ${
-                badge === "trending"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground border border-border"
-              }`}
-            >
-              {badge === "trending" ? (
-                <Flame className="w-3 h-3" />
-              ) : (
-                <Clock className="w-3 h-3" />
-              )}
-              {badge === "trending" ? "Recently reviewed" : "New"}
-            </span>
-          </div>
-        )}
-
-        {/* Avatar + Name */}
-        <div className="flex items-center gap-3 mb-3">
-          <Avatar className="h-12 w-12 ring-2 ring-muted group-hover:ring-border transition-all">
+      <div className="mb-4 flex items-start justify-between gap-2">
+        <Avatar className="h-20 w-20">
+          {expert.user.image && (
             <AvatarImage
-              src={expert.user.image || "/placeholder-user.jpg"}
-              alt={expert.user.name || "Expert"}
+              src={expert.user.image}
+              alt=""
               className="object-cover"
             />
-            <AvatarFallback className="bg-primary text-primary-foreground">
-              <User className="h-6 w-6" />
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1">
-              <h3 className="text-sm font-semibold text-foreground line-clamp-1 group-hover:text-muted-foreground transition-colors">
-                {expert.user.name}
-              </h3>
-              {expert.isVerified && (
-                <span title="Verified by Familiarise">
-                  <BadgeCheck className="w-3.5 h-3.5 text-foreground flex-shrink-0" />
-                </span>
-              )}
-            </div>
-            {expert.rating !== null && (
-              <div className="flex items-center gap-1">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                <span className="text-xs font-medium text-muted-foreground">
-                  {expert.rating.toFixed(1)}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Bottom section — pinned to bottom for consistent card height */}
-        <div className="mt-auto">
-          {/* Company Logos */}
-          {expert.user.workExperiences &&
-            expert.user.workExperiences.length > 0 && (
-              <div className="flex items-center gap-1.5 mb-2">
-                {expert.user.workExperiences.slice(0, 2).map((exp, i) => (
-                  <CompanyLogo
-                    key={`${expert.id}-company-${i}`}
-                    companyName={exp.company}
-                    companyDomain={exp.companyDomain ?? undefined}
-                    size={24}
-                    className="border-border"
-                  />
-                ))}
-              </div>
-            )}
-
-          {/* Languages */}
-          {expert.languages && expert.languages.length > 0 && (
-            <div className="flex items-center gap-1 mb-2">
-              <Globe className="w-3 h-3 text-muted-foreground/70 flex-shrink-0" />
-              <p className="text-[10px] text-muted-foreground line-clamp-1">
-                {expert.languages.slice(0, 2).join(", ")}
-              </p>
-            </div>
           )}
-
-          {/* Domain badge */}
-          <Badge className="text-[10px] px-2 py-0.5 bg-muted text-muted-foreground hover:bg-muted border-0 w-fit mb-2">
-            {expert.domain?.name || "General"}
-          </Badge>
-
-          {/* Tags */}
-          {expert.tags && expert.tags.length > 0 && (
-            <div className="flex flex-wrap gap-1 mb-3">
-              {expert.tags.slice(0, 2).map((tag) => (
-                <span
-                  key={tag.id}
-                  className="text-[10px] px-2 py-0.5 bg-muted text-muted-foreground rounded-full"
-                >
-                  {tag.name}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* View Profile */}
-          <div className="flex items-center gap-1 text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
-            <span>View Profile</span>
-            <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
-          </div>
-        </div>
+          <AvatarFallback className="bg-page-deep text-2xl font-bold text-white">
+            {initials(expert.user.name || "Expert")}
+          </AvatarFallback>
+        </Avatar>
+        {badge && (
+          <span className="rounded-full bg-background px-3 py-1 text-xs font-semibold">
+            {badge === "trending" ? "Recently reviewed" : "New"}
+          </span>
+        )}
       </div>
+
+      <h3 className="flex items-center gap-1.5 text-lg font-bold">
+        <span className="line-clamp-1">{expert.user.name}</span>
+        {expert.isVerified && (
+          <BadgeCheck
+            aria-label="Verified by Familiarise"
+            className="h-5 w-5 flex-shrink-0 text-page-deep"
+          />
+        )}
+      </h3>
+      {role && <p className="line-clamp-2 text-sm">{role}</p>}
+      {expert.rating !== null && (
+        <p className="mt-1.5 flex items-center gap-1 text-sm">
+          <Star aria-hidden className="h-4 w-4 fill-current" />
+          <span className="font-semibold">{expert.rating.toFixed(1)}</span>
+          {expert.reviewCount !== undefined && (
+            <span>· {reviewerCountLabel(expert.reviewCount)}</span>
+          )}
+        </p>
+      )}
+      {expert.headline && (
+        <p className="mt-3 line-clamp-3 text-[0.9375rem]">{expert.headline}</p>
+      )}
+
+      {session ? (
+        <p className="mt-auto pt-4 text-sm">
+          <span className="whitespace-nowrap text-xl font-bold">
+            <BuyerPrice paise={session.pricePaise} />
+          </span>{" "}
+          <span className="whitespace-nowrap">
+            for {sessionLength(session.durationInHours)}
+          </span>
+        </p>
+      ) : (
+        plan && (
+          <p className="mt-auto pt-4 text-sm">
+            Mentorship from{" "}
+            <span className="whitespace-nowrap font-bold">
+              <BuyerPrice paise={plan.pricePaise} />
+            </span>
+          </p>
+        )
+      )}
     </Link>
   );
 }

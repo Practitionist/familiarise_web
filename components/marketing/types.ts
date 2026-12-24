@@ -3,20 +3,14 @@ export interface Cta {
   href: string;
 }
 
-export interface Card {
-  title: string;
-  description: string;
-  href?: string;
-}
-
 export interface Faq {
   question: string;
   answer: string;
 }
 
-/** A real customer's words. Pages leave the list empty until there is one. */
-export interface Quote {
-  text: string;
-  name: string;
-  role: string;
+/** A page's own colours: a deep one that carries white text, a soft tint and a rule. */
+export interface Palette {
+  deep: string;
+  soft: string;
+  line: string;
 }

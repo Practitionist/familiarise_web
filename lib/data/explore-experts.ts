@@ -43,7 +43,13 @@ export const expertListInclude = {
       image: true,
       profileDisplayImage: true,
       workExperiences: {
-        select: { company: true, companyDomain: true, isCurrent: true },
+        select: {
+          title: true,
+          company: true,
+          companyDomain: true,
+          isCurrent: true,
+        },
+        orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
         take: 3,
       },
     },
@@ -497,7 +503,7 @@ export function affiliationWhere(
   return conditions.length > 0 ? { AND: conditions } : {};
 }
 
-// The "v5" key part of the three card caches below must change whenever the cached card shape
+// The "v6" key part of the card caches below must change whenever the cached card shape
 // changes: the Data Cache outlives deploys, and the body text that Next also hashes does not
 // see a change inside a shared select. The "reviews" tag is there because the card's star sample
 // leaves out organisation-only plans, so a plan write refreshes it.
@@ -524,7 +530,7 @@ export const getCuratedExperts = unstable_cache(
     // must not cross the Server→Client boundary).
     return rows.map(toExpertCard);
   },
-  ["curated-experts", "v5"],
+  ["curated-experts", "v6"],
   { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
@@ -548,7 +554,27 @@ export const getTopExpertsInDomain = unstable_cache(
     });
     return rows.map(toExpertCard);
   },
-  ["top-experts-in-domain", "v5"],
+  ["top-experts-in-domain", "v6"],
+  { revalidate: 300, tags: ["experts", "reviews"] },
+);
+
+/** Top-rated verified experts who carry at least one of the tags. */
+export const getExpertsByTags = unstable_cache(
+  async (tagNames: string[], limit: number) => {
+    const rows = await prisma.expertProfile.findMany({
+      where: {
+        verificationStatus: "VERIFIED",
+        deletedAt: null,
+        tags: { some: { name: { in: tagNames } } },
+      },
+      relationLoadStrategy: "join",
+      orderBy: orderByForSort("rating"),
+      take: limit,
+      include: expertCardInclude,
+    });
+    return rows.map(toExpertCard);
+  },
+  ["experts-by-tags", "v6"],
   { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
@@ -579,6 +605,6 @@ export const getDefaultExpertsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-experts-page", "v5"],
+  ["default-experts-page", "v6"],
   { revalidate: 60, tags: ["experts", "reviews"] },
 );

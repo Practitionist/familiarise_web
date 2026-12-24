@@ -3,44 +3,54 @@ import type { ReactNode } from "react";
 import { cn } from "@/utils/tailwind";
 
 const TONES = {
-  plain: "bg-background text-foreground",
-  lime: "bg-lime-300 text-zinc-950",
-  ink: "bg-zinc-950 text-white",
+  plain: "",
+  soft: "bg-page-soft",
+  deep: "bg-page-deep text-white",
 } as const;
+
+export const HEADING =
+  "text-balance font-headline text-[clamp(2.25rem,4.7vw,4.375rem)] font-extrabold leading-none tracking-[-0.045em]";
+export const SUBHEADING =
+  "text-balance font-headline text-[clamp(1.75rem,3vw,2.75rem)] font-extrabold leading-[1.05] tracking-[-0.04em]";
+export const LEAD = "max-w-[34em] text-fluid-lg md:text-xl md:leading-relaxed";
+export const WRAP = "mx-auto w-full max-w-[1280px] px-5 md:px-[4vw]";
 
 export function Section({
   title,
   intro,
   tone = "plain",
+  flush,
   split,
   children,
 }: Readonly<{
   title: string;
-  intro?: string;
+  intro?: ReactNode;
   tone?: keyof typeof TONES;
-  /** Keeps the heading in a side column while the content scrolls. */
+  /** Drops the top padding when the section above is on the same ground. */
+  flush?: boolean;
+  /** Puts the heading beside the content on wide screens. */
   split?: boolean;
   children: ReactNode;
 }>) {
   return (
-    <section className={cn("py-16 md:py-24", TONES[tone])}>
+    <section
+      className={cn(
+        "py-[clamp(4.25rem,8.5vw,8rem)]",
+        flush && "pt-0 md:pt-0",
+        TONES[tone],
+      )}
+    >
       <div
         className={cn(
-          "container mx-auto max-w-6xl px-4 md:px-6",
-          split && "grid grid-cols-1 gap-10 lg:grid-cols-[2fr_3fr] lg:gap-16",
+          WRAP,
+          split && "grid gap-8 lg:grid-cols-[1fr_1.5fr] lg:gap-[6vw]",
         )}
       >
-        <div className={cn(split && "lg:sticky lg:top-28 lg:self-start")}>
-          <h2 className="max-w-3xl text-fluid-3xl md:text-fluid-4xl font-extrabold tracking-tight">
-            {title}
-          </h2>
-          {intro && (
-            <p className="mt-4 max-w-xl text-fluid-lg leading-relaxed opacity-75">
-              {intro}
-            </p>
-          )}
+        <div>
+          <h2 className={cn(HEADING, "max-w-[13em]")}>{title}</h2>
+          {intro && <p className={cn(LEAD, "mt-5")}>{intro}</p>}
         </div>
-        <div className={cn(!split && "mt-10 md:mt-12")}>{children}</div>
+        <div className={cn(!split && "mt-9 md:mt-11")}>{children}</div>
       </div>
     </section>
   );

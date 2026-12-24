@@ -1,14 +1,13 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { cn } from "@/utils/tailwind";
 
+import { CtaLink } from "./CtaLink";
 import type { Cta } from "./types";
 
-/** Phone-only CTA bar that appears once the hero has scrolled away. */
+/** Phone-only button bar that appears once the hero has scrolled away. */
 export function StickyCta({ cta }: Readonly<{ cta: Cta }>) {
   const [visible, setVisible] = useState(false);
 
@@ -21,17 +20,12 @@ export function StickyCta({ cta }: Readonly<{ cta: Cta }>) {
 
   return (
     <div
-      className={`md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur-sm p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-transform duration-300 ${
-        visible ? "translate-y-0" : "translate-y-full"
-      }`}
-      aria-hidden={!visible}
+      className={cn(
+        "fixed inset-x-0 bottom-0 z-40 border-t border-page-line bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-[transform,visibility] duration-300 motion-reduce:transition-none md:hidden",
+        visible ? "visible translate-y-0" : "invisible translate-y-full",
+      )}
     >
-      <Button asChild size="lg" className="w-full h-12 text-base">
-        <Link href={cta.href} tabIndex={visible ? undefined : -1}>
-          {cta.label}
-          <ArrowRight className="w-4 h-4 ml-2" />
-        </Link>
-      </Button>
+      <CtaLink cta={cta} className="w-full py-4" />
     </div>
   );
 }

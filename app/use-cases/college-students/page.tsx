@@ -1,139 +1,139 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { RecruitBand, SearchClosing } from "@/components/marketing/Bands";
-import {
-  CompareTable,
-  Entries,
-  LinkRows,
-  PhotoBeside,
-  Quotes,
-  Showcase,
-  Timeline,
-} from "@/components/marketing/Blocks";
-import { ExpertGrid } from "@/components/marketing/ExpertGrid";
+import { Closing } from "@/components/marketing/Closing";
+import { TextLink } from "@/components/marketing/CtaLink";
+import { Experts } from "@/components/marketing/Experts";
 import { Faqs } from "@/components/marketing/Faqs";
-import {
-  BookingMockup,
-  CallMockup,
-  NotesMockup,
-} from "@/components/marketing/Mockups";
-import { SearchHero } from "@/components/marketing/SearchHero";
-import { Section } from "@/components/marketing/Section";
-import { StickyCta } from "@/components/marketing/StickyCta";
-import type { Quote } from "@/components/marketing/types";
+import { Hero, Screen, Stage } from "@/components/marketing/Hero";
+import { MoreWays } from "@/components/marketing/MoreWays";
+import { PALETTES } from "@/components/marketing/palettes";
+import { RefundSlider } from "@/components/marketing/RefundSlider";
+import { LEAD, Section } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { Trust } from "@/components/marketing/Trust";
 
-import { COMPARISON, FAQS, HERO, NEEDS, SEASON, SITUATIONS } from "./data";
+import { Checklist } from "./_components/Checklist";
+import { HourPlan } from "./_components/HourPlan";
+import { ResumeQuestions } from "./_components/ResumeQuestions";
+import { RoundPicker } from "./_components/RoundPicker";
+import { SeasonPicker } from "./_components/SeasonPicker";
+import { CTA, FAQS, ROUNDS } from "./data";
 
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: "Career Guidance for College Students in India | Familiarise",
+  title: "Mock Interviews for College Students in India | Familiarise",
   description:
-    "Placement season, off-campus hunting, and the job-vs-GATE-vs-CAT-vs-GRE fork — talk 1:1 with people who have already run them. Rupee pricing on the profile, full refund 24 hours ahead.",
+    "Practise your placement interview 1:1 on video with a verified expert you choose. Prices in rupees, and a full refund if you cancel 24 hours ahead.",
 };
-
-const HOW = [
-  {
-    title: "Pick a person and a slot",
-    description:
-      "Their price, session length and reviews are on the profile. Choose a time and pay in rupees. Some experts approve your request first, and you pay after that.",
-    visual: <BookingMockup session="Resume review" />,
-  },
-  {
-    title: "Add your resume once it is confirmed",
-    description:
-      "Upload it from the booking's Documents page so your expert can read it before the call. They can reply with written feedback or a file.",
-    visual: <NotesMockup />,
-  },
-  {
-    title: "Join the call from your booking",
-    description:
-      "Video and chat run inside Familiarise. When the session is done you can leave a review.",
-    visual: <CallMockup />,
-  },
-];
-
-/** Stays empty until students give us words we may publish. */
-const QUOTES: Quote[] = [];
 
 export default function CollegeStudentsPage() {
   return (
-    <div className="w-full pb-24 md:pb-0">
-      <SearchHero
-        eyebrow={HERO.eyebrow}
-        title={HERO.title}
-        subtitle={HERO.subtitle}
-        searchLabel="Skill or topic"
-        note={HERO.note}
-        visual={<BookingMockup session="Mock interview" />}
+    <Shell palette={PALETTES.wine} cta={CTA}>
+      <Hero
+        title="Your first interview shouldn’t be the one that matters most."
+        subtitle="Practise with someone kind enough to be honest. Book a 1:1 mock interview on video, with an expert you choose and a price you see up front."
+        note="Plans change. Cancel 24 hours ahead and you get all of it back."
+        cta={CTA}
       />
-      <Section title="What do you want help with?" tone="lime">
-        <LinkRows items={NEEDS} />
+      <Stage
+        photo="/images/marketing/table.webp"
+        caption="The booking screen, with sample dates."
+      >
+        <Screen
+          src="/images/marketing/booking-dialog.webp"
+          alt="The Familiarise booking screen: a calendar of open days beside the times on offer"
+          width={1680}
+          height={1178}
+          priority
+        />
+      </Stage>
+      <Section title="Which round is on your mind?">
+        <RoundPicker rounds={ROUNDS} />
       </Section>
-      <Section title={SITUATIONS.title} intro={SITUATIONS.intro} split>
-        <Entries items={SITUATIONS.items} />
-      </Section>
+      <ResumeQuestions />
       <Suspense fallback={null}>
-        <ExpertGrid
-          title="Experts you can book"
-          intro="Open a profile to see the price, session length and reviews."
+        <Experts
+          title="Find someone you’d be comfortable with."
+          intro="Background, price and session length are all on the profile before you book."
+          tags={[
+            "Interview Prep",
+            "DSA & Algorithms",
+            "System Design",
+            "Campus Placements",
+          ]}
+          cta={{ label: "See all experts", href: "/explore/experts" }}
         />
       </Suspense>
-      <Section title="From search to session">
-        <Showcase items={HOW} />
+      <Section title="Wherever you are in the year, there’s a next step." flush>
+        <SeasonPicker />
       </Section>
-      <Section title={SEASON.title} intro={SEASON.intro} tone="ink">
-        <Timeline items={SEASON.items} />
+      <Section title="Start with everything that’s free." tone="soft" split>
+        <p className={LEAD}>
+          Practice problems, past questions and your seniors’ notes will take
+          you a long way. When you’re ready to say your answers out loud to
+          someone, we’re here for that part.
+        </p>
       </Section>
-      <Section title={COMPARISON.title}>
-        <CompareTable columns={COMPARISON.columns} rows={COMPARISON.rows} />
+      <Section
+        title="An hour is more time than it sounds"
+        intro="It’s your session, so tell your expert how you’d like to use it. If you’re not sure, this is a good place to start."
+      >
+        <HourPlan />
       </Section>
-      <Section title="After your first call">
-        <PhotoBeside
-          src="/images/fields/technology.webp"
-          alt="A desk with a keyboard, tablet and notebook seen from above"
-        >
-          <LinkRows
-            items={[
-              {
-                title: "Book again",
-                description: "Another mock round before the drive.",
-                href: "/explore/experts",
-              },
-              {
-                title: "Get a mentor",
-                description: "The same expert over weeks or months.",
-                href: "/use-cases/mentorship",
-              },
-              {
-                title: "Join a class",
-                description: "A structured course with a group.",
-                href: "/explore/programs?tab=class",
-              },
-              {
-                title: "Attend a webinar",
-                description: "One topic, live.",
-                href: "/explore/programs?tab=webinar",
-              },
-            ]}
-          />
-          <Quotes items={QUOTES} />
-        </PhotoBeside>
+      <Section title="The night before, five small things" tone="soft" split>
+        <Checklist />
       </Section>
-      <RecruitBand
-        title="Already placed? Teach the batch behind you."
-        description="Set your own price and hours, and help students through the season you just finished."
-        cta={{ label: "Become an expert", href: "/become-an-expert" }}
+      <Section title="If plans change, here’s what you get back" tone="deep">
+        <RefundSlider />
+      </Section>
+      <Trust />
+      <Section title="Not sure it’s a job you want?" tone="soft" split>
+        <p className={LEAD}>
+          GATE, CAT, a master’s abroad: they’re all good roads. It helps to talk
+          to someone who took the one you’re thinking about.
+        </p>
+        <TextLink
+          cta={{ label: "Find someone to ask", href: "/explore/experts" }}
+          className="mt-6 inline-block"
+        />
+      </Section>
+      <MoreWays
+        title="If you’d like more than one conversation"
+        items={[
+          {
+            title: "Mentorship",
+            text: "The same expert over weeks, with a plan you both follow.",
+            cta: {
+              label: "See how mentorship works",
+              href: "/use-cases/mentorship",
+            },
+          },
+          {
+            title: "Classes",
+            text: "A dated batch on one subject, with other people in it.",
+            cta: {
+              label: "Browse classes",
+              href: "/explore/programs?tab=class",
+            },
+          },
+          {
+            title: "Webinars",
+            text: "One live session on one topic.",
+            cta: {
+              label: "Browse webinars",
+              href: "/explore/programs?tab=webinar",
+            },
+          },
+        ]}
       />
-      <Faqs title={FAQS.title} items={FAQS.items} />
-      <SearchClosing
-        title="Book one session and see if it helps."
-        description="Search for a skill, or for the round that worries you."
-        searchLabel="Skill or topic"
-        reassurance={HERO.note}
+      <Faqs items={FAQS} flush />
+      <Closing
+        title="Nobody should have to figure it out alone."
+        description="Some students have a cousin at the company or an alumni network to call. Familiarise is for everyone else."
+        cta={CTA}
       />
-      <StickyCta cta={HERO.cta} />
-    </div>
+    </Shell>
   );
 }

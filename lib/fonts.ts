@@ -1,4 +1,4 @@
-import { Sora } from "next/font/google";
+import { Hanken_Grotesk, Sora } from "next/font/google";
 
 /**
  * The app's single font instance.
@@ -13,4 +13,13 @@ export const sora = Sora({
   subsets: ["latin"],
   variable: "--font-sora",
   display: "swap",
+});
+
+/** Headlines on the goal, offer and business pages; `Shell` sets its variable. */
+export const hanken = Hanken_Grotesk({
+  subsets: ["latin"],
+  weight: "800",
+  variable: "--font-hanken",
+  display: "swap",
+  preload: false,
 });

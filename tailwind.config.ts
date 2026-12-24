@@ -28,6 +28,7 @@ const config: Config = {
       fontFamily: {
         sans: ["var(--font-sora)", "system-ui", "sans-serif"],
         display: ["var(--font-sora)", "system-ui", "sans-serif"],
+        headline: ["var(--font-hanken)", "var(--font-sora)", "sans-serif"],
       },
       backgroundImage: {
         "gradient-radial": "radial-gradient(var(--tw-gradient-stops))",
@@ -60,7 +61,12 @@ const config: Config = {
         "2xl": "calc(var(--radius) + 8px)",
       },
       colors: {
-        coral: "#ff6b4a",
+        // Set per page by `components/marketing/Shell.tsx`.
+        page: {
+          deep: "var(--page-deep, hsl(var(--primary)))",
+          soft: "var(--page-soft, hsl(var(--muted)))",
+          line: "var(--page-line, hsl(var(--border)))",
+        },
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {
