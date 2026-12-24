@@ -49,7 +49,6 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 ### Architecture
 
 - [distributed-systems-explained.md](./architecture/distributed-systems-explained.md) - Redis distributed locking and caching implementation
-- [2026-12-08-role-split-platform-role-persona.md](./decisions/2026-12-08-role-split-platform-role-persona.md) - The role split (accepted, not built): `PlatformRole` keeps platform authority (`USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`), expert and learner personas come from profiles, `OrgRole` is a ladder with a `persona` on the membership; live counts, the check-by-check mapping, the cutover migration, the implementation order, the test plan and the ten decisions
 
 ---
 
@@ -91,7 +90,6 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-11-07-attendee-comms.md](./decisions/2026-11-07-attendee-comms.md) - Attendee comms: calendar links instead of attachments, a 15-minute reminder window, reminders to paid seats only, "host is live" after the host's call join, and event-lock contention kept a 409
 - [2026-11-07-event-seat-waitlist.md](./decisions/2026-11-07-event-seat-waitlist.md) - A notify-only list for sold-out webinars and classes: no reservation, a 12-hour re-notice cooldown, quiet hours not applied, the notice linking straight to checkout, the release paths that stage it, a best-effort email after commit, and erasure plus a 30-day purge
 - [2026-11-12-bug-hunt-booking.md](./decisions/2026-11-12-bug-hunt-booking.md) - The agreed price kept at request for 1:1s and trials, the booked session's length, published hours checked only at the request door, and a 1:1 that may cross midnight, with the options not chosen
-- [2026-11-13-access-rules-after-the-bug-hunt.md](./decisions/2026-11-13-access-rules-after-the-bug-hunt.md) - The ordinary booking routes refuse operators who are not a party (a paid request ends through the staff cancel door; no staff route ends a paid trial yet), organisation plans are edited only by an active expert member, staff read a learner's profile in the public shape and admin profile edits are step-up and audited, plus three plain fixes and two findings not built
 - [2026-12-22-a-host-can-move-one-session-of-a-sold-class.md](./decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md) - One session of a sold class moves in place with 24 hours' notice, once, and a learner may take that session's share back
 - [2026-12-23-how-often-a-host-may-move-an-event.md](./decisions/2026-12-23-how-often-a-host-may-move-an-event.md) - A sold webinar or class series moves at most twice, then its host cancels. The host's own published hours warn and never block a move; a co-host's still do.
 - [2026-12-23-free-extra-sessions.md](./decisions/2026-12-23-free-extra-sessions.md) - A host may add free extra sessions to a sold class or mentorship: a booking kind of their own linked to the sold one, one per four sold sessions, with no money, strike or make-up

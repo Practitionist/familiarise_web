@@ -1,185 +1,143 @@
-# Auth redirects and navigation
+---
+title: Redirects, sign-out and tabs
+type: explanation
+audience: engineers changing auth pages, redirects or sign-out
+status: live
+last-reviewed: 2026-12-24
+---
 
-> Read this before touching any `redirect`, `router.push`, `router.replace` or
-> `useSession` code in `app/auth/**`, `app/dashboard/**` or `lib/auth-guard.ts`.
-> Each rule prevents a user-visible flicker or redirect loop.
+# Redirects and navigation
 
-## Flow map
+This page answers one question: where the browser goes after sign-in, sign-out and revocation, and how several tabs stay honest. Read it before touching a `redirect`, `router.push`, `router.replace` or `useSession` call in `app/auth/**`, `app/dashboard/**` or `lib/auth-guard.ts`. Each rule prevents a visible flicker or a redirect loop. What a session is and how it is read is in [architecture](./architecture.md).
+
+## 1. Where sign-in leads
+
+Look for which moves keep history (`push`) and which leave it (`replace`).
 
 ```mermaid
 flowchart LR
-  SU["/auth/signup"] -- "push, 200 token null" --> VE["/auth/verify-email?email=&callbackUrl="]
-  SI["/auth/signin"] -- "push, EMAIL_NOT_VERIFIED<br/>(server already mailed a code)" --> VE
-  SI -- "push, twoFactorRedirect" --> TF["/auth/two-factor"]
-  VE -- "replace, verified + signed in" --> DEST{"onboardingCompleted?"}
-  SI -- "replace, session present" --> DEST
-  SU -- "replace, session present" --> DEST
-  DEST -- yes --> CB["callbackUrl or /dashboard"]
-  DEST -- no --> ON["/form/onboarding?callbackUrl="]
-  SI -- "replace, operator without 2FA" --> TFS["/auth/two-factor/setup"]
-  CB -- "requireOnboarded, not onboarded,<br/>active org membership" --> GATE["/onboarding/gate?callbackUrl="]
-  GATE -- "DOB + consent" --> CB
+  accTitle: Redirects after sign-up and sign-in
+  accDescr: Sign-up and an unverified sign-in push to the verify page. An operator goes to the authenticator challenge or setup. A signed-in visitor is replaced to the callback address or to onboarding, and a guard may send them to the invitee gate.
+  SU["/auth/signup"] -- "push" --> VE["/auth/verify-email"]
+  SI["/auth/signin"] -- "push, unverified" --> VE
+  SI -- "push, 2FA challenge" --> TF["/auth/two-factor"]
+  SI -- "replace, operator<br/>not enrolled" --> TFS["/auth/two-factor/setup"]
+  SI -- "replace, signed in" --> D{"Onboarded?"}
+  SU -- "replace, signed in" --> D
+  VE -- "replace, verified" --> D
+  TF -- "full navigation" --> CB["callbackUrl<br/>or /dashboard"]
+  D -- yes --> CB
+  D -- no --> ON["/form/onboarding"]
+  CB -- "guard: invitee or<br/>org member" --> GATE["/onboarding/gate"]
+  GATE --> CB
 ```
 
-Org members (invite accept, SSO JIT) who are not yet onboarded are sent by
-`requireOnboarded` (`lib/auth-guard.ts`) to `/onboarding/gate`, which collects
-date of birth and consent and returns to `callbackUrl`; everyone else finishes
-in the `/form/onboarding` wizard. See [`docs/onboarding/`](../onboarding/).
+| Signed-in visitor on an auth page       | Goes to                          |
+| --------------------------------------- | -------------------------------- |
+| Operator without 2FA (sign-in, sign-up) | `/auth/two-factor/setup`         |
+| Onboarded                               | `callbackUrl`, else `/dashboard` |
+| Not onboarded                           | `/form/onboarding?callbackUrl=…` |
+| Forgot-password page                    | `/dashboard`                     |
+| Verify page, address not yet proven     | Stays and shows the code form    |
 
-## The rules
+A page guard (`requireOnboarded`) sends an invitee or an active organisation member who has not finished to `/onboarding/gate`, which collects date of birth and consent and returns to `callbackUrl`. Everyone else finishes in the wizard ([onboarding](../onboarding/01-system-reference.md)). The address being verified is handed to the verify page in browser storage, so it never appears in a URL.
 
-### Rule 1: leaving `/auth/*` is `router.replace`; stepping within it is `push`
+`returnTo` is separate from `callbackUrl`. It is the way back for a visitor who picked a session time and has not signed in yet. Sign-in and sign-up pass it to each other (`authHref`) and never redirect to it.
 
-An already-authenticated visitor on sign-in, sign-up, forgot-password or the
-verify page is sent on with `router.replace(target)`, and so is the verify page
-after a successful code. `push` there would leave `/auth/*` in history, and Back
-from the dashboard would remount the page, whose redirect fires again and
-bounces forward.
+## 2. The rules
 
-A forward step inside the signed-out flow keeps history so Back returns to the
-form: sign-up → `/auth/verify-email?email=…` after a `{ token: null }` answer,
-sign-in → `/auth/verify-email?email=…` on `EMAIL_NOT_VERIFIED`, and sign-in →
-`/auth/two-factor` on `twoFactorRedirect`. The verify page never sends a code on
-load: sign-up and sign-in have already sent one, so it only starts the 60-second
-resend cooldown.
+### Leaving `/auth/*` is `replace`, stepping within it is `push`
 
-The reset-password page also uses `replace`, so the single-use token URL leaves
-history.
+A signed-in visitor is sent on with `router.replace`, and so is a successful code. `push` would leave `/auth/*` in history, so Back from the dashboard would remount the page and bounce forward again. A forward step in the signed-out flow keeps history: sign-up and an unverified sign-in push to the verify page, and a 2FA challenge pushes to `/auth/two-factor`. The challenge itself leaves with a full navigation (`window.location.assign`), which keeps its history entry, so that the server guards read the new cookie. The reset page uses `replace`, so the single-use token leaves history, and the recovery page removes its token with `history.replaceState`.
 
-### Rule 2: decide the destination from `useSession` data, once
+### Read the session again before leaving sign-in or sign-up
 
-`cookieCache` is off (`lib/auth.ts`), so `useSession()` data is read from the
-database and is as fresh as what the server guards (`requireOnboarded`,
-`requireNotOnboarded` in `lib/auth-guard.ts`) will see. Each auth page has one
-effect keyed on the session user that computes the target synchronously and
-calls `router.replace` once:
+`useSession` can still hold a user whose server session was revoked, because a soft navigation never refetches, and the server guards would send that visitor straight back. `useSignedInRedirect` therefore reads again with `authClient.getSession()`. A dead session is forgotten instead of followed. A failed read (503) keeps the store's view rather than stranding the page. Compute the target during render, never in delayed state: a target that changes between renders fires two navigations.
 
-| Session user                              | Target                           |
-| ----------------------------------------- | -------------------------------- |
-| Operator without 2FA (sign-in only)       | `/auth/two-factor/setup`         |
-| `onboardingCompleted`                     | `callbackUrl` or `/dashboard`    |
-| Not onboarded                             | `/form/onboarding?callbackUrl=…` |
-| On the verify page, `emailVerified` false | Stay and show the code form      |
+### Redirect targets go through `safeSameOriginPath()`
 
-`returnTo` is separate from `callbackUrl`: it is the way back for a visitor who
-picked a 1:1 time and has not signed in. Sign-in and sign-up pass it to each other
-(`authHref`) and never redirect to it.
+`lib/navigation/safe-path.ts` is the only validator for a user-controlled target, including the `callbackUrl` threaded through the verify page and the social `errorCallbackURL`. A prefix test such as `startsWith("/")` is not safe: URL parsing turns backslashes into forward slashes, so `/\attacker.example` passes it and resolves to another site. The validator resolves against a fixed probe origin and rejects anything that leaves it.
 
-Compute `callbackUrl` during render (never in delayed state): a target that
-changes between two renders fires two navigations and flashes the first one.
+### A refused provider callback returns to where it started
 
-### Rule 3: callback URLs go through `safeSameOriginPath()`
+`SocialLoginButtons` passes `errorCallbackURL`, the sign-in or sign-up page with its `callbackUrl`. The page renders the `?error=<code>` through `humanizeAuthError` ([errors](./errors.md)); an unknown code gets the generic text.
 
-`lib/navigation/safe-path.ts` is the only acceptable validator for
-user-controlled redirect targets in auth flows, including the `callbackUrl`
-threaded through the verify page and the social `errorCallbackURL`.
+### Dashboard entry points redirect on the server
 
-A naive prefix check (`startsWith("/") && !startsWith("//")`) is **not** safe:
-WHATWG URL parsing normalises backslashes in special schemes, so
-`/\attacker.example` re-tokenises as scheme-relative and resolves to an external
-origin while passing both checks. The validator resolves against a fixed
-internal probe origin and rejects any cross-origin result, isomorphically on
-server and client.
+`app/dashboard/(index)/page.tsx` works out the home and calls `redirect()` in a server component, as do the expert, learner and back-office entry pages. A client stub paints a skeleton, hydrates and then replaces, which is a three-frame flash, and seconds on a cold start. Give a new route segment a `loading.tsx`, so a slow boot does not show a white screen; skeletons inside a shell draw content only, never a second shell. After changing an auth or dashboard page, sign up, enter the code and press Back from the dashboard: there should be no flash and no bounce.
 
-### Rule 4: refused OAuth callbacks return to the page that started them
+### Middleware only asks whether a cookie exists
 
-`SocialLoginButtons` passes `errorCallbackURL` (the sign-in or sign-up URL with
-its `callbackUrl`), so a refused Google or GitHub callback lands back on that
-page as `?error=<code>`. Both pages render any code through
-`humanizeAuthError` ([errors.md](./errors.md)); an unknown code gets the generic
-copy. Only providers with configured credentials render, from the
-`SocialProvidersContext` supplied by `app/auth/layout.tsx`.
+`middleware.ts` never validates a session and never pushes a cookie-holding visitor off `/auth/*`. Edge validation against a stale cookie is the classic redirect loop. Real validation lives in server guards and layouts. A guard sends a session that turns out dead through `/api/auth/clear-stale-session`, keeping the intended page in `callbackUrl`, and never threads an auth address back into itself.
 
-### Rule 5: dashboard entry points redirect server-side
+## 3. Sign-out and revocation
 
-`app/dashboard/(index)/page.tsx` resolves the role or capability home and calls
-`redirect()` from the server component, as do the admin and learner/expert
-`[id]` entry pages. A client stub paints a skeleton, hydrates, then replaces: a
-three-frame flash, stretched to seconds by cold starts. Do not reintroduce
-"render `<Skeleton/>` + `useEffect(() => router.replace(...))`" pages.
+All of it lives in `lib/auth/sign-out.ts`. The rule is to leave with `location.replace`, so Back cannot restore a signed-in page.
 
-### Rule 6: every route segment keeps a `loading.tsx`
+- `signOutEverywhere` disconnects the Stream sockets, calls sign-out, posts **one** `BroadcastChannel("auth")` message and replaces the location.
+- A tab that receives it clears local state and replaces to sign-in (protected page) or reloads (public page). It never calls sign-out again.
+- A confirmed revocation leaves with `signInHref("session-revoked")`, which carries the current page as `callbackUrl`.
+- A password change in Settings that answers `SESSION_EXPIRED` or `SESSION_NOT_FRESH` signs out and keeps the return path, because retrying in place cannot succeed.
 
-During a cold-boot stall even an instant server redirect takes seconds; without
-a boundary the browser holds the previous screen or flashes white. Skeletons
-inside shelled segments are content-only (see `CollapsibleSidebarSkeleton`);
-never nest a second viewport shell.
+## 4. How tabs stay honest
 
-### Rule 7: the middleware stays cookie-presence-only
-
-`middleware.ts` checks `getSessionCookie()` existence and nothing more. It does
-not validate sessions or redirect cookie-present users off `/auth/*`: a stale
-cookie plus edge validation is the classic infinite-loop recipe. Real
-validation lives in server guards and layouts.
-
-### Rule 8: leaving a session uses `location.replace` and keeps the return path
-
-All sign-out and revocation navigation lives in `lib/auth/sign-out.ts`:
-
-- `signOutEverywhere(to)` tears down Stream, calls sign-out, posts **one**
-  `BroadcastChannel("auth")` `{ type: "signed-out" }` message on success, then
-  `location.replace(to)`. The signed-in page never stays in history, so Back
-  cannot restore it; a bfcache restore (`pageshow` with `persisted`) makes
-  `AuthSyncProvider` revalidate immediately.
-- Receiving tabs only clear local state and either `location.replace` to
-  sign-in (protected page) or reload (public page). They never POST
-  `/sign-out` again.
-- A confirmed revocation (identity ping 401/403) calls `leaveEndedSession`
-  with `signInHref("session-revoked")`, which carries the current page as a
-  `safeSameOriginPath` `callbackUrl`.
-- A remembered-but-expired session on a public page is forgotten silently;
-  only protected pages (`lib/navigation/protected-routes.ts`, shared with
-  `middleware.ts`) ask the server and redirect.
-- A different user id (session store or the `/api/user/sessions/current`
-  ping) hard-reloads the tab.
+`providers/AuthSyncProvider.tsx` is mounted once at the root. One browser has one cookie, so every tab shares one session. Look at what a tab does with each answer.
 
 ```mermaid
 sequenceDiagram
+  accTitle: Tab revalidation and sign-out in another tab
+  accDescr: On focus a tab asks the current-session route. The same user stays, another user reloads, 401 or 403 leaves for sign-in and a failed lookup only refetches. A sign-out in another tab is followed without a second call.
   participant A as Tab A
-  participant BC as BroadcastChannel auth
   participant B as Tab B
-  A->>A: signOut() succeeds
-  A->>BC: signed-out
-  A->>A: location.replace(/auth/signin)
-  BC->>B: signed-out
-  B->>B: clear state, replace or reload (no POST)
+  participant P as sessions/current
+  B->>P: GET on focus, visibility or page restore
+  alt 200, same user
+    P-->>B: stay
+  else 200, another user
+    P-->>B: reload the page
+  else 401 or 403
+    P-->>B: replace to sign-in with the reason
+  else 503 or network error
+    P-->>B: refetch only, never sign out
+  end
+  A->>A: signs out
+  A-)B: BroadcastChannel signed-out
+  B->>B: replace or reload, no second sign-out
 ```
 
-## Related context
+- **When.** On `visibilitychange`, window `focus` and `pageshow`, at most every 30 seconds. A back-forward cache restore skips the throttle, because the page may be a signed-out user's history.
+- **The route.** `GET /api/user/sessions/current` answers `{ active: true, userId }`. It uses `requireApiSession`, so an operator who has not enrolled 2FA is not read as signed out, and it is exempt from the edge limiter.
+- **User switch.** The first user a page load resolves is its identity. Another id, from the session store or the route, hard-reloads the tab, so no stale page or cache acts as the new account.
+- **Cold load.** If the browser remembers being signed in but there is no session, a public page forgets it quietly. A protected page asks the server first. The protected prefixes are shared with `middleware.ts` (`lib/navigation/protected-routes.ts`).
+- **Public cached pages** call no authenticated API until `useSession` reports a user. `ProfileReviewComposer` on the expert profile is the model: a signed-out visitor makes no request.
 
-- [`architecture.md`](./architecture.md): the sign-up → verify sequence, the
-  session read path, why the cookie cache is off, and multi-tab sync (§5.9).
-- Every dashboard navigation pays one database session read (about four Prisma
-  ops), deduped per render by `React.cache` in `lib/auth-server.ts`. That is
-  what makes a revoke apply on the next request.
+A visible, untouched tab on a revoked device keeps its last picture until the next request, focus or page restore. Pushing revocation to tabs (a signal or a polling tick) was rejected: it costs traffic all the time to beat "next request or next focus" by seconds.
 
-## Regression checklist for auth and dashboard changes
+### The identity header on writes
 
-1. `router.push(` under `app/auth/**` only for the forward steps in Rule 1.
-2. One redirect effect per page, keyed on the session user, target computed in
-   render.
-3. Any user-supplied URL in a redirect goes through `safeSameOriginPath`.
-4. New route segment? Add `loading.tsx`.
-5. Sign-out and revocation go through `lib/auth/sign-out.ts` (Rule 8).
-6. Manual: sign up → verify page in the same tab → enter the code → onboarding
-   with no intermediate flash; press Back from the dashboard → no bounce
-   forward through `/auth/*`.
+A tab rendered for one user can still post after another tab signed in as someone else. `fetchWithIdentity` sends `X-Expected-User` with the id this page load belongs to. The server answers 409 `IDENTITY_CHANGED` if the session is someone else, and the tab reloads. An absent header passes.
+
+The server checks it on `requireApiAuth({ expectUser: true })`, `requireOrgAccess(orgId, { expectUser: true })`, every `withOpsAction` door and the sensitive BetterAuth endpoints. Examples of where it is wired:
+
+| Group                | Writes                                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Money                | Checkout, instant payouts                                                                                  |
+| Bookings             | Appointment cancel, reschedule, retime, session moves and extra sessions, class session routes, open hours |
+| Support              | Cases, appeals, evidence and attachments                                                                   |
+| Accounts and content | User writes, reauthenticate, organisation members and invitations, blog submissions                        |
+| Back office          | Every `withOpsAction` door                                                                                 |
+
+**Example.** Priya Anderson has the checkout open in one tab and signs in as another account in a second. She presses Pay in the first tab. The request names Priya, the cookie belongs to the other account, the server answers 409 and the tab reloads. Nothing is charged.
+
+## Where in code
+
+- `providers/AuthSyncProvider.tsx`, `lib/auth/sign-out.ts`, `lib/auth/identity-header.ts`, `lib/auth-guard.ts`.
+- `app/auth/useSignedInRedirect.ts`, `app/auth/signin/SignInForm.tsx`, `app/auth/signup/SignUpForm.tsx`, `app/auth/verify-email/page.tsx`.
+- `lib/navigation/safe-path.ts`, `auth-return.ts`, `protected-routes.ts`, `app/api/user/sessions/current/route.ts`, `app/api/auth/clear-stale-session/route.ts`.
 
 ## Deprecated & Superseded Approaches
 
-- **Force-fresh client re-read.** The auth pages used to call
-  `getSession({ query: { disableCookieCache: true } })` before every redirect
-  and guard it with a `navigatedRef` keyed on the target
-  (`useAuthenticatedRedirectTarget`). With the cookie cache off that read
-  returned what `useSession` already held; delete any remaining copy.
-- **Link-verification landing.** `/auth/verify-email` used to receive
-  BetterAuth's post-click redirect (already signed in, or `?error=` for a bad
-  link). It is now the code entry page; delete any `?token=` or link-error
-  branch.
-- **"Check your email" panel on sign-up.** Replaced by the same-tab hand-off to
-  the verify page.
-- **`window.location.href` sign-out and the sign-out cascade.** The old
-  sign-out left the signed-in page in history, and every open tab POSTed
-  `/sign-out` again after BetterAuth's storage ping.
-- **Forced `/auth/signin?reason=session-revoked` on public pages** for a
-  returning visitor whose session had expired.
+- **Force-fresh client reads** (`disableCookieCache`) guarded by a ref keyed on the target: the cookie cache is off, delete any copy.
+- **`window.location.href` sign-out** and every tab posting `/sign-out` again: it left the signed-in page in history.
+- **Forced sign-in redirect on public pages** for a remembered but expired session: the flag is now forgotten quietly.
+- **A signed-out visitor probing an authenticated API** to learn it is signed out: gate the query on the client session.

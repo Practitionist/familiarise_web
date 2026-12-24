@@ -3,7 +3,7 @@
  */
 
 /**
- * Session tokens never reach the browser in JSON (#1856, ADR 35).
+ * Session tokens never reach the browser in JSON.
  *
  * A session token is the cookie's value — a bearer credential for the
  * whole account. BetterAuth hands it out from `/list-sessions`, the admin

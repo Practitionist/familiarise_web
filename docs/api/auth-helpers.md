@@ -133,7 +133,7 @@ A path under `/api` that no route claims answers a JSON 404, `{ "error": "Not fo
 
 ## See also
 
-- [ADR — Drop the AdminLevel enum](../decisions/2026-04-08-drop-admin-level.md)
+- [permission matrices](../authorization/01-authorization-matrices.md)
 - [`lib/auth-helpers.ts`](../../lib/auth-helpers.ts) — source
 - [`lib/api/operators/`](../../lib/api/operators) — shared operator utilities (extracted from duplicated admin/staff routes)
 
