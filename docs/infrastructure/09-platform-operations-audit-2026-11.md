@@ -12,7 +12,7 @@ This page is a one-stop explanation of how Familiarise runs in production: where
 
 Read the resolution status first. After that, use the [plan](#8-the-implementation-plan-p0p3) and the [owner decisions](#7-decisions-taken-and-decisions-still-open) as the working list.
 
-> **Status when this was written.** The scheduled job fleet was **paused on purpose** from 2026-11-05 and was running again on 2026-12-24, so every job bug below that is not fixed is live. During the pause: the Upstash key `ops:active_cron_platform` is `paused-prelaunch`, and the ticker stands down on every tick whose fleet-switch read succeeds (a failed read runs the jobs anyway, because the switch fails open). The job monitors are paused with it. See [the pre-launch pause](../jobs/10-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch) and the resume order in the [go-live alerting runbook](../observability/03-go-live-alerting-runbook.md).
+> **Status when this was written.** The scheduled job fleet was **paused on purpose** from 2026-11-05 and was running again on 2026-12-24, so every job bug below that is not fixed is live. During the pause: the Upstash key `ops:active_cron_platform` is `paused-prelaunch`, and the ticker stands down on every tick whose fleet-switch read succeeds (a failed read runs the jobs anyway, because the switch fails open). The job monitors are paused with it. See [the pre-launch pause](../jobs/08-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch) and the resume order in the [go-live alerting runbook](../observability/03-go-live-alerting-runbook.md).
 
 ---
 

@@ -25,6 +25,8 @@ organization export mechanism. Per-person erasure remains a
 | FINANCE                 | `dataExports.finance` | OWNER, BILLING_ADMIN         | Contracts, programs, invoices, earnings and payouts |
 | FULL (legacy rows only) | Both                  | OWNER                        | Both sets                                           |
 
+The audit log in a people bundle holds the rows the requester's role reads on the Audit page (`auditRowScope`), sanitised as they are there.
+
 Every bundle also includes organization metadata, generation time, schema
 version and the exported kinds. New POST requests accept `people` or `finance`;
 FULL remains a stored kind for existing rows. List and download filter by the

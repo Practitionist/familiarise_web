@@ -59,7 +59,7 @@ stateDiagram-v2
 | Approve or revoke    | `POST /api/admin/organizations/[orgId]/sso-providers/[providerId]/approval` | Platform ADMIN (`organizations.manage`) | `{ approve, reason }`, `OpsActionLog` row. Approval needs a verified claim for every covered domain. Emails the org's OWNERs after commit                                                                      |
 | Enforce              | `PATCH /api/organizations/[orgId]/sso` `{ enforceSSO: true }`               | Org OWNER                               | Needs an approved provider (409) that is proven (409 `SSO_NOT_PROVEN`). Signs out everyone on the enforced domains, members or not, except the caller                                                          |
 | Enforce (staff)      | `POST /api/admin/organizations/[orgId]/sso-enforcement`                     | Platform ADMIN (`organizations.manage`) | Same preconditions. Off is the recovery path when the org's IdP breaks                                                                                                                                         |
-| Release domain       | `DELETE /api/organizations/[orgId]/domain-claims/[domain]`                  | Org OWNER                               | Unapproves every provider that covers the domain, in the same transaction. Refused if that would remove the last approved provider while enforced                                                              |
+| Release domain       | `DELETE /api/organizations/[orgId]/domain-claims/[domain]`                  | Org OWNER                               | Unapproves every provider that covers the domain and clears its proof, in the same transaction. Refused if that would leave no approved, proven provider while enforced                                        |
 | Delete provider      | `DELETE /api/organizations/[orgId]/sso/providers/[providerId]`              | Org OWNER                               | Refused for the last approved provider while enforced. Issuer or client id changes mean delete and recreate                                                                                                    |
 
 Providers waiting for approval are listed on the **Needs action** tab of the
@@ -120,7 +120,10 @@ sequenceDiagram
    when its domain is not covered by the approved provider, or when the org no
    longer holds a verified claim for it. `account.create.before` also refuses a
    second `Account` with the same `providerId` for one user
-   (`SSO_ACCOUNT_ALREADY_LINKED`).
+   (`SSO_ACCOUNT_ALREADY_LINKED`). A provider of a
+   suspended or deactivated organisation is refused
+   (`SSO_ORGANIZATION_INACTIVE`) there and again in `account.update.before`, so
+   a returning login mints no session either.
 3. **Verified users.** `user.create.before` on `/sso/*` returns
    `emailVerified: true`. The approved provider and the covered domain are the
    trust basis. This lets BetterAuth link the account on a later login.

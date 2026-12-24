@@ -40,7 +40,7 @@ Jobs keep no separate retry queue: the table that holds the work is the queue ([
 
 `readJobCheckpoint()` takes the newest `COMPLETED` or `FAILED` run row of that job that has a `checkpoint` key. Rows without the key are skipped however many there are, so configuration skips or a run that threw early do not reset the position. A JSON `null` means the walk reached the end and starts again. Held and skipped rows are `CANCELLED` and ignored. The walk restarts only when no row with the key is left, for example after old rows are pruned.
 
-No refund, payout or invoice row records which run touched it. To trace one, use the run rows' `result.failures`, `SystemEvent` rows and [the trace queries](10-monitoring-and-tracing-failures.md#3-read-the-evidence). The stored summary keeps ids and counts, not what a gateway answered on each try.
+No refund, payout or invoice row records which run touched it. To trace one, use the run rows' `result.failures`, `SystemEvent` rows and [the trace queries](08-monitoring-and-tracing-failures.md#3-read-the-evidence). The stored summary keeps ids and counts, not what a gateway answered on each try.
 
 ### Polling rotation and bounds
 
@@ -162,7 +162,7 @@ The behaviour of each is described with the money rules: [refunds](../finance/30
 | `abandoned-payments`               | Old `PENDING` payments, lapsed pay links and reminders; skipped rows go to the back  | A live gateway payment is skipped and reported                                                                                 |
 | `reconcile-payment-status`         | `PENDING` 5 minutes to 7 days old, older orphans, orders closed in the last 72 hours | An orphan is retired only if the gateway does not know it; unresolvable ids reported                                           |
 | `reconcile-standalone-purchases`   | Pending purchases over 15 minutes old, failed ones under 7 days                      | An order still empty after 24 hours is marked failed                                                                           |
-| `reconcile-orphaned-confirmations` | Paid bookings still tentative after 15 minutes                                       | A double-booking loser stays tentative and is reported for refund                                                              |
+| `reconcile-orphaned-confirmations` | Paid bookings still tentative after 15 minutes                                       | A booking it cannot confirm is released and marked for refund                                                                  |
 | `reconcile-orphaned-payments`      | Paid rows with no appointment after 60 minutes: link or refund                       | After 7 days, escrowed with an event for an operator                                                                           |
 | `alert-orphaned-payments`          | Read-only, the same kind of row from the last 7 days                                 | Any orphan fails the run; one `SystemEvent` per payment                                                                        |
 | `reconcile-refunds`                | Pending refunds, placeholder resends for up to 23 hours, missing cascades, discovery | Placeholder failed after 24 hours; cascade dead-lettered after 3 re-drives                                                     |
@@ -261,7 +261,7 @@ See [background sync](../stream/09-background-sync.md), [the recording worker](.
 
 ### Exports, retention and watching
 
-Retention windows are in [retention and alerting jobs](housekeeping-bounds.md), and alerts in [monitoring](10-monitoring-and-tracing-failures.md).
+Retention windows are in [retention and alerting jobs](housekeeping-bounds.md), and alerts in [monitoring](08-monitoring-and-tracing-failures.md).
 
 | Job                                 | Finds it by                                                | Ends or asks a person                                                                        |
 | ----------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |

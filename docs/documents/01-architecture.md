@@ -59,7 +59,7 @@ sequenceDiagram
     API->>SB: verifyDirectUploadedObject on the claim (4 KB range magic-byte header check)
     API->>SB: Copy the claim to documents under {uuid}.{commitUuid}.{ext}, then delete the claim
     API->>DB: BEGIN + SELECT 1 FROM "Appointment" WHERE id = $1 FOR UPDATE
-    API->>DB: Replay lookup again; re-resolve party on tx, repeat the checks, allocate the slot + INSERT with the fresh key
+    API->>DB: Replay lookup again, re-resolve party on tx, repeat the checks, allocate the slot + INSERT with the fresh key
     API->>DB: COMMIT
     API->>SB: Delete the staged object
     API-->>Browser: 201 Created (200 when the replay found the first attempt's row)

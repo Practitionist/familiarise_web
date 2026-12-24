@@ -5,7 +5,7 @@ type: explanation
 
 # Jobs runtime, app and database layout, and cold starts: review of 2026-11-13
 
-This page is a first-principles review of three linked questions: what background jobs should run on, where the app and the database should sit relative to each other, and what a cold function instance still costs. It is research evidence, not a decision. The owner decisions are in [the job-runtime evidence and decision record](../decisions/2026-10-31-job-runtime-experiments.md), [the ticker scale-path record](../decisions/2026-10-31-ticker-scale-path-and-queue.md) and [ADR 32](../enterprise/70-design-decisions/32-hosting-for-a-burst-sensitive-nextjs-app.md); where this page disagrees with them, they win until the owner changes them. The open decisions it feeds are issues #2491 (job runtime), #2751 (app and database layout), #1124 (cold instances) and #2752 (CI runner).
+This page is a first-principles review of three linked questions: what background jobs should run on, where the app and the database should sit relative to each other, and what a cold function instance still costs. It is research evidence, not a decision. The owner decisions are in [why the ticker at launch](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options), [the ticker scale path](../jobs/06-background-job-runtime-options.md#7-target-design-planned) and [ADR 32](../enterprise/70-design-decisions/32-hosting-for-a-burst-sensitive-nextjs-app.md); where this page disagrees with them, they win until the owner changes them. The open decisions it feeds are issues #2491 (job runtime), #2751 (app and database layout), #1124 (cold instances) and #2752 (CI runner).
 
 The review read the code at `dev` `169a9e228`. The labels are:
 
@@ -33,7 +33,7 @@ MEASURED from `lib/cron/schedule.ts`, `netlify/functions/cron-tick.mts`, `lib/cr
 - 20 targets run every 15 minutes, 9 every 30, 2 every 10, 33 hourly and 17 less often.
 - Correctness does not come from the scheduler. It comes from the row's own status as the queue, the Postgres lease in `withCronLock`, compare-and-swap status writes and the constraints in `prisma/sql/`. All four work on any host.
 
-RECORDED in [the experiment index](../jobs/experiments/2026-10-31-job-runtime/README.md) and the ticker record: typical jobs take 79 to 490 ms, the slowest tick took 18.5 s, 0.07 percent of target calls failed over 36 hours, and 99.8 percent of runs in one week found nothing to do.
+RECORDED in [the measurements](../jobs/07-job-runtime-measurements.md) and the ticker record: typical jobs take 79 to 490 ms, the slowest tick took 18.5 s, 0.07 percent of target calls failed over 36 hours, and 99.8 percent of runs in one week found nothing to do.
 
 ### 2.2 Why no engine is needed
 
@@ -145,7 +145,7 @@ Keep-warm pings are not recommended: they bill as invocations, and they would ha
 | An instance kept warm in production    | No plan offers it                     | Pre-warming on production deployments          | RECORDED           |
 | This app's cold boot                   | 2.7 s and 6.7 s                       | Not measured: the app has not booted on Vercel | MEASURED, RECORDED |
 
-The Vercel rows are the ones `.claude/skills/deployment/netlify/hosting-alternatives.md` read on Vercel's pages on 2026-09-12. Fluid compute should make cold starts much less frequent and somewhat shorter. It does not remove them: the first request after a deploy, after idle or during a scale-out is still cold, and the sign-in graph is the app's own cost on any host. The lab figures come from a small test function on the Hobby plan ([report 08](../jobs/experiments/2026-10-31-job-runtime/08-vercel-fluid-prisma-qstash-workflows.md)).
+The Vercel rows are the ones `.claude/skills/deployment/netlify/hosting-alternatives.md` read on Vercel's pages on 2026-09-12. Fluid compute should make cold starts much less frequent and somewhat shorter. It does not remove them: the first request after a deploy, after idle or during a scale-out is still cold, and the sign-in graph is the app's own cost on any host. The lab figures come from a small test function on the Hobby plan ([the measurements](../jobs/07-job-runtime-measurements.md#4-vercel)).
 
 Netlify announced "Netlify Server" in early access on 2026-11-10: long-lived instances that serve many requests and scale to zero (UNVERIFIED). Whether the Next.js adapter can use it, which regions it runs in and which plans qualify are not known. It is a product to watch, not to build on.
 
