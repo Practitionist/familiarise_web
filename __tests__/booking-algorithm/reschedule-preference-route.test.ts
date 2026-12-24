@@ -27,6 +27,12 @@ vi.mock("../../lib/prisma", () => ({
     $transaction: vi.fn(),
     appointment: { findUnique: vi.fn().mockResolvedValue(null) },
     dispute: { findFirst: vi.fn().mockResolvedValue(null) },
+    idempotencyRecord: {
+      create: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    rescheduleRequest: { findUnique: vi.fn().mockResolvedValue(null) },
   },
 }));
 
@@ -156,13 +162,16 @@ function makeMockTx() {
   };
 }
 
-function post(body: Record<string, unknown>) {
+function post(body: Record<string, unknown>, key?: string) {
   return new Request(
     `http://localhost/api/appointments/${APPOINTMENT_ID}/reschedule?type=MENTORSHIP`,
     {
       method: "POST",
       body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(key ? { "Idempotency-Key": key } : {}),
+      },
     },
   ) as never;
 }
@@ -255,6 +264,111 @@ describe("reschedule route — preference without times", () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.code).toBe("INVALID_PROPOSAL");
+    expect(mockTx.rescheduleRequest.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("reschedule route — a run that takes over a crashed one", () => {
+  const KEY = "reschedule-key-1";
+  const half = 30 * 60 * 1000;
+  const picked = Math.ceil(FUTURE.getTime() / half) * half;
+  const PICKED = [
+    {
+      startsAt: new Date(picked).toISOString(),
+      endsAt: new Date(picked + half).toISOString(),
+    },
+  ];
+  let mockTx: ReturnType<typeof makeMockTx>;
+  const db = prisma as unknown as {
+    idempotencyRecord: { create: Mock };
+    rescheduleRequest: { findUnique: Mock };
+    appointment: { findUnique: Mock };
+  };
+  /** The request the first run opened before it stopped. */
+  const opened = (status: string, proposedTimes = 0) => ({
+    status,
+    expiresAt: FUTURE,
+    releasedOccurrenceIds: ["slot-1", "slot-2"],
+    releasedSessions: [
+      { ordinal: 1, startsAt: FUTURE.toISOString() },
+      { ordinal: 2, startsAt: FUTURE.toISOString() },
+    ],
+    _count: { proposedTimes },
+    appointment: { consultationId: null, mentorshipId: "sub-1", trial: null },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTx = makeMockTx();
+    (getSession as Mock).mockResolvedValue(learnerSession());
+    (prisma.$transaction as Mock).mockImplementation(
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
+    );
+    db.rescheduleRequest.findUnique.mockResolvedValue(null);
+  });
+
+  it("the request takes the operation's own id, so a second run can find it", async () => {
+    await rescheduleHandler(
+      post({ preferredTimeOfDay: "MORNING" }, KEY),
+      params,
+    );
+
+    const { id } = db.idempotencyRecord.create.mock.calls[0][0].data;
+    expect(id).toEqual(expect.any(String));
+    expect(createdData).toMatchObject({ id });
+  });
+
+  it("finishes from the request already opened and releases nothing again", async () => {
+    db.rescheduleRequest.findUnique.mockResolvedValue(
+      opened("PENDING_REVIEW", 1),
+    );
+    const res = await rescheduleHandler(
+      post({ proposedSlots: PICKED }, KEY),
+      params,
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      success: true,
+      rescheduleType: "entire_booking",
+      sessionsAffected: 2,
+    });
+    expect(mockTx.rescheduleRequest.create).not.toHaveBeenCalled();
+    expect(
+      mockTx.appointmentOccurrence.updateManyAndReturn,
+    ).not.toHaveBeenCalled();
+    // The auto-confirm the first run never reached still runs.
+    const { id } = db.idempotencyRecord.create.mock.calls[0][0].data;
+    expect(tryAutoConfirmProposal).toHaveBeenCalledWith(
+      id,
+      "mentorship",
+      "sub-1",
+      expect.anything(),
+    );
+  });
+
+  it("reports the move the first run already confirmed, without confirming it twice", async () => {
+    db.rescheduleRequest.findUnique.mockResolvedValue(
+      opened("AUTO_ACCEPTED", 1),
+    );
+    const res = await rescheduleHandler(
+      post({ proposedSlots: PICKED }, KEY),
+      params,
+    );
+
+    expect(await res.json()).toMatchObject({
+      autoConfirmed: true,
+      outcome: "AUTO_CONFIRMED",
+    });
+    expect(tryAutoConfirmProposal).not.toHaveBeenCalled();
+  });
+
+  it("refuses once that request has been answered, and releases nothing again", async () => {
+    db.rescheduleRequest.findUnique.mockResolvedValue(opened("WITHDRAWN"));
+    const res = await rescheduleHandler(post({}, KEY), params);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("PROPOSAL_NOT_OPEN");
     expect(mockTx.rescheduleRequest.create).not.toHaveBeenCalled();
   });
 });

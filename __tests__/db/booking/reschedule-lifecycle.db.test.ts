@@ -4,6 +4,7 @@
  * parent's origin, so a second release waits, expiry and withdrawal restore
  * exactly what moved, and a restored request costs no reschedule.
  */
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -70,6 +71,7 @@ const post = (
   path: string,
   appointmentId: string,
   body?: unknown,
+  key?: string,
 ) =>
   handler(
     new NextRequest(
@@ -80,7 +82,10 @@ const post = (
           ? {}
           : {
               body: JSON.stringify(body),
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                ...(key ? { "Idempotency-Key": key } : {}),
+              },
             }),
       },
     ),
@@ -182,6 +187,59 @@ describe("1:1 reschedule lifecycle on the database", () => {
       select: { restoredAt: true },
     });
     expect(expired.restoredAt).not.toBeNull();
+  });
+
+  it("a release that stopped after its commit is finished by the retry, never repeated", async () => {
+    const { host, booking, buyer } = await paidConsultation();
+    const key = `reschedule-${randomUUID()}`;
+    const send = () =>
+      post(reschedule, "/reschedule", booking.appointmentId, {}, key);
+    const crash = () =>
+      prisma.idempotencyRecord.updateMany({
+        where: { key, userId: buyer.userId },
+        data: {
+          completedAt: null,
+          responseStatus: null,
+          lockedUntilAt: new Date(Date.now() - 1_000),
+        },
+      });
+    const releases = () =>
+      prisma.bookingStatusHistory.count({
+        where: {
+          appointmentId: booking.appointmentId,
+          toStatus: "RESCHEDULED",
+        },
+      });
+    const first = await (await send()).json();
+    expect(first.outcome).toBe("RELEASED");
+    const released = await releases();
+    await crash();
+
+    const retried = await send();
+    expect(retried.status).toBe(200);
+    expect(retried.headers.get("Idempotent-Replay")).toBeNull();
+    expect(await retried.json()).toEqual(first);
+    expect(await releases()).toBe(released);
+    // The expert's email was claimed once, by the run that staged it.
+    expect(
+      await prisma.idempotencyRecord.count({
+        where: { scope: "APPOINTMENT_RESCHEDULED", userId: host.userId },
+      }),
+    ).toBe(1);
+
+    // Withdrawn since: the retry says so instead of releasing the booking again.
+    await post(withdraw, "/reschedule/withdraw", booking.appointmentId);
+    await crash();
+    const late = await send();
+    expect(late.status).toBe(409);
+    expect((await late.json()).code).toBe("PROPOSAL_NOT_OPEN");
+    expect(await releases()).toBe(released);
+    const { status, requests } = await bookingState(
+      booking.appointmentId,
+      booking.consultationId!,
+    );
+    expect(status).toBe("APPROVED");
+    expect(requests).toHaveLength(1);
   });
 
   it("two releases at once: one opens the request, the other is refused and nothing moves twice", async () => {

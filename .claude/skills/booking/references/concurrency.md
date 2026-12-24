@@ -538,9 +538,10 @@ refuses or replays through the door's own state check. Today: the plan-session
 return and drop doors (the session is no longer SCHEDULED), the incident
 rebook (the remedy is claimed by compare-and-set), the class series move (the
 sessions are already at those times), the move of chosen class sessions and a
-new extra session (both answer as the first run did). Not the reschedule door
-(once the first release's request is closed, the same body releases the
-booking again). A new caller must be
+new extra session (both answer as the first run did), and the reschedule: the
+handler's `operationId` is the same for a takeover, so the release stores it as
+`RescheduleRequest.id` and a second run finishes from that request. Not a
+platform operator's reschedule, which opens no request. A new caller must be
 added to the door list in `__tests__/payments/idempotency-wrapper.test.ts`,
 which fails on an unlisted one.
 
