@@ -752,7 +752,7 @@ erDiagram
         boolean waitlistEnabled
         int waitlistMax
     }
-    ClassBatch {
+    ClassBatch["Class"] {
         string id
         string classPlanId
         ScheduledEventStatus status
@@ -813,7 +813,7 @@ erDiagram
         string id
         ScheduledEventStatus status
     }
-    Class {
+    ClassBatch["Class"] {
         string id
         ScheduledEventStatus status
     }
@@ -847,7 +847,7 @@ erDiagram
     Consultation ||--o| Appointment : "1-to-1"
     Mentorship ||--o{ Appointment : "1-to-many sessions"
     Webinar ||--o| Appointment : "shared by all registrants"
-    Class ||--o{ Appointment : "one per session"
+    ClassBatch ||--o{ Appointment : "one per session"
     Trial ||--o| Appointment : "free session"
     Appointment ||--|{ AppointmentOccurrence : "1+ time slots"
     Appointment ||--o{ Payment : "paid via"

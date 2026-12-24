@@ -78,6 +78,11 @@ const ALLOWED: { file: RegExp; line: RegExp; why: string }[] = [
     line: /SubscriptionPlan/,
     why: "Razorpay's own subscriptions",
   },
+  {
+    file: /^scripts\/ci\/docs-baseline\.json$/,
+    line: /^\s*"docs\/[^"]+ \| (missing-path|broken-link) \| /,
+    why: "a file that is gone, which an old page still names",
+  },
 ];
 
 const SCANNED = [

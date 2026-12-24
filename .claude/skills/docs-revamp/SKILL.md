@@ -8,7 +8,7 @@ argument-hint: "[number of lanes] [lane id]"
 
 Arguments: `$ARGUMENTS` (how many lanes to do, default 1, and optionally one lane id).
 
-Read first: `AGENTS.md`, `docs/AGENTS.md`, `.claude/skills/documentation/SKILL.md` (how a page is written, its size, its diagrams, how a decision is recorded) and `.claude/skills/workflow/references/parallel-lanes.md` (claiming, the loop, workers, what is never allowed). This page holds only what is special to the revamp. The programme is `docs`, and one lane is one domain. Its `files` are the pages it owns and its `decisions` are the records it folds in.
+Read first: `AGENTS.md`, `docs/AGENTS.md`, `.claude/skills/documentation/SKILL.md` with all its references (how a page is written, its size, its diagrams, how a decision is recorded, how a domain is rewritten without losing a fact) and `.claude/skills/workflow/references/parallel-lanes.md` (claiming, the loop, workers, what is never allowed). This page holds only what is special to the revamp. The programme is `docs`, and one lane is one domain. Its `files` are the pages it owns and its `decisions` are the records it folds in.
 
 `finance` is the model, so it is the first lane and the others wait for it. In every later lane, read its pages on `dev` first and follow their shape.
 
@@ -44,7 +44,7 @@ Read first: `AGENTS.md`, `docs/AGENTS.md`, `.claude/skills/documentation/SKILL.m
 
 7. **Check.**
 
-   - `npx tsx scripts/ci/check-docs-drift.ts` adds no warning against `dev`.
+   - `npx tsx scripts/ci/check-docs-drift.ts` passes. Take what you fixed out of `scripts/ci/docs-baseline.json` with `--update-baseline`.
    - Every diagram renders.
    - `git grep` finds no link to a deleted file.
    - The suites that read docs pass. Find them with `git grep -l 'docs/' -- __tests__`.
@@ -56,12 +56,12 @@ Read first: `AGENTS.md`, `docs/AGENTS.md`, `.claude/skills/documentation/SKILL.m
 - Change no code except a comment's link; only the finish lane also changes the CI step and `scripts/dev/lane.ts`. A wrong comment is reported.
 - A file that an open pull request changes stays as it is. `lane.ts files docs <lane>` leaves it out; name it in the pull request. A decision whose page is held this way stays too, and the finish lane folds it.
 - The two decision folders are being emptied, so their numbering may have gaps until they are gone. Every other folder is renumbered as usual.
-- Business values stay in Notion (documentation skill, section 6).
-- `design/`, `prompts/` and `.claude/skills/` are not part of the revamp, apart from links.
+- Business values stay in Notion (documentation skill, `references/this-repo.md`).
+- `design/` and `prompts/` are not part of the revamp, apart from links. A domain's skill is trimmed after its docs merge, in a pull request of its own: `references/agent-files.md` of the documentation skill, "Trimming a skill".
 
 ## The finish lane
 
 1. Fold what is left in `docs/decisions/` and `docs/enterprise/70-design-decisions/`, then remove both folders.
 2. Rebuild `docs/README.md` and the documentation part of the root `README.md`: one line for each domain, in reading order.
-3. Fix every warning of `check-docs-drift.ts`, then make it fail CI (`--strict`).
+3. Fix what is left in `scripts/ci/docs-baseline.json`, until its list of links and paths is empty. Close the gap in the folder numbers of `docs/enterprise/` (`00` is followed by `20`).
 4. Remove the lines about the two folders from `docs/AGENTS.md`, `AGENTS.md`, the documentation skill and the `documentation-writer` agent. Then delete this skill, `prompts/programmes/02-docs.md`, and the `docs` entries in `scripts/dev/lane.ts` and `parallel-lanes.md`.
