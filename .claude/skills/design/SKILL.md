@@ -43,7 +43,7 @@ These are tools, not adverts. Results or the thing for sale start in the first s
 
 ## Before you call it done
 
-1. Look at every page yourself at 1920, 1440 and 390 px with `.claude/skills/design/scripts/page-shots.cjs`. Passing tests say nothing about how it looks.
+1. Look at every page yourself at 1920, 1440 and 390 px with `.claude/skills/design/scripts/page-shots.mjs`. Passing tests say nothing about how it looks.
 2. Nothing wider than the screen, no broken picture, no price or button text split over two lines.
 3. Every slider, tab and link was tried, including its lowest and highest value.
 4. One `<h1>`, one `<main>`, a label on every control, visible focus, `aria-live` on a result that changes.

@@ -27,7 +27,7 @@
 ## 4. Check
 
 - Type check, ESLint and Prettier on changed files, and the navigation, SEO, marketing, explore and enterprise tests.
-- When the preview is ready, run `node .claude/skills/design/scripts/page-shots.cjs <preview address> <folder> /pricing /about` and open the pictures.
+- When the preview is ready, run `node .claude/skills/design/scripts/page-shots.mjs <preview address> <folder> /pricing /about` and open the pictures.
 - A preview's speed score is noisy. Compare it with other previews, not with production.
 - Pull requests over 100 files get no CodeRabbit review. Split them.
 
