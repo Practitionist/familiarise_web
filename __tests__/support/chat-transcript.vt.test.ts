@@ -1,16 +1,21 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockOrder: string[] = [];
-const mockQuery = jest.fn();
-const mockGetMessage = jest.fn(async (id: string) => ({
-  message: { id, text: `original text of ${id}` },
-}));
-const mockChannel = { query: mockQuery, watch: jest.fn() };
+import { beforeEach, expect, it, vi } from "vitest";
+const mockOrder: string[] = vi.hoisted(() => []);
+const mockQuery = vi.hoisted(() => vi.fn());
+const mockGetMessage = vi.hoisted(() =>
+  vi.fn(async function (id: string) {
+    return {
+      message: { id, text: `original text of ${id}` },
+    };
+  }),
+);
+const mockChannel = vi.hoisted(() => ({ query: mockQuery, watch: vi.fn() }));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
   getStreamChatClient: () => ({
-    channel: jest.fn(() => mockChannel),
+    channel: vi.fn(() => mockChannel),
     getMessage: mockGetMessage,
   }),
   withStreamCircuitBreaker: (op: () => Promise<unknown>) => op(),
@@ -19,22 +24,26 @@ jest.mock("../../lib/stream-client", () => ({
   streamErrorCode: () => null,
 }));
 
-const mockRecordSystemEvent = jest.fn(async (_params: unknown) => {
-  mockOrder.push("audit");
-});
-jest.mock("../../lib/enterprise/system-events", () => ({
+const mockRecordSystemEvent = vi.hoisted(() =>
+  vi.fn(async (_params: unknown) => {
+    mockOrder.push("audit");
+  }),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
   recordSystemEvent: (params: unknown) => mockRecordSystemEvent(params),
 }));
 
-const mockGrantRow: { current: Record<string, unknown> | null } = {
-  current: null,
-};
-jest.mock("../../lib/prisma", () => ({
+const mockGrantRow: { current: Record<string, unknown> | null } = vi.hoisted(
+  () => ({
+    current: null,
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCaseChatAccess: {
-      findFirst: jest.fn(async (args: { where: { grantedById: string } }) =>
+      findFirst: vi.fn(async (args: { where: { grantedById: string } }) =>
         mockGrantRow.current &&
         mockGrantRow.current.grantedById === args.where.grantedById
           ? mockGrantRow.current
@@ -42,7 +51,9 @@ jest.mock("../../lib/prisma", () => ({
       ),
     },
     supportCase: {
-      findUnique: jest.fn(async () => ({ requesterUserId: "u-learner" })),
+      findUnique: vi.fn(async function () {
+        return { requesterUserId: "u-learner" };
+      }),
     },
   },
 }));
@@ -103,7 +114,7 @@ const read = (before?: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockOrder.length = 0;
   mockGrantRow.current = grant();
   mockQuery.mockReset();

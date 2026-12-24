@@ -1,48 +1,53 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockEnsureAppSettings = jest.fn();
-const mockEnsureCallTypeGrants = jest.fn();
-const mockHardenUnusedTypes = jest.fn();
-const mockEnsureChatTypeGrants = jest.fn();
-const mockGetCallType = jest.fn();
-const mockUpdateCallType = jest.fn();
-const mockGetAppSettings = jest.fn();
-const mockUpdateChannelType = jest.fn();
-const mockUpdateAppSettings = jest.fn();
-const mockGetChannelType = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockEnsureAppSettings = vi.hoisted(() => vi.fn());
+const mockEnsureCallTypeGrants = vi.hoisted(() => vi.fn());
+const mockHardenUnusedTypes = vi.hoisted(() => vi.fn());
+const mockEnsureChatTypeGrants = vi.hoisted(() => vi.fn());
+const mockGetCallType = vi.hoisted(() => vi.fn());
+const mockUpdateCallType = vi.hoisted(() => vi.fn());
+const mockGetAppSettings = vi.hoisted(() => vi.fn());
+const mockUpdateChannelType = vi.hoisted(() => vi.fn());
+const mockUpdateAppSettings = vi.hoisted(() => vi.fn());
+const mockGetChannelType = vi.hoisted(() => vi.fn());
 
-jest.mock("../../scripts/stream/ensure-app-settings", () => ({
+vi.mock("../../scripts/stream/ensure-app-settings", () => ({
   ensureAppSettings: (...a: unknown[]) => mockEnsureAppSettings(...a),
 }));
 
-jest.mock("../../scripts/stream/ensure-call-type-grants", () => ({
+vi.mock("../../scripts/stream/ensure-call-type-grants", () => ({
   ensureCallTypeGrants: (...a: unknown[]) => mockEnsureCallTypeGrants(...a),
 }));
 
-jest.mock("../../scripts/stream/ensure-chat-type-grants", () => ({
+vi.mock("../../scripts/stream/ensure-chat-type-grants", () => ({
   ensureChatTypeGrants: (...a: unknown[]) => mockEnsureChatTypeGrants(...a),
 }));
 
-jest.mock("../../scripts/stream/harden-unused-types", () => ({
+vi.mock("../../scripts/stream/harden-unused-types", () => ({
   hardenUnusedTypes: (...a: unknown[]) => mockHardenUnusedTypes(...a),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
-  getStreamChatClient: jest.fn(() => ({
-    getAppSettings: (...a: unknown[]) => mockGetAppSettings(...a),
-    getChannelType: (...a: unknown[]) => mockGetChannelType(...a),
-    updateChannelType: (...a: unknown[]) => mockUpdateChannelType(...a),
-    updateAppSettings: (...a: unknown[]) => mockUpdateAppSettings(...a),
-  })),
-  getStreamVideoClient: jest.fn(() => ({
-    video: {
-      getCallType: (...a: unknown[]) => mockGetCallType(...a),
-      updateCallType: (...a: unknown[]) => mockUpdateCallType(...a),
-    },
-  })),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
+  getStreamChatClient: vi.fn(function () {
+    return {
+      getAppSettings: (...a: unknown[]) => mockGetAppSettings(...a),
+      getChannelType: (...a: unknown[]) => mockGetChannelType(...a),
+      updateChannelType: (...a: unknown[]) => mockUpdateChannelType(...a),
+      updateAppSettings: (...a: unknown[]) => mockUpdateAppSettings(...a),
+    };
+  }),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        getCallType: (...a: unknown[]) => mockGetCallType(...a),
+        updateCallType: (...a: unknown[]) => mockUpdateCallType(...a),
+      },
+    };
+  }),
 }));
 
 import { TARGET_INACTIVITY_TIMEOUT_SECONDS } from "../../lib/stream/control-plane-contract";
@@ -56,7 +61,7 @@ const UNLIMITED = { message_edit_window: 0, message_delete_window: 0 };
 const WINDOWED = { message_edit_window: 900, message_delete_window: 900 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockEnsureAppSettings.mockResolvedValue(0);
   mockEnsureCallTypeGrants.mockResolvedValue(0);
   mockHardenUnusedTypes.mockResolvedValue(0);
