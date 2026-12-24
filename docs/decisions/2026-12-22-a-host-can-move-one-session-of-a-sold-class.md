@@ -33,5 +33,5 @@ The share goes back under the session's own refund key, the one a skipped make-u
 
 ## Known limits
 
-- A learner who took the share back can still enter that session's room, as after a skipped make-up.
+- A session returned in credit names no session on its refund, so that session's room stays open to the learner. A cash seat's room closes with its refund (see the [cancellation flow](../booking/08-cancellation-flow.md), "A refunded session's room is closed").
 - The screen moves one session at a time; the door already takes several.

@@ -611,10 +611,20 @@ keys take.
 **A door that leaves a refund to a person holds the earnings with the row.** No
 marker is stamped, so `holdForPersonsAnswer` (`lib/payments/payouts/payment-hold.ts`)
 places an `OPERATOR` hold keyed on the row in the same commit, and only the
-row's answer ends it. A new kind of row a person sizes needs both: the hold when
-it is written, and its release in every way it closes. A held top-up counts in a
+row's answer ends it. A payout claimed before the row was written keeps its
+earnings, so the send gate reads the open rows itself (`awaitsPersonsAnswer`). A
+new kind of row a person sizes needs all three: the hold when it is written, its
+release in every way it closes, and its place in that read. A held top-up counts in a
 released seat's figure as if it had been sent: `settleTopUpsIntoSeatSharesTx`
 settles that part and leaves the rest owed.
+
+**One refund closes one obligation.** A refund whose own key names an obligation
+(`paysOnlyItsKey`) pays that one, and settles the owed marker only when the marker
+is for the same key or the same session number (`namesSameObligation`); any other
+marker stays owed. On a plan or a consultation, a session's refund settles its part
+of the close's marker. A refund that names a held top-up is refused in its own
+transaction when it would pass what the top-up still owes (409
+`REFUND_QUOTE_CHANGED`).
 
 **An operator's refund settles the owed refund by hand.** Every operator door
 passes `settlesOwedByHand` to `refundBookingPayment`: the issue and ladder
@@ -961,6 +971,12 @@ highest number carries the seat's rounding remainder, less the parts a person
 returned (`metadata.paysSession`, under a key of their own). For a credit seat
 all three write one item per session number through `queueCreditSessionTx`
 (`lib/booking/credit-session-item.ts`).
+
+**A session returned in full closes its room to that seat.** The join gate and the
+pre-add of paid seats to open calls read `readSessionsReturnedToSeats`
+(`lib/booking/session-number-refunds.ts`) for a class session, by its number, so
+the make-up's room is closed too. A part returned or a failed refund leaves it
+open. A new door that admits a class seat to one session's room asks it as well.
 
 ## Deprecated & Superseded Approaches
 

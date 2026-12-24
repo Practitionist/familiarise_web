@@ -9,6 +9,7 @@ import {
   sessionPrices,
   type SessionRefund,
 } from "./class-series";
+import { expertAbsentSessionOf } from "./expert-absent-refund";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { SESSION_REFUND_FAILED_PREFIX } from "@/lib/payments/operations/owed-refund-failure";
 
@@ -22,6 +23,30 @@ export function sessionKeyOccurrence(
   const own = ownSessionOf(key);
   if (own) return own.paymentId === paymentId ? own.occurrenceId : null;
   return incidentSessionOf(key);
+}
+
+/** The occurrence a refund or marker key of this payment pays for, an operator's expert-absent ruling included; else null. */
+export const sessionNamedBy = (key: string, paymentId: string) =>
+  sessionKeyOccurrence(key, paymentId) ?? expertAbsentSessionOf(key);
+
+/** Whether two keys of a payment name one obligation: the same key, or one session number, its original and make-ups alike. */
+export async function namesSameObligation(
+  db: Pick<PrismaLike, "appointmentOccurrence">,
+  paymentId: string,
+  keyA: string,
+  keyB: string,
+): Promise<boolean> {
+  if (keyBase(keyA) === keyBase(keyB)) return true;
+  const ids = [keyA, keyB].flatMap(
+    (key) => sessionNamedBy(key, paymentId) ?? [],
+  );
+  if (ids.length < 2) return false;
+  if (ids[0] === ids[1]) return true;
+  const [a, b] = await db.appointmentOccurrence.findMany({
+    where: { id: { in: ids } },
+    select: { appointmentId: true, ordinal: true },
+  });
+  return !!a && a.appointmentId === b?.appointmentId && a.ordinal === b.ordinal;
 }
 
 /** A payment's owed marker and live refunds, as {@link paymentReturnsSession} reads them. */
@@ -224,6 +249,57 @@ export function paymentReturnsSession(
   return payment.refunds.some(
     (r) => !own(r.dedupeKey) && refundSettlesPaise(r, payment.id, paidFor) > 0,
   );
+}
+
+/** The learner's answer at the room of a class session their payment got back or is owed. */
+export const SESSION_REFUNDED_ROOM_MESSAGE =
+  "This session was refunded to you, so its room is closed for you. Your other sessions are not affected.";
+
+/**
+ * Whether a learner's class seat got a session number back in full, or is owed it, by {@link paymentReturnsSession},
+ * for these seat holders of one class: its room is closed to that seat, whichever occurrence carries the number.
+ */
+export async function readSessionsReturnedToSeats(
+  db: PrismaLike,
+  appointmentId: string,
+  userIds: readonly string[],
+): Promise<(userId: string, ordinal: number) => boolean> {
+  const seats = await db.appointmentParticipant.findMany({
+    where: { appointmentId, role: "LEARNER", userId: { in: [...userIds] } },
+    select: { userId: true, paymentId: true },
+  });
+  const payments = await db.payment.findMany({
+    where: {
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+      OR: [
+        { id: { in: seats.flatMap((s) => s.paymentId ?? []) } },
+        {
+          appointmentId,
+          userId: {
+            in: seats.filter((s) => !s.paymentId).map((s) => s.userId),
+          },
+        },
+      ],
+    },
+    select: { id: true, userId: true, ...SESSION_RETURNS_SELECT },
+  });
+  const returning = payments.filter(
+    (p) => p.refundOwedKey || p.refunds.length > 0,
+  );
+  if (returning.length === 0) return () => false;
+  const carriers = await readCarriers(db, appointmentId);
+  return (userId, ordinal) => {
+    const carried = new Set(
+      carriers.filter((c) => c.ordinal === ordinal).map((c) => c.id),
+    );
+    const seat = seats.find((s) => s.userId === userId);
+    return returning.some(
+      (p) =>
+        (seat?.paymentId ? p.id === seat.paymentId : p.userId === userId) &&
+        paymentReturnsSession(p, carried),
+    );
+  };
 }
 
 const FAILED_ITEM = z.object({ unitPaise: z.number().int().positive() });

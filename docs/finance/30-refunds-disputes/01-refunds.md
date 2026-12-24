@@ -184,7 +184,7 @@ A marker still unresolved six hours after its door committed, which is after the
 
 ### A hand refund settles the owed refund
 
-Any refund an operator sends on a payment settles that payment's owed refund as far as it goes, unless the operator marked it as goodwill (below). The operator doors (Issue refund and Override the refund amount, the admin single-payment refund, an approved support remedy, and Return credits) call `refundBookingPayment` with `settlesOwedByHand`. In the same Serializable transaction that creates the operator's `Refund` row, `settleOwedByHand` compares the hand refund with what the marker owes. A marker owing the full balance (`refundOwedPaise` null) is read as the refundable balance before the hand refund. The write is a compare-and-swap on the marker key and the owed amount it read, so a concurrent change writes nothing:
+Any refund an operator sends on a payment settles that payment's owed refund as far as it goes, unless the operator marked it as goodwill or its key names another obligation (both below). The operator doors (Issue refund and Override the refund amount, the admin single-payment refund, an approved support remedy, and Return credits) call `refundBookingPayment` with `settlesOwedByHand`. In the same Serializable transaction that creates the operator's `Refund` row, `settleOwedByHand` compares the hand refund with what the marker owes. A marker owing the full balance (`refundOwedPaise` null) is read as the refundable balance before the hand refund. The write is a compare-and-swap on the marker key and the owed amount it read, so a concurrent change writes nothing:
 
 - **The hand refund covers the owed amount.** The marker is cleared, `refundOwedNextAt` included, and the operator sees "The owed ₹Y is fully settled."
 - **The hand refund is smaller.** `refundOwedPaise` drops by the hand refund's amount and the marker stays live, with its attempts and `refundOwedNextAt` unchanged. The operator sees "Settled ₹X of the owed ₹Y; ₹Z still owed and retrying." The next drive refunds only that remainder, still capped by the refundable balance. If the marker has already spent its automatic retries, the note says instead that the rest is still owed and must be refunded by hand, because the sweep no longer picks it up.
@@ -202,6 +202,17 @@ Worked example: Charlotte's cancel stamped 59,000 paise owed, and the first driv
 Worked example: an ₹8,000 seat of eight sessions; the host moves session 3 and a person returns ₹250 of it. The learner's page offers ₹750. If they take it, session 3 has returned ₹1,000. If the host cancels session 3 instead and no make-up comes, the sweep returns ₹750. A person asking for ₹751 is refused with "At most ₹750.00 of this session is left to refund." (422 `AMOUNT_OVER_SESSION`).
 
 A part of a session already owed and waiting to be sent settles that owed refund first, as any hand refund does: ₹1,000 owed becomes ₹750.
+
+### One refund closes one obligation
+
+Every rupee of a refund is attributed once (`refundPaidForPaise` in `lib/booking/class-series.ts`). A refund whose own key names an obligation (`paysOnlyItsKey` in `lib/payments/operations/refund-purpose.ts`: one session, an incident, a seat's release, a share left to a person) pays that one. It settles the payment's owed refund only when that marker is for the same thing: the same key, or the same session number, its original and its make-ups alike (`namesSameObligation` in `lib/booking/session-number-refunds.ts`). Any other marker stays owed and is sent on its own. Two cases follow another rule:
+
+- A plan's or a consultation's close owes all its undelivered sessions together, so a refund of one of those sessions settles that part of it.
+- A support remedy settles whatever the payment owes first, and a whole credit restoration settles everything.
+
+Worked example: an ₹8,000 class seat of eight sessions owes ₹1,000 for session 3. An operator refunds session 4's ₹1,000 under session 4's key. Session 3's ₹1,000 is still owed and the sweep sends it, so the learner has ₹2,000 for two sessions.
+
+**A held top-up is paid once.** A refund sent from a top-up's row names it (`paysTopUp`). The refund's Serializable transaction takes off the owed refund it settles first and refuses the rest when it is more than the top-up still owes: 409 `REFUND_QUOTE_CHANGED`, "What this top-up still owes has changed. Open the refund again." Two people who send the same row send one refund, and the same click again answers the refund it made. A refund names a session or a top-up, never both (400 `INVALID_BODY`), and a full refund names no top-up.
 
 ### What the money is for
 
