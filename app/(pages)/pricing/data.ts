@@ -1,7 +1,3 @@
-import type { Faq } from "@/components/marketing/types";
-
-import { pricingFaqs } from "../constants";
-
 export const CTA = { label: "Find an expert", href: "/explore/experts" };
 
 export const COSTS = [
@@ -36,16 +32,3 @@ export const COSTS = [
     href: "/digital-products",
   },
 ];
-
-/** The shared pricing FAQs, without the claim that promotions have already run. */
-export function faqs(gstRegistered: boolean): Faq[] {
-  return pricingFaqs(gstRegistered).map((faq) =>
-    faq.question.includes("promotional")
-      ? {
-          question: faq.question,
-          answer:
-            "A discount code can be entered at checkout. Subscribe to our newsletter to hear about promotions when we run them.",
-        }
-      : faq,
-  );
-}

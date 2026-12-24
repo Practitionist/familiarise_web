@@ -101,17 +101,8 @@ export const PAGE_META = {
   },
 } as const;
 
-// About Page Data
-
 // Pricing Page Data
 export const PRICING_DATA = {
-  commissionBenefits: [
-    "Run secure payment processing",
-    "Provide built-in video sessions, in-session chat and course materials",
-    "Keep the platform secure and protect personal data",
-    "Handle customer support, refunds and dispute resolution",
-    "Keep improving the learning experience",
-  ],
   paymentMethods: [
     "Credit Cards",
     "Debit Cards",
@@ -120,21 +111,6 @@ export const PRICING_DATA = {
     "Wallets",
   ],
 } as const;
-
-const GST_LINE_REGISTERED =
-  "GST at 18% is added at checkout for buyers in India, and the full total is shown before you pay.";
-const GST_LINE_UNREGISTERED =
-  "No GST is added at the moment: the price you see is the price you pay.";
-
-/** The pricing page's "how it works" lines; the GST line follows the platform's registration. */
-export function pricingHowItWorks(gstRegistered: boolean): string[] {
-  return [
-    "Experts set their own prices in Indian rupees (INR) for each class, webinar, session and plan.",
-    "You see the exact list price on the expert's profile and on the booking page before you book.",
-    gstRegistered ? GST_LINE_REGISTERED : GST_LINE_UNREGISTERED,
-    "Familiarise's platform fee is taken from the expert's earnings; it is never added on top of what you pay.",
-  ];
-}
 
 /** The pricing page's FAQ; the two GST answers follow the platform's registration. */
 export function pricingFaqs(
@@ -168,7 +144,7 @@ export function pricingFaqs(
     {
       question: "Do you offer discounts or promotional pricing?",
       answer:
-        "We occasionally run platform-wide promotions, and a discount code can be entered at checkout. Subscribe to our newsletter to hear about them.",
+        "A discount code can be entered at checkout. Subscribe to our newsletter to hear about promotions when we run them.",
     },
     {
       question: "How are experts paid?",

@@ -17,9 +17,9 @@ import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import prisma from "@/lib/prisma";
 import { ATTRIBUTION_COOKIE_MAX_AGE_S } from "@/lib/referrals/attribution-token-shape";
 
-import { PAGE_META, PRICING_DATA } from "../constants";
+import { PAGE_META, PRICING_DATA, pricingFaqs } from "../constants";
 import { PriceSplit } from "./_components/PriceSplit";
-import { COSTS, CTA, faqs } from "./data";
+import { COSTS, CTA } from "./data";
 
 // The GST wording follows PLATFORM_GSTIN and the fee the approved schedule; hourly
 // regeneration picks up a registration or a newly approved schedule.
@@ -139,7 +139,7 @@ export default async function PricingPage() {
         </p>
       </Section>
       <Trust flush />
-      <Faqs items={faqs(gstRegistered)} flush />
+      <Faqs items={pricingFaqs(gstRegistered)} flush />
       <Closing
         title="Ask for an hour. Know what it costs."
         description="Choose an expert and see the total before you pay."
