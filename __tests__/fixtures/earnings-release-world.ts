@@ -5,6 +5,7 @@
  * row over a payment.
  */
 
+import { vi } from "vitest";
 import { memTable, type Row } from "./mem-db";
 
 export const PAST = new Date("2026-06-01T00:00:00.000Z");
@@ -14,7 +15,7 @@ export type EarningsTable = ReturnType<typeof memTable>;
 export function cronLockModule() {
   return {
     __esModule: true,
-    withCronLock: jest.fn(
+    withCronLock: vi.fn(
       async (
         _key: string,
         _opts: unknown,
@@ -34,8 +35,8 @@ export function earningsPrismaModule() {
     __esModule: true,
     default: {
       ...client,
-      $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(client)),
-      $disconnect: jest.fn(),
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(client)),
+      $disconnect: vi.fn(),
     },
   };
 }

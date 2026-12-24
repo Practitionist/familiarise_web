@@ -162,7 +162,7 @@ MEASURED on 2026-11-13 through the GitHub API: the `CI` workflow was active and 
 | The lease                         | `lib/cron/with-cron-lock.ts`                                           |
 | The job registry                  | `lib/cron/cleanup-registry.ts`                                         |
 | The cold-start probes             | `app/api/perf/probe-bare/route.ts`, `app/api/perf/probe-full/route.ts` |
-| The preload flags and their guard | `next.config.mjs`, `__tests__/lib/next-config-preload.vt.test.ts`      |
+| The preload flags and their guard | `next.config.mjs`, `__tests__/lib/next-config-preload.test.ts`         |
 | The connection pool               | `lib/prisma.ts`                                                        |
 
 ## Deprecated & Superseded Approaches

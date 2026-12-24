@@ -5,6 +5,7 @@
  * Shared by the read pin (.test.ts) and the render pin (.test.tsx).
  */
 
+import { type Mock } from "vitest";
 export const NOW = new Date("2026-09-20T12:00:00Z");
 export const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
 export const hoursAhead = (h: number) =>
@@ -175,7 +176,7 @@ const nextCycleSubscription = {
   }),
 };
 
-/** #1775 C-5 — paid at purchase, nothing placed yet: the 48 h allocate clock. */
+/** Paid at purchase, nothing placed yet: the 48 h allocate clock. */
 export const paidUnallocatedSubscription = {
   ...subscriptionBase,
   id: "s-paid",
@@ -281,14 +282,14 @@ export function serve<T extends Row>(rows: T[]) {
   };
 }
 
-type MockModel = { findMany: jest.Mock; count: jest.Mock };
+type MockModel = { findMany: Mock; count: Mock };
 
 /** Point a mocked prisma at the fixture; call it in `beforeEach`. */
 export function serveInboxFixture(prisma: {
   consultation: MockModel;
   mentorship: MockModel;
   trial: MockModel;
-  orgMembership: { findMany: jest.Mock };
+  orgMembership: { findMany: Mock };
 }) {
   const c = serve([pendingConsultation, awaitingConsultation]);
   const s = serve([nextCycleSubscription]);

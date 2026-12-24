@@ -3,6 +3,7 @@
  * its own connection until a second connection, held by the test, lets it go.
  * Kept free of app imports, so a jest.mock factory can load it.
  */
+import { vi } from "vitest";
 import { Client } from "pg";
 import type { Tx } from "../../../lib/prisma";
 
@@ -38,8 +39,8 @@ type TopUpAttribution =
   typeof import("../../../lib/payments/operations/top-up-attribution");
 
 /** `lib/backoffice/top-up-hold` with the release gate in front of the share's top-up settlement. */
-export function releaseGateMock(): object {
-  const actual = jest.requireActual<TopUpHold>(
+export async function releaseGateMock(): Promise<object> {
+  const actual = await vi.importActual<TopUpHold>(
     "../../../lib/backoffice/top-up-hold",
   );
   return {
@@ -64,8 +65,8 @@ export function releaseGateMock(): object {
 }
 
 /** `top-up-attribution` with the refund gate in front of a rail's top-up attribution. */
-export function refundGateMock(): object {
-  const actual = jest.requireActual<TopUpAttribution>(
+export async function refundGateMock(): Promise<object> {
+  const actual = await vi.importActual<TopUpAttribution>(
     "../../../lib/payments/operations/top-up-attribution",
   );
   return {

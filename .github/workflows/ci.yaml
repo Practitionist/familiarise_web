@@ -135,8 +135,7 @@ jobs:
           shellcheck .claude/hooks/*.sh
           grep -rlE --include='*.test.ts' --include='*.test.tsx' "docs/|[\"'\`/]docs[\"'\`/]|\.claude|prompts/|\.md[\"'\`]" __tests__ |
             grep -v '\.db\.test\.ts$' > /tmp/docs-suites.txt
-          grep -v '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/jest --coverage=false --runTestsByPath
-          grep '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/vitest run --passWithNoTests
+          xargs -r node_modules/.bin/vitest run --passWithNoTests < /tmp/docs-suites.txt
 
   guards:
     name: Lint, format & guards

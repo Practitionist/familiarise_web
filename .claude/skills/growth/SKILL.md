@@ -83,7 +83,7 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 1. Store it as a keyed hash (`hashSignal` in `lib/referrals/signal-hash.ts`); never store the raw value.
 2. Read it in `reviewHoldReason` or the void checks of `lib/referrals/vesting.ts`.
 3. Put any threshold on `ReferralProgramConfig` as a nullable field (null means off) and edit it through `PATCH /api/admin/referrals/config` with a reason; the value goes in the Notion register (Familiarise / Growth & Marketing / Growth & Marketing Lever Register).
-4. Add a case to `__tests__/referrals/referral-fraud-controls.vt.test.ts`.
+4. Add a case to `__tests__/referrals/referral-fraud-controls.test.ts`.
 5. Update `docs/referrals/01-architecture.md` and the control table in `docs/growth/03-referrals.md`.
 
 ## Verification

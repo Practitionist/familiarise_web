@@ -5,6 +5,7 @@
  */
 
 /** `useCalendarData` for an expert with no cells, bookings or quota loaded. */
+import { vi } from "vitest";
 export function calendarAtRest(
   over: Record<string, unknown> = {},
 ): Record<string, unknown> {
@@ -23,9 +24,9 @@ export function calendarAtRest(
     error: null,
     eventSlotsFailed: false,
     availabilityFreshness: { freshness: "unknown", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchEventSlots: jest.fn(),
-    refetchAvailability: jest.fn(),
+    refetch: vi.fn(),
+    refetchEventSlots: vi.fn(),
+    refetchAvailability: vi.fn(),
     ...over,
   };
 }
@@ -40,13 +41,13 @@ export function allocationAtRest(
     isValid: true,
     validationErrors: [],
     requiredSlots: 2,
-    toggleSlot: jest.fn(),
-    clearSlots: jest.fn(),
-    removeSlots: jest.fn(),
-    manualAllocate: jest.fn(),
-    autoAllocate: jest.fn(),
+    toggleSlot: vi.fn(),
+    clearSlots: vi.fn(),
+    removeSlots: vi.fn(),
+    manualAllocate: vi.fn(),
+    autoAllocate: vi.fn(),
     partialOffer: null,
-    dismissPartialOffer: jest.fn(),
+    dismissPartialOffer: vi.fn(),
     canAddSlot: () => true,
     ...over,
   };

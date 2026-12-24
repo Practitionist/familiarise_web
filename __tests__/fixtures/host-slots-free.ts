@@ -2,7 +2,8 @@
  * Imported for its effect, ahead of the module under test: host slot batches
  * lock nothing and every host and collaborator is available.
  */
-jest.mock("../../lib/booking/host-slot-batch", () => ({
+import { vi } from "vitest";
+vi.mock("../../lib/booking/host-slot-batch", () => ({
   acceptedCohostProfileIds: async () => [],
   assertBatchCoversSessions: async () => {},
   hostBatchEntries: () => [],
@@ -11,8 +12,10 @@ jest.mock("../../lib/booking/host-slot-batch", () => ({
   withHostSlotBatch: (_entries: unknown, run: (renew: () => void) => unknown) =>
     run(() => {}),
 }));
-jest.mock("../../lib/collaborators/availability", () => ({
-  ...jest.requireActual("../../lib/collaborators/availability"),
+vi.mock("../../lib/collaborators/availability", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/collaborators/availability")
+  >("../../lib/collaborators/availability")),
   assertCollaboratorsAvailableForWindows: async () => {},
   assertConsultantAvailableForWindows: async () => {},
 }));

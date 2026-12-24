@@ -1,10 +1,11 @@
+import { vi } from "vitest";
 import { act } from "react";
 import { focusManager } from "@tanstack/react-query";
 
 /** Settle the fetch and the library's setTimeout(0) notify batch. */
 export async function flush() {
   await act(async () => {
-    for (let i = 0; i < 5; i++) await jest.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0);
   });
 }
 
@@ -20,7 +21,7 @@ export async function returnToTab() {
 /** Move the fake clock, then settle what it fired. */
 export async function advance(ms: number) {
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(ms);
+    await vi.advanceTimersByTimeAsync(ms);
   });
   await flush();
 }

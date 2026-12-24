@@ -7,12 +7,12 @@
  * `vitest.config.mts` beside it, which extends the database tier's, so that tier's guard still applies.
  */
 import { describe, expect, it, vi } from "vitest";
-import "../../../__tests__/db/booking/harness-cancel-route.vt";
+import "../../../__tests__/db/booking/harness-cancel-route";
 import { newId } from "../../../lib/ids/new-id";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { shownCancelBody } from "../../../__tests__/db/booking/harness-cancel-quote";
-import { sessionUser } from "../../../__tests__/db/booking/harness-session.vt";
+import { sessionUser } from "../../../__tests__/db/booking/harness-session";
 import {
   futureAt,
   HOUR_MS,

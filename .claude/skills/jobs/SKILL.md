@@ -106,7 +106,7 @@ money and booking writes stay closed until a publish confirms it. Keep Redis cal
 `maintenanceRedis`, never put Upstash's error text in a log (it echoes the bypass secret),
 and gate a money effect with `moneyEffectRefusal`, which requires a current mirror.
 The edge reads phase, config, revision and intent with one `MGET`.
-`__tests__/maintenance/phase-convergence.vt.test.ts` simulates separate instances.
+`__tests__/maintenance/phase-convergence.test.ts` simulates separate instances.
 
 Maintenance bypass cookies remain short-lived HMAC-SHA256 tokens verified via Web
 Crypto. Follow the active maintenance implementation and recovery instructions;

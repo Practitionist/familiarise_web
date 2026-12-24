@@ -3,7 +3,7 @@
 # Postgres 17 container for the current worktree. Each heavy step queues in heavy.sh.
 # Never touches a shared database: the URL it builds must be @localhost:<port>/ci.
 # Usage: scripts/dev/db-tier-local.sh [--log-statements] <log-file> [runner args...]
-# Files ending .db.vt.test.ts go to Vitest, other files and patterns to Jest; with
+# Files ending .db.test.ts go to Vitest, other files and patterns to Jest; with
 # neither, both run the whole tier. Options go to each runner that runs.
 # --log-statements runs Postgres with log_statement=all and writes the
 # statements the tests issued to <log-file>.statements; exit 3 when they passed but
@@ -205,7 +205,7 @@ while [[ "$#" -gt 0 ]]; do
       fi
       ;;
     -*) OPTIONS+=("$1") ;;
-    *.db.vt.test.ts) VITEST_FILES+=("$1") ;;
+    *.db.test.ts) VITEST_FILES+=("$1") ;;
     *) JEST_FILES+=("$1") ;;
   esac
   shift

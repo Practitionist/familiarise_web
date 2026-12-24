@@ -4,6 +4,7 @@
  * `jest.mock("@/lib/prisma", () => jest.requireActual(<this>).recordingPrismaModule)`.
  */
 
+import { expect } from "vitest";
 export type PrismaCall = {
   model: string;
   method: string;

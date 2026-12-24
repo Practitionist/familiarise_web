@@ -38,4 +38,4 @@ An ₹8,000 seat of eight ₹1,000 sessions. Session 3 was already refunded (₹
 - An operator's refund that names no session still goes to a person, an admin whole-class refund and a lost dispute's return are still subtracted, and a seat paid in credit is unchanged.
 - A seat with no returned session gets the same figure as before.
 
-`__tests__/payments/seat-share-returned-session.vt.test.ts` pins each figure above and each limit.
+`__tests__/payments/seat-share-returned-session.test.ts` pins each figure above and each limit.

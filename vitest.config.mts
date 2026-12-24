@@ -31,9 +31,9 @@ export default defineConfig({
     // A VM context per file, as Jest has. Processes are shared, so `vitest.env.ts` resets what
     // they hold between files.
     pool: "vmForks",
-    include: ["__tests__/**/*.vt.test.{ts,tsx}"],
+    include: ["__tests__/**/*.test.{ts,tsx}"],
     // The database tier needs Postgres (`vitest.db.config.mts`).
-    exclude: [...configDefaults.exclude, "**/*.db.vt.test.ts"],
+    exclude: [...configDefaults.exclude, "**/*.db.test.ts"],
     // A change to one of these reruns everything under `--changed`.
     forceRerunTriggers: [
       "**/package.json",

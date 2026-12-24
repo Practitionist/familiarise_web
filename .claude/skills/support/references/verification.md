@@ -4,7 +4,7 @@
 
 - Typecheck: `npx tsc --noEmit`. Lint: `npm run lint`. Format the files you touched: `npx prettier --write <files>`.
 - Targeted Jest (mocked Prisma; proves app checks, not the sidecar):
-  - lifecycle: `npx jest __tests__/support/lifecycle-transitions.test.ts __tests__/support/lifecycle-case-service.test.ts __tests__/support/lifecycle-service.test.ts && npx vitest run __tests__/support/lifecycle-routes.vt.test.ts`
+  - lifecycle: `npx jest __tests__/support/lifecycle-transitions.test.ts __tests__/support/lifecycle-case-service.test.ts __tests__/support/lifecycle-service.test.ts && npx vitest run __tests__/support/lifecycle-routes.test.ts`
   - decisions and money: `npx jest __tests__/support/lifecycle-decisions.test.ts __tests__/support/case-money-hardening.test.ts __tests__/support/case-action-claims.test.ts __tests__/backoffice/support-money-doors.test.ts __tests__/support/refund-door.test.ts`
   - holds: `npx jest __tests__/support/case-holds.test.ts __tests__/support/case-hold-lifecycle.test.ts`
   - sweep: `npx jest __tests__/support/sla-sweep-lifecycle-arms.test.ts __tests__/support/problem-cascade.test.ts __tests__/support/evidence-retention.test.ts __tests__/support/dispute-deadline-alerts.test.ts`

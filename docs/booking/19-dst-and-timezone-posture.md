@@ -254,8 +254,8 @@ unambiguous on the two nights a year the clocks move.
   zone", so the headline, "Opens at", the rows and the page's own pickers move
   together. `useViewerZone` answers the switched zone there, named.
 
-`__tests__/time/time-range.vt.test.ts` pins every example above,
-`__tests__/time/time-range-surfaces.vt.test.tsx` the Next up card and the two
+`__tests__/time/time-range.test.ts` pins every example above,
+`__tests__/time/time-range-surfaces.test.tsx` the Next up card and the two
 availability sentences, and
 `__tests__/dashboards/appointment-detail-one-zone.test.tsx` the switch.
 
