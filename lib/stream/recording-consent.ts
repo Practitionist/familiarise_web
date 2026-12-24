@@ -116,11 +116,12 @@ const groupPlanSelect = {
 };
 
 /** What an extra session takes from the class or mentorship it follows. */
-const governedSelect = {
-  participants: { where: liveLearnerSeat(), select: { userId: true } },
-  mentorship: { select: { mentorshipPlan: planSelect } },
-  class: { select: { classPlan: groupPlanSelect } },
-} satisfies Prisma.AppointmentSelect;
+const governedSelect = () =>
+  ({
+    participants: { where: liveLearnerSeat(), select: { userId: true } },
+    mentorship: { select: { mentorshipPlan: planSelect } },
+    class: { select: { classPlan: groupPlanSelect } },
+  }) satisfies Prisma.AppointmentSelect;
 
 /** The room with its answers, learners and plan; an extra session's learners and plan are its class's or mentorship's. */
 async function loadConsentRoom(meetingId: string) {
@@ -137,13 +138,13 @@ async function loadConsentRoom(meetingId: string) {
           expertProfileId: true,
           appointment: {
             select: {
-              ...governedSelect,
+              ...governedSelect(),
               consultation: { select: { consultationPlan: planSelect } },
               trial: {
                 select: { expertProfileId: true, mentorshipPlan: planSelect },
               },
               webinar: { select: { webinarPlan: groupPlanSelect } },
-              extraOf: { select: governedSelect },
+              extraOf: { select: governedSelect() },
             },
           },
         },
