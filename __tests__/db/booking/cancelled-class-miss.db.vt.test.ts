@@ -16,10 +16,13 @@ import {
   confirmSessionOutcome,
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
+import { expertAbsentRefundKey } from "../../../lib/booking/expert-absent-refund";
+import { lockPaymentsTx } from "../../../lib/payments/payouts/payment-hold";
 import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-sweep";
 import { pruneSystemEvents } from "../../../lib/observability/system-event-retention";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
+import { untilLockWaiter } from "./harness";
 import { hostCancels } from "./harness-class-series.vt";
 import { opsAdmin } from "./harness-edges.vt";
 import {
@@ -134,6 +137,41 @@ const door = async (
       { params: Promise.resolve({}) },
     )
   ).status;
+
+/** Runs the doors at once: each waits on the payment's row in the order given, then the row is let go. */
+async function meetOnPayment(
+  paymentId: string,
+  doors: readonly (() => Promise<unknown>)[],
+) {
+  let letGo!: () => void;
+  const mayGo = new Promise<void>((resolve) => (letGo = resolve));
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const holder = prisma.$transaction(
+    async (tx) => {
+      await lockPaymentsTx(tx, [paymentId]);
+      locked();
+      await mayGo;
+    },
+    { timeout: 25_000, maxWait: 10_000 },
+  );
+  await isLocked;
+  const running: Promise<unknown>[] = [];
+  for (const run of doors) {
+    running.push(run());
+    await untilLockWaiter(10_000, running.length);
+  }
+  letGo();
+  await holder;
+  return Promise.all(running);
+}
+
+/** The refund a person sent from the session's row, or null. */
+const refundUnderRow = (paymentId: string, occurrenceId: string) =>
+  prisma.refund.findFirst({
+    where: { dedupeKey: expertAbsentRefundKey(occurrenceId, paymentId) },
+    select: { id: true },
+  });
 
 describe("a session of a cancelled class judged against the expert afterwards", () => {
   it.each([
@@ -319,6 +357,50 @@ describe("a session of a cancelled class judged against the expert afterwards", 
       expect(
         await door(refundShare, { rowId, paymentId, amountPaise: 1_000 }),
       ).not.toBe(200);
+    },
+  );
+
+  it.each([
+    ["a staff refund", "first", refundShare],
+    ["a staff refund", "second", refundShare],
+    ["nothing owed", "first", closeShare],
+    ["nothing owed", "second", closeShare],
+  ] as const)(
+    "%s, %s to reach the payment, meets a platform problem on the same session: it returns ₹1,000 once and the row is closed",
+    async (_name, place, answer) => {
+      const w = await endedUnjudged();
+      const { paymentId } = w;
+      await cancels(w);
+      await rules(w, "CUT_SHORT");
+      const { id: rowId } = await oneRow(paymentId);
+      const staff = () =>
+        door(answer, {
+          rowId,
+          paymentId,
+          ...(answer === refundShare ? { amountPaise: UNIT } : {}),
+        });
+      const incident = () =>
+        declareIncident(
+          new Date(w.startsAt.getTime() + 60_000),
+          new Date(w.startsAt.getTime() + 2 * 60_000),
+          w.host.userId,
+        );
+      const doors = place === "first" ? [staff, incident] : [incident, staff];
+
+      await meetOnPayment(paymentId, doors);
+      await sweepNow(paymentId);
+      await sweepNow(paymentId);
+
+      expect(await refundedPaise(paymentId)).toBe(UNDELIVERED + UNIT);
+      expect(await rowsOf(paymentId)).toEqual([]);
+      expect(await earningStatus(w)).not.toBe("HELD");
+      expect(await staff()).toBe(
+        answer === refundShare &&
+          (await refundUnderRow(paymentId, w.session2)) === null
+          ? 409
+          : 200,
+      );
+      expect(await refundedPaise(paymentId)).toBe(UNDELIVERED + UNIT);
     },
   );
 
