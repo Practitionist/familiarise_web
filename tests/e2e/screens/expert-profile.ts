@@ -16,12 +16,20 @@ export function expertProfileScreen(page: Page) {
     page.getByRole("dialog", { name: `Book a trial with ${expertName}` });
   /** Opens the plan's row when it is closed, and chooses it unless it is the chosen one. */
   async function choosePlan(planTitle: string) {
-    const title = page
+    const title = page.getByRole("heading", {
+      level: 3,
+      name: planTitle,
+      exact: true,
+    });
+    const row = page
       .getByRole("region", { name: "Plans" })
-      .getByRole("heading", { level: 3, name: planTitle, exact: true });
-    const row = page.locator("details").filter({ has: title });
-    if ((await row.getAttribute("open")) === null) await title.click();
+      .locator("details")
+      .filter({ has: title });
+    if ((await row.getAttribute("open")) === null) {
+      await row.getByRole("heading", { level: 3 }).click();
+    }
     await row.getByRole("button", { name: /^(Choose|Chosen) / }).click();
+    await row.getByRole("button", { name: /^Chosen / }).waitFor();
   }
   /** Opens the plan's date and time dialog on next month. */
   async function openNextMonth(planTitle: string) {
