@@ -65,6 +65,7 @@ A started event for a recording nobody claimed is stopped at once: only the star
 - One person whose mute Stream does not confirm ends a group recording for everyone. The host can press Record again.
 - An uploaded 1:1 recording follows the same rule afterwards: every learner, and every other host whom Stream's settled record puts in the session. Until that record is stored, an upload waits when a second host has not said yes. Uploading is the uploader's own yes.
 - The notice stays at version 2. A second host is asked for the first time, and nobody who already answered agreed to anything different.
+- An extra session of a class or mentorship is not recorded (`isRecordingEnabledForAppointment` answers no for it), so nobody there is asked and a learner comes on stage without an answer. The rule already reads an extra's learners, team and hosts from the class or mentorship (`loadConsentRoom`), so recording extras later changes only that switch and the start route.
 - A recording made under the old notice stays. An upload for an older 1:1 session is refused, because no current yes exists for it.
 
 ## Where in code
