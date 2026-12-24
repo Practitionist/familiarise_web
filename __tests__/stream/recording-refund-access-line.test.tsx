@@ -30,6 +30,7 @@ function renderAs(viewerRole: RecordingBookingView["viewerRole"]) {
     audience: "one_to_one",
     sharedAcrossRuns: null,
     instanceId: null,
+    pageAppointmentId: "apt_1",
     expertName: "Ananya",
     learnerName: "Ravi",
     organizationName: null,

@@ -1,9 +1,14 @@
+import { orgEventMove } from "@/lib/appointments/org-event-move";
+import { orgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 import { notFound } from "next/navigation";
 
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import {
+  hasAnyOrgPermission,
+  hasOrgPermission,
+} from "@/lib/auth/org-permissions";
 import {
   canActForOrg,
   isOrgFundedByOrg,
@@ -259,11 +264,37 @@ export default async function OrgAppointmentDetailPage({
         fundedByOrg,
         onOrgPlan,
       })}
-      canReschedule={
+      reschedule={
         mayReschedule &&
         status !== null &&
         fundedByOrg &&
         RESCHEDULABLE_FROM.includes(status)
+          ? orgRescheduleTarget(
+              appointment.occurrences.filter(
+                (o) => o.completionStatus === "SCHEDULED" && !o.isTentative,
+              ),
+              appointment.mentorship && {
+                sessionsPerWeek:
+                  appointment.mentorship.mentorshipPlan.sessionsPerWeek,
+                durationInMonths:
+                  appointment.mentorship.mentorshipPlan.durationInMonths,
+                schedulingPeriodStartsAt:
+                  appointment.mentorship.schedulingPeriodStartsAt,
+                schedulingTimezone: appointment.mentorship.schedulingTimezone,
+              },
+              new Date(),
+            )
+          : null
+      }
+      // The gate the move routes read: a plan of this organisation, moved by its operators.
+      eventMove={
+        onOrgPlan &&
+        hasAnyOrgPermission(access.member, [
+          "catalog.manage",
+          "appointments.actForOrg.reschedule",
+        ])
+          ? orgEventMove(appointment, new Date())
+          : null
       }
       canAllocate={
         mayAllocate &&

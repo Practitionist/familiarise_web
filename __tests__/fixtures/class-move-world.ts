@@ -125,6 +125,8 @@ export function buildWorld(
   hours: Hours,
   sessions = 1,
   seats: ReturnType<typeof paidSeat>[] = [paidSeat("learner")],
+  /** Changes the webinar's one session. */
+  webinarSession: Row = {},
 ) {
   const old = (i: number) => new Date(OPEN.getTime() + i * WEEK + 8 * HOUR);
   const eventOf = (kind: "class" | "webinar", rows: Row[]) =>
@@ -155,8 +157,13 @@ export function buildWorld(
   const occurrences = memTable(
     [
       eventOf("class", [...live, missed]),
-      eventOf("webinar", live.slice(0, 1)),
+      eventOf("webinar", [{ ...live[0], ...webinarSession }]),
     ].flatMap((appointment) => appointment.occurrences as Row[]),
+  );
+  // The column's default, which the database fills.
+  const insert = occurrences.create.getMockImplementation()!;
+  occurrences.create.mockImplementation(({ data }) =>
+    insert({ data: { completionStatus: "SCHEDULED", ...data } }),
   );
   const team = (planKey: string) => ({
     [planKey]: "plan",
@@ -221,7 +228,9 @@ export function buildWorld(
           webinarPlan: plan,
         },
         occurrences: occurrences.rows.filter(
-          (row) => row.appointmentId === "webinar",
+          (row) =>
+            row.appointmentId === "webinar" &&
+            row.completionStatus === "SCHEDULED",
         ),
       }),
     },

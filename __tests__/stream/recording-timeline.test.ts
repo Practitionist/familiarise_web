@@ -69,6 +69,7 @@ function view(kind: string, slots: RecordingSlot[]): RecordingBookingView {
     audience: kind === "CLASS" ? "batch" : "one_to_one",
     sharedAcrossRuns: null,
     instanceId: null,
+    pageAppointmentId: "a1",
     expertName: "Ananya Anderson",
     learnerName: null,
     organizationName: "LearnPro",

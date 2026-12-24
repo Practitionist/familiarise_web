@@ -21,7 +21,7 @@ export function requestsScreen(page: Page) {
         .click();
       await page
         .getByRole("dialog", { name: "Confirm requested times" })
-        .getByRole("button", { name: "Allocate requested times" })
+        .getByRole("button", { name: "Set these times" })
         .click();
     },
     booked,
