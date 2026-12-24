@@ -597,8 +597,7 @@ describe("the call describes the session it belongs to", () => {
   });
 
   it("sends a duration cap that cannot cut the booked session short", async () => {
-    // The cap counts from FIRST JOIN, not from `starts_at` (#1160 correcting
-    // #1144). A 30-minute booking whose expert arrives 15 minutes early
+    // The cap counts from FIRST JOIN, not from `starts_at` (#1160 correcting). A 30-minute booking whose expert arrives 15 minutes early
     // must still have the full booked window left when the clock starts.
     seed([slotRow("A", "10:00", "11:00")]);
 

@@ -2953,7 +2953,7 @@ describe("deleteExistingAppointments", () => {
     );
     expect(mockTx.appointment.create).not.toHaveBeenCalled();
     // Both paid attendees are re-seated on the reused appointment; the
-    // expert is not re-added (already seated). #1554
+    // expert is not re-added (already seated).
     const reseat = mockTx.appointmentParticipant.createMany.mock.calls.find(
       (c: { data?: SeatRow[] }[]) =>
         (c[0]?.data ?? []).some(
