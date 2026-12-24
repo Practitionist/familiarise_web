@@ -3,7 +3,7 @@
  */
 
 /**
- * #1517 — `detect-expert-no-shows` had no HTTP twin, unlike every other
+ * `detect-expert-no-shows` had no HTTP twin, unlike every other
  * cleanup job, so neither the Netlify ticker nor a hand-rolled `CRON_SECRET`
  * probe could drive it. Pins the things a new twin must get right: the shared
  * `cleanupRoute` 401 gate, that a real call reaches the same core the GitHub

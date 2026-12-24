@@ -3437,7 +3437,7 @@ model ExpertReview {
   // the same client; the reviewer edits theirs as the relationship develops, and
   // `appointmentId` above records which session last prompted that.
   //
-  // #1549 — the unique is the sidecar `expert_review_pair_track_event_key` on
+  // the unique is the sidecar `expert_review_pair_track_event_key` on
   // (…, track, ratingUnitId) NULLS NOT DISTINCT; never declare that tuple here (Prisma would clobber it).
   @@index([expertProfileId, learnerProfileId])
   // Serves the score recompute's per-expert scan. No longer a groupBy: per-row

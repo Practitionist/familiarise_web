@@ -123,7 +123,7 @@ export const HOT_PLAN_ID = optional("HOT_PLAN_ID", "");
 
 /**
  * Exactly one of these must be set on a consultation checkout: the id proves
- * the named availability row belongs to a live expert. Since #1320 it is no
+ * the named availability row belongs to a live expert. It is no
  * longer the window boundary, but it is still validated.
  */
 export const SLOT_AVAILABILITY_WEEKLY_ID = optional(

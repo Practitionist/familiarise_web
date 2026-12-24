@@ -89,7 +89,7 @@ const ACTION_LABEL: Record<RowAction["kind"], string> = {
 
 /**
  * The learner proposed these times, so approving is ANSWERING the
- * proposal through respond (#1163): open, learner-initiated, naming times.
+ * proposal through respond: open, learner-initiated, naming times.
  */
 export function answerableProposal(row: InboxRowInput) {
   const p = row.proposal;

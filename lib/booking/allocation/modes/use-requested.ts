@@ -100,7 +100,7 @@ export async function useRequestedSlots(
   expectedTentativeSlotCount?: number,
   txOptions: AllocationTxOptions = {},
 ): Promise<AllocationResult> {
-  // #1692 Item 7 — group events (webinar, class) never have learner-requested
+  // Group events (webinar, class) never have learner-requested
   // slots; reject upfront before touching idempotency or locks.
   if (eventType === "webinar" || eventType === "class") {
     throw new AllocationValidationError(

@@ -646,7 +646,7 @@ export function HomeTab({
                 viewAllLink={`/dashboard/expert/${expertId}/requests`}
                 viewAllText="Open Requests"
               >
-                {/* #1703 D4 — an expert's own number, no ranking use yet. */}
+                {/* an expert's own number, no ranking use yet. */}
                 {responseRate?.withinTargetPct !== null &&
                   responseRate?.withinTargetPct !== undefined && (
                     <p className="mb-3 text-xs text-muted-foreground">
@@ -663,7 +663,7 @@ export function HomeTab({
                 </div>
               </DataCard>
 
-              {/* #1703 B13 — org-funded sessions this expert delivers.
+              {/* org-funded sessions this expert delivers.
                   Home pins personal scope everywhere else (ADR 19), so
                   without this strip a session they must show up for never
                   appeared. Metadata only (ADR 20): org, time, join state. */}

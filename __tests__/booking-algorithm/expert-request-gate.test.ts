@@ -3,7 +3,7 @@
  */
 
 /**
- * #1703 D4 — the expert-side gate on POST /api/scheduling/request-for-approval:
+ * the expert-side gate on POST /api/scheduling/request-for-approval:
  * a paused profile answers 409 EXPERT_PAUSED before any lock; a profile at
  * its open-request cap answers 409 EXPERT_AT_CAPACITY from a count taken
  * inside the slot lock; below the cap the request is created (201).
