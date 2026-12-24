@@ -1,9 +1,11 @@
 import { randomInt } from "node:crypto";
 import { APIError, getSessionFromCtx } from "better-auth/api";
+import { symmetricDecrypt } from "better-auth/crypto";
 import type { GenericEndpointContext } from "better-auth";
 import { z } from "zod";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { authUserFields } from "@/lib/auth/step-up";
+import { reportSentryError } from "@/lib/observability/report";
 
 const withRole = z.object({ role: z.string().nullish() });
 
@@ -30,6 +32,81 @@ export async function assertOperatorMayEnableTwoFactor(
   }
 }
 
+/** The code a verify answers when the stored two-factor data cannot be decrypted. */
+export const TWO_FACTOR_SECRET_UNREADABLE = "TWO_FACTOR_SECRET_UNREADABLE";
+
+// The plugin's pending sign-in cookie; it names the `2fa` verification row.
+const TWO_FACTOR_COOKIE = "two_factor";
+
+/** The sign-in challenge this browser holds, whose `value` is the user id. */
+export async function pendingTwoFactorChallenge(ctx: GenericEndpointContext) {
+  const cookie = ctx.context.createAuthCookie(TWO_FACTOR_COOKIE);
+  const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
+  if (!identifier) return null;
+  return ctx.context.internalAdapter.findVerificationValue(identifier);
+}
+
+const storedTwoFactor = z.object({
+  secret: z.string(),
+  backupCodes: z.string(),
+  verified: z.boolean().nullish(),
+  lockedUntil: z.date().nullish(),
+});
+
+let unreadableReported = false;
+
+/**
+ * Refuses a verify whose stored value no longer decrypts (it was written under
+ * another BETTER_AUTH_SECRET): the plugin would answer a bare 500 to every code.
+ * Every other case, including a lockout, is left to the plugin's own answer.
+ */
+async function assertStoredTwoFactorReadable(
+  ctx: GenericEndpointContext,
+  column: "secret" | "backupCodes",
+  sessionUserId: string | undefined,
+): Promise<void> {
+  let userId = sessionUserId;
+  if (!userId) {
+    const challenge = await pendingTwoFactorChallenge(ctx);
+    if (!challenge || new Date(challenge.expiresAt).getTime() <= Date.now()) {
+      return;
+    }
+    userId = challenge.value;
+  }
+  const found = await ctx.context.adapter.findOne<unknown>({
+    model: "twoFactor",
+    where: [{ field: "userId", value: userId }],
+  });
+  if (!found) return;
+  const row = storedTwoFactor.parse(found);
+  // An unfinished setup is repaired by starting it again, not by an admin.
+  if (row.verified === false) return;
+  if (row.lockedUntil && row.lockedUntil.getTime() > Date.now()) return;
+
+  try {
+    await symmetricDecrypt({
+      key: ctx.context.secretConfig,
+      data: row[column],
+    });
+  } catch (cause) {
+    if (!unreadableReported) {
+      unreadableReported = true;
+      reportSentryError(
+        new Error("A stored two-factor secret cannot be decrypted", { cause }),
+        {
+          subsystem: "auth",
+          op: "two-factor-secret-unreadable",
+          fingerprint: ["two-factor-secret-unreadable"],
+        },
+      );
+    }
+    throw new APIError("UNPROCESSABLE_ENTITY", {
+      message: "The stored two-factor secret cannot be decrypted.",
+      code: TWO_FACTOR_SECRET_UNREADABLE,
+    });
+  }
+}
+
 /**
  * `hooks.before`: a trusted device would let a stolen password skip the
  * authenticator for 30 days, and operators may never remove their 2FA (recovery
@@ -52,13 +129,13 @@ export async function assertTwoFactorRequestPolicy(
   // session may only verify a code to finish enrolment. Step-up goes through
   // /api/user/reauthenticate, which counts failures (a server call, no request).
   if (
-    ctx.request &&
-    (ctx.path === "/two-factor/verify-totp" ||
-      ctx.path === "/two-factor/verify-backup-code")
+    ctx.path === "/two-factor/verify-totp" ||
+    ctx.path === "/two-factor/verify-backup-code"
   ) {
     const holder = await getSessionFromCtx(ctx);
     const enrolled = authUserFields.safeParse(holder?.user);
     if (
+      ctx.request &&
       holder &&
       (ctx.path === "/two-factor/verify-backup-code" ||
         (enrolled.success && enrolled.data.twoFactorEnabled === true))
@@ -68,6 +145,11 @@ export async function assertTwoFactorRequestPolicy(
         code: "TWO_FACTOR_ALREADY_VERIFIED",
       });
     }
+    await assertStoredTwoFactorReadable(
+      ctx,
+      ctx.path === "/two-factor/verify-totp" ? "secret" : "backupCodes",
+      holder?.user.id,
+    );
   }
   if (ctx.path !== "/two-factor/disable") return;
   const current = await getSessionFromCtx(ctx);

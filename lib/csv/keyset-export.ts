@@ -34,6 +34,12 @@ export function escapeCsvField(v: string | number | null | undefined): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+/** The last row a newest-first read returned; the next page starts after it. */
+export interface KeysetCursor {
+  createdAt: Date;
+  id: string;
+}
+
 export interface KeysetCsvOptions<TRow> {
   /** Column count — notice rows pad to this width for strict parsers. */
   columnCount: number;
@@ -46,16 +52,22 @@ export interface KeysetCsvOptions<TRow> {
    * back (table exhausted) — the stream emits that final page THEN closes.
    */
   fetchPage: (
-    cursor: { createdAt: Date; id: string } | null,
+    cursor: KeysetCursor | null,
     take: number,
   ) => Promise<{
     rows: TRow[];
-    nextCursor: { createdAt: Date; id: string } | null;
+    nextCursor: KeysetCursor | null;
   }>;
   /** Convert one row to ordered CSV cells (pre-escaping). */
   rowToCells: (row: TRow) => Array<string | number | null | undefined>;
   /** Server-side sink for mid-stream failures (client only sees a notice). */
   onError?: (err: unknown, context: { iterations: number }) => void;
+  /**
+   * A failed read errors the stream. The caller reads it whole before answering: a
+   * host may end a broken response body as if it were complete.
+   * Off, the file ends with a notice row: the only signal an export opened as a link has.
+   */
+  errorOnFailure?: boolean;
   chunkSize?: number;
   /** Iteration ceiling; default 400 × chunkSize = 200k rows. */
   maxIterations?: number;
@@ -76,7 +88,7 @@ export function keysetCsvStream<TRow>(
       ].join(",") + "\n",
     );
 
-  let cursor: { createdAt: Date; id: string } | null = null;
+  let cursor: KeysetCursor | null = null;
   let iterations = 0;
   let headerSent = false;
   let truncated = false;
@@ -127,6 +139,10 @@ export function keysetCsvStream<TRow>(
         }
       } catch (err) {
         opts.onError?.(err, { iterations });
+        if (opts.errorOnFailure) {
+          controller.error(err);
+          return;
+        }
         controller.enqueue(
           noticeRow(
             "EXPORT ERROR: export failed mid-stream — contact support.",
@@ -139,10 +155,7 @@ export function keysetCsvStream<TRow>(
 }
 
 /** Convenience for callers building Prisma where-clauses from the cursor. */
-export function keysetWhere<Base>(
-  base: Base,
-  cursor: { createdAt: Date; id: string } | null,
-) {
+export function keysetWhere<Base>(base: Base, cursor: KeysetCursor | null) {
   if (!cursor) return base;
   return {
     AND: [

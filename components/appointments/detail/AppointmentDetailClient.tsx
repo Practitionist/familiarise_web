@@ -108,6 +108,7 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import { ClassEndedEarly, EndClassEarly } from "./EndClassEarly";
 import { ExtraSessions } from "./ExtraSessions";
 import { useClassSessionMoves } from "./ClassSessionMove";
 import {
@@ -551,6 +552,12 @@ export function AppointmentDetailClient({
     (planStatus
       ? planStatus === "APPROVED" || planStatus === "COMPLETED"
       : (vm.raw.liveSeats ?? 0) > 0);
+  const classRow = detail.appointment.class;
+  const heldNumbers = new Set(
+    detail.appointment.occurrences
+      .filter((o) => o.completionStatus === "COMPLETED")
+      .map((o) => o.ordinal),
+  ).size;
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -1715,6 +1722,13 @@ export function AppointmentDetailClient({
             )}
           >
             {renderNotices?.(vm)}
+            {classRow?.status === "COMPLETED" && (
+              <ClassEndedEarly
+                held={heldNumbers}
+                sold={classRow.classPlan.totalSessions}
+                paid={role === "learner" && !!paidRow}
+              />
+            )}
             {openProposal && (
               <RescheduleProposalCard
                 proposal={openProposal}
@@ -1745,6 +1759,16 @@ export function AppointmentDetailClient({
                 }
               />
             )}
+            {classRow?.status === "SCHEDULED" &&
+              role === "expert" &&
+              managesExtras &&
+              heldNumbers > 0 &&
+              heldNumbers < classRow.classPlan.totalSessions && (
+                <EndClassEarly
+                  appointmentId={appointmentId}
+                  expertProfileId={vm.expertProfileId}
+                />
+              )}
             {participantsCard}
           </div>
 
