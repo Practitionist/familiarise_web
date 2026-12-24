@@ -13,10 +13,10 @@ Read [infrastructure and maintenance](../start-here/09-infra-and-maintenance-sre
 | What does one run do, hold and leave behind?                         | [03, runs and leases](./03-job-machinery-catalog.md)                   |
 | What happens to work a run did not finish?                           | [04, worker recovery](./04-worker-recovery.md)                         |
 | How does a side effect survive a crash, and what is the queue?       | [05, outboxes and owed work](./05-outboxes-and-owed-work.md)           |
-| A job failed or did not run. Who is affected, and what do I do?      | [10, monitoring and failures](./10-monitoring-and-tracing-failures.md) |
+| A job failed or did not run. Who is affected, and what do I do?      | [08, monitoring and failures](./08-monitoring-and-tracing-failures.md) |
 | What do the retention and alerting jobs delete or send?              | [Retention and alerting jobs](./housekeeping-bounds.md)                |
 
-Where jobs could run instead is research, not the current design: [06, runtime options](./06-background-job-runtime-options.md), [07, layers and stacks](./07-job-runtime-layer-matrix.md), [08, machinery and portability](./08-job-machinery-and-portability.md), [09, target design (planned)](./09-target-architecture-and-roadmap.md) and the [experiment reports](./experiments/2026-10-31-job-runtime/README.md).
+Where jobs could run instead is a decision about the future, not the current design: [06, runtime options](./06-background-job-runtime-options.md) holds the choice and the planned target, and [07, measurements](./07-job-runtime-measurements.md) the numbers behind it.
 
 ## Next door
 

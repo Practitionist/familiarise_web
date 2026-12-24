@@ -9,7 +9,7 @@ last-reviewed: 2026-12-24
 
 # Load gate runbook
 
-How do I run the k6 gate without damaging anything, and how do I read what it says? The harness under `load-tests/booking/` runs drills 6 (load ramp to twice the expected peak), 14c (organisation allocation race) and 17 (flash-sale storm) of [the chaos test runbook](06-chaos-test-runbook.md). The separate read-traffic test is [the load test plan](11-load-test-plan.md).
+How do I run the k6 gate without damaging anything, and how do I read what it says? The harness under `load-tests/booking/` runs drills 6 (load ramp to twice the expected peak), 14c (organisation allocation race) and 17 (flash-sale storm) of [the chaos test runbook](06-chaos-test-runbook.md). The separate read-traffic test is [the load test plan](10-load-test-plan.md).
 
 It is the gate before launch for concurrent booking. It has never been run, so no number here is a measurement.
 

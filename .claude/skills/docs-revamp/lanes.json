@@ -198,11 +198,7 @@
         "docs/enterprise/40-compliance-and-data/",
         "docs/enterprise/50-operations/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/09-webhook-rotation-grace.md",
-        "docs/decisions/2026-11-19-org-billing-drafts-and-account-pages.md",
-        "docs/decisions/2026-12-12-org-tax-country-and-address-country-unchecked-at-launch.md"
-      ]
+      "decisions": []
     },
     {
       "id": "stream",
@@ -238,9 +234,6 @@
         "docs/enterprise/70-design-decisions/14-async-queue-posture.md",
         "docs/enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md",
         "docs/enterprise/70-design-decisions/37-owed-refund-backoff-and-the-job-queue.md",
-        "docs/decisions/2026-10-31-gpt-issue-triage.md",
-        "docs/decisions/2026-10-31-job-runtime-experiments.md",
-        "docs/decisions/2026-10-31-ticker-scale-path-and-queue.md",
         "docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md"
       ]
     },

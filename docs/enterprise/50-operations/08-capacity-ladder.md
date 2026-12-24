@@ -9,7 +9,7 @@ last-reviewed: 2026-12-24
 
 # Capacity ladder
 
-What breaks first as the number of concurrent users grows, and what do we do before it does? None of the figures below has been load tested. They are estimates from configuration and from single-statement timings, and [the load test plan](11-load-test-plan.md) is how they will be checked.
+What breaks first as the number of concurrent users grows, and what do we do before it does? None of the figures below has been load tested. They are estimates from configuration and from single-statement timings, and [the load test plan](10-load-test-plan.md) is how they will be checked.
 
 The stack is Next.js on Netlify functions in Singapore, one Supabase Postgres in Mumbai behind the Supavisor pooler, Upstash Redis for rate limits and locks, and one Netlify ticker that runs the background jobs.
 
