@@ -28,7 +28,10 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import type { OnboardingFormData } from "@/utils/onboarding";
+import {
+  ExpertProfileFormSchema,
+  type OnboardingFormData,
+} from "@/utils/onboarding";
 import type { PersonalInfoAndRole } from "@/schemas/user";
 
 interface ExpertProfessionalStepProps {
@@ -79,7 +82,8 @@ export default function ExpertProfessionalStep({
 
   // If expertise data was already filled (coming back), pre-populate
   useEffect(() => {
-    if (initialData?.domain) {
+    // Answers kept by Back are unchecked: the next tab opens only for a whole form.
+    if (ExpertProfileFormSchema.safeParse(initialData).success) {
       setExpertiseData(initialData);
     }
   }, [initialData]);

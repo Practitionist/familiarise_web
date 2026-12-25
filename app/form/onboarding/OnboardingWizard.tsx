@@ -795,6 +795,14 @@ export function OnboardingWizard({
     }
   };
 
+  // Leaving a step without Continue keeps what was typed as unchecked answers;
+  // only that step's Continue, or the final submit, counts them.
+  const keepStepEdits = () => {
+    const edits = stepOverlayRef.current as Partial<OnboardingFormData>;
+    if (Object.keys(edits).length === 0) return;
+    setFormData((prev) => ({ ...prev, ...edits }));
+  };
+
   // Back and the stepper share `handleNext`'s guard: the outgoing step's own
   // Back button is live during the exit too, and an unguarded decrement would
   // walk the user back past the step they just left.
@@ -805,6 +813,7 @@ export function OnboardingWizard({
     if (step <= 0) return;
     transitioningRef.current = true;
     trackOnboardingEvent("step_back", { fromStep: step });
+    keepStepEdits();
     setDirection(-1);
     setStep((prevStep) => prevStep - 1);
   };
@@ -817,6 +826,7 @@ export function OnboardingWizard({
     if (transitioningRef.current) return false;
     if (targetStep === step) return false;
     transitioningRef.current = true;
+    keepStepEdits();
     // A stepper jump can be in either direction; derive it rather than
     // defaulting to forward, or "Review → step 2" slides the wrong way.
     setDirection(targetStep >= step ? 1 : -1);
@@ -884,6 +894,7 @@ export function OnboardingWizard({
           variant: "destructive",
         });
         if (targetStep >= 0 && targetStep !== step) {
+          keepStepEdits();
           setDirection(targetStep > step ? 1 : -1);
           setStep(targetStep);
         }
@@ -953,6 +964,7 @@ export function OnboardingWizard({
           variant: "destructive",
         });
         if (refusedStep >= 0 && refusedStep !== step) {
+          keepStepEdits();
           setDirection(refusedStep > step ? 1 : -1);
           setStep(refusedStep);
         }

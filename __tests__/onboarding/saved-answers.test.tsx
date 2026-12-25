@@ -157,6 +157,21 @@ describe("answers on screen are saved before Continue", () => {
   }, 15_000);
 });
 
+describe("Back keeps what was typed", () => {
+  it("keeps unsubmitted answers of the step being left", async () => {
+    h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 1));
+    open();
+    const headline = await screen.findByLabelText(/headline/i, {}, SAVE_WAIT);
+    type(headline, "HR lead");
+    press(/^back$/i);
+    await nameField();
+    await saved((d) => {
+      expect(d.currentStep).toBe(0);
+      expect(d.payload.headline).toBe("HR lead");
+    });
+  }, 15_000);
+});
+
 describe("consent", () => {
   it("is never written to the draft", async () => {
     h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 3));
