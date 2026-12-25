@@ -545,7 +545,14 @@ export function OnboardingWizard({
       const effectivePath = resolveRegistryPath(merged.path);
       const registry = ONBOARDING_STEPS[effectivePath];
       if (currentStep > 0) {
-        const target = Math.max(0, Math.min(currentStep, registry.length - 1));
+        // The terms are not saved, so nothing past them opens until they are
+        // agreed again.
+        const terms = registry.findIndex((s) => s.key === "agreement");
+        const last =
+          terms >= 0 && !(merged.termsAccepted && merged.privacyAccepted)
+            ? terms
+            : registry.length - 1;
+        const target = Math.max(0, Math.min(currentStep, last));
         // Someone already typing on step 0 keeps their place; the banner
         // offers the stored step instead of yanking the form away.
         if (interactedRef.current) setResumeStep(target);

@@ -52,6 +52,21 @@ export const ONBOARDING_DRAFT_PAYLOAD_VERSION = 3;
 /** Where the marker lives inside the payload. */
 export const ONBOARDING_DRAFT_VERSION_KEY = "__v";
 
+/** Consent is asked and recorded at submit, so a ticked box is never kept. */
+const CONSENT_KEYS = [
+  "termsAccepted",
+  "privacyAccepted",
+  "marketingConsent",
+] as const;
+
+function withoutConsent(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  const kept = { ...payload };
+  for (const key of CONSENT_KEYS) delete kept[key];
+  return kept;
+}
+
 /** Keys that must never survive into a stored payload regardless of nesting.
  *  `__proto__` and `constructor` are the two that turn a plain property write
  *  into a prototype mutation; `prototype` rides along for completeness. */
@@ -350,10 +365,9 @@ export function prepareDraftForPersistDetailed(
   const parsed = SaveOnboardingDraftInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "INVALID" };
 
-  const sanitizedPayload = sanitizeDraftValue(parsed.data.payload) as Record<
-    string,
-    unknown
-  >;
+  const sanitizedPayload = withoutConsent(
+    sanitizeDraftValue(parsed.data.payload) as Record<string, unknown>,
+  );
   const prepared: SaveOnboardingDraftInput = {
     ...parsed.data,
     // Stamped after sanitization so the marker is written by this function
@@ -442,7 +456,10 @@ export function readStoredDraftPayload(
   const shaped = OnboardingDraftPayloadSchema.safeParse(raw);
   if (!shaped.success) return { payload: {}, reason: "SHAPE" };
 
-  return { payload: reviveDraftPayload(shaped.data), reason: null };
+  return {
+    payload: reviveDraftPayload(withoutConsent(shaped.data)),
+    reason: null,
+  };
 }
 
 /**

@@ -1,0 +1,162 @@
+/**
+ * What the onboarding wizard keeps: every answer on screen reaches the draft,
+ * comes back after a reload, and survives Back, a late load and sign out.
+ * The draft actions are replaced by an in-memory row.
+ */
+// TextEncoder for the draft's size gate; jsdom has none.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import "../booking-algorithm/setup";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+
+const h = vi.hoisted(() => ({
+  load: vi.fn(),
+  save: vi.fn(),
+  clear: vi.fn(),
+  seed: vi.fn(),
+  signOut: vi.fn(),
+  session: { data: { user: { id: "u1", email: "riya@example.com" } } },
+}));
+
+vi.mock("../../actions/onboarding-draft.action", () => ({
+  loadOnboardingDraftAction: h.load,
+  saveOnboardingDraftAction: h.save,
+  clearOnboardingDraftAction: h.clear,
+}));
+vi.mock("../../actions/forms/onboarding.action", () => ({
+  addExpertIdentityAction: vi.fn(),
+  updateOnboardingInformationAction: vi.fn(),
+  loadIdentitySeedAction: h.seed,
+}));
+vi.mock("../../lib/auth-client", () => ({ useSession: () => h.session }));
+vi.mock("../../lib/auth/sign-out", () => ({ signOutEverywhere: h.signOut }));
+vi.mock("../../utils/onboarding-telemetry", () => ({
+  trackOnboardingEvent: vi.fn(),
+}));
+vi.mock("../../hooks/useTimezone", () => ({
+  useTimezone: () => ({ timezone: "Asia/Kolkata", isLoading: false }),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+
+import { OnboardingWizard } from "@/app/form/onboarding/OnboardingWizard";
+import { stubResizeObserver } from "../fixtures/availability-editor";
+
+type Saved = {
+  currentStep: number;
+  payload: Record<string, unknown>;
+};
+
+const lastSave = (): Saved => h.save.mock.calls.at(-1)![0] as Saved;
+const SAVE_WAIT = { timeout: 4000 };
+
+/** Waits until a save satisfies `check`. */
+const saved = (check: (draft: Saved) => void) =>
+  waitFor(() => {
+    expect(h.save).toHaveBeenCalled();
+    check(lastSave());
+  }, SAVE_WAIT);
+
+const draft = (
+  payload: Record<string, unknown>,
+  currentStep: number,
+  path = "EXPERT",
+) => ({
+  success: true as const,
+  draft: {
+    path,
+    currentStep,
+    payload: { path, ...payload },
+    version: 1,
+    quarantined: false,
+  },
+});
+
+const PERSON = {
+  name: "Riya Menon",
+  email: "riya@example.com",
+  dateOfBirth: new Date("1998-04-02"),
+};
+const EXPERTISE = {
+  description: "I run mock interviews.",
+  experience: 7,
+  domain: { id: "d1", name: "Technology" },
+  subDomains: [],
+  tags: [],
+};
+
+const open = (addIdentity = false) =>
+  render(
+    <OnboardingWizard addIdentity={addIdentity} missingProfile={false} />,
+  );
+
+const nameField = () => screen.findByLabelText(/full name/i, {}, SAVE_WAIT);
+const type = (field: HTMLElement, value: string) =>
+  fireEvent.change(field, { target: { value } });
+const press = (name: RegExp) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+beforeEach(() => {
+  stubResizeObserver();
+  window.scrollTo = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+  h.load.mockReset().mockResolvedValue({ success: true, draft: null });
+  h.save.mockReset().mockResolvedValue({ success: true, version: 2 });
+  h.clear.mockReset().mockResolvedValue({ success: true });
+  h.seed.mockReset().mockResolvedValue({ success: false, error: "none" });
+  h.signOut.mockReset();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("experts/meta")
+          ? {
+              data: {
+                domains: [{ id: "d1", name: "Technology" }],
+                subdomains: [],
+                tags: [],
+              },
+            }
+          : { invites: [] },
+    })),
+  );
+  return () => {
+    cleanup();
+    vi.unstubAllGlobals();
+  };
+});
+
+describe("consent", () => {
+  it("is never written to the draft", async () => {
+    h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 3));
+    open();
+    const terms = await screen.findByRole(
+      "checkbox",
+      { name: /terms and conditions/i },
+      SAVE_WAIT,
+    );
+    fireEvent.click(terms);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await saved((d) => expect(d.payload.name).toBe("Riya Menon"));
+    for (const [input] of h.save.mock.calls) {
+      expect((input as Saved).payload).not.toHaveProperty("termsAccepted");
+    }
+  }, 15_000);
+
+  it("is asked again before a saved later step opens", async () => {
+    h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 4));
+    open();
+    await screen.findByRole(
+      "checkbox",
+      { name: /terms and conditions/i },
+      SAVE_WAIT,
+    );
+  }, 15_000);
+});
