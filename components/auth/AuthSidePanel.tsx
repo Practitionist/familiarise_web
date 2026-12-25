@@ -146,7 +146,7 @@ export async function AuthSidePanel({
           </figure>
         ) : (
           <p className="mt-4 text-[0.9375rem]">
-            Only people who booked a session that took place can review it.
+            Reviews come only from people who booked a session that took place.
           </p>
         )}
       </div>

@@ -38,6 +38,7 @@ Leave GST out, except in text that already branches on `isPlatformGstRegistered(
 | A one-to-one call is recorded only if both people agree                   | `lib/stream/recording-slots.ts`                                    |
 
 - Makers of digital products are not all reviewed. Never call them verified.
+- An expert's employer is not known to be confirmed. The site used to say "their employer is confirmed by work email or LinkedIn"; keep it off every page until the owner confirms that the team does this for every expert.
 - "Our founder talks with every expert" is kept by the founder, not by code. Ask before using it on another page.
 
 ## Business
