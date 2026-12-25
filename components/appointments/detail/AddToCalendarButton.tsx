@@ -48,7 +48,7 @@ export function AddToCalendarButton({ vm }: Readonly<{ vm: AppointmentVM }>) {
     <Button
       variant="outline"
       size="sm"
-      className="max-sm:h-10"
+      className="h-10 sm:h-9"
       onClick={() => downloadIcs(vm, sessions)}
     >
       <CalendarPlus className="mr-1.5 h-4 w-4" />

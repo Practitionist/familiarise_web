@@ -803,8 +803,7 @@ export function AppointmentDetailClient({
   const renderActionButton = (item: OverflowItem, quiet = false) => {
     const variant = quiet ? "ghost" : "outline";
     const className = cn(
-      "max-sm:h-10",
-      quiet && "h-10 w-full justify-start px-2",
+      quiet ? "h-10 w-full justify-start px-2" : "h-10 sm:h-9",
       item.destructive &&
         "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
     );
@@ -1645,7 +1644,7 @@ export function AppointmentDetailClient({
                   size="sm"
                   disabled
                   aria-describedby="join-opens-at"
-                  className="max-sm:h-10"
+                  className="h-10 sm:h-9"
                 >
                   <Video className="mr-1.5 h-4 w-4" />
                   Join
@@ -1683,7 +1682,7 @@ export function AppointmentDetailClient({
                 size="sm"
                 disabled={item.disabled}
                 onClick={clickOf(item)}
-                className="max-sm:h-10"
+                className="h-10 sm:h-9"
               >
                 <MessageSquare className="mr-1.5 h-4 w-4" />
                 {item.label}

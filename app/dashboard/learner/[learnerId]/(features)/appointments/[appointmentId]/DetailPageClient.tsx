@@ -131,7 +131,7 @@ export function UnpaidRequestedBookingControls({
             type="button"
             variant="outline"
             size="sm"
-            className="h-7 text-xs max-sm:h-10"
+            className="h-10 text-xs sm:h-7"
             onClick={() => setEditingNotes((prev) => !prev)}
           >
             <Pencil className="mr-1 h-3 w-3" />

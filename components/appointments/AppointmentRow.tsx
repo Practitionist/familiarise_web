@@ -105,7 +105,7 @@ export function AppointmentRow({
       transition={{ duration: 0.15 }}
       ref={registerRef}
       className={cn(
-        "group relative flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-border bg-card p-3 sm:p-4 transition-all",
+        "group relative flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 rounded-xl border border-border bg-card p-3 sm:p-4 transition-all",
         open && "hover:border-foreground/20 hover:shadow-md",
         highlighted &&
           "ring-2 ring-primary ring-offset-2 ring-offset-background",
@@ -113,7 +113,7 @@ export function AppointmentRow({
       )}
     >
       {/* Identity */}
-      <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="flex items-center gap-3 min-w-0 flex-1 sm:basis-56">
         <CounterpartAvatar
           counterpart={vm.counterpart}
           className="h-10 w-10 shrink-0 border border-border"
@@ -180,7 +180,7 @@ export function AppointmentRow({
       </div>
 
       {/* Schedule + status + actions; on a phone the actions wrap under the time. */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-[52px] sm:pl-0">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-[52px] sm:pl-0 sm:ml-auto">
         <div className="text-right shrink-0">
           <p className="text-sm font-medium text-foreground tabular-nums">
             {timeLabel}
@@ -203,7 +203,7 @@ export function AppointmentRow({
               aria-hidden
               className={cn(
                 buttonVariants({ variant: "outline", size: "sm" }),
-                "h-8 px-3 text-xs font-medium max-sm:h-10",
+                "h-10 px-3 text-xs font-medium sm:h-8",
               )}
             >
               <Eye className="mr-1.5 h-3.5 w-3.5" />

@@ -287,7 +287,7 @@ function ListPicker<T extends string>({
       <Select value={value} onValueChange={(next) => onChange(next as T)}>
         <SelectTrigger
           aria-label={label}
-          className="h-9 w-[150px] text-sm max-sm:h-10"
+          className="h-10 w-[150px] text-sm sm:h-9"
         >
           <SelectValue />
         </SelectTrigger>
@@ -538,7 +538,7 @@ export function AppointmentsShell({
                 <TabsTrigger
                   key={value}
                   value={value}
-                  className="gap-1.5 max-sm:min-h-10"
+                  className="gap-1.5 min-h-10 sm:min-h-0"
                 >
                   {label}
                   <span
@@ -575,7 +575,7 @@ export function AppointmentsShell({
             zone={viewerZone.zone}
             dateDirection={dateDirectionOf(tab, view)}
             orgFilterSlot={
-              <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 {orgFilterSlot}
                 {view === "list" && (
                   <ListPicker

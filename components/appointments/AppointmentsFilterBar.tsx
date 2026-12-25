@@ -87,7 +87,7 @@ export function AppointmentsFilterBar({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search by name or plan…"
             aria-label="Search appointments"
-            className="h-9 pl-8 text-sm max-sm:h-10"
+            className="h-10 pl-8 text-sm sm:h-9"
           />
         </div>
 
