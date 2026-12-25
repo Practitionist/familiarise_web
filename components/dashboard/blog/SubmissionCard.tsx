@@ -28,20 +28,54 @@ export function SubmissionCard({
   const { status, feedback, publishedPath } = submission;
   const open = status === "SUBMITTED" || status === "CHANGES_REQUESTED";
   return (
-    <li className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-elevation-1 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="break-words font-medium text-foreground">
+    <li
+      id={`article-${submission.id}`}
+      tabIndex={-1}
+      className="scroll-mt-20 space-y-2 px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-48">
+          <h3 className="break-words text-sm font-medium text-foreground">
             {submission.title}
           </h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[13px] text-muted-foreground">
             Version {submission.round}, sent {sentOn(submission.submittedAt)}
           </p>
         </div>
-        <StatusBadge {...BLOG_SUBMISSION_STATUS[status]} />
+        <StatusBadge {...BLOG_SUBMISSION_STATUS[status]} withDot />
+        {(publishedPath || open) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {publishedPath && (
+              <Button variant="outline" className="min-h-10" asChild>
+                <Link href={publishedPath}>Read the article</Link>
+              </Button>
+            )}
+            {open && (
+              <ConfirmDialog
+                trigger={
+                  <Button variant="ghost" className="min-h-10">
+                    Withdraw
+                  </Button>
+                }
+                title="Withdraw this article?"
+                description={`"${submission.title}" and its files will be deleted. This cannot be undone.`}
+                confirmLabel="Withdraw"
+                cancelLabel="Keep it"
+                tone="destructive"
+                onConfirm={onWithdraw}
+              />
+            )}
+            {status === "CHANGES_REQUESTED" && (
+              <Button className="min-h-10" onClick={onNewVersion}>
+                Send a new version
+              </Button>
+            )}
+          </div>
+        )}
       </div>
+      <SubmissionFiles files={submission.files} />
       {feedback && status !== "PUBLISHED" && (
-        <div className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
+        <div className="rounded-lg bg-muted px-3 py-2 text-sm">
           <p className="text-xs font-medium text-muted-foreground">
             {status === "SUBMITTED"
               ? "Feedback on your previous version"
@@ -50,34 +84,6 @@ export function SubmissionCard({
           <p className="whitespace-pre-wrap break-words">{feedback}</p>
         </div>
       )}
-      <SubmissionFiles files={submission.files} />
-      <div className="flex flex-wrap gap-2">
-        {publishedPath && (
-          <Button size="sm" variant="outline" asChild>
-            <Link href={publishedPath}>Read the article</Link>
-          </Button>
-        )}
-        {status === "CHANGES_REQUESTED" && (
-          <Button size="sm" onClick={onNewVersion}>
-            Send a new version
-          </Button>
-        )}
-        {open && (
-          <ConfirmDialog
-            trigger={
-              <Button size="sm" variant="outline">
-                Withdraw
-              </Button>
-            }
-            title="Withdraw this article?"
-            description={`"${submission.title}" and its files will be deleted. This cannot be undone.`}
-            confirmLabel="Withdraw"
-            cancelLabel="Keep it"
-            tone="destructive"
-            onConfirm={onWithdraw}
-          />
-        )}
-      </div>
     </li>
   );
 }

@@ -8,25 +8,31 @@ import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-acce
 /** /dashboard/expert/[expertId]/blog: the expert's articles. The read is session-derived and owner-only. */
 export default async function ExpertBlogPage({
   params,
-}: Readonly<{ params: Promise<{ expertId: string }> }>) {
+  searchParams,
+}: Readonly<{
+  params: Promise<{ expertId: string }>;
+  searchParams: Promise<{ new?: string; article?: string }>;
+}>) {
   const { expertId } = await params;
   const access = await requirePersonalProfileAccess("expert", expertId);
-  return (
-    <>
-      <DashboardHeader
-        title="Write for the blog"
-        description="Our team reads every article and asks for changes, approves it or declines it, and you get a notice each time. An approved article is edited and added to the blog by our team, and you see its address here once it is live."
-      />
-      <DashboardContent>
-        {access.isInspecting ? (
+  if (access.isInspecting) {
+    return (
+      <>
+        <DashboardHeader title="Write for the blog" />
+        <DashboardContent>
           <p className="text-sm text-muted-foreground">
             Only the expert can see and send their articles. Staff review them
             under Blog submissions.
           </p>
-        ) : (
-          <BlogWorkspace />
-        )}
-      </DashboardContent>
-    </>
+        </DashboardContent>
+      </>
+    );
+  }
+  const query = await searchParams;
+  return (
+    <BlogWorkspace
+      startOpen={query.new === "1"}
+      focusArticle={query.article}
+    />
   );
 }
