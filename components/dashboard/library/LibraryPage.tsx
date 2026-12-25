@@ -67,9 +67,9 @@ const DESCRIPTION: Record<
     purchases:
       "Files you bought or claimed. Downloads never expire, and you always get the latest version.",
     recordings:
-      "Your sessions' recordings, by booking. A session your run missed shows a catch-up from another run.",
+      "Your sessions' recordings, by booking. A catch-up fills in for a session not recorded.",
     documents:
-      "Files you shared with your experts, their replies, and plan materials. Open a booking to upload or ask for changes.",
+      "Files you and your experts shared, by booking. Open a booking to upload or reply.",
   },
   org: {
     recordings:

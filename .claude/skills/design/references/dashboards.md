@@ -33,21 +33,21 @@ Make the frame smaller without making the page's text smaller: 14 px is the smal
 
 Use these before writing anything. All are in `components/dashboard/` unless a path is given.
 
-| Part                                                   | Use it for                                                         |
-| ------------------------------------------------------ | ------------------------------------------------------------------ |
-| `PageScaffold` (`DashboardHeader`, `DashboardContent`) | The title, one line under it, and the page's main button           |
-| `Panel`, `PanelRows`, `PanelRow`, `PanelLink`          | Every bordered block and the ruled rows inside it                  |
-| `Segmented`                                            | Two to four views or statuses of the same list                     |
-| `FilterChips`                                          | Filtering by type                                                  |
-| `FilterBar`, `DateRangeMenu`, `TablePagination`        | Search, selects, dates and pages, with `hooks/useListParams.ts`    |
-| `StatusBadge`, `KindChip`, `RunPhaseBadge`             | A state, a booking's type, and where a batch is in its run         |
-| `EmptyState`, `NoResults`, `ErrorState`                | Nothing yet, nothing matches, could not load                       |
-| `PanelSkeleton`                                        | Loading, in the shape of the page                                  |
-| `ConfirmDialog`                                        | Before anything that cannot be undone                              |
-| `SettingsLayout`, `SettingsSaveBar`                    | Settings front page, section pages and saving                      |
-| `home/` (`NextSession`, `NeedsList`, `ComingDays`)     | A Home page                                                        |
-| `library/LibraryBrowser`                               | Recordings and session documents, for every dashboard              |
-| `components/appointments/`                             | Appointments, the drawer and the booking page, for every dashboard |
+| Part                                                         | Use it for                                                         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `PageScaffold` (`DashboardHeader`, `DashboardContent`)       | The title, one line under it, and the page's main button           |
+| `Panel`, `PanelRows`, `PanelRow`, `PanelLink`                | Every bordered block and the ruled rows inside it                  |
+| `Segmented`                                                  | Two to four views or statuses of the same list                     |
+| `FilterChips`                                                | Filtering by type                                                  |
+| `FilterBar`, `DateRangeMenu`, `TablePagination`              | Search, selects, dates and pages, with `hooks/useListParams.ts`    |
+| `StatusBadge`, `KindChip`, `RunPhaseBadge`                   | A state, a booking's type, and where a batch is in its run         |
+| `EmptyState`, `NoResults`, `ErrorState`                      | Nothing yet, nothing matches, could not load                       |
+| `PanelSkeleton`                                              | Loading, in the shape of the page                                  |
+| `ConfirmDialog`                                              | Before anything that cannot be undone                              |
+| `SettingsLayout`, `SettingsSaveBar`                          | Settings front page, section pages and saving                      |
+| `home/` (`NextSession`, `NeedsList`, `ComingDays`, `Figure`) | A Home page                                                        |
+| `library/LibraryBrowser`                                     | Recordings and session documents, for every dashboard              |
+| `components/appointments/`                                   | Appointments, the drawer and the booking page, for every dashboard |
 
 A second page that needs a part made for the first one moves it here; it never copies it.
 

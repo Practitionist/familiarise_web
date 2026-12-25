@@ -4,6 +4,8 @@
  * Directive-free so the server redirect page and the client layout share it.
  */
 
+import type { TLearnerProfileWithBackground } from "@/types/learner";
+
 export type LearnerSettingsKey = "account" | "notifications" | "profile";
 
 export interface LearnerSettingsSection {
@@ -80,4 +82,20 @@ export function learnerSettingsGroups(
     else groups.push({ title: section.group, sections: [entry] });
   }
   return groups;
+}
+
+/** Nothing has been written yet. The profile is optional, so it is never scored. */
+export function isLearningProfileEmpty(
+  profile: TLearnerProfileWithBackground,
+): boolean {
+  return (
+    !profile.aboutMe &&
+    !profile.preferredLanguage &&
+    !profile.goals &&
+    !profile.careerStage &&
+    !profile.budgetPreference &&
+    !profile.skillsToDevelop?.length &&
+    !profile.user?.educations?.length &&
+    !profile.user?.workExperiences?.length
+  );
 }

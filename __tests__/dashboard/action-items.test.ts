@@ -9,150 +9,10 @@ import { describe, expect, it } from "vitest";
 import {
   deriveExpertActionItems,
   deriveLearnerActionItems,
-  imminentSessionItem,
 } from "@/lib/dashboard/action-items";
 
 const EXPERT_BASE = "/dashboard/expert/c1";
 const LEARNER_BASE = "/dashboard/learner/e1";
-
-const inMinutes = (m: number) => new Date(Date.now() + m * 60_000);
-
-describe("imminentSessionItem", () => {
-  it("surfaces nothing when the next session is beyond the hour", () => {
-    expect(
-      imminentSessionItem([{ startsAt: inMinutes(90), title: "Later" }], "/x"),
-    ).toBeNull();
-  });
-
-  it("warns about a session inside the hour", () => {
-    const item = imminentSessionItem(
-      [{ startsAt: inMinutes(40), title: "Career review" }],
-      "/x",
-    );
-    expect(item?.severity).toBe("warning");
-    expect(item?.title).toMatch(/Session in 4[01] min/);
-    expect(item?.ctaLabel).toBe("View");
-  });
-
-  it("escalates to critical once inside the 15-minute join window", () => {
-    const item = imminentSessionItem(
-      [{ startsAt: inMinutes(5), title: "Career review" }],
-      "/x",
-    );
-    expect(item?.severity).toBe("critical");
-    // The label stays "View" at both severities: ctaHref is the appointments
-    // list, not the meeting, so "Join" promised a call it could not deliver.
-    // Urgency is carried by `severity` and the title instead.
-    expect(item?.ctaLabel).toBe("View");
-    expect(item?.title).toBe("Starting in 5 min");
-  });
-
-  it("uses the exact boundary, not rounded minutes, to decide the window", () => {
-    // 15m29s rounds to 15 and used to read as inside the window.
-    const justOutside = imminentSessionItem(
-      [{ startsAt: new Date(Date.now() + 15 * 60_000 + 29_000), title: "x" }],
-      "/x",
-    );
-    expect(justOutside?.severity).toBe("warning");
-
-    const justInside = imminentSessionItem(
-      [{ startsAt: new Date(Date.now() + 14 * 60_000 + 30_000), title: "x" }],
-      "/x",
-    );
-    expect(justInside?.severity).toBe("critical");
-  });
-
-  it("keeps a session that is under way, and drops one that has ended", () => {
-    expect(
-      imminentSessionItem(
-        [{ startsAt: inMinutes(-5), endsAt: inMinutes(55), title: "Now" }],
-        "/x",
-      ),
-    ).not.toBeNull();
-    expect(
-      imminentSessionItem(
-        [{ startsAt: inMinutes(-90), endsAt: inMinutes(-30), title: "Over" }],
-        "/x",
-      ),
-    ).toBeNull();
-  });
-
-  // #1061 — the join window opens before the start and stays open for the
-  // duration, so the single `joinable` flag announced a session 25 minutes in
-  // as "starting now". These three are the states a reader has to tell apart.
-  describe("distinguishes starting from already running", () => {
-    const NOW = new Date("2026-08-01T12:00:00.000Z");
-    const at = (minutesFromNow: number) =>
-      new Date(NOW.getTime() + minutesFromNow * 60_000);
-
-    it("reads as in progress 25 minutes into an hour-long session", () => {
-      const item = imminentSessionItem(
-        [{ startsAt: at(-25), endsAt: at(35), title: "Career review" }],
-        "/x",
-        NOW,
-      );
-      expect(item?.title).toBe("Session in progress");
-      expect(item?.severity).toBe("critical");
-    });
-
-    it("reads as starting 5 minutes out", () => {
-      const item = imminentSessionItem(
-        [{ startsAt: at(5), endsAt: at(65), title: "Career review" }],
-        "/x",
-        NOW,
-      );
-      expect(item?.title).toBe("Starting in 5 min");
-      expect(item?.severity).toBe("critical");
-    });
-
-    it("reads as a countdown an hour out", () => {
-      const item = imminentSessionItem(
-        [{ startsAt: at(60), endsAt: at(120), title: "Career review" }],
-        "/x",
-        NOW,
-      );
-      expect(item?.title).toBe("Session in 60 min");
-      expect(item?.severity).toBe("warning");
-    });
-
-    it("treats the consecutive rows of one booking as a single session", () => {
-      // Two 30-minute rows of the same 12:00–13:00 booking. The second row
-      // must not announce itself as a separate session starting in 30 min.
-      const item = imminentSessionItem(
-        [
-          {
-            id: "s1",
-            appointmentId: "a1",
-            startsAt: at(0),
-            endsAt: at(30),
-            title: "Career review",
-          },
-          {
-            id: "s2",
-            appointmentId: "a1",
-            startsAt: at(30),
-            endsAt: at(60),
-            title: "Career review",
-          },
-        ],
-        "/x",
-        NOW,
-      );
-      expect(item?.title).toBe("Session in progress");
-    });
-  });
-
-  it("surfaces only the soonest — a list belongs on the Appointments tab", () => {
-    const item = imminentSessionItem(
-      [
-        { startsAt: inMinutes(50), title: "Second" },
-        { startsAt: inMinutes(20), title: "First" },
-      ],
-      "/x",
-    );
-    expect(item?.body).toBe("First");
-  });
-});
 
 describe("deriveExpertActionItems", () => {
   it("is empty when nothing is blocked on the expert", () => {
@@ -252,45 +112,29 @@ describe("deriveExpertActionItems", () => {
 });
 
 describe("deriveLearnerActionItems", () => {
-  it("treats an outstanding payment as critical — the booking isn't confirmed", () => {
-    const [item] = deriveLearnerActionItems({
-      pendingPaymentCount: 2,
-      pendingPaymentTotalPaise: 124_000,
-      upcomingSessions: [],
-      basePath: LEARNER_BASE,
-    });
-    expect(item.severity).toBe("critical");
-    expect(item.title).toContain("₹1,240");
-    expect(item.ctaHref).toBe(`${LEARNER_BASE}/payments?tab=needs-you`);
+  it("is empty when nothing is blocked on the learner", () => {
+    expect(deriveLearnerActionItems({ basePath: LEARNER_BASE })).toEqual([]);
   });
 
-  it("writes the outstanding total in paise like the rows under it", () => {
+  it("names the day a pay link lapsed and offers to ask again", () => {
     const [item] = deriveLearnerActionItems({
-      pendingPaymentCount: 2,
-      pendingPaymentTotalPaise: 578_090,
-      upcomingSessions: [],
       basePath: LEARNER_BASE,
+      lapsedPayLinks: [
+        {
+          id: "c1",
+          expertName: "Asha Rao",
+          title: "Career chat",
+          expiredOn: "18 Sep 2026",
+          href: "/explore/experts/cp-1",
+        },
+      ],
     });
-    expect(item.title).toBe("2 payments are outstanding (₹5,780.90)");
-  });
-
-  it("omits the amount when it isn't known", () => {
-    const [item] = deriveLearnerActionItems({
-      pendingPaymentCount: 1,
-      upcomingSessions: [],
-      basePath: LEARNER_BASE,
+    expect(item).toMatchObject({
+      title: "Your payment link for Asha Rao expired on 18 Sep 2026",
+      body: "Career chat. Ask Asha Rao for a new link, or book another time.",
+      ctaLabel: "Request again",
+      ctaHref: "/explore/experts/cp-1",
     });
-    expect(item.title).toBe("1 payment is outstanding");
-  });
-
-  it("is empty with nothing owed and nothing imminent", () => {
-    expect(
-      deriveLearnerActionItems({
-        pendingPaymentCount: 0,
-        upcomingSessions: [],
-        basePath: LEARNER_BASE,
-      }),
-    ).toEqual([]);
   });
 });
 

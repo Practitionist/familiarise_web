@@ -1,3 +1,4 @@
+import { byStart, nextFirst } from "@/components/dashboard/home/order";
 import {
   EXPERT_JOIN_WINDOW_MS,
   getOccurrenceJoinState,
@@ -23,15 +24,6 @@ export interface HomeSession {
   progress: { completed: number; total: number } | null;
 }
 
-/** Under way or about to start, then ended but still open to rejoin, then later. */
-function rank(session: HomeSession, now: Date): number {
-  if (!session.joinable) return 2;
-  return session.endsAt.getTime() > now.getTime() ? 0 : 1;
-}
-
-const byStart = (a: HomeSession, b: HomeSession) =>
-  a.startsAt.getTime() - b.startsAt.getTime();
-
 /**
  * One entry per booking: `next` is the one the black panel shows, `later` holds
  * every other booking once, soonest first.
@@ -43,8 +35,7 @@ export function homeSessions(
   const groups = groupRecurringAppointments(
     getUpcomingAppointments(appointments, now),
   );
-  const first = (a: HomeSession, b: HomeSession) =>
-    rank(a, now) - rank(b, now) || byStart(a, b);
+  const first = nextFirst(now);
 
   const sessions = Object.entries(groups).flatMap(([key, group]) => {
     const recurring = !key.startsWith("single-");

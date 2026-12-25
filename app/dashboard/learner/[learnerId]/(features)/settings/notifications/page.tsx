@@ -3,7 +3,7 @@ import { OwnerOnlySettingsNote } from "@/components/dashboard/OwnerOnlySettingsN
 import { NotificationPreferencesPanel } from "@/components/notifications";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
 
-/** Settings › Notifications — the panel owns its own load and save (#1527 §14). */
+/** Settings › Notifications: the panel owns its own load and save. */
 export default async function LearnerNotificationsSettingsPage({
   params,
 }: Readonly<{ params: Promise<{ learnerId: string }> }>) {

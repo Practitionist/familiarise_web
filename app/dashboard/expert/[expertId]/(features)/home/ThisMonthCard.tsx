@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check, Copy, Share2 } from "lucide-react";
 
+import { Figure } from "@/components/dashboard/home/Figure";
 import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -27,30 +28,6 @@ export function milestoneLine(delivered: number): string | null {
   if (!reached) return next ? "Your first delivered session is ahead." : null;
   const done = `${reached} ${reached === 1 ? "session" : "sessions"} delivered`;
   return next ? `${done} · ${next - delivered} to ${next}` : done;
-}
-
-function Figure({
-  label,
-  value,
-  hint,
-  href,
-}: Readonly<{ label: string; value: string; hint: string; href: string }>) {
-  return (
-    <li>
-      <Link
-        href={href}
-        className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
-      >
-        <span className="min-w-0">
-          <span className="block text-sm">{label}</span>
-          <span className="block text-xs text-muted-foreground">{hint}</span>
-        </span>
-        <span className="shrink-0 text-xl font-semibold tabular-nums">
-          {value}
-        </span>
-      </Link>
-    </li>
-  );
 }
 
 /** The month in figures. A figure whose read is missing is left out, never shown as zero. */

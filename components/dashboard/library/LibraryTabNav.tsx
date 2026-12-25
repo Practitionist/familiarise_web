@@ -12,7 +12,7 @@ import { LIBRARY_SORTS } from "@/lib/library/library-query";
 import { cn } from "@/utils/tailwind";
 
 const TAB_LABEL: Record<LibraryTab, string> = {
-  purchases: "Purchases",
+  purchases: "Digital products",
   recordings: "Session recordings",
   documents: "Session documents",
 };
@@ -51,7 +51,7 @@ export function LibraryTabNav({
   const hrefFor = (tab: LibraryTab) => {
     const params = new URLSearchParams({ tab });
     if (scope) params.set("scope", scope);
-    // The two session lists share the sort; Purchases does not.
+    // The two session lists share the sort; Digital products does not.
     if (tab !== "purchases") {
       const sort = LIBRARY_SORTS.find((s) => s === searchParams?.get("sort"));
       if (sort) params.set("sort", sort);

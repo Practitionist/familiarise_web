@@ -8,17 +8,17 @@ This page records how the expert (Expert) dashboard is organised, and why. The o
 
 The expert dashboard now shares one `DashboardShell` with every other dashboard tree (personal, organization, workspace and back office), rather than carrying its own chrome. The shell's sidebar begins with the `ContextSwitcher`, which lets a signed-in person move between their Expert dashboard, their Learner dashboard (if they have also bought a session), every organization they belong to, and — for admins and staff — the back office. Below the switcher, the sidebar is a static, unfiltered list of groups, because every surface on a personal dashboard belongs to the one person who owns it. `buildExpertNav()` in `lib/dashboard/nav/expert.ts` builds it as:
 
-| Group           | Entries                                                                 |
-| --------------- | ----------------------------------------------------------------------- |
-| (none)          | Home                                                                    |
-| Inbox           | Booking requests (count badge), Messages (unread badge), Collaborations |
-| Calendar        | Appointments, Availability                                              |
-| Sell            | 1:1 & mentorships, Group programs                                       |
-| Studio          | Overview, Recordings, Session documents, Products, Write for the blog   |
-| Money           | Earnings & payouts, Invite & earn                                       |
-| Reputation      | Reviews                                                                 |
-| (none)          | My purchases                                                            |
-| Settings & help | Help & support, Settings                                                |
+| Group           | Entries                                                                  |
+| --------------- | ------------------------------------------------------------------------ |
+| (none)          | Home                                                                     |
+| Inbox           | Booking requests (count badge), Messages (unread badge), Collaborations  |
+| Calendar        | Appointments, Availability                                               |
+| Sell            | 1:1 & mentorships, Group programs                                        |
+| Studio          | Overview, Recordings, Session documents, My products, Write for the blog |
+| Money           | Earnings & payouts, Invite & earn                                        |
+| Reputation      | Reviews                                                                  |
+| (none)          | My purchases                                                             |
+| Settings & help | Help & support, Settings                                                 |
 
 Money holds Invite & earn (`referrals`) next to Earnings & payouts, because referral credit is money the expert earns or spends. Reputation holds Reviews alone.
 
@@ -45,6 +45,10 @@ The first is the "Get started" checklist (`SetupChecklist`, the same component t
 `getExpertDashboard()` computes the steps from the inputs of its own profile read (`firstRunProfileSelect(now)` in `lib/data/expert-first-run.ts`), so a fully set-up expert pays no extra query, and `readFirstRunSteps()` returns `null` once every step is done. The profile step reuses the weights in `lib/profiles/profile-completion.ts` minus the availability, plan and verification weights, which are their own steps; see [the onboarding reference](../onboarding/01-system-reference.md).
 
 The second is the "Needs you" list (`NeedsList`), whose rows come from `deriveExpertActionItems()` in `lib/dashboard/action-items.ts`. Two rows are new and both are severity `info`: `collab-invites`, the count of pending invitations on live (unarchived) webinar and class plans, links to `collaborations` and uses the same `LIVE_WEBINAR_COLLABORATOR`/`LIVE_CLASS_COLLABORATOR` predicates (`lib/collaborators/live-plan.ts`) that page lists with; `reviews-reply`, the count of live reviews with no reply from the expert, links to `reviews?tab=needs-reply`. The review count uses `NEEDS_REPLY_WHERE` in `lib/reviews-needs-reply.ts`, the same predicate the Reviews inbox filters with.
+
+### The learner's Home
+
+The learner's Home (`learner/[learnerId]/(features)/home/`) uses the same parts: the next session, "Needs you", the coming days, then the month's figures, waited-for seats and times, and Help in the side column. "Needs you" holds one row for each payment owed (amount, time left, pay link), lapsed pay links, seats and times that opened, proposals, revised documents, failed refunds, and rating and renewal prompts. A booking still to be paid is listed there and not in the schedule (`needs.tsx`, `sessions.ts`); cancelling a payment stays in Billing.
 
 ## Documents and Recordings pages
 
@@ -84,25 +88,27 @@ The expert hub passes `wide`: full-width panels, a status on Verification, Booki
 
 Saving works one way. A switch saves by itself, says "Saved", and flips back if refused. A form with fields has one `SettingsSaveBar`, shown while it differs from what is saved, and `guardLeave` asks before the tab closes or an in-app link leaves it (Back and Forward cannot be held). Payout and tax forms keep their own confirm buttons.
 
-The learner (Learner) Settings hub also uses `SettingsLayout`: its sections are Account, Notifications and Learning profile (`LEARNER_SETTINGS_SECTIONS` in the learner tree's own `settings.ts`), following the same one-URL-per-section pattern.
+The learner (Learner) Settings hub also uses `SettingsLayout`: its sections are Account, Notifications and Learning profile (`LEARNER_SETTINGS_SECTIONS` in the learner tree's own `settings.ts`), following the same one-URL-per-section pattern. It passes `wide` too. Its only status is "Not filled in yet" on Learning profile, shown to the learner while every field and both lists are empty (`isLearningProfileEmpty`); the profile is optional, so nothing is listed under "Needs you" and nothing is scored. Learning profile is one form in panels with the one save bar: it saves the profile fields with `PATCH /api/user/learners/<id>` and then education and work history with `PATCH /api/user/<userId>`.
+
+An entry dialog (work experience, education, certification, achievement) sits inside the page's form in React's tree, so it stops its own submit; without that, saving an entry saves the page before the list holds it.
 
 ## Where things are
 
-| Concern                                   | File                                                                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Home checklist and Needs-you rows         | `lib/dashboard/expert-checklist.ts`, `lib/data/expert-first-run.ts`, `lib/dashboard/action-items.ts`          |
-| Sidebar groups, mobile tabs, crumb labels | `lib/dashboard/nav/expert.ts`, `app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx`                    |
-| Shared shell, switcher, header menus      | `components/dashboard/DashboardShell.tsx`, `components/dashboard/ContextSwitcher.tsx`                         |
-| Availability page                         | `app/dashboard/expert/[expertId]/(features)/availability/page.tsx`                                            |
-| Sell pages, share attribution & editor    | `components/offerings/list/SellPageShell.tsx`, `lib/dashboard/sell-pages.ts`, `components/offerings/**`       |
-| Studio overview, Products, Collaborations | `app/dashboard/expert/[expertId]/(features)/{studio,products,collaborations}/`                                |
-| Earnings, fee waivers, TDS & analytics    | `app/dashboard/expert/[expertId]/(features)/earnings/{EarningsBuckets,EarningsExportMenu,AnalyticsPanel}.tsx` |
-| Reviews inbox, filters & share modal      | `app/dashboard/expert/[expertId]/(features)/reviews/ReviewsInbox.tsx`                                         |
-| Settings section registry                 | `app/dashboard/expert/[expertId]/(features)/settings/settings.ts`                                             |
-| Get paid client & section page            | `app/dashboard/expert/[expertId]/(features)/settings/get-paid/{page,GetPaidClient}.tsx`                       |
-| Hub nav                                   | `components/dashboard/SettingsLayout.tsx`, `app/dashboard/expert/[expertId]/(features)/settings/layout.tsx`   |
-| Shared form state and the combined PUT    | `app/dashboard/expert/[expertId]/(features)/settings/use-expert-settings-form.ts`                             |
-| Pins                                      | `__tests__/dashboards/settings-hub.test.tsx`, `__tests__/dashboard/nav-targets-resolve.test.ts`               |
+| Concern                                      | File                                                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Home checklist and Needs-you rows            | `lib/dashboard/expert-checklist.ts`, `lib/data/expert-first-run.ts`, `lib/dashboard/action-items.ts`          |
+| Sidebar groups, mobile tabs, crumb labels    | `lib/dashboard/nav/expert.ts`, `app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx`                    |
+| Shared shell, switcher, header menus         | `components/dashboard/DashboardShell.tsx`, `components/dashboard/ContextSwitcher.tsx`                         |
+| Availability page                            | `app/dashboard/expert/[expertId]/(features)/availability/page.tsx`                                            |
+| Sell pages, share attribution & editor       | `components/offerings/list/SellPageShell.tsx`, `lib/dashboard/sell-pages.ts`, `components/offerings/**`       |
+| Studio overview, My products, Collaborations | `app/dashboard/expert/[expertId]/(features)/{studio,products,collaborations}/`                                |
+| Earnings, fee waivers, TDS & analytics       | `app/dashboard/expert/[expertId]/(features)/earnings/{EarningsBuckets,EarningsExportMenu,AnalyticsPanel}.tsx` |
+| Reviews inbox, filters & share modal         | `app/dashboard/expert/[expertId]/(features)/reviews/ReviewsInbox.tsx`                                         |
+| Settings section registry                    | `app/dashboard/expert/[expertId]/(features)/settings/settings.ts`                                             |
+| Get paid client & section page               | `app/dashboard/expert/[expertId]/(features)/settings/get-paid/{page,GetPaidClient}.tsx`                       |
+| Hub nav                                      | `components/dashboard/SettingsLayout.tsx`, `app/dashboard/expert/[expertId]/(features)/settings/layout.tsx`   |
+| Shared form state and the combined PUT       | `app/dashboard/expert/[expertId]/(features)/settings/use-expert-settings-form.ts`                             |
+| Pins                                         | `__tests__/dashboards/settings-hub.test.tsx`, `__tests__/dashboard/nav-targets-resolve.test.ts`               |
 
 ## Deprecated & Superseded Approaches
 

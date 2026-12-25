@@ -6,7 +6,12 @@ import { Video } from "lucide-react";
 
 import { formatRole } from "@/components/collaborators/format";
 import { ComingDays } from "@/components/dashboard/home/ComingDays";
-import { clockTime, dayAndTime } from "@/components/dashboard/home/labels";
+import {
+  awayLabel,
+  dayAndTime,
+  joinOpensNote,
+  untilLabel,
+} from "@/components/dashboard/home/labels";
 import { NeedsList } from "@/components/dashboard/home/NeedsList";
 import { NextSession } from "@/components/dashboard/home/NextSession";
 import { EmptyState } from "@/components/dashboard/EmptyState";
@@ -24,11 +29,7 @@ import {
   expertHomeStatus,
   getAppointmentLifecycleStatus,
 } from "@/lib/appointments/map-expert";
-import {
-  calendarDaysUntil,
-  EXPERT_JOIN_WINDOW_MS,
-  getProximityLabel,
-} from "@/lib/appointments/occurrences";
+import { EXPERT_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 import { isConfirmedStatus } from "@/lib/appointments/status";
 import { deriveExpertActionItems } from "@/lib/dashboard/action-items";
 import { resolveSponsoringOrgName } from "@/lib/labels/session-labels";
@@ -75,29 +76,6 @@ interface HomeTabProps {
   financialSummary?: TFinancialSummary;
   /** Bookings waiting in the expert's other dashboards. */
   elsewhere?: ReactNode;
-}
-
-/** How long until it starts, in words. */
-function awayLabel(session: HomeSession, zone: string, now: Date): string {
-  const minutes = Math.ceil(
-    (session.startsAt.getTime() - now.getTime()) / 60_000,
-  );
-  if (minutes <= 0) {
-    return session.endsAt > now ? "in progress" : "room still open";
-  }
-  if (minutes < 60) return `in ${minutes} min`;
-  const proximity =
-    getProximityLabel(session.startsAt, zone, now) ?? "coming up";
-  if (proximity !== "Today") return proximity.replace("Tomorrow", "tomorrow");
-  const rest = minutes % 60;
-  return `in ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
-}
-
-function joinOpensNote(startsAt: Date, viewer: ViewerZone, now: Date): string {
-  const opensAt = new Date(startsAt.getTime() - EXPERT_JOIN_WINDOW_MS);
-  return calendarDaysUntil(opensAt, viewer.zone, now) === 0
-    ? `Join opens at ${clockTime(opensAt, viewer)}`
-    : "Join opens 15 minutes before";
 }
 
 export function HomeTab({
@@ -194,7 +172,7 @@ export function HomeTab({
         person={row.avatar}
         detail={[
           row.person ?? row.kind,
-          `until ${clockTime(entry.endsAt, viewerZone)}`,
+          untilLabel(entry, viewerZone),
           row.progress,
           row.sponsor,
         ]
@@ -210,7 +188,12 @@ export function HomeTab({
         onJoin={row.join}
         joinNote={
           row.confirmed && !entry.joinable
-            ? joinOpensNote(entry.startsAt, viewerZone, now)
+            ? joinOpensNote(
+                entry.startsAt,
+                EXPERT_JOIN_WINDOW_MS,
+                viewerZone,
+                now,
+              )
             : undefined
         }
         extraActions={

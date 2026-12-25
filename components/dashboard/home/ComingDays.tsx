@@ -6,7 +6,7 @@ import { Panel, PanelLink } from "@/components/dashboard/Panel";
 import type { PersonVM } from "@/lib/appointments/view-model";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
 
-import { clockTime, dayHeading } from "./labels";
+import { dayHeading, sessionTimes } from "./labels";
 
 export interface ComingRow {
   key: string;
@@ -64,10 +64,10 @@ export function ComingDays({
               >
                 <div className="w-20 shrink-0 tabular-nums">
                   <p className="text-sm font-medium">
-                    {clockTime(row.startsAt, viewerZone)}
+                    {sessionTimes(row, viewerZone).from}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    to {clockTime(row.endsAt, viewerZone)}
+                    to {sessionTimes(row, viewerZone).to}
                   </p>
                 </div>
                 <CounterpartAvatar

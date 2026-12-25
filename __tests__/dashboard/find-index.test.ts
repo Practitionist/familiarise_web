@@ -179,6 +179,15 @@ describe("Find index", () => {
     ]);
   });
 
+  it("a learner finds the Library by its Digital products tab", () => {
+    const index = buildFindIndex({ nav: buildLearnerNav("ce-1") });
+    for (const q of ["digital products", "products", "purchases"]) {
+      expect(filterFind(index, q).map((e) => e.href)).toContain(
+        "/dashboard/learner/ce-1/library",
+      );
+    }
+  });
+
   it("a learner's Library is listed once, and ebooks find it", () => {
     const nav = buildLearnerNav("ce-1");
     const account = accountSettingsLinks({

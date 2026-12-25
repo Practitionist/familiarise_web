@@ -18,7 +18,6 @@ import { BuyerFilesWithReview } from "@/components/digital-products/reviews/Buye
 import { RateProductForm } from "@/components/digital-products/reviews/RateProductForm";
 import { ProductCover } from "@/components/explore/ProductCover";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +38,7 @@ import {
   type PurchaseSort,
 } from "@/lib/dashboard/purchases-view";
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
+import { REVIEW_REMOVED_TEXT } from "@/lib/digital-products/review-display";
 import { countOf } from "@/lib/digital-products/seller-row";
 import type {
   LapsedProductReview,
@@ -184,11 +184,21 @@ function PurchaseRow({ product }: Readonly<{ product: LibraryProduct }>) {
     setOpen((value) => !value);
   };
   let filesLabel: string | null = null;
-  if (!product.takenDown) {
-    filesLabel = product.files.length
-      ? countOf(product.files.length, "file")
-      : "Removed files";
+  if (!product.takenDown && product.files.length) {
+    filesLabel = countOf(product.files.length, "file");
+  } else if (!product.takenDown && product.removed.length) {
+    filesLabel = "Removed files";
   }
+  let note: string | null = null;
+  if (product.takenDown) {
+    note = product.free
+      ? "This product was taken down, so its files can no longer be downloaded."
+      : "This product was taken down, so its files can no longer be downloaded. Contact support about a refund.";
+    if (product.review?.removed) note = `${note} ${REVIEW_REMOVED_TEXT}`;
+  } else if (!filesLabel) {
+    note = "There are no files to download right now.";
+  }
+  const titleClass = "min-w-0 break-words text-sm font-medium";
 
   return (
     <li aria-labelledby={titleId}>
@@ -205,13 +215,23 @@ function PurchaseRow({ product }: Readonly<{ product: LibraryProduct }>) {
         </div>
         <div className="min-w-0 flex-1 basis-44">
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              id={titleId}
-              href={href}
-              className="-my-2.5 min-w-0 break-words rounded-sm py-2.5 text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {product.title}
-            </Link>
+            {/* A taken-down product's page does not load, even for its buyers. */}
+            {product.takenDown ? (
+              <span id={titleId} className={titleClass}>
+                {product.title}
+              </span>
+            ) : (
+              <Link
+                id={titleId}
+                href={href}
+                className={cn(
+                  titleClass,
+                  "-my-2.5 rounded-sm py-2.5 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                )}
+              >
+                {product.title}
+              </Link>
+            )}
             {product.updated && !product.takenDown && (
               <StatusBadge label="Updated" tone="info" />
             )}
@@ -276,9 +296,11 @@ function PurchaseRow({ product }: Readonly<{ product: LibraryProduct }>) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem asChild className="min-h-10">
-                <Link href={href}>View product page</Link>
-              </DropdownMenuItem>
+              {!product.takenDown && (
+                <DropdownMenuItem asChild className="min-h-10">
+                  <Link href={href}>View product page</Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem asChild className="min-h-10">
                 <Link href="/support">Contact support</Link>
               </DropdownMenuItem>
@@ -292,18 +314,16 @@ function PurchaseRow({ product }: Readonly<{ product: LibraryProduct }>) {
           </DropdownMenu>
         </div>
       </div>
-      {product.takenDown && (
+      {note && (
         <p className="px-4 pb-3 text-sm text-muted-foreground sm:px-5">
-          {product.free
-            ? "This product was taken down, so its files can no longer be downloaded."
-            : "This product was taken down, so its files can no longer be downloaded. Contact support about a refund."}
+          {note}
         </p>
       )}
       {shown && (
         <div
           id={panelId}
           hidden={!open}
-          className="space-y-3 border-t border-border bg-muted/30 px-4 py-3 sm:px-5 [&_li_a]:min-h-10 [&_li_a]:min-w-10 [&_li_button]:min-h-10 [&_li_button]:min-w-10"
+          className="space-y-3 border-t border-border bg-muted/30 px-4 py-3 sm:px-5 [&_button]:min-h-10 [&_li_a]:min-h-10 [&_li_a]:min-w-10 [&_li_button]:min-w-10"
         >
           <BuyerFilesWithReview
             productId={product.productId}
@@ -352,22 +372,23 @@ function LapsedReviews({
           or delete it here.
         </p>
       </div>
-      <ul className="space-y-3">
-        {reviews.map((lapsed) => (
-          <li key={lapsed.productId}>
-            <Card>
-              <CardContent className="space-y-3 p-4">
-                <p className="font-medium">{lapsed.title}</p>
-                <RateProductForm
-                  productId={lapsed.productId}
-                  review={lapsed.review}
-                  canReview={lapsed.canReview}
-                />
-              </CardContent>
-            </Card>
-          </li>
-        ))}
-      </ul>
+      <Panel>
+        <PanelRows>
+          {reviews.map((lapsed) => (
+            <li
+              key={lapsed.productId}
+              className="space-y-3 px-4 py-3 sm:px-5 [&_button]:min-h-10"
+            >
+              <p className="text-sm font-medium">{lapsed.title}</p>
+              <RateProductForm
+                productId={lapsed.productId}
+                review={lapsed.review}
+                canReview={lapsed.canReview}
+              />
+            </li>
+          ))}
+        </PanelRows>
+      </Panel>
     </section>
   );
 }

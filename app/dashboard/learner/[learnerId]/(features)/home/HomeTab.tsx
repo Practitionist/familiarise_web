@@ -1,88 +1,79 @@
 "use client";
 
-import { CONDUCT_REMOVAL_CATEGORY } from "@/lib/support/case-topic";
 import Link from "next/link";
-import { planProgressOf } from "@/lib/appointments/mentorship-progress";
-import { useRouter } from "next/navigation";
-import {
-  Calendar,
-  CheckCircle2,
-  Loader2,
-  LifeBuoy,
-  MessageSquareText,
-  Users,
-  Video,
-} from "lucide-react";
-import { differenceInHours, differenceInDays } from "date-fns";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-// #248: do NOT statically import the Stream SDK (useStreamVideoClient) or
-// lib/meeting (which imports the SDK) here — that would pull the heavy SDK into
-// the dashboard-HOME bundle / critical path. The video client + meeting helper
-// are acquired lazily inside the Join handler (only when a user clicks Join).
+import { LifeBuoy, MessageSquareText, Search, Video } from "lucide-react";
+
 import {
-  describeVideoClientWait,
-  waitForGlobalVideoClient,
-} from "@/lib/stream/disconnect";
-import { useSession } from "@/lib/auth-client";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/utils/tailwind";
-import { formatCurrencyAmount } from "@/utils/formatting";
-import { reportSentryMessage } from "@/lib/observability/report";
-import { reportClientFailure } from "@/lib/errors/classification/client-failure";
-import { failureToast } from "@/components/ui/failure-toast";
-import { useInFlightGuard } from "@/hooks/scheduling/useInFlightGuard";
-import { useToast } from "@/hooks/use-toast";
-import type { TLearnerEventsResponse } from "@/types/learner-events";
-import { isDeliberateEnd } from "@/lib/appointments/occurrences";
-import { noSessionLabel } from "@/lib/appointments/bucket";
+  NOTHING_HELD,
+  useMyAlerts,
+} from "@/components/appointments/learner/MyAlerts";
+import { ComingDays } from "@/components/dashboard/home/ComingDays";
+import { Figure } from "@/components/dashboard/home/Figure";
 import {
-  type AppointmentKind,
-  type NeedsActionReason,
-} from "@/lib/appointments/view-model";
-import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
-import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { Section } from "@/components/dashboard/Section";
-import { Stat, StatRow } from "@/components/dashboard/Stat";
+  awayLabel,
+  dayAndTime,
+  joinOpensNote,
+  untilLabel,
+} from "@/components/dashboard/home/labels";
+import {
+  NeedsList,
+  type NeedsRow,
+} from "@/components/dashboard/home/NeedsList";
+import { NextSession } from "@/components/dashboard/home/NextSession";
 import { EmptyState } from "@/components/dashboard/EmptyState";
-import { ActionRequiredPanel } from "@/components/dashboard/ActionRequiredPanel";
+import {
+  DashboardContent,
+  PageHeader,
+} from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { fetchReviewableSessions } from "@/components/reviews/reviewable-sessions";
+import { Button } from "@/components/ui/button";
+// The Stream SDK stays off the Home bundle: the join hook loads it on click.
+import { useLazyJoinMeeting } from "@/hooks/scheduling/useLazyJoinMeeting";
+import { useNowTick } from "@/hooks/use-now-tick";
+import { useSession } from "@/lib/auth-client";
+import {
+  LEARNER_JOIN_WINDOW_MS,
+  appointmentStatusChip,
+} from "@/lib/appointments/occurrences";
+import type { AppointmentKind } from "@/lib/appointments/view-model";
 import { deriveLearnerActionItems } from "@/lib/dashboard/action-items";
 import {
   personalHomeTitle,
   type ViewedPerson,
 } from "@/lib/dashboard/operator-view";
-import { isExternalPayHref } from "@/lib/payments/pay-link-href";
-import { WaitingTimesStrip } from "@/components/booking/WaitingTimesStrip";
-import { isInactiveStatus, isConfirmedStatus } from "@/lib/appointments/status";
-import { bookingStatus } from "@/lib/appointments/booking-status";
-import {
-  LEARNER_JOIN_WINDOW_MS,
-  REJOIN_GRACE_MS,
-  appointmentStatusChip,
-  getOccurrenceJoinState,
-  isDeadOccurrence,
-} from "@/lib/appointments/occurrences";
-import { useNowTick } from "@/hooks/use-now-tick";
-import { resolveDashboardFacets } from "@/lib/labels/personal-dashboard";
-import {
-  openProposalTarget,
-  type OpenRescheduleProposal,
-} from "@/lib/appointments/learner-affordances";
 import type { LearnerMoneySummary } from "@/lib/data/learner-payments";
-import { fetchReviewableSessions } from "@/components/reviews/reviewable-sessions";
+import { resolveDashboardFacets } from "@/lib/labels/personal-dashboard";
+import { resolveSponsoringOrgName } from "@/lib/labels/session-labels";
 import type { LibraryDocument, LibraryPage } from "@/lib/library/library-query";
-import { MyAlerts } from "@/components/appointments/learner/MyAlerts";
-import { pendingPaymentsQuery } from "./PendingPaymentsWidget";
+import { formatInViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
+import { formatCurrencyAmount } from "@/utils/formatting";
+
 import {
-  type ProcessedEvent,
-  processAllEvents,
   getUpcomingEvents,
-  selectNextUp,
+  processAllEvents,
   sessionsThisMonth,
+  type ProcessedEvent,
 } from "./event-processor";
+import {
+  lowSessionMentorships,
+  openRemovalReviews,
+  payRows,
+  proposalsAwaiting,
+  withWhom,
+  type SessionCaseRow,
+} from "./needs";
+import { pendingPaymentsQuery } from "./PendingPaymentsWidget";
+import { isBooked, learnerSessions, type LearnerSession } from "./sessions";
+
+const COMING_LIMIT = 5;
+const RATE_PROMPT_LIMIT = 2;
+/** Alert buttons stay 40px high here, at every width. */
+const ALERT_ACTION = "h-10 px-4 text-sm";
 
 const KIND_OF: Record<ProcessedEvent["type"], AppointmentKind> = {
   consultation: "CONSULTATION",
@@ -92,7 +83,15 @@ const KIND_OF: Record<ProcessedEvent["type"], AppointmentKind> = {
   trial: "TRIAL",
 };
 
-/** The shared Appointments chip; Home lists only bookings that can still happen. */
+const TYPE_LABEL: Record<ProcessedEvent["type"], string> = {
+  consultation: "Consultation",
+  mentorship: "Mentorship",
+  class: "Class",
+  webinar: "Webinar",
+  trial: "Trial",
+};
+
+/** The shared Appointments chip. */
 function homeStatusChip(event: ProcessedEvent) {
   return appointmentStatusChip(
     {
@@ -109,17 +108,6 @@ function homeStatusChip(event: ProcessedEvent) {
   );
 }
 
-const NEXT_UP_LIMIT = 3;
-const RATE_PROMPT_LIMIT = 2;
-
-const TYPE_LABEL: Record<ProcessedEvent["type"], string> = {
-  consultation: "Consultation",
-  mentorship: "Mentorship",
-  class: "Class",
-  webinar: "Webinar",
-  trial: "Trial",
-};
-
 interface HomeTabProps {
   /**
    * The route's learner, never the signed-in operator. Nullable: the profile
@@ -130,367 +118,8 @@ interface HomeTabProps {
   viewerOwnsProfile: boolean;
   eventsData: TLearnerEventsResponse;
   learnerId: string;
-  /** From the RSC page, so server and client format one wall clock. #1703 */
+  /** From the RSC page, so server and client format one wall clock. */
   viewerZone: ViewerZone;
-}
-
-/** The card's corner badge, in the booking words the Appointments list uses. */
-function awaitingLabel(reason: NeedsActionReason | null): string {
-  switch (reason) {
-    case "PAY_NOW":
-      return bookingStatus(
-        { kind: "CONSULTATION", status: "APPROVED_PENDING_PAYMENT" },
-        "LEARNER",
-      ).label;
-    case "PENDING_APPROVAL":
-      return bookingStatus(
-        { kind: "CONSULTATION", status: "PENDING" },
-        "LEARNER",
-      ).label;
-    default:
-      return noSessionLabel(reason);
-  }
-}
-
-// Get time away text
-function getTimeAway(
-  date: Date | null,
-  reason: NeedsActionReason | null,
-  endsAt?: Date | null,
-  now: Date = new Date(),
-  meetingEnded = false,
-): { text: string; urgent: boolean } {
-  if (meetingEnded) return { text: "Completed", urgent: false };
-  if (!date)
-    return { text: awaitingLabel(reason), urgent: reason === "PAY_NOW" };
-  const startMs = date.getTime();
-  const endMs = (endsAt ?? date).getTime() + REJOIN_GRACE_MS;
-  const nowMs = now.getTime();
-  if (nowMs >= startMs && nowMs <= endMs) {
-    return { text: "In progress", urgent: true };
-  }
-  if (nowMs > endMs) return { text: "Past", urgent: false };
-
-  const hoursAway = differenceInHours(date, now);
-  const daysAway = differenceInDays(date, now);
-
-  if (hoursAway < 1) return { text: "Starting soon", urgent: true };
-  if (hoursAway < 24) {
-    const mins = Math.floor((hoursAway % 1) * 60);
-    return {
-      text: `${Math.floor(hoursAway)}h ${mins > 0 ? `${mins}m` : ""} away`,
-      urgent: hoursAway < 2,
-    };
-  }
-  if (daysAway === 1) return { text: "1 day away", urgent: false };
-  return { text: `${daysAway} days away`, urgent: false };
-}
-
-function initialsOf(name: string): string {
-  return name
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .slice(0, 2);
-}
-
-function withWhom(event: ProcessedEvent): string {
-  const collaborators = event.collaborators ?? [];
-  if (collaborators.length === 0) return event.expertName;
-  if (collaborators.length === 1)
-    return `${event.expertName} & ${collaborators[0].name}`;
-  return `${event.expertName} + ${collaborators.length} others`;
-}
-
-/**
- * One "Next up" card. #1527 — the whole card opens the appointment: the title
- * link stretches over the card, and Join / Pay sit above it so they stay
- * their own targets (no nested interactive elements).
- */
-function NextUpCard({
-  event,
-  href,
-  viewerZone,
-  now,
-  onJoin,
-  isJoining,
-}: Readonly<{
-  event: ProcessedEvent;
-  href: string | null;
-  viewerZone: ViewerZone;
-  now: Date;
-  onJoin?: () => void;
-  isJoining?: boolean;
-}>) {
-  const timeAway = getTimeAway(
-    event.startsAt,
-    event.needsActionReason,
-    event.endsAt,
-    now,
-    isDeliberateEnd(event.joinableOccurrence?.meeting),
-  );
-
-  // Shared guards (lib/appointments/status-guards.ts) — same semantics as the
-  // Appointments tab cards.
-  const isInactive = isInactiveStatus(event.status);
-  const isGroup = event.type === "webinar" || event.type === "class";
-  const isApproved = isGroup
-    ? event.bookingStatus === "CONFIRMED"
-    : // #1270 — SCHEDULED is confirmed but not APPROVED; one gate everywhere.
-      isConfirmedStatus(event.status);
-  const isTentative = event.joinableSlot?.isTentative ?? true;
-  const canShowJoin = !isTentative && isApproved && !isInactive;
-
-  // #1061 — the same predicate the Appointments tabs use, over the
-  // occurrence's own bounds, so an ended call stops offering Join.
-  const isWithinJoinWindow =
-    !!event.joinableOccurrence &&
-    getOccurrenceJoinState(event.joinableOccurrence, {
-      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
-      now,
-    }) === "joinable";
-
-  return (
-    <div className="relative flex flex-col rounded-xl border border-border bg-card p-4 shadow-elevation-1 transition-colors hover:border-foreground/20">
-      <div className="flex items-center gap-3">
-        <Avatar className="h-10 w-10 shrink-0">
-          <AvatarImage
-            src={event.expertImage ?? undefined}
-            alt={event.expertName}
-          />
-          <AvatarFallback className="bg-muted text-xs font-semibold text-muted-foreground">
-            {initialsOf(event.expertName)}
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold text-foreground">
-            {href ? (
-              <Link
-                href={href}
-                className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
-              >
-                {event.title}
-              </Link>
-            ) : (
-              event.title
-            )}
-          </h3>
-          <p className="truncate text-xs text-muted-foreground">
-            {withWhom(event)}
-          </p>
-        </div>
-        <Badge
-          className={cn(
-            "shrink-0 whitespace-nowrap border-0 px-2 py-0.5 text-[11px] font-medium",
-            timeAway.urgent
-              ? "bg-rose-50 text-rose-700"
-              : "bg-muted text-muted-foreground",
-          )}
-        >
-          {timeAway.text}
-        </Badge>
-      </div>
-
-      <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        {event.startsAt ? (
-          <span className="truncate">
-            {formatForViewer(event.startsAt, viewerZone, "EEE, d MMM · h:mm a")}
-          </span>
-        ) : (
-          // Same words as the Appointments row for a slot-less booking.
-          <span className="truncate">Not scheduled</span>
-        )}
-      </p>
-
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-hidden">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {TYPE_LABEL[event.type]}
-          </span>
-          <StatusBadge {...homeStatusChip(event)} withDot size="sm" />
-        </div>
-        {/* #1775 P-1 — the processor resolves the target: our pay page for a
-            Razorpay order id (in-app), or a hosted https link (new tab). */}
-        {event.needsActionReason === "PAY_NOW" && event.pendingPaymentUrl && (
-          <Button
-            asChild
-            size="sm"
-            className="relative z-10 h-7 shrink-0 px-3 text-xs"
-          >
-            {isExternalPayHref(event.pendingPaymentUrl) ? (
-              <a
-                href={event.pendingPaymentUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Pay now
-              </a>
-            ) : (
-              <Link href={event.pendingPaymentUrl}>Pay now</Link>
-            )}
-          </Button>
-        )}
-        {canShowJoin && (
-          <Button
-            size="sm"
-            className="relative z-10 h-7 shrink-0 px-3 text-xs"
-            onClick={onJoin}
-            disabled={
-              isJoining || !isWithinJoinWindow || !event.joinableAppointment
-            }
-          >
-            {isJoining ? (
-              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-            ) : (
-              <Video className="mr-1 h-3 w-3" />
-            )}
-            {isJoining ? "Joining..." : "Join"}
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-type WithProposals = {
-  id: string;
-  rescheduleRequests?: OpenRescheduleProposal[];
-};
-
-/** Proposals from the expert that wait on this learner's answer. */
-function proposalsAwaiting(
-  eventsData: TLearnerEventsResponse,
-  learnerUserId: string | undefined,
-) {
-  if (!learnerUserId) return [];
-  const rows = [
-    ...(eventsData.consultations ?? []).map((c) => ({
-      appointment: c.appointment as WithProposals | null | undefined,
-      title: c.consultationPlan?.title ?? "Consultation",
-      counterpartName:
-        c.consultationPlan?.expertProfile?.user?.name ?? "Your expert",
-    })),
-    ...(eventsData.mentorships ?? []).map((s) => ({
-      appointment: s.appointment as WithProposals | null | undefined,
-      title: s.mentorshipPlan?.title ?? "Mentorship",
-      counterpartName:
-        s.mentorshipPlan?.expertProfile?.user?.name ?? "Your expert",
-    })),
-  ];
-  return rows.flatMap((row) => {
-    const target = openProposalTarget([row.appointment]);
-    // The initiator waits; the other side answers (RescheduleProposalCard).
-    if (!target || target.proposal.initiatedById === learnerUserId) return [];
-    return [
-      {
-        appointmentId: target.appointmentId,
-        title: row.title,
-        counterpartName: row.counterpartName,
-      },
-    ];
-  });
-}
-
-function hasLiveRenewal(
-  renewal:
-    | {
-        id?: string;
-        status?: string;
-        deletedAt?: Date | string | null;
-      }
-    | null
-    | undefined,
-): boolean {
-  if (!renewal?.id || renewal.deletedAt) return false;
-  const st = renewal.status?.toUpperCase();
-  return st !== "CANCELLED" && st !== "REJECTED" && st !== "EXPIRED";
-}
-
-function readMentorshipRenewal(sub: object): {
-  id?: string;
-  status?: string;
-  deletedAt?: Date | string | null;
-} | null {
-  if (!("renewal" in sub) || !sub.renewal || typeof sub.renewal !== "object") {
-    return null;
-  }
-  const r = sub.renewal;
-  const id = "id" in r && typeof r.id === "string" ? r.id : undefined;
-  const status =
-    "status" in r && typeof r.status === "string" ? r.status : undefined;
-  const deletedAt =
-    "deletedAt" in r &&
-    (typeof r.deletedAt === "string" ||
-      r.deletedAt instanceof Date ||
-      r.deletedAt === null)
-      ? r.deletedAt
-      : undefined;
-  return { id, status, deletedAt };
-}
-
-function lowSessionMentorships(eventsData: TLearnerEventsResponse) {
-  return (eventsData.mentorships ?? []).flatMap((sub) => {
-    const status = sub.status.toUpperCase();
-    if (status !== "APPROVED" && status !== "COMPLETED") return [];
-
-    if (hasLiveRenewal(readMentorshipRenewal(sub))) return [];
-
-    const planId = sub.mentorshipPlan.id ?? sub.mentorshipPlanId;
-    if (!planId) return [];
-
-    // Held sessions only: a voided or parked session is still owed.
-    const { total, completed } = planProgressOf({
-      mentorship: sub,
-      status,
-      appointments: [sub.appointment],
-      live: (sub.appointment?.occurrences ?? []).filter(
-        (o) => !isDeadOccurrence(o),
-      ),
-    });
-    if (total <= 0) return [];
-    const remaining = Math.max(0, total - completed);
-
-    if (remaining > 1) return [];
-    const title = sub.mentorshipPlan.title || "Mentorship";
-    const expertName =
-      sub.mentorshipPlan.expertProfile?.user?.name ?? "your expert";
-    return [
-      {
-        key: `renew-subscription:${sub.id}`,
-        severity: "info" as const,
-        title:
-          remaining === 1
-            ? `1 session left in ${title}`
-            : `All sessions completed in ${title}`,
-        body: `Continue working with ${expertName} by renewing your mentorship.`,
-        ctaLabel: "Renew mentorship",
-        ctaHref: `/checkout/plans/mentorship/${planId}?renewsMentorshipId=${sub.id}`,
-      },
-    ];
-  });
-}
-
-type SessionCaseRow = {
-  id: string;
-  category: string | null;
-  status: string;
-  appointment: { planTitle: string | null } | null;
-};
-
-/** Open conduct removal cases: support is reviewing them and wants the learner's side. */
-function openRemovalReviews(rows: SessionCaseRow[] | undefined) {
-  return (rows ?? [])
-    .filter(
-      (c) =>
-        c.category === CONDUCT_REMOVAL_CATEGORY &&
-        c.status !== "RESOLVED" &&
-        c.status !== "CLOSED",
-    )
-    .map((c) => ({
-      caseId: c.id,
-      title: c.appointment?.planTitle ?? "Your removed seat",
-    }));
 }
 
 async function fetchJson<T>(url: string, unwrap: boolean): Promise<T> {
@@ -517,102 +146,33 @@ export default function HomeTab({
   learnerId,
   viewerZone,
 }: Readonly<HomeTabProps>) {
-  const router = useRouter();
   const basePath = `/dashboard/learner/${learnerId}`;
-  const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
-  const guardJoin = useInFlightGuard();
-  const { toast } = useToast();
+  const [joiningKey, setJoiningKey] = useState<string | null>(null);
+  const joinMeeting = useLazyJoinMeeting();
   const { data: session } = useSession();
-
-  // #1280 2.7 — the ref-backed guard closes the double-click window that the
-  // async `joiningEventId` state write leaves open.
-  const handleJoinMeeting = (event: ProcessedEvent) =>
-    guardJoin(`join:${event.id}`, () => joinMeetingForEvent(event));
-
-  const joinMeetingForEvent = async (event: ProcessedEvent) => {
-    if (!event.joinableAppointment || !event.joinableSlot) {
-      toast({
-        title: "Unable to join",
-        description: "Meeting data is not available.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // #248: read the already-connected video client singleton at click time,
-    // briefly waiting for the deferred connect instead of erroring.
-    setJoiningEventId(event.id);
-    const waitStartedAt = Date.now();
-    const client = await waitForGlobalVideoClient();
-    if (!client) {
-      setJoiningEventId(null);
-      reportSentryMessage("Video client not ready at Join", {
-        subsystem: "client",
-        op: "join-meeting",
-        expected: true,
-        extra: describeVideoClientWait(Date.now() - waitStartedAt),
-      });
-      toast({
-        title: "Connecting…",
-        description:
-          "Setting up your meeting client. Please try Join again in a moment.",
-        variant: "warning",
-      });
-      return;
-    }
-
-    try {
-      // #248: lazy-import the meeting helper (it imports the SDK) on demand.
-      const { getOrCreateAppointmentMeeting } = await import("@/lib/meeting");
-      const meetingId = await getOrCreateAppointmentMeeting(event.joinableSlot);
-      router.push(`/meetings/${meetingId}`);
-      toast({
-        title: "Joining meeting",
-        description: "You will now be redirected to the meeting",
-        variant: "success",
-      });
-    } catch (error) {
-      console.error("Error joining meeting:", error);
-      toast(
-        failureToast(
-          reportClientFailure(error, {
-            subsystem: "client",
-            op: "join-meeting",
-            title: "Error joining meeting",
-            extra: {
-              appointmentId: event.joinableAppointment.id,
-              slotId: event.joinableSlot.id,
-            },
-          }),
-        ),
-      );
-    } finally {
-      setJoiningEventId(null);
-    }
-  };
+  const orgMemberships = session?.user?.organizationMemberships;
 
   const now = useNowTick();
-  const processedEvents = useMemo(
+  const events = useMemo(
     () => processAllEvents(eventsData, now),
     [eventsData, now],
   );
-  const upcomingEvents = useMemo(
-    () => getUpcomingEvents(processedEvents, now),
-    [processedEvents, now],
+  const upcoming = useMemo(() => getUpcomingEvents(events, now), [events, now]);
+  const { next, later } = useMemo(
+    () => learnerSessions(upcoming, now),
+    [upcoming, now],
   );
-  // #1527 — Next up is live scheduled sessions only: an unpaid request is in
-  // Needs you and a request waiting on the expert is Appointments' concern.
-  const nextUp = selectNextUp(upcomingEvents, NEXT_UP_LIMIT);
 
   // Same key (and cache entry) as the Billing page's Needs-you band.
-  const { data: money } = useQuery(pendingPaymentsQuery(learnerId));
-  const { data: reviewable } = useQuery({
+  const moneyRead = useQuery(pendingPaymentsQuery(learnerId));
+  const money = moneyRead.data;
+  const reviewsRead = useQuery({
     queryKey: ["reviewable-sessions"],
     staleTime: 5 * 60_000,
     enabled: isOwner,
     queryFn: () => fetchReviewableSessions({ unreviewed: "1" }),
   });
-  const { data: revisions } = useQuery({
+  const revisionsRead = useQuery({
     queryKey: ["documents", "library", "learner", learnerId, "your-turn"],
     staleTime: 2 * 60_000,
     queryFn: () =>
@@ -630,89 +190,100 @@ export default function HomeTab({
         true,
       ),
   });
-
-  const { data: sessionCases } = useQuery({
+  const casesRead = useQuery({
     queryKey: ["support-requests", "session", "home"],
     staleTime: 2 * 60_000,
     enabled: isOwner,
     queryFn: () =>
       fetchJson<SessionCaseRow[]>("/api/support/requests?scope=session", true),
   });
+  const { rows: alerts, ...alertsRead } = useMyAlerts(viewerZone, {
+    enabled: isOwner,
+    actionClass: ALERT_ACTION,
+  });
 
-  const pendingPayments = money?.pendingPayments;
-  const actionItems = useMemo(
-    () => [
-      ...deriveLearnerActionItems({
-        pendingPaymentCount: pendingPayments?.length ?? 0,
-        pendingPaymentTotalPaise: (pendingPayments ?? []).reduce(
-          (sum, p) => sum + (p.amountPaise ?? 0),
-          0,
-        ),
-        // startsAt/endsAt already describe the whole run here (#1061).
-        upcomingSessions: upcomingEvents.flatMap((e) =>
-          e.startsAt && e.endsAt
-            ? [
-                {
-                  id: e.id,
-                  appointmentId: e.appointmentId ?? null,
-                  startsAt: e.startsAt,
-                  endsAt: e.endsAt,
-                  title: e.title,
-                },
-              ]
-            : [],
-        ),
-        basePath,
-        lapsedPayLinks: (money?.lapsedPayLinks ?? []).map((link) => ({
-          id: link.id,
-          expertName: link.expertName,
-          href: link.requestAgainHref,
-        })),
-        rescheduleProposals: proposalsAwaiting(eventsData, learner?.userId),
-        // Both keys are session-scoped and not per learner: a cached owner read must not reach an operator view.
-        sessionsToRate: (isOwner ? (reviewable ?? []) : [])
-          .filter((s) => !s.existingReview)
-          .slice(0, RATE_PROMPT_LIMIT)
-          .map((s) => ({
-            appointmentId: s.appointmentId,
-            expertName: s.expertName ?? "your expert",
-            profileIsPublic: s.profileIsPublic,
-          })),
-        documentsToRevise: (revisions?.groups ?? [])
-          .flatMap((g) =>
-            g.files
-              .filter((f) => f.needsYou)
-              .map((f) => ({
-                id: f.id,
-                name: f.title,
-                appointmentId: g.session.appointmentId,
-              })),
-          )
-          .slice(0, 5),
-        failedRefunds: (money?.failedRefunds ?? []).map((r) => ({
-          paymentId: r.paymentId,
-          amountText: formatCurrencyAmount(r.amountPaise, r.currency),
-        })),
-        removalReviews: isOwner ? openRemovalReviews(sessionCases) : [],
-        now,
-      }),
-      // Renewing buys a new plan as the signed-in viewer: the owner's action only.
-      ...(isOwner ? lowSessionMentorships(eventsData) : []),
-    ],
-    [
-      pendingPayments,
-      money,
-      upcomingEvents,
-      basePath,
-      eventsData,
-      learner?.userId,
-      reviewable,
-      revisions,
-      sessionCases,
-      isOwner,
-      now,
-    ],
+  const reviewable = reviewsRead.data;
+  const revisions = revisionsRead.data;
+  const sessionCases = casesRead.data;
+  // "Nothing is waiting" is only true once every read behind the list has answered.
+  const needsReads = [
+    moneyRead,
+    reviewsRead,
+    revisionsRead,
+    casesRead,
+    alertsRead,
+  ];
+
+  const payments = payRows({
+    payments: money?.pendingPayments ?? [],
+    events: upcoming,
+    basePath,
+    viewerZone,
+    now,
+  });
+  const openAlerts: NeedsRow[] = alerts.flatMap((alert) =>
+    alert.openTitle
+      ? [
+          {
+            key: `alert:${alert.key}`,
+            title: alert.openTitle,
+            body: `${alert.detail}. First to book gets it.`,
+            actions: alert.actions,
+          },
+        ]
+      : [],
   );
+  const waitingAlerts = alerts.filter((alert) => !alert.openTitle);
+
+  const derived = deriveLearnerActionItems({
+    basePath,
+    lapsedPayLinks: (money?.lapsedPayLinks ?? []).map((link) => ({
+      id: link.id,
+      expertName: link.expertName,
+      title: link.title,
+      expiredOn: formatInViewerZone(
+        link.expiredAt,
+        viewerZone.zone,
+        "d MMM yyyy",
+      ),
+      href: link.requestAgainHref,
+    })),
+    rescheduleProposals: proposalsAwaiting(eventsData, learner?.userId),
+    // Both keys are session-scoped and not per learner: a cached owner read must not reach an operator view.
+    sessionsToRate: (isOwner ? (reviewable ?? []) : [])
+      .filter((s) => !s.existingReview)
+      .slice(0, RATE_PROMPT_LIMIT)
+      .map((s) => ({
+        appointmentId: s.appointmentId,
+        expertName: s.expertName ?? "your expert",
+        profileIsPublic: s.profileIsPublic,
+      })),
+    documentsToRevise: (revisions?.groups ?? [])
+      .flatMap((g) =>
+        g.files
+          .filter((f) => f.needsYou)
+          .map((f) => ({
+            id: f.id,
+            name: f.title,
+            appointmentId: g.session.appointmentId,
+          })),
+      )
+      .slice(0, 5),
+    failedRefunds: (money?.failedRefunds ?? []).map((r) => ({
+      paymentId: r.paymentId,
+      amountText: formatCurrencyAmount(r.amountPaise, r.currency),
+    })),
+    removalReviews: isOwner ? openRemovalReviews(sessionCases) : [],
+  });
+  const isRemoval = (key: string) => key.startsWith("removal-review:");
+  const needs = [
+    ...derived.filter((item) => isRemoval(item.key)),
+    ...payments,
+    ...openAlerts,
+    ...derived.filter((item) => !isRemoval(item.key)),
+    // Renewing buys a new plan as the signed-in viewer: the owner's action only.
+    ...(isOwner ? lowSessionMentorships(eventsData) : []),
+  ];
 
   const orgDashboards = useMemo(
     () =>
@@ -725,14 +296,116 @@ export default function HomeTab({
     [isOwner, session?.user.role, session?.user.organizationMemberships],
   );
   const title = personalHomeTitle(learner, isOwner);
-
   const monthSessions = useMemo(
-    () => sessionsThisMonth(processedEvents, viewerZone.zone, now),
-    [processedEvents, viewerZone.zone, now],
+    () => sessionsThisMonth(events, viewerZone.zone, now),
+    [events, viewerZone.zone, now],
   );
 
+  const describe = (entry: LearnerSession) => {
+    const { event, joinable, slot } = entry;
+    const sponsor = resolveSponsoringOrgName(
+      event.organizationId,
+      orgMemberships,
+    );
+    const booked = isBooked(event);
+    const { joinableAppointment } = event;
+    const join =
+      joinable && booked && joinableAppointment && slot && !slot.isTentative
+        ? async () => {
+            setJoiningKey(entry.key);
+            await joinMeeting(joinableAppointment, slot);
+            setJoiningKey(null);
+          }
+        : undefined;
+    return {
+      booked,
+      join: join && (() => void join()),
+      joining: joiningKey === entry.key,
+      href: event.appointmentId
+        ? `${basePath}/appointments/${event.appointmentId}`
+        : `${basePath}/appointments`,
+      person: {
+        name: event.expertName,
+        image: event.expertImage ?? null,
+      },
+      with: withWhom(event),
+      progress:
+        event.progress && event.progress.total > 0
+          ? `${event.progress.completed} of ${event.progress.total} sessions`
+          : null,
+      sponsor: sponsor ? `Sponsored by ${sponsor}` : null,
+      statusBadge: <StatusBadge {...homeStatusChip(event)} withDot size="sm" />,
+    };
+  };
+
+  const renderNext = (entry: LearnerSession) => {
+    const row = describe(entry);
+    return (
+      <NextSession
+        away={awayLabel(entry, viewerZone.zone, now)}
+        when={dayAndTime(entry.startsAt, viewerZone, now)}
+        title={entry.event.title}
+        person={row.person}
+        detail={[
+          row.with,
+          untilLabel(entry, viewerZone),
+          row.progress,
+          row.sponsor,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        badges={!row.booked && row.statusBadge}
+        openHref={row.href}
+        onJoin={row.join}
+        joining={row.joining}
+        joinNote={
+          row.booked && !entry.joinable
+            ? joinOpensNote(
+                entry.startsAt,
+                LEARNER_JOIN_WINDOW_MS,
+                viewerZone,
+                now,
+              )
+            : undefined
+        }
+      />
+    );
+  };
+
+  const comingRows = later.slice(0, COMING_LIMIT).map((entry) => {
+    const row = describe(entry);
+    return {
+      key: entry.key,
+      startsAt: entry.startsAt,
+      endsAt: entry.endsAt,
+      title: entry.event.title,
+      href: row.href,
+      person: row.person,
+      detail: [
+        TYPE_LABEL[entry.event.type],
+        row.with,
+        row.progress,
+        row.sponsor,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      statusBadge: row.statusBadge,
+      action: row.join && (
+        <Button
+          className="min-h-10 gap-1.5"
+          aria-label={`Join ${entry.event.title}`}
+          disabled={row.joining}
+          onClick={row.join}
+        >
+          <Video className="h-4 w-4" aria-hidden />
+          {row.joining ? "Joining…" : "Join"}
+        </Button>
+      ),
+    };
+  });
+
   return (
-    <div className="space-y-8">
+    <DashboardContent>
       <PageHeader
         className="mb-0"
         title={
@@ -745,158 +418,151 @@ export default function HomeTab({
         }
         description="What needs you, and what's next."
       />
-
-      {isOwner && <MyAlerts viewerZone={viewerZone} />}
-
-      <ActionRequiredPanel
-        items={actionItems}
-        heading="Needs you"
-        className="space-y-2"
-        emptyState={
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-3">
-            <CheckCircle2
-              className="h-5 w-5 shrink-0 text-emerald-600"
-              aria-hidden
-            />
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                {isOwner ? "All caught up" : "Nothing to show here"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {isOwner
-                  ? "Nothing is waiting on you right now."
-                  : `Items only ${learner?.name ?? "the learner"} can see, such as rating prompts, support cases and renewals, are not shown.`}
-              </p>
-            </div>
-          </div>
-        }
-      />
-
-      <Section
-        title="Next up"
-        actions={
-          <Link
-            href={`${basePath}/appointments`}
-            className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
-          >
-            All appointments
-          </Link>
-        }
-      >
-        {nextUp.length > 0 ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            {nextUp.map((event) => (
-              <NextUpCard
-                key={event.id}
-                event={event}
-                href={
-                  event.appointmentId
-                    ? `${basePath}/appointments/${event.appointmentId}`
-                    : null
-                }
-                viewerZone={viewerZone}
-                now={now}
-                onJoin={() => handleJoinMeeting(event)}
-                isJoining={joiningEventId === event.id}
-              />
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            icon={Calendar}
-            title="No upcoming sessions"
-            description={
+      {next && renderNext(next)}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-w-0 space-y-6">
+          <NeedsList
+            items={needs}
+            incomplete={needsReads.some((read) => read.isError)}
+            checking={needsReads.some((read) => read.isLoading)}
+            emptyText={
               isOwner
-                ? "Book a session with an expert to get started."
-                : "Their upcoming sessions will show up here."
+                ? "Nothing is waiting on you right now."
+                : `Nothing to show here. Items only ${learner?.name ?? "the learner"} can see, such as rating prompts, support cases and renewals, are not shown.`
             }
-            action={
-              isOwner ? (
-                <Button asChild>
-                  <Link href="/explore/experts">
-                    <Users className="mr-2 h-4 w-4" />
-                    Find experts
-                  </Link>
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
-      </Section>
-
-      <Section
-        title="This month · personal"
-        description={
-          orgDashboards.length > 0 ? (
-            <>
-              Sessions and payments you made yourself. Organization-funded
-              sessions appear on your organization dashboard:{" "}
-              {orgDashboards.map((org, i) => (
-                <span key={org.key}>
-                  {i > 0 && ", "}
+            footer={
+              (money?.pendingPayments.length ?? 0) > 0 && (
+                <p className="border-t border-border px-4 sm:px-5">
                   <Link
-                    href={org.href}
-                    className="font-medium text-foreground underline-offset-4 hover:underline"
+                    href={`${basePath}/payments?tab=needs-you`}
+                    className="inline-flex min-h-11 items-center rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {org.label}
+                    Cancel or check a payment in Billing
                   </Link>
-                </span>
-              ))}
-              .
-            </>
-          ) : undefined
-        }
-      >
-        <StatRow columns={3}>
-          <Stat
-            label="Sessions"
-            value={monthSessions}
-            hint={`${isOwner ? "Your" : "Their"} own, scheduled or held this month`}
-            href={`${basePath}/appointments`}
-          />
-          <Stat
-            label="Spent personally"
-            value={formatSpend(summary)}
-            hint="Net of refunds"
-            href={`${basePath}/payments?tab=history`}
-          />
-          <Stat
-            label="Credits"
-            value={
-              summary
-                ? formatCurrencyAmount(summary.creditBalancePaise, "INR")
-                : "—"
+                </p>
+              )
             }
-            hint="Available to use"
-            href={`${basePath}/payments?tab=credits`}
           />
-        </StatRow>
-      </Section>
-
-      {/* #1778 — held times this learner asked to hear about. */}
-      {isOwner && <WaitingTimesStrip />}
-
-      {/* #1527 — answers live in the public Help Center; your private
-          conversations with us live in Support cases. */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <HelpCard
-          href="/support"
-          icon={LifeBuoy}
-          title="Browse the Help Center"
-          body="Answers about bookings, payments, and sessions."
-        />
-        <HelpCard
-          href={`${basePath}/support`}
-          icon={MessageSquareText}
-          title="Open a support case"
-          body="Ask our team about a booking or a payment."
-        />
+          <ComingDays
+            rows={comingRows}
+            viewerZone={viewerZone}
+            now={now}
+            allHref={`${basePath}/appointments`}
+            empty={
+              next ? (
+                <EmptyState className="px-5" title="Nothing else booked" />
+              ) : (
+                <EmptyState
+                  className="px-5"
+                  title="No upcoming sessions"
+                  description={
+                    isOwner
+                      ? "Find someone who has done what you're trying to do, and book a time that suits you."
+                      : "Their upcoming sessions will show up here."
+                  }
+                  action={
+                    isOwner ? (
+                      <Button className="min-h-10 gap-2" asChild>
+                        <Link href="/explore/experts">
+                          <Search className="h-4 w-4" aria-hidden />
+                          Find experts
+                        </Link>
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              )
+            }
+          />
+        </div>
+        <div className="min-w-0 space-y-6">
+          <Panel title="This month">
+            <ul className="divide-y divide-border">
+              <Figure
+                label="Sessions"
+                value={String(monthSessions)}
+                hint={`${isOwner ? "Your" : "Their"} own, scheduled or held this month`}
+                href={`${basePath}/appointments`}
+              />
+              <Figure
+                label="Spent personally"
+                value={formatSpend(summary)}
+                hint="Net of refunds"
+                href={`${basePath}/payments?tab=history`}
+              />
+              <Figure
+                label="Credits"
+                value={
+                  summary
+                    ? formatCurrencyAmount(summary.creditBalancePaise, "INR")
+                    : "—"
+                }
+                hint="Available to use"
+                href={`${basePath}/payments?tab=credits`}
+              />
+            </ul>
+            {orgDashboards.length > 0 && (
+              <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground sm:px-5">
+                Sessions and payments you made yourself. Organization-funded
+                sessions appear on your organization dashboard:{" "}
+                {orgDashboards.map((org, i) => (
+                  <span key={org.key}>
+                    {i > 0 && ", "}
+                    <Link
+                      href={org.href}
+                      className="font-medium text-foreground underline underline-offset-4"
+                    >
+                      {org.label}
+                    </Link>
+                  </span>
+                ))}
+                .
+              </p>
+            )}
+          </Panel>
+          {waitingAlerts.length > 0 && (
+            <div data-testid="my-alerts">
+              <Panel title="My alerts">
+                <p className="border-b border-border px-4 py-2.5 text-[13px] text-muted-foreground sm:px-5">
+                  {NOTHING_HELD}
+                </p>
+                <PanelRows>
+                  {waitingAlerts.map((alert) => (
+                    <PanelRow
+                      key={alert.key}
+                      title={alert.title}
+                      detail={alert.detail}
+                      actions={alert.actions}
+                    />
+                  ))}
+                </PanelRows>
+              </Panel>
+            </div>
+          )}
+          {/* Answers are public in the Help Center; conversations with us are support cases. */}
+          <Panel title="Help">
+            <ul className="divide-y divide-border">
+              <HelpLink
+                href="/support"
+                icon={LifeBuoy}
+                title="Browse the Help Center"
+                body="Answers about bookings, payments, and sessions."
+              />
+              <HelpLink
+                href={`${basePath}/support`}
+                icon={MessageSquareText}
+                title="Open a support case"
+                body="Ask our team about a booking or a payment."
+              />
+            </ul>
+          </Panel>
+        </div>
       </div>
-    </div>
+    </DashboardContent>
   );
 }
 
-function HelpCard({
+function HelpLink({
   href,
   icon: Icon,
   title,
@@ -908,18 +574,22 @@ function HelpCard({
   body: string;
 }>) {
   return (
-    <Link
-      href={href}
-      className="flex items-start gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Icon
-        className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground"
-        aria-hidden
-      />
-      <div>
-        <p className="text-sm font-semibold text-foreground">{title}</p>
-        <p className="text-sm text-muted-foreground">{body}</p>
-      </div>
-    </Link>
+    <li>
+      <Link
+        href={href}
+        className="flex min-h-[60px] items-start gap-3 px-4 py-3 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+      >
+        <Icon
+          className="mt-0.5 h-[18px] w-[18px] shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+        <span>
+          <span className="block text-sm font-medium">{title}</span>
+          <span className="block text-[13px] text-muted-foreground">
+            {body}
+          </span>
+        </span>
+      </Link>
+    </li>
   );
 }
