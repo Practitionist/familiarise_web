@@ -1,8 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { EmiHint } from "@/app/checkout/components/CheckoutFlags";
+import { PriceRow, PriceTotal } from "@/app/checkout/components/CheckoutSplit";
 import { formatPercentage, type PricingBreakdown } from "../math";
 
 type TaxContextStatus = "loading" | "loaded" | "failed";
@@ -32,38 +32,35 @@ export function CheckoutTotals({
   }
   if (taxContext.taxContextStatus === "failed") {
     return (
-      <div className="flex items-center justify-between gap-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <p className="text-destructive">
           We couldn&apos;t load tax for this booking.
         </p>
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          className="min-h-11"
           onClick={taxContext.retryTaxContext}
         >
-          Retry
+          Try again
         </Button>
       </div>
     );
   }
   return (
     <>
-      <div className="flex items-center justify-between">
-        <div>Tax ({formatPercentage(pricing.taxRate)})</div>
-        <div>{formatPrice(pricing.taxAmount)}</div>
-      </div>
-      {pricing.creditsApplied > 0 && (
-        <div className="flex items-center justify-between text-foreground">
-          <div>Referral Credits</div>
-          <div>-{formatPrice(pricing.creditsApplied)}</div>
-        </div>
+      {/* No tax row while GST is not charged. */}
+      {pricing.taxRate > 0 && (
+        <PriceRow label={`GST (${formatPercentage(pricing.taxRate)})`}>
+          {formatPrice(pricing.taxAmount)}
+        </PriceRow>
       )}
-      <Separator className="bg-border" />
-      <div className="flex items-center justify-between font-semibold">
-        <div>Total</div>
-        <div>{formatPrice(pricing.total)}</div>
-      </div>
+      {pricing.creditsApplied > 0 && (
+        <PriceRow label="Referral credits" className="text-emerald-800">
+          -{formatPrice(pricing.creditsApplied)}
+        </PriceRow>
+      )}
+      <PriceTotal>{formatPrice(pricing.total)}</PriceTotal>
     </>
   );
 }

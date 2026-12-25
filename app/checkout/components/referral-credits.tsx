@@ -86,9 +86,12 @@ export function ReferralCreditsBlock({
   onCheckedChange: (checked: boolean) => void;
   formatPrice: (paise: number) => string;
 }) {
+  if (!isLoadingCredits && availableCredits <= 0 && !creditsLoadFailed) {
+    return null;
+  }
   return (
-    <div className="grid gap-4">
-      <div className="font-semibold">Referral Credits</div>
+    <div className="grid gap-3">
+      <div className="font-semibold">Referral credits</div>
       {isLoadingCredits ? (
         <div className="text-sm text-muted-foreground">Loading credits...</div>
       ) : availableCredits > 0 ? (
@@ -104,15 +107,14 @@ export function ReferralCreditsBlock({
             </div>
           </div>
           <Switch
+            aria-label="Use referral credits"
             checked={useReferralCredits}
             onCheckedChange={onCheckedChange}
           />
         </div>
       ) : (
         <div className="text-sm text-muted-foreground">
-          {creditsLoadFailed
-            ? "Couldn't load credits — proceed without them or reload to retry."
-            : "No referral credits available"}
+          Couldn&apos;t load credits — proceed without them or reload to retry.
         </div>
       )}
     </div>

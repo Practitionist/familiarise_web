@@ -91,7 +91,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("hands the pay button's CLASS_PRICE_CHANGED to the class page and still toasts its sentence", () => {
+it("hands the pay button's CLASS_PRICE_CHANGED to the class page and still shows its sentence", () => {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <PlanCheckoutShell
@@ -109,10 +109,8 @@ it("hands the pay button's CLASS_PRICE_CHANGED to the class page and still toast
     errorType: "BOOKING_RULE_ERROR",
     code: "CLASS_PRICE_CHANGED",
   });
-  expect(mockToast).toHaveBeenCalledWith(
-    expect.objectContaining({
-      description: "The sessions on offer for this batch changed.",
-      variant: "destructive",
-    }),
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The sessions on offer for this batch changed.",
   );
+  expect(mockToast).not.toHaveBeenCalled();
 });

@@ -83,7 +83,9 @@ export function BillingStateSelect({
       </Select>
       {error ? (
         <p id="billing-state-help" className="text-xs text-destructive">
-          {error}
+          {gstRegistered
+            ? error
+            : "Choose your billing state. It is needed for your receipt."}
         </p>
       ) : (
         <p id="billing-state-help" className="text-xs text-muted-foreground">
@@ -159,7 +161,12 @@ export function useBillingState(
     const ok = !required || value !== null;
     setSubmitBlocked(!ok);
     // The field sits in the other column from the pay button; focus brings its error into view.
-    if (!ok) document.getElementById("billing-state")?.focus();
+    if (!ok) {
+      const field = document.getElementById("billing-state");
+      field?.focus();
+      // Centred, so a phone's pay bar does not sit over it.
+      field?.scrollIntoView?.({ block: "center" });
+    }
     return ok;
   }, [required, value]);
 

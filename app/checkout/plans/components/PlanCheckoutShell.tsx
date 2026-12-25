@@ -12,13 +12,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { CreditCard as CreditCardIcon } from "lucide-react";
-
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CompanyLogo } from "@/components/ui/company-logo";
-import { Separator } from "@/components/ui/separator";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
 import {
   purchaseFundingOf,
@@ -35,6 +31,20 @@ import {
   BillingStateSelect,
   useBillingState,
 } from "@/app/checkout/components/BillingStateSelect";
+import { CheckoutProblemNotice } from "@/app/checkout/components/CheckoutProblemNotice";
+import {
+  CheckoutNotice,
+  CheckoutSection,
+  CheckoutSplit,
+  CheckoutStop,
+  PayBar,
+  PayCard,
+  PaymentMethodLine,
+  PriceRow,
+  type BackLink,
+} from "@/app/checkout/components/CheckoutSplit";
+import { useCheckoutProblem } from "@/app/checkout/components/use-checkout-problem";
+import { useSession } from "@/lib/auth-client";
 import { useMaintenanceGuard } from "@/hooks/useMaintenanceGuard";
 import { useToast } from "@/hooks/use-toast";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
@@ -63,7 +73,6 @@ import {
   createRazorpayCheckoutHandlers,
   fetchCheckoutWithBusyRetry,
   handleUnifiedCheckout,
-  paymentGateways,
   reportPaymentsError,
   useCheckoutAttemptKey,
   type CheckoutApiError,
@@ -153,6 +162,8 @@ export interface CheckoutPlanAdapter {
     typeLabel: string;
     title: string;
   };
+  /** The way out of the page; experts when the plan names nowhere better. */
+  back?: BackLink;
   detailsTitle: string;
   detailsBanner?: ReactNode;
   detailRows: ReactNode;
@@ -167,6 +178,8 @@ export interface CheckoutPlanAdapter {
   /** Null hides the Razorpay button (nothing to buy yet). */
   checkoutPlanFields: CheckoutPlanFields | null;
   soldOut: boolean;
+  /** How long a gateway payment's time or seat is held, where it is held. */
+  holdNote?: string;
   /** The disabled pay button's label when `soldOut`; event seats read "Sold out". */
   soldOutLabel?: string;
   /** Runs after billing-state validation; false stops the payment. */
@@ -181,22 +194,10 @@ export interface CheckoutPlanAdapter {
   describeMockError?: (error: Error) => { title: string; description: string };
 }
 
-/** One label and value line of the details or pricing card. */
-export function CheckoutDetailRow({
-  label,
-  children,
-  className,
-}: Readonly<{ label: string; children: ReactNode; className?: string }>) {
-  return (
-    <div className="flex items-center justify-between">
-      <div className="text-muted-foreground">{label}</div>
-      <div className={className}>{children}</div>
-    </div>
-  );
-}
-
-const LOAD_ERROR_BUTTON =
-  "mt-5 inline-flex min-h-11 items-center rounded-lg bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors";
+const EXPLORE_BACK: BackLink = {
+  href: "/explore/experts",
+  label: "Explore experts",
+};
 
 export function LoadError({
   message,
@@ -207,50 +208,34 @@ export function LoadError({
   if (recovery) title = recovery.title;
   else if (unavailable) title = "This plan isn't available";
   return (
-    <div className="col-span-full flex items-center justify-center min-h-screen bg-muted">
-      <div
-        className="bg-foreground border border-border text-background p-8 max-w-md w-full mx-4 text-center rounded-xl shadow-xl"
-        role="alert"
-      >
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-background/10">
-          <svg
-            className="h-6 w-6 text-background/70"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={1.5}
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"
-            />
-          </svg>
-        </div>
-        <p className="font-semibold text-lg mb-2">{title}</p>
-        <p className="text-background/70 text-sm">{message}</p>
-        {recovery ? (
-          <Link href={recovery.href} className={LOAD_ERROR_BUTTON}>
-            {recovery.label}
-          </Link>
+    <CheckoutStop
+      back={EXPLORE_BACK}
+      title={title}
+      message={message}
+      actions={
+        recovery ? (
+          <Button asChild className="min-h-11">
+            <Link href={recovery.href}>{recovery.label}</Link>
+          </Button>
         ) : (
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <>
             {unavailable && (
-              <Link href="/explore/experts" className={LOAD_ERROR_BUTTON}>
-                Browse experts
-              </Link>
+              <Button asChild className="min-h-11">
+                <Link href="/explore/experts">Browse experts</Link>
+              </Button>
             )}
-            <button
+            <Button
               type="button"
+              variant="outline"
+              className="min-h-11"
               onClick={() => window.history.back()}
-              className={LOAD_ERROR_BUTTON}
             >
               Go back
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+            </Button>
+          </>
+        )
+      }
+    />
   );
 }
 
@@ -259,9 +244,9 @@ function CheckoutHeader({
 }: Readonly<{ header: CheckoutPlanAdapter["header"] }>) {
   const { user } = header;
   return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="flex items-center gap-4 min-w-0">
-        <Avatar className="w-12 h-12 border shrink-0">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 items-center gap-4">
+        <Avatar className="h-12 w-12 shrink-0 border">
           <AvatarImage
             src={user?.image || "/placeholder-user.jpg"}
             alt={user?.name || "Expert"}
@@ -270,15 +255,11 @@ function CheckoutHeader({
             {user?.name ? user.name.charAt(0) : "C"}
           </AvatarFallback>
         </Avatar>
-        <div className="min-w-0">
-          <div className="font-semibold truncate">
-            {user?.name || "Expert Name"}
-          </div>
-          <div className="text-sm text-muted-foreground truncate">
-            {header.headline}
-          </div>
+        <div className="min-w-0 break-words">
+          <div className="font-semibold">{user?.name || "Expert Name"}</div>
+          <div className="text-sm text-muted-foreground">{header.headline}</div>
           {user?.workExperiences && user.workExperiences.length > 0 && (
-            <div className="flex items-center gap-1.5 mt-1">
+            <div className="mt-1 flex items-center gap-1.5">
               {user.workExperiences.slice(0, 3).map((exp, i) => (
                 <CompanyLogo
                   key={`checkout-company-${i}`}
@@ -292,91 +273,10 @@ function CheckoutHeader({
           )}
         </div>
       </div>
-      <div className="text-right min-w-0">
+      <div className="min-w-0 break-words text-right">
         <div className="font-semibold">{header.typeLabel}</div>
-        <div className="text-sm text-muted-foreground truncate">
-          {header.title}
-        </div>
+        <h1 className="text-sm text-muted-foreground">{header.title}</h1>
       </div>
-    </div>
-  );
-}
-
-function PaymentGatewayCards({
-  adapter,
-  razorpay,
-  isCheckoutProcessing,
-  processingGateway,
-  mockPayBlocked,
-  onMockPay,
-}: Readonly<{
-  adapter: CheckoutPlanAdapter;
-  razorpay: ReactNode;
-  isCheckoutProcessing: boolean;
-  processingGateway: string | null;
-  mockPayBlocked: boolean;
-  onMockPay: (gateway: SupportedCheckoutGateway) => void;
-}>) {
-  return (
-    <div className="grid gap-4">
-      <div className="grid gap-2">
-        <div className="font-semibold">Payment</div>
-        <div className="text-muted-foreground">
-          Select your preferred payment method
-        </div>
-      </div>
-      {paymentGateways.map((gateway) => (
-        <Card key={gateway.gateway} className="border-border">
-          <CardHeader>
-            <CardTitle className="text-foreground">{gateway.name}</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-4 min-w-0">
-                <CreditCardIcon className="w-8 h-8 text-muted-foreground shrink-0" />
-                <div className="min-w-0">
-                  <div className="font-semibold text-foreground">
-                    Credit/Debit Card
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    {gateway.description}
-                  </div>
-                </div>
-              </div>
-              {adapter.soldOut ? (
-                <Button variant="outline" disabled>
-                  {adapter.soldOutLabel ?? "Sold out"}
-                </Button>
-              ) : gateway.isActive ? (
-                <div className="flex gap-2">
-                  {gateway.gateway === "RAZORPAY" ? razorpay : null}
-                  {process.env.NODE_ENV === "development" && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => onMockPay(gateway.gateway)}
-                      disabled={isCheckoutProcessing || mockPayBlocked}
-                    >
-                      {isCheckoutProcessing &&
-                      processingGateway === `${gateway.gateway}-mock` ? (
-                        <>
-                          <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-current mr-2"></div>
-                          Processing...
-                        </>
-                      ) : (
-                        `Mock Pay (${gateway.name})`
-                      )}
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <Button variant="outline" disabled>
-                  Coming Soon
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      ))}
     </div>
   );
 }
@@ -451,11 +351,18 @@ export function PlanCheckoutShell({
 
   const { toast } = useToast();
   const {
+    problem,
+    setProblem,
+    report,
+    clear: clearProblem,
+  } = useCheckoutProblem();
+  const { data: session } = useSession();
+  const {
     isBlocked: isMaintenanceBlocked,
     blockReason: maintenanceBlockReason,
   } = useMaintenanceGuard();
 
-  const baseHandleApiError = useHandleApiError(toast);
+  const baseHandleApiError = useHandleApiError(report);
   const {
     refuse: refuseDiscount,
     remove: removeDiscount,
@@ -538,9 +445,13 @@ export function PlanCheckoutShell({
     ],
   );
 
+  // A booked order is announced; why one was not is kept beside the button.
   const razorpayHandlers = useMemo(
-    () => createRazorpayCheckoutHandlers(toast),
-    [toast],
+    () => ({
+      onPaymentSuccess: createRazorpayCheckoutHandlers(toast).onPaymentSuccess,
+      onPaymentError: createRazorpayCheckoutHandlers(report).onPaymentError,
+    }),
+    [toast, report],
   );
   const { paymentErrorsAsRefusals, onCheckoutRefusal } = adapter;
   const onPaymentError = useCallback(
@@ -669,8 +580,9 @@ export function PlanCheckoutShell({
 
   const handleMockCheckout = useCallback(
     async (gateway: SupportedCheckoutGateway) => {
+      clearProblem();
       if (isMaintenanceBlocked) {
-        toast({
+        report({
           title: "Checkout unavailable",
           description:
             maintenanceBlockReason ?? "Service temporarily unavailable",
@@ -751,7 +663,7 @@ export function PlanCheckoutShell({
                 description: error.message,
               })
             : { title: "Checkout Failed", description: "Please try again" };
-        toast({ ...copy, variant: "destructive" });
+        report({ ...copy, variant: "destructive" });
       } finally {
         isProcessingRef.current = false;
         setIsCheckoutProcessing(false);
@@ -766,6 +678,8 @@ export function PlanCheckoutShell({
       isCheckoutProcessing,
       isMaintenanceBlocked,
       maintenanceBlockReason,
+      report,
+      clearProblem,
       router,
       toast,
       validateBillingState,
@@ -787,9 +701,10 @@ export function PlanCheckoutShell({
   );
   const { beforePay } = adapter;
   const onBeforeCheckout = useCallback(async () => {
+    clearProblem();
     if (!isFree && !validateBillingState()) return false;
     return beforePay ? await beforePay() : true;
-  }, [isFree, validateBillingState, beforePay]);
+  }, [isFree, validateBillingState, beforePay, clearProblem]);
 
   if (adapter.isLoading) return <CheckoutPlanSkeleton />;
   if (adapter.error) {
@@ -802,9 +717,16 @@ export function PlanCheckoutShell({
   }
   if (adapter.missingMessage) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <p>{adapter.missingMessage}</p>
-      </div>
+      <CheckoutStop
+        back={EXPLORE_BACK}
+        title="Unable to load checkout"
+        message={adapter.missingMessage}
+        actions={
+          <Button asChild className="min-h-11">
+            <Link href="/explore/experts">Browse experts</Link>
+          </Button>
+        }
+      />
     );
   }
 
@@ -832,21 +754,212 @@ export function PlanCheckoutShell({
     selectedOrganizationId,
   };
 
-  return (
+  // The total is the server's GST regime's to name; a free order needs no tax.
+  const taxStatus = checkoutTaxContext.taxContextStatus;
+  const totalKnown = isFree || taxStatus === "loaded";
+  const orgFunded = !billingState.selectProps.required;
+  const orgName = session?.user?.organizationMemberships?.find(
+    (m) => m.organizationId === selectedOrganizationId,
+  )?.organizationName;
+  const nothingDue = pricing.total === 0;
+  // What the press does: an organisation-funded booking and a fully covered one
+  // confirm without a payment window.
+  let payLabel = "Pay";
+  if (totalKnown) {
+    if (orgFunded) payLabel = `Book with ${orgName ?? "your organisation"}`;
+    else if (nothingDue) payLabel = "Confirm booking";
+    else payLabel = `Pay ${formatInr(pricing.total)}`;
+  }
+  const gatewayPayment = totalKnown && !orgFunded && !nothingDue;
+  const payButtonClass = "h-auto min-h-12 w-full whitespace-normal";
+
+  let payButton: ReactNode = null;
+  if (adapter.soldOut) {
+    payButton = (
+      <Button variant="outline" disabled className={payButtonClass}>
+        {adapter.soldOutLabel ?? "Sold out"}
+      </Button>
+    );
+  } else if (razorpayData && isFree) {
+    payButton = (
+      <RazorpayCheckout
+        key="free"
+        checkoutData={razorpayData}
+        onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
+        onPaymentError={onPaymentError}
+        onProblem={setProblem}
+        onBeforeCheckout={onBeforeCheckout}
+        disabled={isMaintenanceBlocked || awaitingConfirm !== null}
+        className={payButtonClass}
+        label="Confirm booking"
+        onPaidWhenFree={(order) => {
+          // Nothing opens: the buyer reads the new price and presses again.
+          setPriceChange(order);
+          void queryClient.invalidateQueries({
+            queryKey: ["checkout-plan", planId],
+          });
+        }}
+      />
+    );
+  } else if (razorpayData) {
+    payButton = (
+      <RazorpayCheckout
+        key="paid"
+        checkoutData={razorpayData}
+        onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
+        onPaymentError={onPaymentError}
+        onProblem={setProblem}
+        onBeforeCheckout={onBeforeCheckout}
+        disabled={
+          isMaintenanceBlocked || !totalKnown || awaitingConfirm !== null
+        }
+        className={payButtonClass}
+        label={payLabel}
+      />
+    );
+  }
+
+  const payFooter = (
     <>
-      <div className="flex min-w-0 flex-col gap-6 border-r border-border bg-gradient-to-br from-muted via-background to-muted p-6 sm:p-8">
+      <CheckoutProblemNotice problem={problem} />
+      {priceChange && (
+        <CheckoutNotice tone="warn" role="status">
+          <p>
+            The price changed to{" "}
+            {formatCurrencyAmount(priceChange.amount, priceChange.currency)}.
+          </p>
+        </CheckoutNotice>
+      )}
+      {awaitingConfirm && (
+        <CheckoutNotice tone="warn" role="alert">
+          <p className="font-medium">
+            {awaitingConfirm.totalUnchanged
+              ? "Your discount changed. Your total is still"
+              : "The price changed. New total"}{" "}
+            {formatCurrencyAmount(
+              awaitingConfirm.newTotalPaise,
+              awaitingConfirm.currency,
+            )}
+            .
+          </p>
+          <p>
+            {awaitingConfirm.discountRemoved
+              ? "Your discount code can no longer be used, so it was removed. Nothing has been charged."
+              : appliedDiscount
+                ? "Your discount code now gives a different discount. Nothing has been charged."
+                : "The price was updated since this page loaded. Nothing has been charged."}
+          </p>
+          {confirmData && (
+            <RazorpayCheckout
+              checkoutData={confirmData}
+              onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
+              onPaymentError={onPaymentError}
+              onProblem={setProblem}
+              onBeforeCheckout={onBeforeCheckout}
+              disabled={
+                isMaintenanceBlocked || adapter.soldOut || discount.isApplying
+              }
+              className={payButtonClass}
+              label={
+                awaitingConfirm.newTotalPaise === 0
+                  ? "Confirm booking"
+                  : "Confirm and pay"
+              }
+            />
+          )}
+        </CheckoutNotice>
+      )}
+      {gatewayPayment && <PaymentMethodLine />}
+      {taxStatus === "failed" && !isFree && (
+        <div className="flex items-center justify-between gap-2 text-sm lg:hidden">
+          <p className="text-destructive">Tax didn&apos;t load.</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={checkoutTaxContext.retryTaxContext}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+      <PayBar total={totalKnown ? formatInr(pricing.total) : null}>
+        {payButton}
+        {process.env.NODE_ENV === "development" &&
+          !isFree &&
+          !adapter.soldOut && (
+            <Button
+              variant="secondary"
+              onClick={() => void handleMockCheckout("RAZORPAY")}
+              disabled={
+                isCheckoutProcessing ||
+                isMaintenanceBlocked ||
+                !totalKnown ||
+                awaitingConfirm !== null
+              }
+            >
+              {isCheckoutProcessing && processingGateway === "RAZORPAY-mock"
+                ? "Processing..."
+                : "Mock Pay (Razorpay)"}
+            </Button>
+          )}
+      </PayBar>
+    </>
+  );
+
+  return (
+    <CheckoutSplit
+      back={adapter.back ?? EXPLORE_BACK}
+      aside={
+        <PayCard label={adapter.pricingTitle} footer={payFooter}>
+          <h2 className="font-semibold">{adapter.pricingTitle}</h2>
+          <div className="grid gap-2">
+            <PriceRow label={adapter.feeLabel}>
+              {formatInr(adapter.basePricePaise)}
+            </PriceRow>
+            {pricing.discountAmount > 0 && (
+              <PriceRow
+                label={`${appliedDiscount ? "Discount" : "Welcome discount"}${
+                  pricing.discountPercent > 0
+                    ? ` (${formatPercentage(pricing.discountPercent)})`
+                    : ""
+                }`}
+                className="text-emerald-800"
+              >
+                -{formatInr(pricing.discountAmount)}
+              </PriceRow>
+            )}
+          </div>
+          <CheckoutTotals
+            pricing={pricing}
+            formatPrice={formatInr}
+            taxContext={checkoutTaxContext}
+          />
+          {!isFree && adapter.renderFooter(footerCtx)}
+          {gatewayPayment && !adapter.soldOut && adapter.holdNote && (
+            <p className="text-sm text-muted-foreground">{adapter.holdNote}</p>
+          )}
+        </PayCard>
+      }
+    >
+      <CheckoutSection>
         <CheckoutHeader header={adapter.header} />
-        <Separator className="bg-border" />
+      </CheckoutSection>
+      <CheckoutSection
+        title={adapter.detailsTitle}
+        label={adapter.detailsTitle}
+      >
+        {adapter.detailsBanner}
         <div className="grid gap-2">
-          <div className="font-semibold">{adapter.detailsTitle}</div>
-          {adapter.detailsBanner}
-          <div className="grid gap-2">{adapter.detailRows}</div>
+          {adapter.detailRows}
+          <PlanIncludes lines={adapter.includes} />
         </div>
         {/* Shown before anyone picks who pays. */}
         {adapter.groupDisclosure && <GroupSessionDisclosure />}
-        {!isFree && (
-          <>
-            <Separator className="bg-border" />
+      </CheckoutSection>
+      {!isFree && (
+        <>
+          <CheckoutSection>
             <OrgPayerSelector
               selectedOrganizationId={selectedOrganizationId}
               planType={adapter.appointmentType}
@@ -857,11 +970,13 @@ export function PlanCheckoutShell({
                 if (id) setUseReferralCredits(false);
               }}
             />
-            <Separator className="bg-border" />
+          </CheckoutSection>
+          <CheckoutSection>
             <BillingStateSelect {...billingState.selectProps} />
-          </>
-        )}
-        <Separator className="bg-border" />
+          </CheckoutSection>
+        </>
+      )}
+      <CheckoutSection>
         {/* The buyer changing the code ends a standing quote, so it cannot return for that code later. */}
         <DiscountCodeField
           discount={discount}
@@ -869,170 +984,19 @@ export function PlanCheckoutShell({
           listPricePaise={adapter.basePricePaise}
           onBuyerEdit={() => setRequoted(null)}
         />
-        {!isFree && (
-          <>
-            <Separator className="bg-border" />
-            <ReferralCreditsBlock
-              availableCredits={availableCredits}
-              isLoadingCredits={isLoadingCredits}
-              creditsLoadFailed={creditsLoadFailed}
-              useReferralCredits={useReferralCredits}
-              onCheckedChange={setUseReferralCredits}
-              formatPrice={formatInr}
-            />
-          </>
-        )}
-      </div>
-      <div className="flex min-w-0 flex-col gap-8 p-6 sm:p-8 bg-card">
-        <Card
-          role="region"
-          aria-label={adapter.pricingTitle}
-          className="border-border shadow-sm"
-        >
-          <CardHeader>
-            <CardTitle className="text-foreground">
-              {adapter.pricingTitle}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between">
-                <div>{adapter.feeLabel}</div>
-                <div>{formatInr(adapter.basePricePaise)}</div>
-              </div>
-              <PlanIncludes lines={adapter.includes} />
-            </div>
-            <Separator className="bg-border" />
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between">
-                <div>Subtotal</div>
-                <div>{formatInr(pricing.subtotal)}</div>
-              </div>
-              {pricing.discountAmount > 0 && (
-                <div className="flex items-center justify-between text-green-600">
-                  <div>
-                    {appliedDiscount ? "Discount" : "Welcome discount"}{" "}
-                    {pricing.discountPercent > 0 &&
-                      `(${formatPercentage(pricing.discountPercent)})`}
-                  </div>
-                  <div>-{formatInr(pricing.discountAmount)}</div>
-                </div>
-              )}
-              {priceChange && (
-                <p
-                  role="status"
-                  className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-                >
-                  The price changed to{" "}
-                  {formatCurrencyAmount(
-                    priceChange.amount,
-                    priceChange.currency,
-                  )}
-                  .
-                </p>
-              )}
-              {awaitingConfirm && (
-                <div
-                  role="alert"
-                  className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900"
-                >
-                  <p className="font-medium">
-                    {awaitingConfirm.totalUnchanged
-                      ? "Your discount changed. Your total is still"
-                      : "The price changed. New total"}{" "}
-                    {formatCurrencyAmount(
-                      awaitingConfirm.newTotalPaise,
-                      awaitingConfirm.currency,
-                    )}
-                    .
-                  </p>
-                  <p>
-                    {awaitingConfirm.discountRemoved
-                      ? "Your discount code can no longer be used, so it was removed. Nothing has been charged."
-                      : appliedDiscount
-                        ? "Your discount code now gives a different discount. Nothing has been charged."
-                        : "The price was updated since this page loaded. Nothing has been charged."}
-                  </p>
-                  {confirmData && (
-                    <div className="flex justify-end">
-                      <RazorpayCheckout
-                        checkoutData={confirmData}
-                        onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
-                        onPaymentError={onPaymentError}
-                        onBeforeCheckout={onBeforeCheckout}
-                        disabled={
-                          isMaintenanceBlocked ||
-                          adapter.soldOut ||
-                          discount.isApplying
-                        }
-                        label={
-                          awaitingConfirm.newTotalPaise === 0
-                            ? "Confirm booking"
-                            : "Confirm and pay"
-                        }
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-              <CheckoutTotals
-                pricing={pricing}
-                formatPrice={formatInr}
-                taxContext={checkoutTaxContext}
-              />
-              {!isFree && adapter.renderFooter(footerCtx)}
-            </div>
-          </CardContent>
-        </Card>
-        {isFree ? (
-          <div className="flex justify-end">
-            {adapter.soldOut ? (
-              <Button variant="outline" disabled>
-                {adapter.soldOutLabel ?? "Sold out"}
-              </Button>
-            ) : razorpayData ? (
-              <RazorpayCheckout
-                checkoutData={razorpayData}
-                onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
-                onPaymentError={onPaymentError}
-                onBeforeCheckout={onBeforeCheckout}
-                disabled={isMaintenanceBlocked || awaitingConfirm !== null}
-                label="Confirm booking"
-                onPaidWhenFree={(order) => {
-                  // Nothing opens: the buyer reads the new price and presses again.
-                  setPriceChange(order);
-                  void queryClient.invalidateQueries({
-                    queryKey: ["checkout-plan", planId],
-                  });
-                }}
-              />
-            ) : null}
-          </div>
-        ) : (
-          <PaymentGatewayCards
-            adapter={adapter}
-            isCheckoutProcessing={isCheckoutProcessing}
-            processingGateway={processingGateway}
-            mockPayBlocked={isMaintenanceBlocked || awaitingConfirm !== null}
-            onMockPay={(gateway) => void handleMockCheckout(gateway)}
-            razorpay={
-              razorpayData ? (
-                <RazorpayCheckout
-                  checkoutData={razorpayData}
-                  onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
-                  onPaymentError={onPaymentError}
-                  onBeforeCheckout={onBeforeCheckout}
-                  disabled={
-                    isMaintenanceBlocked ||
-                    adapter.soldOut ||
-                    awaitingConfirm !== null
-                  }
-                />
-              ) : null
-            }
+      </CheckoutSection>
+      {!isFree && (
+        <CheckoutSection>
+          <ReferralCreditsBlock
+            availableCredits={availableCredits}
+            isLoadingCredits={isLoadingCredits}
+            creditsLoadFailed={creditsLoadFailed}
+            useReferralCredits={useReferralCredits}
+            onCheckedChange={setUseReferralCredits}
+            formatPrice={formatInr}
           />
-        )}
-      </div>
-    </>
+        </CheckoutSection>
+      )}
+    </CheckoutSplit>
   );
 }

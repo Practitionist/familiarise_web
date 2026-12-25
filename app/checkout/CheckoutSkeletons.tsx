@@ -1,44 +1,41 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { CheckoutSplit } from "@/app/checkout/components/CheckoutSplit";
 
-/** Checkout two-column plan layout (fills plans/layout grid). */
+/** The split checkout page while it loads. */
 export function CheckoutPlanSkeleton() {
   return (
-    <>
-      <div className="flex flex-col gap-6 border-r border-border bg-gradient-to-br from-muted via-background to-muted p-6 sm:p-8">
-        <div className="flex items-center gap-4">
-          <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
-          <div className="space-y-2">
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-4 w-28" />
-          </div>
-        </div>
-        <div className="space-y-3">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="h-4 w-full" />
-          ))}
+    <CheckoutSplit
+      back={{ href: "/explore/experts", label: "Explore experts" }}
+      aside={<Skeleton className="m-6 h-72 rounded-xl lg:m-0" />}
+    >
+      <div className="flex items-center gap-4">
+        <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+        <div className="space-y-2">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-4 w-28" />
         </div>
       </div>
-      <div className="flex flex-col gap-8 bg-card p-6 sm:p-8">
-        <Skeleton className="h-48 rounded-xl" />
-        <div className="space-y-4">
-          <Skeleton className="h-24 rounded-xl" />
-          <Skeleton className="h-24 rounded-xl" />
-        </div>
+      <div className="space-y-3">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <Skeleton key={i} className="h-4 w-full" />
+        ))}
       </div>
-    </>
+    </CheckoutSplit>
   );
 }
 
-/** Checkout success/failure centered card. */
+/** The page after paying while the payment is read. */
 export function CheckoutResultSkeleton() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-muted p-6">
-      <div className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-8">
-        <Skeleton className="mx-auto h-16 w-16 rounded-full" />
-        <Skeleton className="mx-auto h-7 w-48" />
-        <Skeleton className="mx-auto h-4 w-64" />
-        <Skeleton className="mt-4 h-11 w-full rounded-xl" />
+    <CheckoutSplit
+      back={{ href: "/dashboard", label: "Your dashboard" }}
+      aside={<Skeleton className="m-6 h-40 rounded-xl lg:m-0" />}
+    >
+      <div className="space-y-3">
+        <Skeleton className="h-7 w-64" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-3/4" />
       </div>
-    </main>
+    </CheckoutSplit>
   );
 }
