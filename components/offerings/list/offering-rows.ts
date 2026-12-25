@@ -282,7 +282,14 @@ function classRows(
       batchOf.set(event.id, { index: i + 1, total: ordered.length }),
     );
   }
-  return events.map((event) => {
+  // A plan's batches sit together, in batch order.
+  const ordered = [...byPlan.values()].flatMap((list) =>
+    [...list].sort(
+      (a, b) =>
+        (batchOf.get(a.id)?.index ?? 0) - (batchOf.get(b.id)?.index ?? 0),
+    ),
+  );
+  return ordered.map((event) => {
     const plan = event.classPlan;
     const status = eventStatus(event.status, plan.archivedAt);
     const batch = batchOf.get(event.id) ?? null;
@@ -320,6 +327,23 @@ function classRows(
       event,
     };
   });
+}
+
+export type BatchPhase = "Upcoming" | "Running" | "Finished";
+
+/**
+ * Where one batch of a class stands. Null unless its status says it is over, or
+ * it is on sale with a placed first session: a scheduling window alone is not a
+ * session.
+ */
+export function batchPhase(row: OfferingRow, now: Date): BatchPhase | null {
+  if (row.type !== "class" || !row.batch) return null;
+  const event = row.event as PlannerClassEvent;
+  if (event.status === "COMPLETED") return "Finished";
+  if (event.status !== "SCHEDULED" || !event.firstSessionAt) return null;
+  const endsAt = event.schedulingPeriodEndsAt;
+  if (endsAt && new Date(endsAt) <= now) return "Finished";
+  return new Date(event.firstSessionAt) > now ? "Upcoming" : "Running";
 }
 
 export interface OfferingSources {

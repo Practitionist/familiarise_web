@@ -1,12 +1,15 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 
-import { PlannerSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { EventManagementDashboard } from "@/components/planner/components/EventManagementDashboard";
 import { createExpertQueries } from "@/lib/dashboard-queries";
+import { SellViewSchema } from "@/lib/dashboard/sell-pages";
 import type { OfferingPlanType } from "@/lib/offerings/stats";
+
+import { OfferingListSkeleton } from "./OfferingListSkeleton";
 
 // 1:1 and mentorship tabs list plans only; the planner read is group events.
 const NO_GROUP_EVENTS = { webinars: [], classes: [], participantCounts: {} };
@@ -16,6 +19,7 @@ export function SellOfferingsList({
   expertId,
   type,
 }: Readonly<{ expertId: string; type: OfferingPlanType }>) {
+  const view = SellViewSchema.parse(useSearchParams().get("view"));
   const group = type === "webinar" || type === "class";
   // Refetches keep current cards mounted instead of flashing a skeleton.
   const planner = useQuery({
@@ -33,7 +37,9 @@ export function SellOfferingsList({
       />
     );
   }
-  if (planner.isLoading && !planner.data) return <PlannerSkeleton />;
+  if (planner.isLoading && !planner.data) {
+    return <OfferingListSkeleton view={view} />;
+  }
   if (planner.error || !planner.data) {
     return (
       <ErrorState
