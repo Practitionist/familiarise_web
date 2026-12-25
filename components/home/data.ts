@@ -333,3 +333,6 @@ export const EXPERT_POINTS = [
   "Open the hours that suit you",
   "Build your name with every session",
 ];
+
+/** How many rows "Starting soon" shows at most, whichever filters are on. */
+export const UPCOMING_ROWS = 9;

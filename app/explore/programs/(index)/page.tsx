@@ -102,7 +102,7 @@ export default async function ExplorePrograms() {
     getCachedProgramLanguages().catch(
       emptyOnTransientDbError("program languages", { perRequest: true }),
     ),
-    getUpcomingPrograms(24).catch(
+    getUpcomingPrograms().catch(
       emptyOnTransientDbError("upcoming programs", { perRequest: true }),
     ),
   ]);
