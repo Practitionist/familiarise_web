@@ -131,12 +131,10 @@ export interface ExpertActionInput {
   collabInvites?: number;
   /** Live reviews with no reply from this expert. */
   reviewsToReply?: number;
-  upcomingSessions: ImminentSession[];
   basePath: string;
   payoutSetupNeeded?: boolean;
   livePayoutsEnabled?: boolean;
   viewerTimezone?: string | null;
-  now?: Date;
 }
 
 export function deriveExpertActionItems({
@@ -147,21 +145,12 @@ export function deriveExpertActionItems({
   missedWebinars = [],
   collabInvites = 0,
   reviewsToReply = 0,
-  upcomingSessions,
   basePath,
   payoutSetupNeeded = false,
   livePayoutsEnabled = true,
   viewerTimezone,
-  now,
 }: ExpertActionInput): ActionItem[] {
   const items: ActionItem[] = [];
-
-  const imminent = imminentSessionItem(
-    upcomingSessions,
-    `${basePath}/appointments`,
-    now,
-  );
-  if (imminent) items.push(imminent);
 
   if (payoutSetupNeeded) {
     items.push({
@@ -182,7 +171,7 @@ export function deriveExpertActionItems({
     items.push({
       key: "pending-requests",
       severity: "warning",
-      title: `${pendingApprovals} ${pluralise(pendingApprovals, "request", "requests")} to answer`,
+      title: `${pendingApprovals} booking ${pluralise(pendingApprovals, "request", "requests")} to answer`,
       // The count holds paid plans waiting for times as well as new requests.
       body: "Answer new requests and place the sessions learners have paid for.",
       ctaLabel: "Review",

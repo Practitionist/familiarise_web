@@ -201,7 +201,7 @@ describe("the expert list row at phone width", () => {
   });
 });
 
-describe("the expert Home (Today and Upcoming Sessions)", () => {
+describe("the expert Home's sessions", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -231,17 +231,16 @@ describe("the expert Home (Today and Upcoming Sessions)", () => {
 
   it("keeps the learner's name on a 1:1", () => {
     renderHome(OWNER, [consultation]);
-    expect(screen.getAllByText("Priya Nair").length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("region", { name: "Next session" }).textContent,
+    ).toContain("Priya Nair");
   });
 
-  it("heads a co-host's row with the offering, and names its owner below", () => {
+  it("heads a co-host's session with the offering, and names its owner below", () => {
     renderHome("cp_guest", [webinar]);
-    expect(
-      screen.getAllByRole("heading", { name: /^Webinar - / }).length,
-    ).toBeGreaterThan(0);
-    expect(screen.getAllByText("with Aarav Anderson").length).toBeGreaterThan(
-      0,
-    );
+    const next = screen.getByRole("region", { name: "Next session" });
+    expect(next.textContent).toContain("Expert Workshop Webinar");
+    expect(next.textContent).toContain("with Aarav Anderson");
   });
 });
 
@@ -276,8 +275,8 @@ describe('the expert Home "Booked as a client" list', () => {
     );
     const links = screen.getAllByRole("link", { name: /^Open session with/ });
     expect(links.map((l) => l.getAttribute("aria-label"))).toEqual([
-      "Open session with Meera Iyer, Fri, Nov 20, 4:00 PM",
-      "Open session with Rahul Verma, Sat, Nov 21, 9:30 AM",
+      "Open session with Meera Iyer, Fri 20 Nov, 4:00 pm",
+      "Open session with Rahul Verma, Sat 21 Nov, 9:30 am",
     ]);
     expect(links.map((l) => l.textContent)).toEqual(["Open", "Open"]);
     expect(links[0].getAttribute("href")).toBe(

@@ -159,7 +159,6 @@ describe("deriveExpertActionItems", () => {
     expect(
       deriveExpertActionItems({
         pendingApprovals: 0,
-        upcomingSessions: [{ startsAt: inMinutes(600), title: "Far off" }],
         basePath: EXPERT_BASE,
       }),
     ).toEqual([]);
@@ -168,10 +167,9 @@ describe("deriveExpertActionItems", () => {
   it("counts the requests to answer and links to Requests", () => {
     const [item] = deriveExpertActionItems({
       pendingApprovals: 3,
-      upcomingSessions: [],
       basePath: EXPERT_BASE,
     });
-    expect(item.title).toBe("3 requests to answer");
+    expect(item.title).toBe("3 booking requests to answer");
     expect(item.body).toBe(
       "Answer new requests and place the sessions learners have paid for.",
     );
@@ -181,21 +179,19 @@ describe("deriveExpertActionItems", () => {
   it("uses singular wording for one item", () => {
     const [item] = deriveExpertActionItems({
       pendingApprovals: 1,
-      upcomingSessions: [],
       basePath: EXPERT_BASE,
     });
-    expect(item.title).toBe("1 request to answer");
+    expect(item.title).toBe("1 booking request to answer");
   });
 
-  it("orders the imminent session ahead of the backlog", () => {
+  // Home's next-session panel and coming days show every booking once.
+  it("never adds a row for a session", () => {
     const items = deriveExpertActionItems({
       pendingApprovals: 2,
       documentsAwaitingReview: 1,
-      upcomingSessions: [{ startsAt: inMinutes(5), title: "Now" }],
       basePath: EXPERT_BASE,
     });
     expect(items.map((i) => i.key)).toEqual([
-      "session-imminent",
       "pending-requests",
       "documents-review",
     ]);
@@ -205,7 +201,6 @@ describe("deriveExpertActionItems", () => {
     const [item] = deriveExpertActionItems({
       pendingApprovals: 0,
       collabInvites: 2,
-      upcomingSessions: [],
       basePath: EXPERT_BASE,
     });
     expect(item).toMatchObject({
@@ -220,7 +215,6 @@ describe("deriveExpertActionItems", () => {
     const [item] = deriveExpertActionItems({
       pendingApprovals: 0,
       reviewsToReply: 1,
-      upcomingSessions: [],
       basePath: EXPERT_BASE,
     });
     expect(item).toMatchObject({
@@ -236,7 +230,6 @@ describe("deriveExpertActionItems", () => {
       pendingApprovals: 1,
       collabInvites: 1,
       reviewsToReply: 3,
-      upcomingSessions: [],
       basePath: EXPERT_BASE,
     });
     expect(items.map((i) => [i.key, i.severity])).toEqual([
@@ -252,7 +245,6 @@ describe("deriveExpertActionItems", () => {
         pendingApprovals: 0,
         collabInvites: 0,
         reviewsToReply: 0,
-        upcomingSessions: [],
         basePath: EXPERT_BASE,
       }),
     ).toEqual([]);
@@ -305,7 +297,6 @@ describe("deriveLearnerActionItems", () => {
 it("asks the expert for a missed webinar's new date, with the time it must be set by", () => {
   const items = deriveExpertActionItems({
     pendingApprovals: 0,
-    upcomingSessions: [],
     basePath: EXPERT_BASE,
     missedWebinars: [
       {

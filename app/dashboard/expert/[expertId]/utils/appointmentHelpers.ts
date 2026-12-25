@@ -11,17 +11,7 @@ import { normalizeStatus } from "@/lib/appointments/status";
 import { planProgressOf } from "@/lib/appointments/mentorship-progress";
 import { classSessionCount } from "@/lib/appointments/class-progress";
 
-/**
- * The LIVE slot rows of an appointment — dead rows (CANCELLED / RESCHEDULED /
- * deletedAt tombstone) and tentative holds excluded.
- *
- * Booking-journey audit B7: the Today/Upcoming helpers used to iterate every
- * row, so a reschedule's released slots (still carrying their original
- * startsAt on an APPROVED parent) rendered as "Today's Appointment", and a
- * tentative hold could announce itself in "Needs you now". Every consumer of
- * these helpers — Today/Upcoming lists, HomeTab action items — inherits the
- * filter.
- */
+/** The live slot rows: dead rows and tentative holds excluded. */
 function liveSlotsOf(appointment: TAppointment): TAppointment["occurrences"] {
   return (appointment.occurrences ?? []).filter(
     (slot) => !isDeadOccurrence(slot) && !slot.isTentative,
@@ -190,37 +180,31 @@ export const getConsumeeImage = (appointment: TAppointment): string => {
   }
 };
 
-// Get appointment type and plan
-export const getAppointmentTypeAndPlan = (
-  appointment: TAppointment,
-): string => {
-  if (!appointment?.appointmentType) return "Unknown Type";
+/** The title of the plan a booking was made on. */
+function getPlanTitle(appointment: TAppointment): string {
   const appt = appointment as AppointmentWithTrial;
-
-  const type = planTypeTitle(appointment.appointmentType);
-  let plan = "Unknown Plan";
+  let title: string | null | undefined;
 
   switch (appointment.appointmentType) {
     case "CONSULTATION":
-      plan =
-        appointment.consultation?.consultationPlan?.title ?? "Unknown Plan";
+      title = appointment.consultation?.consultationPlan?.title;
       break;
     case "MENTORSHIP":
-      plan = appointment.mentorship?.mentorshipPlan?.title ?? "Unknown Plan";
+      title = appointment.mentorship?.mentorshipPlan?.title;
       break;
     case "TRIAL":
-      plan = appt.trial?.mentorshipPlan?.title ?? "Unknown Plan";
+      title = appt.trial?.mentorshipPlan?.title;
       break;
     case "WEBINAR":
-      plan = appointment.webinar?.webinarPlan?.title ?? "Unknown Plan";
+      title = appointment.webinar?.webinarPlan?.title;
       break;
     case "CLASS":
-      plan = appointment.class?.classPlan?.title ?? "Unknown Plan";
+      title = appointment.class?.classPlan?.title;
       break;
   }
 
-  return `${type} - ${plan}`;
-};
+  return title ?? "Unknown Plan";
+}
 
 // Get all slot times from appointment with proper type conversion
 export const getSlotTimes = (appointment: TAppointment): Date[] => {
@@ -300,18 +284,6 @@ export const getNextUpcomingSlotTime = (
     (a, b) => a.getTime() - b.getTime(),
   );
   return sortedTimes.find((time) => time > now) ?? sortedTimes[0] ?? null;
-};
-
-// Check if appointment has any slots today
-export const hasTodaySlots = (
-  appointment: TAppointment,
-  zone = "Asia/Kolkata",
-): boolean => {
-  const todayKey = formatInViewerZone(new Date(), zone, "yyyy-MM-dd");
-
-  return getSlotTimes(appointment).some(
-    (time) => formatInViewerZone(time, zone, "yyyy-MM-dd") === todayKey,
-  );
 };
 
 // Get appointment status
@@ -412,48 +384,6 @@ export const sortAppointmentsByStartTime = (
   });
 };
 
-// Filter today's appointments. "Today" is the viewer's calendar day, the
-// same zone the times are printed in (#1703 B7).
-export const getTodayAppointments = (
-  appointments: TAppointment[],
-  zone: string,
-  referenceDate: Date = new Date(),
-): TAppointment[] => {
-  const todayKey = formatInViewerZone(referenceDate, zone, "yyyy-MM-dd");
-
-  // First expand appointments with multiple slots (only for mentorships and classes)
-  const expandedAppointments = appointments.flatMap((appointment) => {
-    const liveSlots = liveSlotsOf(appointment);
-    if (liveSlots.length === 0) {
-      return [];
-    }
-
-    // Only expand mentorships and classes by slot
-    // Consultations and webinars keep all slots together as one event
-    if (
-      appointment.appointmentType === "MENTORSHIP" ||
-      appointment.appointmentType === "CLASS"
-    ) {
-      return liveSlots.map((slot) => ({
-        ...appointment,
-        id: `${appointment.id}-${slot.id}`,
-        occurrences: [slot],
-      }));
-    }
-
-    // Keep consultations and webinars as single appointments — but with only
-    // their live rows, so a released reschedule slot cannot anchor "today".
-    return [{ ...appointment, occurrences: liveSlots }];
-  });
-
-  return expandedAppointments.filter((appointment) => {
-    const slotTime = getStartTime(appointment);
-    if (!slotTime) return false;
-
-    return formatInViewerZone(slotTime, zone, "yyyy-MM-dd") === todayKey;
-  });
-};
-
 // Filter upcoming appointments
 export const getUpcomingAppointments = (
   appointments: TAppointment[],
@@ -541,18 +471,27 @@ export const groupRecurringAppointments = (
   return groups;
 };
 
-/** A Home row's heading and the line under it. A co-host's row leads with the offering, so two with one host differ. */
+/** A Home row's words: the plan, its type, and who it is with (null for a host's own audience). */
 export function homeRowLabels(
   appointment: TAppointment,
   expertId: string,
-): { title: string; subtitle: string | null; audience: boolean } {
-  const person = getConsumeeName(appointment, expertId);
-  const offering = getAppointmentTypeAndPlan(appointment);
-  if (person === null) {
-    return { title: offering, subtitle: null, audience: true };
-  }
-  return appointment.appointmentType === "WEBINAR" ||
-    appointment.appointmentType === "CLASS"
-    ? { title: offering, subtitle: `with ${person}`, audience: false }
-    : { title: person, subtitle: offering, audience: false };
+): {
+  title: string;
+  kind: string;
+  /** The person's line: "with X" for a co-host on someone's webinar or class. */
+  person: string | null;
+  name: string | null;
+  audience: boolean;
+} {
+  const name = getConsumeeName(appointment, expertId);
+  const hosted =
+    appointment.appointmentType === "WEBINAR" ||
+    appointment.appointmentType === "CLASS";
+  return {
+    title: getPlanTitle(appointment),
+    kind: planTypeTitle(appointment.appointmentType),
+    person: name && hosted ? `with ${name}` : name,
+    name,
+    audience: name === null,
+  };
 }

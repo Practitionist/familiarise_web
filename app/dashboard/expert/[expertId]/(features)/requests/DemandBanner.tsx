@@ -135,8 +135,8 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
       aria-label="You're in demand"
       className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/50 dark:bg-amber-950/30 sm:p-5"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 basis-52 items-start gap-3">
           <TrendingUp className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="min-w-0 space-y-1">
             <p className="text-sm font-semibold text-foreground">
@@ -152,7 +152,7 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
         <Button
           variant="ghost"
           size="sm"
-          className="-my-1 shrink-0"
+          className="-my-1 min-h-10 shrink-0"
           onClick={dismiss}
         >
           <X className="mr-1 h-4 w-4" />
@@ -163,6 +163,7 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
         {loadSignals && (
           <Button
             size="sm"
+            className="min-h-10"
             variant="outline"
             disabled={save.isPending}
             onClick={() =>
@@ -181,6 +182,7 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
         {loadSignals && data.bookingMode === "INSTANT" && (
           <Button
             size="sm"
+            className="min-h-10"
             variant="outline"
             disabled={save.isPending}
             onClick={() =>
@@ -198,14 +200,14 @@ export function DemandBanner({ expertId }: Readonly<{ expertId: string }>) {
         )}
         {(signals.includes("PLANS_UNPLACED") ||
           signals.includes("WEEKS_FULL")) && (
-          <Button size="sm" variant="outline" asChild>
+          <Button size="sm" variant="outline" className="min-h-10" asChild>
             <Link href={`${settingsHref}#max-active-plan-clients`}>
               Limit plan clients
             </Link>
           </Button>
         )}
         {signals.includes("LEARNERS_WAITING") && (
-          <Button size="sm" variant="outline" asChild>
+          <Button size="sm" variant="outline" className="min-h-10" asChild>
             <Link href={`/dashboard/expert/${expertId}/availability`}>
               Add more hours
             </Link>
