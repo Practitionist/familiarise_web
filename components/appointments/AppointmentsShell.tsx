@@ -9,7 +9,7 @@ import {
   useCallback,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarDays, List } from "lucide-react";
+import { CalendarDays, CalendarX, List, Table2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSession } from "@/lib/auth-client";
 import { resolveSponsoringOrgName } from "@/lib/labels/session-labels";
@@ -17,6 +17,24 @@ import type {
   AppointmentActionAdapter,
   AppointmentChatTarget,
 } from "@/lib/appointments/adapter";
+import { EmptyState } from "@/components/dashboard/DataCard";
+import { Segmented } from "@/components/dashboard/Segmented";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  defaultSort,
+  groupKeyOf,
+  pageHolding,
+  sortAppointments,
+  type ListGroup,
+  type ListSort,
+} from "@/lib/appointments/list-view";
 import {
   EXPERT_JOIN_WINDOW_MS,
   LEARNER_JOIN_WINDOW_MS,
@@ -31,6 +49,7 @@ import { replaceUrl } from "@/lib/navigation/history";
 import { AppointmentCalendar } from "./AppointmentCalendar";
 import { AppointmentList } from "./AppointmentList";
 import { AppointmentSheet } from "./AppointmentSheet";
+import { AppointmentTable } from "./AppointmentTable";
 import { LazyAppointmentChatSheet } from "./LazyAppointmentChatSheet";
 import {
   AppointmentsFilterBar,
@@ -42,11 +61,36 @@ import {
   dateRangeBounds,
   type DateRangeDirection,
 } from "@/components/dashboard/DateRangeMenu";
-import { NextUpHero, type HeroStat } from "./NextUpHero";
 
 type TabValue = AppointmentBucket | "all";
 type Viewer = "expert" | "learner";
-type View = "list" | "calendar";
+type View = "list" | "table" | "calendar";
+
+const VIEW_OPTIONS = [
+  { value: "list", label: "List", icon: List },
+  { value: "table", label: "Table", icon: Table2 },
+  { value: "calendar", label: "Calendar", icon: CalendarDays },
+] as const;
+
+const PAGE_SIZES = [10, 20, 50];
+
+const SORT_OPTIONS: Array<{ value: ListSort; label: string }> = [
+  { value: "soonest", label: "Soonest first" },
+  { value: "latest", label: "Latest first" },
+  { value: "person", label: "Person, A to Z" },
+  { value: "plan", label: "Plan, A to Z" },
+];
+/** Set from the table's headings; offered in the picker only while in use. */
+const HEADING_SORTS: Array<{ value: ListSort; label: string }> = [
+  { value: "type", label: "Type" },
+  { value: "status", label: "Status" },
+];
+
+const GROUP_OPTIONS: Array<{ value: ListGroup; label: string }> = [
+  { value: "day", label: "By day" },
+  { value: "type", label: "By type" },
+  { value: "person", label: "By person" },
+];
 
 /**
  * Per-viewer tabs. A row waiting on the other side (a request, or
@@ -65,8 +109,8 @@ const TABS: Record<Viewer, Array<{ value: TabValue; label: string }>> = {
   expert: [
     { value: "all", label: "All" },
     { value: "upcoming", label: "Upcoming" },
-    { value: "needsAction", label: "Needs action" },
-    { value: "waiting", label: "Waiting on client" },
+    { value: "needsAction", label: "Needs you" },
+    { value: "waiting", label: "Waiting on learner" },
     { value: "past", label: "Past" },
     { value: "cancelled", label: "Cancelled" },
   ],
@@ -92,7 +136,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       description: "Payments and scheduling tasks will collect here.",
     },
     expert: {
-      title: "Nothing needs action",
+      title: "Nothing needs you",
       description:
         "Confirmed bookings that still need scheduling collect here. New requests live in Requests.",
     },
@@ -103,9 +147,9 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       description: "Requests you send stay here until the expert answers.",
     },
     expert: {
-      title: "Nothing waiting on a client",
+      title: "Nothing waiting on a learner",
       description:
-        "A new time you propose waits here until the client answers.",
+        "A new time you propose waits here until the learner answers.",
     },
   },
   inRequests: {
@@ -222,6 +266,43 @@ function dateDirectionOf(tab: TabValue, view: View): DateRangeDirection {
   return tab === "past" || tab === "cancelled" ? "past" : "future";
 }
 
+function ListPicker<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  className,
+}: Readonly<{
+  label: string;
+  value: T;
+  options: Array<{ value: T; label: string }>;
+  onChange: (value: T) => void;
+  className?: string;
+}>) {
+  return (
+    <div className={cn("flex items-center gap-2", className)}>
+      <span className="text-sm text-muted-foreground" aria-hidden>
+        {label}
+      </span>
+      <Select value={value} onValueChange={(next) => onChange(next as T)}>
+        <SelectTrigger
+          aria-label={label}
+          className="h-9 w-[150px] text-sm max-sm:h-10"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 interface AppointmentsShellProps {
   vms: AppointmentVM[];
   adapter: AppointmentActionAdapter;
@@ -237,8 +318,8 @@ interface AppointmentsShellProps {
   requestsHref?: string;
   /** Under the bucket tabs: the expert's window notice + "Load older". */
   footer?: ReactNode;
-  /** A compact strip right under the next appointment (the learner's alerts). */
-  afterHero?: ReactNode;
+  /** A compact strip above the tabs (the learner's alerts). */
+  alerts?: ReactNode;
   /** An operator reading a learner's list: empty states speak about them, not to them. */
   operatorView?: boolean;
 }
@@ -252,7 +333,7 @@ export function AppointmentsShell({
   highlightedId = null,
   requestsHref,
   footer,
-  afterHero,
+  alerts,
   operatorView = false,
 }: AppointmentsShellProps) {
   const searchParams = useSearchParams();
@@ -275,9 +356,9 @@ export function AppointmentsShell({
   const tab = localTab ?? resolveTab(requestedTab, viewer);
   // Legacy learner ?tab=calendar deep-links land on the calendar view.
   const urlView: View =
-    requestedView === "calendar" || requestedTab === "calendar"
+    requestedTab === "calendar"
       ? "calendar"
-      : "list";
+      : (VIEW_OPTIONS.find((o) => o.value === requestedView)?.value ?? "list");
   const view = localView ?? urlView;
   const setTab = useCallback(
     (value: string) => {
@@ -299,15 +380,27 @@ export function AppointmentsShell({
   const [search, setSearch] = useState("");
   const [dateRange, setDateRange] = useState<DateRange>({ from: "", to: "" });
   const [flashId, setFlashId] = useState<string | null>(null);
-  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-
-  // Highlight deep-link: flash + scroll the row once it exists in the DOM.
+  const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
+  // Null follows the tab's own default; picking a tab returns to it.
+  const [pickedSort, setPickedSort] = useState<ListSort | null>(null);
+  const [group, setGroup] = useState<ListGroup>("day");
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   useEffect(() => {
-    if (!highlightedId) return;
-    setFlashId(highlightedId);
+    setPickedSort(null);
+  }, [tab]);
+  const sort = pickedSort ?? defaultSort(tab);
+  // The table view also renders rows for narrow screens: keep whichever is shown.
+  const registerRowRef = useCallback((id: string, el: HTMLElement | null) => {
+    if (!el) rowRefs.current.delete(id);
+    else if (el.offsetParent) rowRefs.current.set(id, el);
+  }, []);
+
+  // A highlighted row flashes and scrolls into view once its page is open.
+  useEffect(() => {
+    if (!flashId) return;
     const scrollTimer = setTimeout(() => {
       rowRefs.current
-        .get(highlightedId)
+        .get(flashId)
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 150);
     const clearTimer = setTimeout(() => setFlashId(null), 3000);
@@ -315,7 +408,7 @@ export function AppointmentsShell({
       clearTimeout(scrollTimer);
       clearTimeout(clearTimer);
     };
-  }, [highlightedId]);
+  }, [flashId]);
 
   const orgMemberships = session?.user?.organizationMemberships ?? [];
   const resolveSponsoredLabel = (orgId: string | null) =>
@@ -362,63 +455,61 @@ export function AppointmentsShell({
   const countOf = (value: TabValue) =>
     value === "all" ? filtered.length : byBucket[value].length;
 
-  // Hero reads the UNFILTERED list — it answers "what's next", not "what's
-  // next among the current filters". A row only qualifies while its anchor
-  // session hasn't ended (live sessions stay; an elapsed pending booking in
-  // Needs action is not "next"). Requests-owned rows are not "next" either.
-  const heroVm = useMemo(() => {
-    const now = Date.now();
-    const candidates = vms.filter((vm) => {
-      if (
-        vm.bucket !== "upcoming" &&
-        vm.bucket !== "needsAction" &&
-        vm.bucket !== "waiting"
-      )
-        return false;
-      if (!vm.nextAt) return false;
-      const anchor = vm.occurrences.find(
-        (s) => s.startsAt.getTime() === vm.nextAt?.getTime(),
-      );
-      const end =
-        anchor?.endsAt?.getTime() ?? vm.nextAt.getTime() + 60 * 60 * 1000;
-      return end >= now;
+  const rows = tab === "all" ? filtered : byBucket[tab];
+  const sortedFor = (grouping: ListGroup | null) =>
+    sortAppointments(rows, {
+      bucket: tab,
+      sort,
+      group: grouping,
+      role: viewer,
+      zone: viewerZone.zone,
+      now: new Date(),
     });
-    if (candidates.length === 0) return null;
-    return candidates.reduce((a, b) =>
-      (a.nextAt as Date).getTime() <= (b.nextAt as Date).getTime() ? a : b,
-    );
-  }, [vms]);
+  // The table is one flat run; the list keeps each group together.
+  const ordered = sortedFor(view === "table" ? null : group);
 
-  // The count is over every booking, so its tab opens as a list with no filter hiding them.
-  const openNeedsAction = useCallback(() => {
-    setTypeFilter("ALL");
-    setSearch("");
-    setDateRange({ from: "", to: "" });
-    setView("list");
-    setTab("needsAction");
-  }, [setTab, setView]);
-  const stats: HeroStat[] = useMemo(() => {
-    const weekEnd = Date.now() + 7 * 86_400_000;
-    const thisWeek = vms.filter(
-      (vm) =>
-        vm.bucket !== "cancelled" &&
-        vm.bucket !== "past" &&
-        vm.nextAt !== null &&
-        vm.nextAt.getTime() <= weekEnd &&
-        vm.nextAt.getTime() >= Date.now() - 60 * 60 * 1000,
-    ).length;
-    const needsAction = vms.filter((vm) => vm.bucket === "needsAction").length;
-    return [
-      { value: thisWeek, label: "sessions this week" },
-      {
-        value: needsAction,
-        label: "need action",
-        onSelect: openNeedsAction,
-      },
-    ];
-  }, [vms, openNeedsAction]);
+  // Any change to what is listed starts again at the first page.
+  const listKey = JSON.stringify([
+    tab,
+    typeFilter,
+    search,
+    dateRange,
+    sort,
+    group,
+    view,
+    pageSize,
+  ]);
+  const [paging, setPaging] = useState({ key: listKey, page: 1 });
+  if (paging.key !== listKey) setPaging({ key: listKey, page: 1 });
+  const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
+  const page = paging.key === listKey ? Math.min(paging.page, pageCount) : 1;
+  const setPage = (next: number) => setPaging({ key: listKey, page: next });
+  const pageRows = ordered.slice((page - 1) * pageSize, page * pageSize);
+  const groupCounts = new Map<string, number>();
+  for (const vm of ordered) {
+    const key = groupKeyOf(vm, group, viewerZone.zone);
+    groupCounts.set(key, (groupCounts.get(key) ?? 0) + 1);
+  }
 
-  // Row/hero/calendar click → the summary Sheet. Track by id so the sheet
+  // A ?highlight= link opens the tab and the page that hold its row, once.
+  const shownHighlight = useRef<string | null>(null);
+  useEffect(() => {
+    if (!highlightedId || shownHighlight.current === highlightedId) return;
+    const target = vms.find((vm) => vm.id === highlightedId);
+    if (!target) return;
+    const onPage = pageHolding(ordered, highlightedId, pageSize);
+    if (onPage === null) {
+      const own = tabs.find((t) => t.value === target.bucket)?.value;
+      const next = own ?? (viewer === "expert" ? "all" : null);
+      if (next && next !== tab) setLocalTab(next);
+      return;
+    }
+    shownHighlight.current = highlightedId;
+    setPaging({ key: listKey, page: onPage });
+    setFlashId(highlightedId);
+  }, [highlightedId, vms, ordered, pageSize, listKey, tab, tabs, viewer]);
+
+  // Row or calendar click → the summary Sheet. Track by id so the sheet
   // re-renders fresh data after a mutation invalidates the list query.
   const openVm = (vm: AppointmentVM) => setSheetVm(vm);
   const activeSheetVm = sheetVm
@@ -429,20 +520,13 @@ export function AppointmentsShell({
 
   return (
     <div className="space-y-5">
-      <NextUpHero
-        vm={heroVm}
-        adapter={adapter}
-        viewerZone={viewerZone}
-        stats={stats}
-        onOpen={openVm}
-      />
-      {afterHero}
+      {alerts}
 
       <Tabs value={tab} onValueChange={setTab}>
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <TabsList
             className={cn(
-              "flex-wrap h-auto",
+              "flex-wrap h-auto justify-start",
               view === "calendar" && "opacity-60",
             )}
           >
@@ -455,9 +539,9 @@ export function AppointmentsShell({
                   key={value}
                   value={value}
                   className={cn(
-                    "gap-1.5",
+                    "gap-1.5 max-sm:min-h-10",
                     // The calendar already dims the whole list.
-                    view === "list" &&
+                    view !== "calendar" &&
                       count === 0 &&
                       value !== tab &&
                       "opacity-60",
@@ -466,7 +550,7 @@ export function AppointmentsShell({
                   {label}
                   <span
                     className={cn(
-                      "text-[10px] tabular-nums",
+                      "text-xs tabular-nums",
                       urgent
                         ? "font-bold text-destructive"
                         : "text-muted-foreground",
@@ -479,35 +563,12 @@ export function AppointmentsShell({
             })}
           </TabsList>
 
-          {/* List / calendar view toggle */}
-          <div
-            className={cn(
-              "flex items-center rounded-lg border border-border bg-card p-0.5",
-            )}
-          >
-            {(
-              [
-                { value: "list", label: "List", icon: List },
-                { value: "calendar", label: "Calendar", icon: CalendarDays },
-              ] as const
-            ).map(({ value, label, icon: Icon }) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setView(value)}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                  view === value
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-                aria-pressed={view === value}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="View"
+            value={view}
+            options={VIEW_OPTIONS}
+            onChange={setView}
+          />
         </div>
 
         <div className="mt-4">
@@ -520,7 +581,32 @@ export function AppointmentsShell({
             onDateRangeChange={setDateRange}
             zone={viewerZone.zone}
             dateDirection={dateDirectionOf(tab, view)}
-            orgFilterSlot={orgFilterSlot}
+            orgFilterSlot={
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                {orgFilterSlot}
+                {view === "list" && (
+                  <ListPicker
+                    label="Group"
+                    value={group}
+                    options={GROUP_OPTIONS}
+                    onChange={setGroup}
+                  />
+                )}
+                {view !== "calendar" && (
+                  // The table sorts by its headings; below lg it shows rows.
+                  <ListPicker
+                    label="Sort"
+                    value={sort}
+                    options={[
+                      ...SORT_OPTIONS,
+                      ...HEADING_SORTS.filter((o) => o.value === sort),
+                    ]}
+                    onChange={setPickedSort}
+                    className={cn(view === "table" && "lg:hidden")}
+                  />
+                )}
+              </div>
+            }
           />
         </div>
 
@@ -532,28 +618,56 @@ export function AppointmentsShell({
             <AppointmentCalendar vms={filtered} onSelect={openVm} />
           </div>
         ) : (
-          tabs.map(({ value }) => (
-            <TabsContent key={value} value={value} className="mt-4">
-              <AppointmentList
-                vms={value === "all" ? filtered : byBucket[value]}
-                bucket={value}
-                requestsHref={requestsHref}
-                adapter={adapter}
-                viewerZone={viewerZone}
-                resolveSponsoredLabel={resolveSponsoredLabel}
-                onOpen={openVm}
-                highlightedId={flashId}
-                registerRowRef={(id, el) => {
-                  if (el) rowRefs.current.set(id, el);
-                  else rowRefs.current.delete(id);
-                }}
-                emptyTitle={emptyCopyOf(value, viewer, operatorView).title}
-                emptyDescription={
-                  emptyCopyOf(value, viewer, operatorView).description
-                }
+          <TabsContent value={tab} className="mt-4 space-y-4">
+            {ordered.length === 0 ? (
+              <EmptyState
+                icon={CalendarX}
+                title={emptyCopyOf(tab, viewer, operatorView).title}
+                description={emptyCopyOf(tab, viewer, operatorView).description}
               />
-            </TabsContent>
-          ))
+            ) : (
+              <>
+                {view === "table" && (
+                  <div className="hidden lg:block">
+                    <AppointmentTable
+                      vms={pageRows}
+                      sort={sort}
+                      onSortChange={setPickedSort}
+                      adapter={adapter}
+                      viewerZone={viewerZone}
+                      resolveSponsoredLabel={resolveSponsoredLabel}
+                      onOpen={openVm}
+                      highlightedId={flashId}
+                      registerRowRef={registerRowRef}
+                      requestsHref={requestsHref}
+                    />
+                  </div>
+                )}
+                <div className={cn(view === "table" && "lg:hidden")}>
+                  <AppointmentList
+                    vms={pageRows}
+                    group={group}
+                    groupCounts={groupCounts}
+                    requestsHref={requestsHref}
+                    adapter={adapter}
+                    viewerZone={viewerZone}
+                    resolveSponsoredLabel={resolveSponsoredLabel}
+                    onOpen={openVm}
+                    highlightedId={flashId}
+                    registerRowRef={registerRowRef}
+                  />
+                </div>
+                <TablePagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={ordered.length}
+                  onPageChange={setPage}
+                  pageSizeOptions={PAGE_SIZES}
+                  onPageSizeChange={setPageSize}
+                />
+              </>
+            )}
+          </TabsContent>
         )}
       </Tabs>
 

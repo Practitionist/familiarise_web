@@ -33,7 +33,7 @@ export function RowOverflowMenu({
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+          className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground max-sm:h-10 max-sm:w-10"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={keepRowKeys}
           aria-label={context ? `More actions for ${context}` : "More actions"}

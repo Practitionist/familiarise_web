@@ -37,6 +37,7 @@ export function RowPrimaryAction({
   const className = cn(
     "shrink-0 font-medium",
     size === "sm" ? "h-8 px-3 text-xs" : "h-9 px-4 text-sm",
+    "max-sm:h-10",
     action.kind === "join" &&
       "bg-green-600 hover:bg-green-700 text-white dark:bg-green-600 dark:hover:bg-green-500",
     action.kind === "pay" &&
