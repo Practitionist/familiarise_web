@@ -18,7 +18,7 @@ export default async function ProductsPage({
   return (
     <>
       <DashboardHeader
-        title="Products"
+        title="My products"
         description="Files you sell once, for buyers to keep."
         actions={
           access.isInspecting ? undefined : (

@@ -222,7 +222,7 @@ export async function ProductsPanel({
   base,
   expertId,
 }: Readonly<{ base: string; expertId: string }>) {
-  const title = "Products";
+  const title = "My products";
   const read = await attempt("studio-products", () =>
     readExpertProducts(expertId),
   );

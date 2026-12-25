@@ -9,7 +9,7 @@ This page records the words the dashboards use for their pages and the navigatio
 | Recordings (in Studio)          | Recordings of sessions you hosted, which you can rename or delete                                                         | Session recordings in Library                                               |
 | Session recordings (in Library) | Recordings of sessions you attended (in an organization, also sessions you deliver)                                       | Replays                                                                     |
 | Replays                         | A recording listed for sale on the public site; the dashboards no longer sell them                                        | Raw recordings                                                              |
-| Digital products                | Files sold or given away, such as e-books, templates and packs; listed in Studio › Products                               | Plan materials                                                              |
+| Digital products                | Files sold or given away, such as e-books, templates and packs; listed in Studio › My products                            | Plan materials                                                              |
 | Session documents               | Files exchanged in one specific booking                                                                                   | Plan materials, which are files attached to a plan for its buyers           |
 | Billing                         | What you pay, as a learner or as an organization sponsor                                                                  | Earnings, which is what you are paid                                        |
 | Booking requests                | Clients asking to book you; the expert Inbox page and the organization page                                               | Booking mode, the setting that decides whether people book instantly or ask |
@@ -22,7 +22,7 @@ This page records the words the dashboards use for their pages and the navigatio
 | Support cases                   | The conversations a person opens with the support team                                                                    | Booking requests                                                            |
 | Library                         | Only the buyer's or attendee's library                                                                                    | The organization Catalog, whose icon is `LayoutGrid` rather than `Library`  |
 
-In the expert dashboard, Studio holds what the expert made (an Overview, Recordings, Session documents, Products and Write for the blog), Sell holds the plans the expert prices and schedules, Inbox holds what waits on an answer (Booking requests, Messages and Collaborations), and "My purchases" lists what the expert bought.
+In the expert dashboard, Studio holds what the expert made (an Overview, Recordings, Session documents, My products and Write for the blog), Sell holds the plans the expert prices and schedules, Inbox holds what waits on an answer (Booking requests, Messages and Collaborations), and "My purchases" lists what the expert bought.
 
 ## Current navigation trees
 
@@ -34,7 +34,7 @@ Each tree is built by a pure function, so the groups below are what the sidebar 
 - Inbox: Booking requests (badge), Messages (badge), Collaborations (`collaborations`)
 - Calendar: Appointments, Availability
 - Sell: 1:1 & mentorships (`sell/sessions`), Group programs (`sell/programs`)
-- Studio: Overview (`studio`), Recordings (hosted sessions, `recordings`), Session documents (`documents`), Products (`products`), Write for the blog (`blog`)
+- Studio: Overview (`studio`), Recordings (hosted sessions, `recordings`), Session documents (`documents`), My products (`products`), Write for the blog (`blog`)
 - Money: Earnings & payouts, Invite & earn
 - Reputation: Reviews
 - My purchases (its own top-level item, at `library`)
@@ -232,7 +232,7 @@ Two pages sit outside Sell and do not use `SellPageShell`:
 
 | Page           | Group  | Route                                   | List                                                                 |
 | -------------- | ------ | --------------------------------------- | -------------------------------------------------------------------- |
-| Products       | Studio | `/dashboard/expert/<id>/products`       | `DigitalProductList`, with one **New product** action; a page each   |
+| My products    | Studio | `/dashboard/expert/<id>/products`       | `DigitalProductList`, with one **New product** action; a page each   |
 | Collaborations | Inbox  | `/dashboard/expert/<id>/collaborations` | `InvitationsPanel`: invitations to co-host and the plans you co-host |
 
 Recordings are not sold, so the dashboards carry no replay listing, tab or "Sell as replay" link: recordings stay with the booking, and a host can share a past batch.
