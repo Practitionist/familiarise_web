@@ -333,9 +333,7 @@ export function CancellationPolicyNote({
       )}
       <p className="text-muted-foreground">
         {[...copy.lines, purchaseRailLine(funding, eventKind)].map((line) => (
-          <span key={line} className="block">
-            {line}
-          </span>
+          <span key={line}>{line} </span>
         ))}
       </p>
       {funding.kind === "organization" ? (

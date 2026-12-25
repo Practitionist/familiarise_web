@@ -273,7 +273,7 @@ function CheckoutHeader({
           )}
         </div>
       </div>
-      <div className="min-w-0 break-words text-right">
+      <div className="max-w-[45%] shrink-0 break-words text-right">
         <div className="font-semibold">{header.typeLabel}</div>
         <h1 className="text-sm text-muted-foreground">{header.title}</h1>
       </div>
@@ -872,7 +872,7 @@ export function PlanCheckoutShell({
       {gatewayPayment && <PaymentMethodLine />}
       {taxStatus === "failed" && !isFree && (
         <div className="flex items-center justify-between gap-2 text-sm lg:hidden">
-          <p className="text-destructive">Tax didn&apos;t load.</p>
+          <p className="text-red-700">Tax didn&apos;t load.</p>
           <Button
             type="button"
             variant="outline"
@@ -929,12 +929,12 @@ export function PlanCheckoutShell({
                 -{formatInr(pricing.discountAmount)}
               </PriceRow>
             )}
+            <CheckoutTotals
+              pricing={pricing}
+              formatPrice={formatInr}
+              taxContext={checkoutTaxContext}
+            />
           </div>
-          <CheckoutTotals
-            pricing={pricing}
-            formatPrice={formatInr}
-            taxContext={checkoutTaxContext}
-          />
           {!isFree && adapter.renderFooter(footerCtx)}
           {gatewayPayment && !adapter.soldOut && adapter.holdNote && (
             <p className="text-sm text-muted-foreground">{adapter.holdNote}</p>

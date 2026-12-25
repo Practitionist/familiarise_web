@@ -333,7 +333,7 @@ export default async function TrialCheckoutPage({
     >
       <CheckoutSection>
         <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-4">
+          <div className="flex shrink-0 items-center gap-4">
             <Avatar className="h-12 w-12 shrink-0 border">
               <AvatarFallback>
                 {expertName.charAt(0).toUpperCase()}

@@ -33,7 +33,7 @@ export function CheckoutTotals({
   if (taxContext.taxContextStatus === "failed") {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <p className="text-destructive">
+        <p className="text-red-700">
           We couldn&apos;t load tax for this booking.
         </p>
         <Button
@@ -50,7 +50,7 @@ export function CheckoutTotals({
   return (
     <>
       {/* No tax row while GST is not charged. */}
-      {pricing.taxRate > 0 && (
+      {pricing.taxAmount > 0 && (
         <PriceRow label={`GST (${formatPercentage(pricing.taxRate)})`}>
           {formatPrice(pricing.taxAmount)}
         </PriceRow>
