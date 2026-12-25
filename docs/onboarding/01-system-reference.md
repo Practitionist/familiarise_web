@@ -84,7 +84,7 @@ Accepting an invitation never onboards. A person who is not onboarded gets `403 
 
 ## 3. The wizard's paths
 
-The page is white, with one numbered list of steps beside the step (bars over it on a phone); a finished step in the list can be pressed to go back. The first step is the same for everyone and opens with the path choice: name, date of birth (18+) and the path are required, and phone, gender, city, country, address, bio (160 characters) and LinkedIn are not. The email is the session's and cannot be changed.
+One numbered list of steps sits beside the step (bars on a phone), and a finished one can be pressed to go back. The first step is the same for everyone and opens with the path choice: name, date of birth (18+) and the path are required, and phone, gender, city, country, address, bio (160 characters) and LinkedIn are not. The email is the session's and cannot be changed.
 
 | Path         | Steps after the first                                                  | What commits it                             |
 | ------------ | ---------------------------------------------------------------------- | ------------------------------------------- |
@@ -101,9 +101,9 @@ The page is white, with one numbered list of steps beside the step (bars over it
 
 **Limits in the wizard.** Headline 120 characters; experience 0 to 100 years, in half steps on screen; education years 1900 to 2100; verification notes 500 characters. A LinkedIn link has one format on the wizard's verification step and in Settings, `linkedin.com/in/<name>`, and is stored in one canonical form.
 
-**The finish page.** A new expert with no `callbackUrl` and no waiting invitation ends on "You’re all set", which says whether the identity check was sent, is still to do or could not be filed, and links to selling, payouts and the profile. Everyone else is redirected straight on.
+**The finish page.** A new expert with no `callbackUrl` and no waiting invitation ends on "You’re all set", which states where the identity check stands and links onwards. Everyone else is redirected.
 
-**The privacy notice** above the consent boxes keeps its paragraphs on chat review, error reports and rights in a fold labelled "Chats, error reports and your rights"; the words are all on the page.
+**The privacy notice** above the consent boxes folds its chat review, error report and rights paragraphs under a labelled toggle.
 
 **Skills and specialties** come from a curated list per field of expertise, seeded in `prisma/seedFiles/1a-create-users.ts`, and an expert may type a skill the list lacks. A typed name is 2 to 60 characters of letters, digits, spaces and `. + # - & / @ ( )`, and must pass a gibberish check and a profanity check (`validateTagName()` in `utils/contentValidation.ts`, on the screen and on the server). A name is stored once per field. A real word in the wrong field is not caught; that was accepted because founding experts are vetted. A moderation queue for typed skills is the later option **(planned)**.
 

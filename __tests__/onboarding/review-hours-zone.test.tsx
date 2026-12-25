@@ -73,9 +73,9 @@ it("shows custom dates in the same zone as the editor, the account's, and names 
       },
     ],
   });
-  expect(screen.getByText(
-    /Dates and times are in IST \(UTC\+05:30\)\.$/,
-  )).toBeTruthy();
+  expect(
+    screen.getByText(/Dates and times are in IST \(UTC\+05:30\)\.$/),
+  ).toBeTruthy();
   expect(screen.getByText("Tuesday, January 6, 2026")).toBeTruthy();
   expect(screen.getByText("10:00 AM")).toBeTruthy();
   expect(screen.getByText("12:00 PM")).toBeTruthy();

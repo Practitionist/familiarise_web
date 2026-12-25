@@ -578,11 +578,11 @@ export function OnboardingWizard({
     async function hydrate() {
       const seed = await loadSeed();
       if (cancelled) return;
-      const useSeed = () => setFormData((prev) => ({ ...seed, ...prev }));
+      const applySeed = () => setFormData((prev) => ({ ...seed, ...prev }));
       const result = await loadDraft();
       if (cancelled) return;
       if (!result) {
-        useSeed();
+        applySeed();
         // Autosave stays off: saving now would overwrite a draft we never saw.
         setDraftUnavailable(true);
         trackOnboardingEvent("draft_load_failed", { reason: "unavailable" });
@@ -592,7 +592,7 @@ export function OnboardingWizard({
       draftReadyRef.current = true;
       setDraftLoaded(true);
       if (!result.draft) {
-        useSeed();
+        applySeed();
         return;
       }
       const { payload, currentStep, path, quarantined } = result.draft;
@@ -600,14 +600,14 @@ export function OnboardingWizard({
       // the same as "nothing was ever saved". Say so: the user typed those
       // answers and is entitled to know they are not coming back.
       if (quarantined) {
-        useSeed();
+        applySeed();
         setDraftQuarantined(true);
         trackOnboardingEvent("draft_quarantined", { currentStep, path });
         return;
       }
       const hasPayload = Object.keys(payload).length > 0;
       if (!hasPayload && !(path && currentStep > 0)) {
-        useSeed();
+        applySeed();
         return;
       }
       // Whatever the user already committed (a step-0 submit that beat this
