@@ -11,7 +11,6 @@ import {
   type OfferingFact,
   type OfferingItemProps,
 } from "./offering-item";
-import { OFFERING_TYPE_LABEL } from "./offering-rows";
 
 /** The list view of one offering: title and chip, a facts line, its buttons. */
 export function OfferingRowItem(props: Readonly<OfferingItemProps>) {
@@ -29,7 +28,6 @@ export function OfferingRowItem(props: Readonly<OfferingItemProps>) {
     : null;
   // A batch leads with what tells it apart from its siblings.
   const facts: OfferingFact[] = [
-    { label: "Type", value: OFFERING_TYPE_LABEL[row.type] },
     ...(batch ? [batch] : []),
     ...(batch && item.startFact ? [item.startFact] : []),
     ...item.offerFacts,

@@ -343,6 +343,8 @@ export function useOfferingItem({
         {formatCurrencyAmount(stat.earningsPaise, "INR")}
       </span>{" "}
       earned
+      {/* Stats are kept per plan, not per batch. */}
+      {row.batch && " across all batches"}
     </>
   );
 

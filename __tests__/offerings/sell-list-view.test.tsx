@@ -238,7 +238,7 @@ describe("a list row against its grid card", () => {
     }
   });
 
-  it("keeps the card's facts", () => {
+  it("keeps the card's facts, all but the type its tab names", () => {
     render(
       <ul>
         <OfferingRowItem
@@ -256,7 +256,6 @@ describe("a list row against its grid card", () => {
     );
     const text = document.body.textContent ?? "";
     for (const fact of [
-      "Class",
       "2 months",
       "2x/wk",
       "1 topic",
@@ -292,6 +291,20 @@ describe("several batches of one class", () => {
       "running",
       "not_started",
     ]);
+  });
+
+  it("does not pass the class's totals off as one batch's", () => {
+    const stat = {
+      planType: "class" as const,
+      planId: "p",
+      title: "Product practice",
+      bookings: 35,
+      earningsPaise: 100,
+      orgGoverned: false,
+      canDelete: false,
+    };
+    render(<OfferingCard {...base(batches[1])} stat={stat} />);
+    expect(document.body.textContent).toContain("earned across all batches");
   });
 
   it("says a completed batch is over once, not twice", () => {
