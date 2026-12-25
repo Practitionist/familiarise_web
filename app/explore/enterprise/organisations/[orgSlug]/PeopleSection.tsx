@@ -34,7 +34,7 @@ function PersonRow({
           <h3 className="break-words font-headline text-[1.5rem] font-extrabold leading-tight tracking-[-0.03em] md:text-[1.75rem]">
             {person.name}
           </h3>
-          {person.role && <p className="break-words">{person.role}</p>}
+          {person.job && <p className="break-words">{person.job}</p>}
           {person.about && (
             <p className="mt-1.5 max-w-[34em] break-words text-lg leading-snug">
               {person.about}

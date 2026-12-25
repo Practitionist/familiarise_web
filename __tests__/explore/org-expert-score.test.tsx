@@ -16,7 +16,7 @@ const member = (rating: number | null, reviewers: number): OrgPagePerson => ({
   id: "0190a000-0000-7000-8000-0000000000e1",
   name: "Asha Rao",
   image: null,
-  role: "Careers",
+  job: "Careers",
   about: "Career coach",
   years: 8,
   rating,

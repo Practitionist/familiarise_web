@@ -145,7 +145,7 @@ async function readFaces(ids: string[]) {
         {
           name: user.name,
           image: user.profileDisplayImage ?? user.image,
-          role: job ? jobLine(job) : (domain?.name ?? ""),
+          job: job ? jobLine(job) : (domain?.name ?? ""),
         },
       ];
     }),

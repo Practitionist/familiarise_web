@@ -81,7 +81,7 @@ export interface OrgPagePerson {
   id: string;
   name: string;
   image: string | null;
-  role: string;
+  job: string;
   about: string | null;
   years: number | null;
   rating: number | null;
@@ -212,7 +212,7 @@ export function toOrgPage(row: OrgPageRow): OrgPageData {
       id: e.id,
       name: e.user.name,
       image: e.user.profileDisplayImage ?? e.user.image,
-      role: job ? jobLine(job) : (e.domain?.name ?? ""),
+      job: job ? jobLine(job) : (e.domain?.name ?? ""),
       about: e.headline,
       years: e.experience,
       rating: e.publishedRating,

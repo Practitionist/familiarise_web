@@ -53,7 +53,7 @@ const rowPersonSchema = z.object({
   id: z.string(),
   name: z.string(),
   image: z.string().nullable(),
-  role: z.string(),
+  job: z.string(),
   call: callPriceSchema.nullable(),
 });
 export type OrgRowPerson = z.infer<typeof rowPersonSchema>;

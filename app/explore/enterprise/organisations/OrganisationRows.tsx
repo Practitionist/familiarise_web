@@ -44,7 +44,7 @@ function Person({ person }: Readonly<{ person: OrgRowPerson }>) {
         <b className="block break-words text-base leading-snug group-hover:underline [@media(min-width:1700px)]:text-xl">
           {person.name}
         </b>
-        <span className="block break-words text-zinc-600">{person.role}</span>
+        <span className="block break-words text-zinc-600">{person.job}</span>
         {person.call && (
           <span className="mt-0.5 block">
             <b className="whitespace-nowrap">
