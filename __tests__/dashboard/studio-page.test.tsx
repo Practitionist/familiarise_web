@@ -6,12 +6,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
 const access = vi.hoisted(() => vi.fn());
-const findProfile = vi.hoisted(() => vi.fn());
+const readOwner = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth/personal-dashboard-access", () => ({
   requirePersonalProfileAccess: access,
 }));
-vi.mock("@/lib/prisma", () => ({
-  default: { expertProfile: { findUnique: findProfile } },
+vi.mock("@/lib/data/expert-owner", () => ({
+  readExpertOwnerUserId: readOwner,
 }));
 vi.mock("@/lib/time/viewer-zone-server", () => ({
   getPersonalViewerZone: vi.fn(async () => ({ zone: "Asia/Kolkata" })),
@@ -43,7 +43,7 @@ const open = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  findProfile.mockResolvedValue({ userId: "owner" });
+  readOwner.mockResolvedValue("owner");
 });
 
 it("shows the owner all four panels, read as themselves", async () => {
@@ -52,7 +52,7 @@ it("shows the owner all four panels, read as themselves", async () => {
   expect(access).toHaveBeenCalledWith("expert", "cp-1");
   expect(found.size).toBe(4);
   expect(found.get(panels.FilesPanel)).toMatchObject({ userId: "me" });
-  expect(findProfile).not.toHaveBeenCalled();
+  expect(readOwner).not.toHaveBeenCalled();
 });
 
 it("shows an operator the expert's files and recordings only", async () => {
