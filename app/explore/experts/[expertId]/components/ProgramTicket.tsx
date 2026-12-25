@@ -70,13 +70,17 @@ export function ProgramTicket({ program }: Readonly<{ program: Program }>) {
     <article className="group relative grid grid-cols-[6.5rem_minmax(0,1fr)] overflow-hidden rounded-[20px] border-[1.5px] border-page-line bg-white md:grid-cols-[8.75rem_minmax(0,1fr)]">
       <div className="relative isolate flex flex-col items-center justify-center border-r-[3px] border-dotted border-white bg-page-deep px-2 py-5 text-center text-white">
         {picture && (
-          <Image
-            src={picture}
-            alt=""
-            fill
-            sizes="140px"
-            className="-z-10 object-cover opacity-25"
-          />
+          <>
+            <Image
+              src={picture}
+              alt=""
+              fill
+              sizes="140px"
+              className="-z-20 object-cover"
+            />
+            {/* Dark enough behind the words for white text on a white photo. */}
+            <div className="absolute inset-0 -z-10 bg-[linear-gradient(rgb(43_3_18/0.35),rgb(43_3_18/0.66)_25%,rgb(43_3_18/0.66)_75%,rgb(43_3_18/0.35))]" />
+          </>
         )}
         {stub.above && (
           <span className="text-sm font-semibold">{stub.above}</span>

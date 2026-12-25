@@ -75,12 +75,15 @@ export function PlanOpening({
   tag,
   title,
   subtitle,
+  cover,
   expert,
   price,
 }: Readonly<{
   tag: string;
   title: string;
   subtitle?: string | null;
+  /** The plan's own picture, when its expert uploaded one. */
+  cover: string | null;
   expert: PlanExpert | null | undefined;
   /** The price card beside the title on a wide screen; narrower ones have the panel. */
   price: ReactNode;
@@ -135,6 +138,18 @@ export function PlanOpening({
           {price}
         </div>
       </div>
+      {cover && (
+        <div className="relative mt-8 aspect-[16/9] max-h-[32rem] w-full overflow-hidden rounded-[26px] bg-page-soft md:aspect-[21/8]">
+          <Image
+            src={cover}
+            alt=""
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover"
+          />
+        </div>
+      )}
     </header>
   );
 }

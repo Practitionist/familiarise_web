@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import type { PlanLevel } from "@prisma/client";
@@ -25,6 +26,7 @@ interface PlanBase {
   title: string;
   subtitle?: string | null;
   description?: string | null;
+  imageUrl?: string | null;
   pricePaise: number;
   language?: string | null;
   level?: PlanLevel | null;
@@ -229,7 +231,7 @@ export function ChosenPlan({
       }
     >
       <div className="relative rounded-[26px] border-2 border-page-deep bg-page-soft px-4 pb-6 pt-7 md:px-7 md:pb-7">
-        <span className="absolute -top-[0.9375rem] left-4 inline-flex items-center gap-1 rounded-full bg-page-deep px-3 py-1 text-sm font-bold leading-tight text-white md:left-7">
+        <span className="absolute -top-[0.9375rem] z-10 left-4 inline-flex items-center gap-1 rounded-full bg-page-deep px-3 py-1 text-sm font-bold leading-tight text-white md:left-7">
           <Check aria-hidden="true" className="h-4 w-4" />
           Selected
         </span>
@@ -237,6 +239,17 @@ export function ChosenPlan({
           key={plan.id}
           className="space-y-6 duration-300 animate-in fade-in motion-reduce:animate-none"
         >
+          {plan.imageUrl && (
+            <div className="relative -mx-4 -mt-7 aspect-[16/7] overflow-hidden rounded-t-[24px] bg-page-line md:-mx-7">
+              <Image
+                src={plan.imageUrl}
+                alt=""
+                fill
+                sizes="(min-width: 1024px) 50vw, 100vw"
+                className="object-cover"
+              />
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <div className="min-w-0 flex-1 basis-48">
               <h3 className={`${SUBTITLE} break-words`}>{plan.title}</h3>

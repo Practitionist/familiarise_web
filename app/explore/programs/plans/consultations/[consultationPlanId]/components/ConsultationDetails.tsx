@@ -101,6 +101,7 @@ export function ConsultationDetails({
         tag="1:1 consultation"
         title={plan.title}
         subtitle={plan.subtitle}
+        cover={plan.imageUrl}
         expert={expert}
         price={price}
       />

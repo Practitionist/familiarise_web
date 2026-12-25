@@ -166,3 +166,25 @@ it("omits every block the plan has no data for", () => {
   // One plan needs no advice on switching.
   expect(screen.queryByText(/another plan/)).toBeNull();
 });
+
+it("tops the box with the plan's own picture, and leaves no gap for a plan without one", () => {
+  const plans = [
+    consultation("c1", { imageUrl: "https://cdn.example/one.webp" }),
+    consultation("c2", { imageUrl: null }),
+  ];
+  const { container, rerender } = show({ consultationPlans: plans });
+  const picture = container.querySelector("img");
+  expect(picture?.getAttribute("src")).toContain("one.webp");
+  expect(picture).toHaveAttribute("alt", "");
+  rerender(
+    <ChosenPlan
+      consultationPlans={plans}
+      mentorshipPlans={[]}
+      kind="consultation"
+      planId="c2"
+    />,
+  );
+  expect(section().getByText("Call c2")).toBeInTheDocument();
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("[class*='aspect-']")).toBeNull();
+});

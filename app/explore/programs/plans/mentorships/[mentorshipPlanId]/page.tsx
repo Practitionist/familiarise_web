@@ -3,7 +3,10 @@ import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getOptionalSession } from "@/lib/auth-server";
 import { reportSentryError } from "@/lib/observability/report";
 import type { Metadata } from "next";
-import { hiddenPlanMetadata } from "@/lib/seo/event-plan-share";
+import {
+  hiddenPlanMetadata,
+  personPlanMetadata,
+} from "@/lib/seo/event-plan-share";
 import {
   getPlanBuyBlockedFor,
   getMentorshipPlanDetail,
@@ -30,14 +33,7 @@ export async function generateMetadata({
   if (!plan || !(await canViewPlanDetail(plan, session))) {
     return hiddenPlanMetadata();
   }
-  const mentor = plan.expertProfile?.user?.name;
-  return {
-    title: `${plan.title}${mentor ? ` with ${mentor}` : ""} — Familiarise`,
-    description:
-      plan.subtitle ??
-      plan.description?.slice(0, 155) ??
-      `${plan.durationInMonths}-month mentorship programme on Familiarise.`,
-  };
+  return personPlanMetadata(plan, "mentorship");
 }
 
 export default async function MentorshipDetailsPage({

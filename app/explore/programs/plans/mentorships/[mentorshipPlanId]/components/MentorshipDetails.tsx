@@ -168,6 +168,7 @@ export function MentorshipDetails({
         tag="Mentorship programme"
         title={plan.title}
         subtitle={plan.subtitle}
+        cover={plan.imageUrl}
         expert={expert}
         price={
           <>
