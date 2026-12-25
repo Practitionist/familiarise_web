@@ -32,6 +32,10 @@ const PROFILE = {
   exp: 0,
 };
 
+const part = (value: object) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+const ID_TOKEN = `${part({ alg: "RS256" })}.${part(PROFILE)}.signature`;
+
 type Rows = Record<string, Record<string, unknown>[]>;
 const emptyDb = (): Rows => ({
   user: [],
@@ -49,19 +53,7 @@ function site(origin: string, db: Rows, secret = "s".repeat(40)) {
     logger: { disabled: true },
     rateLimit: { enabled: false },
     socialProviders: {
-      google: {
-        clientId: "id",
-        clientSecret: "secret",
-        getUserInfo: async () => ({
-          user: {
-            id: PROFILE.sub,
-            email: PROFILE.email,
-            name: PROFILE.name,
-            emailVerified: true,
-          },
-          data: PROFILE,
-        }),
-      },
+      google: { clientId: "id", clientSecret: "secret" },
     },
     plugins: previewSocialSignIn({
       sentryEnvironment: "preview",
@@ -97,7 +89,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
     expect(String(input)).toBe("https://oauth2.googleapis.com/token");
     googleToken(String(init?.body));
-    return Response.json({ access_token: "token", token_type: "Bearer" });
+    return Response.json({
+      access_token: "token",
+      token_type: "Bearer",
+      id_token: ID_TOKEN,
+    });
   });
 });
 afterEach(() => vi.unstubAllGlobals());
