@@ -346,10 +346,12 @@ export function SettingsSkeleton() {
 }
 
 /** The form cards only, for a settings page whose real header is already on screen. */
-export function SettingsBodySkeleton() {
+export function SettingsBodySkeleton({
+  wide = false,
+}: Readonly<{ wide?: boolean }>) {
   return (
     <LoadingRegion>
-      <div className="space-y-6 max-w-3xl">
+      <div className={wide ? "space-y-6" : "space-y-6 max-w-3xl"}>
         <SettingsCardsSkeleton />
       </div>
     </LoadingRegion>

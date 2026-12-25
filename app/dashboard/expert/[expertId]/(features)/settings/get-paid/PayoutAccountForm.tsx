@@ -174,8 +174,8 @@ export function PayoutAccountForm({
       aria-pressed={mode === value}
       className={
         mode === value
-          ? "rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background"
-          : "rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+          ? "min-h-10 rounded-md bg-foreground px-3 text-sm font-medium text-background"
+          : "min-h-10 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
       }
     >
       {label}

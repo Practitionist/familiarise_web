@@ -2,7 +2,6 @@
  * The week calendar's arithmetic, over the editor's own rows: a row is minutes
  * from the start of its day, and an overnight row runs past 1440.
  */
-import { formatInTimeZone } from "date-fns-tz";
 import { DAYS_OF_WEEK, formatDayDisplay } from "@/utils/dateTimeUtils";
 import {
   gridSnapNotice,
@@ -14,6 +13,7 @@ import {
 } from "@/utils/scheduling-engine/interval-validation";
 import { minutesToTimeString } from "@/utils/scheduling-engine/slotTimeUtils";
 import type { SlotType, SlotsType } from "@/utils/schedule/types";
+import { zoneOffsetMinutesAt } from "@/utils/schedule/weekly-projection";
 
 export const WEEK_DAY_KEYS = DAYS_OF_WEEK.map((day) => day.toLowerCase());
 const DAY_MINUTES = 24 * 60;
@@ -190,14 +190,13 @@ export interface BookedSegment {
 
 /** A session's day column and clock time on the schedule zone's wall. */
 function wallTime(instant: Date, timezone: string) {
-  const [isoDay, hours, minutes] = formatInTimeZone(
-    instant,
-    timezone,
-    "i HH mm",
-  )
-    .split(" ")
-    .map(Number);
-  return { column: isoDay - 1, minutes: hours * 60 + minutes };
+  const at = instant.getTime();
+  // Read through UTC getters, so the browser's own clock changes play no part.
+  const wall = new Date(at + zoneOffsetMinutesAt(timezone, at) * 60_000);
+  return {
+    column: (wall.getUTCDay() + 6) % 7,
+    minutes: wall.getUTCHours() * 60 + wall.getUTCMinutes(),
+  };
 }
 
 export function bookedSegments(

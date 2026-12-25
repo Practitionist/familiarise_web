@@ -80,6 +80,10 @@ Account absorbed `/profile`, `/settings/change-password` and the old Security ta
 
 Booking mode is how people book the expert (instantly or by request) and whether new 1:1 bookings are open. It is named for the setting, so "Booking requests" means only the Inbox page that lists the requests (its h1 and crumb read "Booking requests"). The hub root `/settings` shows the grouped section list. The payout section is `/settings/get-paid` (`GetPaidClient.tsx` lives directly inside `settings/get-paid/`); `?tab=` is not read. A unit pin (`__tests__/dashboards/settings-hub.test.tsx`) asserts that every section has a unique URL.
 
+The expert hub passes `wide`: full-width panels, a status on Verification, Booking mode and Get paid, and a "Needs you" panel that lists only what the expert has to do. The statuses come from `GET /api/expert/settings-status` (`lib/data/expert-settings-status.ts`), which answers for the signed-in expert only and sends words and tones, never account, PAN or document values; an operator, or a failed read, gets the plain list.
+
+Saving works one way. A switch saves by itself, says "Saved", and flips back if refused. A form with fields has one `SettingsSaveBar`, shown while it differs from what is saved, and `guardLeave` asks before the tab closes or an in-app link leaves it (Back and Forward cannot be held). Payout and tax forms keep their own confirm buttons.
+
 The learner (Learner) Settings hub also uses `SettingsLayout`: its sections are Account, Notifications and Learning profile (`LEARNER_SETTINGS_SECTIONS` in the learner tree's own `settings.ts`), following the same one-URL-per-section pattern.
 
 ## Where things are

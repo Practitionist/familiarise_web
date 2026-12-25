@@ -6,7 +6,7 @@ import type { BookedTime } from "@/utils/schedule/week-calendar";
 import { ExpertSettingsLoader } from "../settings/ExpertSettingsLoader";
 import { AvailabilitySkeleton } from "./AvailabilitySkeleton";
 import { AvailabilitySection } from "../settings/sections/AvailabilitySection";
-import { SettingsFormActions } from "../settings/SettingsFormActions";
+import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { AvailabilitySaveConfirm } from "../settings/AvailabilitySaveConfirm";
 import { useExpertSettingsForm } from "../settings/use-expert-settings-form";
 
@@ -68,7 +68,7 @@ export function AvailabilityForm({
           profileTimezone={form.profileTimezone}
           browserTimezone={form.browserTimezone}
         />
-        <SettingsFormActions
+        <SettingsSaveBar
           isSaving={form.isSaving}
           onReset={form.reset}
           pinned

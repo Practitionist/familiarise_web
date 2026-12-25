@@ -77,10 +77,13 @@ function MediaPanel({
   children,
 }: Readonly<{ title: string; description: string; children: ReactNode }>) {
   return (
-    <section aria-label={title} className="space-y-3 rounded-lg bg-zinc-50 p-6">
+    <section
+      aria-label={title}
+      className="min-w-0 space-y-3 rounded-lg border border-border p-4"
+    >
       <div>
-        <h3 className="text-lg font-semibold">{title}</h3>
-        <p className="text-sm text-zinc-600">{description}</p>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       {children}
     </section>
@@ -334,11 +337,10 @@ export function ProfileMediaSection({
   } as const;
   return (
     <div>
-      <h2 className="mb-3 text-2xl font-bold">Photos and video</h2>
-      <p className="mb-8 text-sm text-zinc-600">
+      <p className="mb-4 text-sm text-muted-foreground">
         What learners see first on your profile and on Explore.
       </p>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <MediaPanel
           title="Profile photo"
           description="Your round avatar across the app."

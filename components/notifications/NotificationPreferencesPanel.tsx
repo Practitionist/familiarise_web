@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import {
   useMutation,
@@ -9,10 +9,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth-client";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
@@ -152,79 +153,142 @@ function SwitchRow({
   onCheckedChange: (checked: boolean) => void;
 }>) {
   return (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <Label htmlFor={id} className="text-sm font-medium">
-          {label}
-        </Label>
-        <p id={`${id}-description`} className="text-xs text-zinc-500">
-          {description}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        aria-describedby={`${id}-description`}
-        onCheckedChange={onCheckedChange}
-      />
-    </div>
+    <PanelRow
+      className="flex-nowrap py-3"
+      title={<Label htmlFor={id}>{label}</Label>}
+      detail={<span id={`${id}-description`}>{description}</span>}
+      status={
+        <Switch
+          id={id}
+          checked={checked}
+          disabled={disabled}
+          aria-describedby={`${id}-description`}
+          onCheckedChange={onCheckedChange}
+        />
+      }
+    />
   );
 }
 
-/** Saves on blur, never per keystroke; a rollback remounts it through its `key`. */
-function QuietHoursTimeField({
-  id,
-  label,
-  saved,
-  other,
-  disabled,
-  onCommit,
-}: Readonly<{
-  id: string;
-  label: string;
-  saved: string;
-  other: string;
-  disabled: boolean;
-  onCommit: (value: string) => void;
-}>) {
-  const [draft, setDraft] = useState(saved);
-  const [error, setError] = useState<string | null>(null);
+type QuietDraft = Partial<
+  Record<"quietHoursStart" | "quietHoursEnd" | "quietHoursTimezone", string>
+>;
 
-  const commit = () => {
-    if (draft === saved) return setError(null);
-    if (!WallClockTimeSchema.safeParse(draft).success) {
-      return setError("Enter a complete time.");
-    }
-    if (draft === other) {
-      return setError("Quiet hours must start and end at different times.");
-    }
-    setError(null);
-    onCommit(draft);
+/** Why the typed times cannot be saved yet, or null. */
+function quietHoursRefusal(start: string, end: string): string | null {
+  if (
+    !WallClockTimeSchema.safeParse(start).success ||
+    !WallClockTimeSchema.safeParse(end).success
+  ) {
+    return "Enter a complete time.";
+  }
+  return start === end
+    ? "Quiet hours must start and end at different times."
+    : null;
+}
+
+/**
+ * The quiet-hours times and zone. They are held until Save changes, which
+ * sends only what differs; a refused save keeps what was typed.
+ */
+function QuietHoursForm({
+  start,
+  end,
+  zone,
+  disabled,
+  isSaving,
+  onSave,
+}: Readonly<{
+  start: string;
+  end: string;
+  zone: string;
+  disabled: boolean;
+  isSaving: boolean;
+  onSave: (change: QuietDraft, onSaved: () => void) => void;
+}>) {
+  const [draft, setDraft] = useState<QuietDraft>({});
+  const saved = {
+    quietHoursStart: start,
+    quietHoursEnd: end,
+    quietHoursTimezone: zone,
   };
+  const shown = { ...saved, ...draft };
+  const change: QuietDraft = Object.fromEntries(
+    Object.entries(draft).filter(
+      ([key, value]) => value !== saved[key as keyof QuietDraft],
+    ),
+  );
+  const isDirty = Object.keys(change).length > 0;
+  const refusal = quietHoursRefusal(shown.quietHoursStart, shown.quietHoursEnd);
+  const set = (key: keyof QuietDraft) => (value: string) =>
+    setDraft((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <div>
-      <Label htmlFor={id} className="text-sm">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        type="time"
-        value={draft}
-        disabled={disabled}
-        aria-invalid={error !== null}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        className="mt-1"
-      />
-      {error && (
-        <p id={`${id}-error`} className="mt-1 text-xs text-red-600">
-          {error}
+    <form
+      className="space-y-4 border-t border-border p-4 sm:p-5"
+      aria-label="Quiet hours"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!refusal && isDirty) onSave(change, () => setDraft({}));
+      }}
+    >
+      <div className="grid gap-4 lg:grid-cols-3">
+        {(
+          [
+            ["quietHoursStart", "quiet-hours-start", "Start time"],
+            ["quietHoursEnd", "quiet-hours-end", "End time"],
+          ] as const
+        ).map(([key, id, label]) => (
+          <div key={key} className="space-y-1.5">
+            <Label htmlFor={id}>{label}</Label>
+            <Input
+              id={id}
+              type="time"
+              value={shown[key]}
+              disabled={disabled}
+              aria-invalid={refusal !== null}
+              aria-describedby={refusal ? "quiet-hours-error" : undefined}
+              onChange={(e) => set(key)(e.target.value)}
+            />
+          </div>
+        ))}
+        <div className="space-y-1.5">
+          <Label htmlFor="quiet-hours-timezone">Timezone</Label>
+          <select
+            id="quiet-hours-timezone"
+            value={shown.quietHoursTimezone}
+            disabled={disabled}
+            onChange={(e) => set("quietHoursTimezone")(e.target.value)}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
+          >
+            {!QUIET_HOURS_TIMEZONES.some(
+              (option) => option === shown.quietHoursTimezone,
+            ) && (
+              <option value={shown.quietHoursTimezone}>
+                {shown.quietHoursTimezone} (current)
+              </option>
+            )}
+            {QUIET_HOURS_TIMEZONES.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {refusal && (
+        <p id="quiet-hours-error" className="text-sm text-destructive">
+          {refusal}
         </p>
       )}
-    </div>
+      <SettingsSaveBar
+        isSaving={isSaving}
+        isDirty={isDirty}
+        onReset={() => setDraft({})}
+        saveBlockedReason={refusal}
+        guardLeave
+      />
+    </form>
   );
 }
 
@@ -256,6 +320,7 @@ export function NotificationPreferencesPanel() {
     data: prefs,
     isPending,
     error,
+    refetch,
   } = useQuery({
     queryKey,
     queryFn: fetchPreferences,
@@ -275,6 +340,9 @@ export function NotificationPreferencesPanel() {
         old ? { ...old, ...update } : old,
       );
       return { previous };
+    },
+    onSuccess: () => {
+      toast({ title: "Saved" });
     },
     onError: (_error, update, context) => {
       // Restore only this save's keys: a queued save of another switch keeps its value.
@@ -309,26 +377,23 @@ export function NotificationPreferencesPanel() {
 
   if (isPending) {
     return (
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-6 w-48" />
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <Panel padded>
+        <output aria-busy="true" className="block space-y-4">
+          <span className="sr-only">Loading…</span>
           {[1, 2, 3, 4, 5].map((i) => (
             <Skeleton key={i} className="h-12 w-full" />
           ))}
-        </CardContent>
-      </Card>
+        </output>
+      </Panel>
     );
   }
 
   if (error) {
     return (
-      <Card>
-        <CardContent className="py-8 text-center text-zinc-500">
-          Failed to load notification preferences. Please try again.
-        </CardContent>
-      </Card>
+      <ErrorState
+        title="Failed to load notification preferences. Please try again."
+        onRetry={() => void refetch()}
+      />
     );
   }
 
@@ -355,17 +420,12 @@ export function NotificationPreferencesPanel() {
   const browserTimezone =
     Intl.DateTimeFormat().resolvedOptions().timeZone ?? "Asia/Kolkata";
   const effectiveTimezone = prefs.quietHoursTimezone ?? browserTimezone;
-  const quietStart = prefs.quietHoursStart ?? QUIET_HOURS_DEFAULT_START;
-  const quietEnd = prefs.quietHoursEnd ?? QUIET_HOURS_DEFAULT_END;
   const quietDisabled = optionalOff || !prefs.quietHoursEnabled;
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Notifications</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Panel title="How we reach you">
+        <PanelRows>
           <SwitchRow
             id="notification-allNotifications"
             label="Optional notifications"
@@ -374,94 +434,68 @@ export function NotificationPreferencesPanel() {
             disabled={pendingKeys.has("allNotifications")}
             onCheckedChange={(checked) => save({ allNotifications: checked })}
           />
-          <div
-            className="mt-3 text-sm text-zinc-600"
-            data-testid="notification-always-sent"
-          >
-            <p>Always sent, whatever you choose here:</p>
-            <ul className="mt-1 list-disc space-y-1 pl-5">
-              {alwaysSentNotices(viewer).map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
+          {CHANNEL_FIELDS.map((field) => (
+            <Fragment key={field.key}>{renderToggle(field)}</Fragment>
+          ))}
+        </PanelRows>
+        <div
+          className="border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5"
+          data-testid="notification-always-sent"
+        >
+          <p>Always sent, whatever you choose here:</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {alwaysSentNotices(viewer).map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
           {optionalOff && (
-            <p className="mt-3 text-xs text-zinc-500">
+            <p className="mt-3">
               The choices below are kept and apply again when you turn optional
               notifications back on.
             </p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </Panel>
 
-      <Card aria-disabled={optionalOff}>
-        <CardHeader>
-          <CardTitle className="text-lg">Channels</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {CHANNEL_FIELDS.map((field, index) => (
-            <div key={field.key}>
-              {index > 0 && <Separator className="mb-4" />}
-              {renderToggle(field)}
-            </div>
+      <Panel title="What we tell you about">
+        <PanelRows>
+          {categoryFields.map((field) => (
+            <Fragment key={field.key}>{renderToggle(field)}</Fragment>
           ))}
-        </CardContent>
-      </Card>
-
-      <Card aria-disabled={optionalOff}>
-        <CardHeader>
-          <CardTitle className="text-lg">Categories</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {categoryFields.map((field, index) => (
-            <div key={field.key}>
-              {index > 0 && <Separator className="mb-4" />}
-              {renderToggle(field)}
-            </div>
-          ))}
-          <p className="text-xs text-zinc-500">
-            Marketing emails and the newsletter follow your marketing consent
-            {consentHref ? (
-              <>
-                {" "}
-                in{" "}
-                <Link href={consentHref} className="underline">
-                  Data consent &amp; privacy rights
-                </Link>
-              </>
-            ) : null}
-            .
-          </p>
-        </CardContent>
-      </Card>
+        </PanelRows>
+        <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-5">
+          Marketing emails and the newsletter follow your marketing consent
+          {consentHref ? (
+            <>
+              {" "}
+              in{" "}
+              <Link href={consentHref} className="underline">
+                Data consent &amp; privacy rights
+              </Link>
+            </>
+          ) : null}
+          .
+        </p>
+      </Panel>
 
       {orgFields.length > 0 && (
-        <Card aria-disabled={optionalOff}>
-          <CardHeader>
-            <CardTitle className="text-lg">Organization</CardTitle>
-            {orgNames.length > 0 && (
-              <p className="text-xs text-zinc-500">
-                For every organization you belong to: {orgNames.join(", ")}.
-              </p>
-            )}
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {orgFields.map((field, index) => (
-              <div key={field.key}>
-                {index > 0 && <Separator className="mb-4" />}
-                {renderToggle(field)}
-              </div>
+        <Panel title="Organization">
+          {orgNames.length > 0 && (
+            <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground sm:px-5">
+              For every organization you belong to: {orgNames.join(", ")}.
+            </p>
+          )}
+          <PanelRows>
+            {orgFields.map((field) => (
+              <Fragment key={field.key}>{renderToggle(field)}</Fragment>
             ))}
-          </CardContent>
-        </Card>
+          </PanelRows>
+        </Panel>
       )}
 
       {showsQuietHours(viewer) && (
-        <Card aria-disabled={optionalOff}>
-          <CardHeader>
-            <CardTitle className="text-lg">Email quiet hours</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <Panel title="Email quiet hours">
+          <PanelRows>
             <SwitchRow
               id="notification-quietHoursEnabled"
               label="Hold planning reminders"
@@ -479,64 +513,20 @@ export function NotificationPreferencesPanel() {
                 )
               }
             />
-            {prefs.quietHoursEnabled && (
-              <>
-                <Separator />
-                <div className="grid grid-cols-2 gap-4">
-                  <QuietHoursTimeField
-                    key={`start-${quietStart}`}
-                    id="quiet-hours-start"
-                    label="Start time"
-                    saved={quietStart}
-                    other={quietEnd}
-                    disabled={
-                      quietDisabled || pendingKeys.has("quietHoursStart")
-                    }
-                    onCommit={(value) => save({ quietHoursStart: value })}
-                  />
-                  <QuietHoursTimeField
-                    key={`end-${quietEnd}`}
-                    id="quiet-hours-end"
-                    label="End time"
-                    saved={quietEnd}
-                    other={quietStart}
-                    disabled={quietDisabled || pendingKeys.has("quietHoursEnd")}
-                    onCommit={(value) => save({ quietHoursEnd: value })}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="quiet-hours-timezone" className="text-sm">
-                    Timezone
-                  </Label>
-                  <select
-                    id="quiet-hours-timezone"
-                    value={effectiveTimezone}
-                    disabled={
-                      quietDisabled || pendingKeys.has("quietHoursTimezone")
-                    }
-                    onChange={(e) =>
-                      save({ quietHoursTimezone: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm disabled:opacity-50"
-                  >
-                    {!QUIET_HOURS_TIMEZONES.some(
-                      (zone) => zone === effectiveTimezone,
-                    ) && (
-                      <option value={effectiveTimezone}>
-                        {effectiveTimezone} (current)
-                      </option>
-                    )}
-                    {QUIET_HOURS_TIMEZONES.map((zone) => (
-                      <option key={zone} value={zone}>
-                        {zone}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+          </PanelRows>
+          {prefs.quietHoursEnabled && (
+            <QuietHoursForm
+              start={prefs.quietHoursStart ?? QUIET_HOURS_DEFAULT_START}
+              end={prefs.quietHoursEnd ?? QUIET_HOURS_DEFAULT_END}
+              zone={effectiveTimezone}
+              disabled={quietDisabled}
+              isSaving={mutation.isPending}
+              onSave={(change, onSaved) =>
+                mutation.mutate(change, { onSuccess: onSaved })
+              }
+            />
+          )}
+        </Panel>
       )}
     </div>
   );
