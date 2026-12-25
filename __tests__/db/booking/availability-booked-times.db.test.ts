@@ -5,7 +5,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+const report = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
+vi.mock("../../../lib/observability/report", () => ({
+  reportSentryError: report,
+}));
 
 import prisma from "../../../lib/prisma";
 import { readBookedTimes } from "../../../lib/data/expert-booked-times";
@@ -155,7 +159,9 @@ describe("readBookedTimes", () => {
     await expect(
       readBookedTimes("0190a000-0000-7000-8000-000000000001"),
     ).resolves.toEqual([]);
+    expect(report).not.toHaveBeenCalled();
     // Postgres refuses a malformed uuid, which is a real failed read.
     await expect(readBookedTimes("not-an-id")).resolves.toBeNull();
+    expect(report).toHaveBeenCalledTimes(1);
   });
 });

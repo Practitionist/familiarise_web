@@ -252,6 +252,7 @@ describe("documents search", () => {
     const tax = await consultation(w, w.amir, "Tax review");
     await document(career.appointmentId, "resume.pdf");
     await document(tax.appointmentId, "return-2026.pdf");
+    await document(tax.appointmentId, "notes.pdf");
 
     const found = async (who: string, q: string, owner: LibraryOwner) =>
       ids(await documents(who, `q=${encodeURIComponent(q)}`, owner));
@@ -259,6 +260,13 @@ describe("documents search", () => {
     const h = w.host.userId;
     expect(await found(h, "CAREER", EXPERT)).toEqual([career.appointmentId]);
     expect(await found(h, "amir", EXPERT)).toEqual([tax.appointmentId]);
+    // A booking found by its person keeps every file; one found by a file name, that file.
+    const files = async (q: string) =>
+      (await documents(h, `q=${q}`)).groups[0]!.files.map(
+        (f) => f.title,
+      ).sort();
+    expect(await files("amir")).toEqual(["notes.pdf", "return-2026.pdf"]);
+    expect(await files("return-2026")).toEqual(["return-2026.pdf"]);
     expect(await found(h, "return-2026", EXPERT)).toEqual([tax.appointmentId]);
     expect(await found(h, "angela", EXPERT)).toEqual([]);
     expect(await found(h, "no such thing", EXPERT)).toEqual([]);
