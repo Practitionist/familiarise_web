@@ -28,9 +28,11 @@ Settings & help contains **Help & support** and **Settings** in the sidebar. Hel
 
 The mobile tab strip carries four tabs plus **Menu**: Home, Requests, Appointments, Messages. Menu opens a sheet with the switcher, the full nav, Settings and Sign out — Availability, Earnings and everything else not in the four tabs is reached from there, replacing the old five-tab strip that left Messages, the planner and Availability unreachable on a phone.
 
-## Home: the setup checklist and the Needs-you rows
+## Home: the order of the page
 
-Home (`HomeTab.tsx`) renders two things above the stats. The first is the "Get started" checklist (`SetupChecklist`, the same component the organization Home uses). It shows while any of five steps is open and disappears when all five are done; there is no dismiss control and nothing is stored, so a step that regresses reappears by itself. `deriveExpertChecklist()` in `lib/dashboard/expert-checklist.ts` decides each step:
+Home (`HomeTab.tsx`) reads top to bottom: the setup checklist, the next session, "Needs you", the coming days (five bookings at most), with the month's figures, the demand notice, the page link and sessions owned by other dashboards in a side column (below everything on phones). Each booking appears once: `homeSessions()` (`home/sessions.ts`) picks one entry per booking, takes the next one out for the black panel, and no session row is added to "Needs you". Requests appear once, as a "Needs you" row; the organisation card (`NeedsYouCard`) counts only other dashboards. The next-session panel, the list and the coming days live in `components/dashboard/home/`.
+
+The first is the "Get started" checklist (`SetupChecklist`, the same component the organization Home uses). It shows while any of five steps is open and disappears when all five are done; there is no dismiss control and nothing is stored, so a step that regresses reappears by itself. `deriveExpertChecklist()` in `lib/dashboard/expert-checklist.ts` decides each step:
 
 | Step                        | Done when                                                                                                       | Links to                |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------- |
@@ -42,7 +44,7 @@ Home (`HomeTab.tsx`) renders two things above the stats. The first is the "Get s
 
 `getExpertDashboard()` computes the steps from the inputs of its own profile read (`firstRunProfileSelect(now)` in `lib/data/expert-first-run.ts`), so a fully set-up expert pays no extra query, and `readFirstRunSteps()` returns `null` once every step is done. The profile step reuses the weights in `lib/profiles/profile-completion.ts` minus the availability, plan and verification weights, which are their own steps; see [the onboarding reference](../onboarding/01-system-reference.md).
 
-The second is the Needs-you panel (`ActionRequiredPanel`), whose rows come from `deriveExpertActionItems()` in `lib/dashboard/action-items.ts`. Two rows are new and both are severity `info`: `collab-invites`, the count of pending invitations on live (unarchived) webinar and class plans, links to `collaborations` and uses the same `LIVE_WEBINAR_COLLABORATOR`/`LIVE_CLASS_COLLABORATOR` predicates (`lib/collaborators/live-plan.ts`) that page lists with; `reviews-reply`, the count of live reviews with no reply from the expert, links to `reviews?tab=needs-reply`. The review count uses `NEEDS_REPLY_WHERE` in `lib/reviews-needs-reply.ts`, the same predicate the Reviews inbox filters with.
+The second is the "Needs you" list (`NeedsList`), whose rows come from `deriveExpertActionItems()` in `lib/dashboard/action-items.ts`. Two rows are new and both are severity `info`: `collab-invites`, the count of pending invitations on live (unarchived) webinar and class plans, links to `collaborations` and uses the same `LIVE_WEBINAR_COLLABORATOR`/`LIVE_CLASS_COLLABORATOR` predicates (`lib/collaborators/live-plan.ts`) that page lists with; `reviews-reply`, the count of live reviews with no reply from the expert, links to `reviews?tab=needs-reply`. The review count uses `NEEDS_REPLY_WHERE` in `lib/reviews-needs-reply.ts`, the same predicate the Reviews inbox filters with.
 
 ## Documents and Recordings pages
 
