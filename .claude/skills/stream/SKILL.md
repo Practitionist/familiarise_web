@@ -106,7 +106,7 @@ mcp__streamio__app_get_rate_limits   {}
 10. **15-Minute Edit and Delete Windows**:
     - `TARGET_CHAT_MESSAGE_WINDOWS` sets `message_edit_window` and `message_delete_window` to 900 s on `messaging` and `team` (`ensureChatMessageWindows`, drift-checked). `channel_moderator` holds no `update-message`, so hosts edit only their own words; it keeps `delete-message`, which also exempts it from the delete window. `updateMessage` replaces a message: send the whole message with the change, never `{ id, text }`, and leave out the client's own `status`, `member`, `reaction_groups` and `deleted_reply_count`, which Stream would store as custom data.
 11. **A Refused Account Never Fails a Batch Upsert**:
-    - Stream refuses a whole `upsertUsers` batch for one deleted or deactivated account. `upsertUsersToStream` leaves the accounts the refusal names out, returns them in `droppedIds` and reports once per run; any other failure is thrown. Every roster must be filtered by `droppedIds`.
+    - Stream refuses a whole `upsertUsers` batch for one deleted or deactivated account. `upsertUsersToStream` leaves the accounts the refusal names out, returns them in `droppedIds` and reports once per run; any other failure is thrown. Every roster must be filtered by `droppedIds`. `upsertUserToStream` returns an `UpsertRefusal` (`account-disabled` or `consent`) and never throws one. A refused token revocation goes through `hasNoTokenToRevoke` (`lib/stream/account-gone.ts`): a deleted account is done, a never-seen one stays owed for the token lifetime.
 
 ---
 

@@ -43,7 +43,7 @@ The dashboard and meeting layouts mint the first tokens while rendering (`lib/st
 
 ## Connecting
 
-The connector waits for the profile (id, name, avatar, role), then connects when the browser is idle. The chat path writes the person at Stream first and stops on a consent refusal; any other write failure is logged and the connect continues.
+The connector waits for the profile (id, name, avatar, role), then connects when the browser is idle. The chat path writes the person at Stream first and stops when that write returns `refused: "consent"`; any other write failure is logged and the connect continues.
 
 ```mermaid
 sequenceDiagram
