@@ -120,6 +120,16 @@ The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 acc
 
 There is no `trustedProviders`: a trusted provider would link into an existing account on its email claim alone. To add a provider, add it to `AUTH_PROVIDERS` in `lib/auth-providers.ts`, add its icon in `components/auth/auth-icons.tsx` and set `<ID>_CLIENT_ID` and `<ID>_CLIENT_SECRET`. Only add one that asserts a verified email.
 
+### Google sign-in on a deploy preview
+
+Google accepts only registered addresses, with no wildcard, so a preview's own address is refused with `redirect_uri_mismatch`. A preview therefore goes through the dev site, with Better Auth's OAuth proxy:
+
+1. The preview sends the visitor to Google with the dev site's callback address.
+2. Google answers `dev.familiarisenow.com`. It exchanges the code, creates no user or session, and sends the profile back encrypted, valid for one minute.
+3. The preview creates the user and the session.
+
+The dev site must run a build with the proxy, and previews and `dev` must share one `BETTER_AUTH_SECRET`. **Enforced by** `previewSocialSignIn`, which returns nothing in production, where a preview could otherwise finish a sign-in.
+
 ## 3. Operator sign-in: password and authenticator
 
 An operator is set up by an admin and starts with a set-password link ([staff onboarding](./staff-onboarding.md)). Look for where the password alone stops being enough.
@@ -282,7 +292,7 @@ Passkey added or removed, backup codes regenerated or used (with the number left
 
 ## Where in code
 
-- `lib/auth/account-lifecycle.ts`, `core-policy.ts`, `password-policy.ts`, `password-rules.ts`, `sending-stop-policy.ts`, `purge-unverified-users.ts`, `social-providers.ts`, `lib/auth-providers.ts`.
+- `lib/auth/account-lifecycle.ts`, `core-policy.ts`, `password-policy.ts`, `password-rules.ts`, `sending-stop-policy.ts`, `purge-unverified-users.ts`, `social-providers.ts`, `preview-social-sign-in.ts`, `lib/auth-providers.ts`.
 - `lib/auth/operator-session-policy.ts`, `two-factor-policy.ts`, `two-factor-lockout.ts`, `two-factor-recovery.ts`, `passkey-policy.ts`, `step-up.ts`, `reauth-client.ts`, `security-event-hook.ts`, `stage-security-event.ts`.
 - `app/auth/`, `app/api/user/reauthenticate/route.ts`, `components/auth/ReauthDialog.tsx`.
 - Tests: `__tests__/auth/`.

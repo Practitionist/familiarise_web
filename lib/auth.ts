@@ -85,6 +85,7 @@ import {
   sessionSnapshot,
   stampSessionEnds,
 } from "@/lib/auth/session-access-log";
+import { previewSocialSignIn } from "@/lib/auth/preview-social-sign-in";
 import { socialProviderConfig } from "@/lib/auth/social-providers";
 import {
   assertOperatorMayEnableTwoFactor,
@@ -194,6 +195,8 @@ export const auth = betterAuth({
     // The shared callback only serves providers with `redirectURI` set; ours
     // all return to /sso/callback/:providerId, which enforcement keys on.
     "/sso/callback",
+    // The preview proxy's old address; it finishes on /callback/:id/oauth-proxy.
+    "/oauth-proxy-callback",
   ],
 
   // SSO is OIDC-only, but @better-auth/sso 1.7.14 has no switch to leave the
@@ -608,6 +611,12 @@ export const auth = betterAuth({
         sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
         authUrl: process.env.BETTER_AUTH_URL,
       }),
+    }),
+
+    // Google sign-in on deploy previews, through the dev site; off in production.
+    ...previewSocialSignIn({
+      sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+      authUrl: process.env.BETTER_AUTH_URL,
     }),
 
     // Growing Retry-After on repeated wrong passwords for one address.
