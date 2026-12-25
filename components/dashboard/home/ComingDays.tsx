@@ -18,7 +18,7 @@ export interface ComingRow {
   /** Type, who it is with, progress and sponsor. */
   detail: ReactNode;
   badges?: ReactNode;
-  status?: ReactNode;
+  statusBadge?: ReactNode;
   /** A Join button, while joining is open. */
   action?: ReactNode;
 }
@@ -89,10 +89,10 @@ export function ComingDays({
                     {row.detail}
                   </p>
                 </div>
-                {(row.status || row.action) && (
+                {(row.statusBadge || row.action) && (
                   // Under the title until the list is wide enough for one line.
                   <div className="flex w-full shrink-0 items-center gap-3 pl-[92px] sm:pl-[152px] xl:w-auto xl:pl-0">
-                    {row.status}
+                    {row.statusBadge}
                     {row.action}
                   </div>
                 )}

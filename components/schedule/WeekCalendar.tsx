@@ -221,7 +221,7 @@ export function WeekCalendar({
         <ul className="flex gap-4 text-[13px]">
           <li className="flex items-center gap-1.5">
             <span className="h-3 w-3 rounded-[3px] bg-foreground" aria-hidden />
-            Open
+            <span>Open</span>
           </li>
           {bookings && (
             <li className="flex items-center gap-1.5">
@@ -229,7 +229,7 @@ export function WeekCalendar({
                 className="h-3 w-3 rounded-[3px] border border-amber-500 bg-amber-100"
                 aria-hidden
               />
-              Booked in the next 7 days
+              <span>Booked in the next 7 days</span>
             </li>
           )}
         </ul>

@@ -565,7 +565,10 @@ function toGroup(
     !query.status || threadMatches(thread, query.status, role);
   const factsAt = (times: string[]): LibraryFacts => ({
     kind: session.kind,
-    activity: times.sort().at(-1) ?? session.startsAt,
+    // ISO instants, so the greatest string is the latest time.
+    activity: times.length
+      ? times.reduce((latest, time) => (time > latest ? time : latest))
+      : session.startsAt,
     person: session.counterpartName,
   });
 

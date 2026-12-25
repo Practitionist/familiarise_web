@@ -169,12 +169,12 @@ export function HomeTab({
       progress: entry.progress
         ? `${entry.progress.completed} of ${entry.progress.total} sessions`
         : null,
-      role: role ? (
+      roleBadge: role ? (
         <Badge className={`text-[11px] ${getRoleBadgeStyle(role)}`}>
           {formatRole(role)}
         </Badge>
       ) : null,
-      badge: (
+      statusBadge: (
         <StatusBadge
           {...bookingStatusBadge(expertHomeStatus(appointment))}
           withDot
@@ -202,8 +202,8 @@ export function HomeTab({
           .join(" · ")}
         badges={
           <>
-            {row.role}
-            {!row.confirmed && row.badge}
+            {row.roleBadge}
+            {!row.confirmed && row.statusBadge}
           </>
         }
         openHref={`${base}/appointments/${entry.appointment.id}`}
@@ -241,8 +241,8 @@ export function HomeTab({
       detail: [row.kind, row.person, row.progress, row.sponsor]
         .filter(Boolean)
         .join(" · "),
-      badges: row.role,
-      status: row.badge,
+      badges: row.roleBadge,
+      statusBadge: row.statusBadge,
       action: join && (
         <Button
           className="min-h-10 gap-1.5"
