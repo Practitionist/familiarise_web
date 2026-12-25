@@ -49,7 +49,7 @@ function FormPanel({
   children,
 }: Readonly<{
   title: string;
-  region: RefObject<HTMLDivElement | null>;
+  region: RefObject<HTMLDivElement>;
   hidden?: boolean;
   onClose: () => void;
   children: ReactNode;

@@ -62,9 +62,11 @@ beforeEach(() => {
   db.digitalProduct.findFirst.mockResolvedValue(product);
   db.digitalProductPurchase.aggregate.mockResolvedValue({
     _count: { _all: 12 },
-    _sum: { amountPaise: 598_800n },
+    _sum: { amountPaise: BigInt(598_800) },
   });
-  db.refund.aggregate.mockResolvedValue({ _sum: { amountPaise: 10_000n } });
+  db.refund.aggregate.mockResolvedValue({
+    _sum: { amountPaise: BigInt(10_000) },
+  });
   db.digitalProductDownload.count.mockResolvedValue(19);
 });
 
