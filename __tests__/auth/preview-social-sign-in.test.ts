@@ -22,6 +22,14 @@ const PROFILE = {
   email: "asha@example.test",
   email_verified: true,
   name: "Asha",
+  given_name: "Asha",
+  family_name: "Rao",
+  picture: "",
+  aud: "id",
+  azp: "id",
+  iss: "https://accounts.google.com",
+  iat: 0,
+  exp: 0,
 };
 
 type Rows = Record<string, Record<string, unknown>[]>;
