@@ -74,9 +74,9 @@ describe("the note about the schedule type that is not chosen", () => {
     );
   });
 
-  it("says only that the chosen type is saved when nothing is typed there", () => {
+  it("says nothing when nothing is typed there", () => {
     render(<AvailabilityEditor {...editorProps({ scheduleType: "WEEKLY" })} />);
-    expect(note()).toBe(ONLY_CHOSEN);
+    expect(screen.queryByText(/^Only the chosen type is saved/)).toBeNull();
   });
 
   it("the summary under the editor counts the selected type's hours only", () => {

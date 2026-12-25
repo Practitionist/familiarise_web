@@ -67,13 +67,27 @@ export function AvailabilityGrid({
   onDeleteSlot,
 }: Readonly<AvailabilityGridProps>) {
   const baseId = useId();
+  // A closed day stays on one line, whatever the width.
+  const closed = !slots?.length && Boolean(emptyText);
   return (
     <div className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
-      <div className="flex min-h-10 w-full items-center gap-3 text-sm font-medium lg:w-36">
+      <div
+        className={cn(
+          "flex min-h-10 items-center gap-3 text-sm font-medium",
+          closed ? "flex-1 lg:w-36 lg:flex-none" : "w-full lg:w-36",
+        )}
+      >
         {heading ?? label}
       </div>
-      <div className="min-w-0 flex-1 basis-full space-y-2 lg:basis-[23rem]">
-        {!slots?.length && emptyText && (
+      <div
+        className={cn(
+          "min-w-0 space-y-2",
+          closed
+            ? "lg:flex-1 lg:basis-[23rem]"
+            : "flex-1 basis-full lg:basis-[23rem]",
+        )}
+      >
+        {closed && (
           <p className="flex min-h-10 items-center text-sm text-muted-foreground">
             {emptyText}
           </p>

@@ -148,6 +148,7 @@ const SCHEDULE_TYPES = [
 /**
  * Only the selected type is saved. Hours typed under the other are kept while
  * the expert edits and discarded once the hours are saved, so say how many.
+ * Empty when there is nothing to lose.
  */
 function otherTypeNote(
   scheduleType: ScheduleType,
@@ -158,12 +159,11 @@ function otherTypeNote(
   const count = isWeekly
     ? Object.keys(customSlots).length
     : Object.values(weeklySlots).reduce((n, rows) => n + rows.length, 0);
-  const base = "Only the chosen type is saved.";
-  if (count === 0) return base;
+  if (count === 0) return "";
   const noun = isWeekly ? "date" : "time range";
   const typed = count === 1 ? `${noun} under` : `${noun}s under`;
   const other = SCHEDULE_TYPES[isWeekly ? 1 : 0].label;
-  return `${base} The ${count} ${typed} "${other}" ${count === 1 ? "is" : "are"} kept while you edit and discarded once your hours are saved.`;
+  return `Only the chosen type is saved. The ${count} ${typed} "${other}" ${count === 1 ? "is" : "are"} kept while you edit and discarded once your hours are saved.`;
 }
 
 /**

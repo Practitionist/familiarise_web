@@ -205,7 +205,7 @@ describe("switching schedule type on the Availability page", () => {
 
     chooseScheduleType("Same hours every week");
     expect(shownTimes("Tuesday")).toEqual(["10:00-12:00"]);
-    expect(screen.getByText("Only the chosen type is saved.")).toBeTruthy();
+    expect(screen.queryByText(/^Only the chosen type is saved/)).toBeNull();
   });
 
   it("saves only the selected type; after the reload the other type's typed hours are gone", async () => {
