@@ -8,7 +8,7 @@ import { WRAP } from "@/components/marketing/Section";
 import { cn } from "@/utils/tailwind";
 
 import { HOW_IT_WORKS } from "./data";
-import { BUTTON, FOCUS, Illustration, PAD, SectionHead } from "./ui";
+import { BUTTON, FOCUS, PAD, SectionHead } from "./ui";
 import { useNearestStep } from "./useNearestStep";
 
 const LIBRARY = [
@@ -43,7 +43,14 @@ function Screenshot({
   alt,
   width,
   height,
-}: Readonly<{ src: string; alt: string; width: number; height: number }>) {
+  className,
+}: Readonly<{
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+  className?: string;
+}>) {
   return (
     <Image
       src={src}
@@ -51,10 +58,18 @@ function Screenshot({
       width={width}
       height={height}
       sizes="(min-width: 1024px) 55vw, 100vw"
-      className="h-auto max-h-[420px] w-auto max-w-full rounded-[18px] lg:max-h-full"
+      className={cn(
+        "h-auto max-h-[420px] w-auto max-w-full rounded-[18px] lg:max-h-full",
+        className,
+      )}
     />
   );
 }
+
+/** The black booking window's step: it stands on pink, the other pictures on black. */
+const ON_PINK = 1;
+const backdrop = (step: number) =>
+  step === ON_PINK ? "bg-page-soft" : "bg-[#0a0a0b]";
 
 const PICTURES: ReactNode[] = [
   <Screenshot
@@ -66,6 +81,7 @@ const PICTURES: ReactNode[] = [
   />,
   <Screenshot
     key="dialog"
+    className="drop-shadow-[0_12px_18px_rgb(0_0_0/0.45)] lg:drop-shadow-[0_28px_36px_rgb(0_0_0/0.5)]"
     src="/images/marketing/booking-dialog.webp"
     alt="Choosing a date and a time slot while booking"
     width={1680}
@@ -113,7 +129,6 @@ const PICTURES: ReactNode[] = [
         ))}
       </div>
     </div>
-    <Illustration />
   </div>,
   <div
     key="library"
@@ -148,7 +163,6 @@ const PICTURES: ReactNode[] = [
     <p className="mt-2.5 rounded-xl bg-white px-4 py-3 font-bold text-[#111]">
       Next: Monday, 7:00 pm
     </p>
-    <Illustration />
   </div>,
 ];
 
@@ -222,18 +236,29 @@ export function HowItWorksSection() {
               <p className="max-w-[24em] text-[clamp(1.125rem,1.3vw,1.875rem)]">
                 {step.description}
               </p>
-              <div className="mt-5 flex justify-center rounded-[22px] bg-[#0a0a0b] p-3.5 lg:hidden">
+              <div
+                className={cn(
+                  "mt-5 flex justify-center overflow-hidden rounded-[22px] p-3.5 lg:hidden",
+                  backdrop(i),
+                  i === ON_PINK && "px-4 pb-8 pt-5",
+                )}
+              >
                 {PICTURES[i]}
               </div>
             </li>
           ))}
         </ol>
-        <div className="sticky top-[100px] hidden h-[calc(100vh-7.5rem)] min-h-[520px] overflow-hidden rounded-[32px] bg-[#0a0a0b] lg:block">
+        <div
+          className={cn(
+            "sticky top-[100px] hidden h-[calc(100vh-7.5rem)] min-h-[520px] overflow-hidden rounded-[32px] transition-colors duration-500 motion-reduce:transition-none lg:block",
+            backdrop(active),
+          )}
+        >
           {PICTURES.map((picture, i) => (
             <div
               key={HOW_IT_WORKS[i].title}
               className={cn(
-                "absolute inset-0 flex items-center justify-center p-[30px] pb-14 transition-[opacity,transform,visibility] duration-500 motion-reduce:transition-none",
+                "absolute inset-0 flex items-center justify-center p-[clamp(1.875rem,3vw,3.5rem)] transition-[opacity,transform,visibility] duration-500 motion-reduce:transition-none",
                 i === active
                   ? "visible opacity-100"
                   : "invisible translate-y-8 opacity-0",
@@ -242,9 +267,6 @@ export function HowItWorksSection() {
               {picture}
             </div>
           ))}
-          <p className="absolute bottom-[18px] left-[30px] text-sm text-[#c4c4cc]">
-            {active + 1} of {HOW_IT_WORKS.length}
-          </p>
         </div>
       </div>
     </section>
