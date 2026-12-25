@@ -90,7 +90,7 @@ export function useMyAlerts(
     enabled = true,
     actionClass = ROW_ACTION,
   }: Readonly<{ enabled?: boolean; actionClass?: string }> = {},
-): AlertRow[] {
+): { rows: AlertRow[]; isLoading: boolean; isError: boolean } {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -160,7 +160,9 @@ export function useMyAlerts(
       }),
   });
 
-  if (!enabled) return [];
+  const isLoading = waitlist.isLoading || backup.isLoading;
+  const isError = waitlist.isError || backup.isError;
+  if (!enabled) return { rows: [], isLoading: false, isError: false };
   const nowMs = Date.now();
   const waitlistRows = (waitlist.data ?? []).map((alert): AlertRow => {
     const seatOpen = alert.status === "NOTIFIED" && alert.seatAvailable;
@@ -228,7 +230,7 @@ export function useMyAlerts(
         ),
       };
     });
-  return [...waitlistRows, ...backupRows];
+  return { rows: [...waitlistRows, ...backupRows], isLoading, isError };
 }
 
 export const NOTHING_HELD =
@@ -236,7 +238,7 @@ export const NOTHING_HELD =
 
 /** The alerts as their own card, on Appointments. Hidden when there are none. */
 export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
-  const rows = useMyAlerts(viewerZone);
+  const { rows } = useMyAlerts(viewerZone);
   if (rows.length === 0) return null;
 
   return (

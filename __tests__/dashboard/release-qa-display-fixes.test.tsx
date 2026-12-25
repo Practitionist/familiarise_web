@@ -278,8 +278,35 @@ describe("learner Home empty state", () => {
       </QueryClientProvider>,
     );
 
-  it("tells the learner nothing is waiting", async () => {
+  /** Every read answers, with nothing in it. */
+  const answerEmpty = () => {
+    global.fetch = vi.fn((url: string) => {
+      let body: unknown = { success: true, data: [] };
+      if (url.includes("view=summary")) {
+        body = { data: { spentThisMonth: [], creditBalancePaise: 0 } };
+      } else if (url.includes("/documents")) {
+        body = { groups: [], total: 0, page: 1, pageSize: 10 };
+      } else if (url.includes("pending")) {
+        body = {
+          data: { pendingPayments: [], lapsedPayLinks: [], failedRefunds: [] },
+        };
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => body });
+    }) as unknown as typeof fetch;
+  };
+
+  it("never says nothing is waiting while a read is open or after one fails", async () => {
     mockFetch("VERIFIED");
+    renderHome(true);
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+    expect(
+      await screen.findByText(/We couldn't check everything/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+  });
+
+  it("tells the learner nothing is waiting", async () => {
+    answerEmpty();
     renderHome(true);
     expect(
       await screen.findByText("Nothing is waiting on you right now."),
@@ -287,7 +314,7 @@ describe("learner Home empty state", () => {
   });
 
   it("never says nothing is waiting in operator view", async () => {
-    mockFetch("VERIFIED");
+    answerEmpty();
     renderHome(false);
     expect(
       await screen.findByText(/Items only Daniel Brown can see/),

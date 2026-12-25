@@ -56,6 +56,7 @@ function consultation(
     status?: string;
     payUrl?: string;
     meeting?: Meeting;
+    more?: ReturnType<typeof occurrence>[];
   } = {},
 ) {
   return {
@@ -70,7 +71,10 @@ function consultation(
       id,
       organizationId: null,
       payments: [],
-      occurrences: [occurrence(`occ_${id}`, from, over.meeting ?? null)],
+      occurrences: [
+        occurrence(`occ_${id}`, from, over.meeting ?? null),
+        ...(over.more ?? []),
+      ],
     },
   } as unknown as TLearnerEventsResponse["consultations"][number];
 }
@@ -219,6 +223,34 @@ describe("each booking and request shows once", () => {
     expect(screen.queryByRole("button", { name: /^Join/ })).toBeNull();
   });
 
+  it("joins the following session when the host ended the one before it early", async () => {
+    renderHome({
+      consultations: [
+        consultation("a1", "Career chat", -30, {
+          meeting: { id: "m", endedAt: at(-1), endedReason: "CALL_ENDED" },
+          more: [occurrence("occ_next", 5)],
+        }),
+      ],
+    });
+    expect(nextPanel().textContent).toContain("in 5 min");
+    expect(nextPanel().textContent).not.toContain("Join opens");
+    await act(async () => {
+      fireEvent.click(
+        within(nextPanel()).getByRole("button", { name: "Join" }),
+      );
+    });
+    expect(join).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: "occ_next" }),
+    );
+  });
+
+  it("names the day a session ends on when it runs past midnight", () => {
+    // 11:30 pm in Kolkata, for 45 minutes.
+    renderHome({ consultations: [consultation("a1", "Career chat", 480)] });
+    expect(nextPanel().textContent).toContain("until 12:15 am (Wed 13 Jan)");
+  });
+
   it("lists an approved, unpaid request only under Needs you, with its pay link and time left", () => {
     renderHome({
       consultations: [
@@ -287,12 +319,15 @@ describe("each booking and request shows once", () => {
 });
 
 describe("an empty account", () => {
-  it("says nothing waits and points to the experts", () => {
+  it("does not say nothing waits before every read has answered", () => {
+    renderHome();
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+  });
+
+  it("points to the experts", () => {
     renderHome();
     expect(screen.queryByRole("region", { name: "Next session" })).toBeNull();
-    expect(
-      screen.getByText("Nothing is waiting on you right now."),
-    ).toBeInTheDocument();
     expect(screen.getByText("No upcoming sessions")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Find experts" })).toHaveAttribute(
       "href",

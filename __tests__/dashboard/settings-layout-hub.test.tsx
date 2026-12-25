@@ -105,3 +105,25 @@ it("unsaved changes hold an in-app link until the person chooses", () => {
   fireEvent.click(screen.getByRole("button", { name: "Leave" }));
   expect(push).toHaveBeenCalledWith("/elsewhere");
 });
+
+it("opens the link held during a save once the work is saved", () => {
+  cleanup();
+  push.mockClear();
+  const page = (isDirty: boolean) => (
+    <>
+      <a href="/elsewhere">Elsewhere</a>
+      <SettingsSaveBar
+        isSaving={isDirty}
+        isDirty={isDirty}
+        onReset={() => undefined}
+        guardLeave
+      />
+    </>
+  );
+  const { rerender } = render(page(true));
+  fireEvent.click(screen.getByText("Elsewhere"));
+  expect(push).not.toHaveBeenCalled();
+  rerender(page(false));
+  expect(push).toHaveBeenCalledWith("/elsewhere");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});

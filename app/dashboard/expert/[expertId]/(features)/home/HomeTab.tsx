@@ -8,9 +8,9 @@ import { formatRole } from "@/components/collaborators/format";
 import { ComingDays } from "@/components/dashboard/home/ComingDays";
 import {
   awayLabel,
-  clockTime,
   dayAndTime,
   joinOpensNote,
+  untilLabel,
 } from "@/components/dashboard/home/labels";
 import { NeedsList } from "@/components/dashboard/home/NeedsList";
 import { NextSession } from "@/components/dashboard/home/NextSession";
@@ -172,7 +172,7 @@ export function HomeTab({
         person={row.avatar}
         detail={[
           row.person ?? row.kind,
-          `until ${clockTime(entry.endsAt, viewerZone)}`,
+          untilLabel(entry, viewerZone),
           row.progress,
           row.sponsor,
         ]

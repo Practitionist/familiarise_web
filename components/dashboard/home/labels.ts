@@ -2,6 +2,7 @@ import {
   calendarDaysUntil,
   getProximityLabel,
 } from "@/lib/appointments/occurrences";
+import { timeRangeParts } from "@/lib/time/time-range";
 import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
 
 /** "Today", "Tomorrow, Wed 13 Jan" or "Thu 14 Jan", counted on the viewer's calendar. */
@@ -26,6 +27,29 @@ export function formatMoment(
 
 export function clockTime(at: Date, viewer: ViewerZone): string {
   return formatMoment(at, viewer, "h:mm a");
+}
+
+/**
+ * Both ends of a session. The end names its day when that is another one, and
+ * both name their zone where a clock change makes the time unclear.
+ */
+export function sessionTimes(
+  { startsAt, endsAt }: { startsAt: Date; endsAt: Date },
+  viewer: ViewerZone,
+): { from: string; to: string } {
+  const parts = timeRangeParts(startsAt, endsAt, viewer.zone, {
+    named: !viewer.own,
+  });
+  const lower = (text: string) =>
+    text.replace(/\b[AP]M\b/, (half) => half.toLowerCase());
+  return { from: lower(parts.from), to: lower(parts.to) };
+}
+
+export function untilLabel(
+  session: { startsAt: Date; endsAt: Date },
+  viewer: ViewerZone,
+): string {
+  return `until ${sessionTimes(session, viewer).to}`;
 }
 
 /** The large line of the next session: "Today, 4:00 pm". */

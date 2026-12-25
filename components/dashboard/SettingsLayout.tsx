@@ -324,8 +324,8 @@ export interface SettingsSaveBarProps {
 }
 
 /** Holds a reload or an in-app link until the person says their changes can go. */
-function LeaveGuard() {
-  const { pendingHref, leave, stay } = useLeaveGuard(true);
+function LeaveGuard({ active }: Readonly<{ active: boolean }>) {
+  const { pendingHref, leave, stay } = useLeaveGuard(active);
   return (
     <AlertDialog
       open={pendingHref !== null}
@@ -351,7 +351,18 @@ function LeaveGuard() {
 }
 
 /** Reset + Save for a settings form; place it inside the `<form>`. */
-export function SettingsSaveBar({
+export function SettingsSaveBar(props: Readonly<SettingsSaveBarProps>) {
+  const { guardLeave = false, isDirty, unsaved = false } = props;
+  return (
+    <>
+      {/* Stays mounted while the bar is hidden, so a link held during a save still opens. */}
+      {guardLeave && <LeaveGuard active={isDirty === true || unsaved} />}
+      <SaveBar {...props} />
+    </>
+  );
+}
+
+function SaveBar({
   isSaving,
   onReset,
   isDirty,
@@ -360,7 +371,6 @@ export function SettingsSaveBar({
   saveLabel = "Save changes",
   resetLabel = "Reset",
   saveBlockedReason,
-  guardLeave = false,
 }: Readonly<SettingsSaveBarProps>) {
   const blockedId = useId();
   if (isDirty === false) return null;
@@ -373,7 +383,6 @@ export function SettingsSaveBar({
           "sticky bottom-0 z-10 rounded-lg border border-border bg-background/95 px-3 py-2 shadow-sm sm:py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80",
       )}
     >
-      {guardLeave && (tracked || unsaved) && <LeaveGuard />}
       {(tracked || (pinned && unsaved)) && !saveBlockedReason && (
         <p
           className="basis-full text-sm text-muted-foreground sm:mr-auto sm:basis-auto"

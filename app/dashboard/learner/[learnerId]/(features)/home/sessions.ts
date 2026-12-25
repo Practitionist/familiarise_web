@@ -1,3 +1,4 @@
+import type { MeetingSlot } from "@/lib/meeting";
 import { byStart, nextFirst } from "@/components/dashboard/home/order";
 import {
   LEARNER_JOIN_WINDOW_MS,
@@ -15,6 +16,8 @@ export interface LearnerSession {
   endsAt: Date;
   /** The join window is open, before the status guard. */
   joinable: boolean;
+  /** The occurrence Join opens. */
+  slot?: MeetingSlot;
 }
 
 /** The statuses under which a session may be joined. */
@@ -43,7 +46,12 @@ function toSession(event: ProcessedEvent, now: Date): LearnerSession | null {
           event,
           startsAt: later.startsAt,
           endsAt: later.endsAt,
-          joinable: false,
+          joinable:
+            getOccurrenceJoinState(later, {
+              joinWindowMs: LEARNER_JOIN_WINDOW_MS,
+              now,
+            }) === "joinable",
+          slot: later,
         }
       : null;
   }
@@ -53,6 +61,7 @@ function toSession(event: ProcessedEvent, now: Date): LearnerSession | null {
     startsAt: event.startsAt,
     endsAt: event.endsAt ?? event.startsAt,
     joinable: state === "joinable",
+    slot: event.joinableSlot,
   };
 }
 

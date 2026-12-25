@@ -13,9 +13,9 @@ import { ComingDays } from "@/components/dashboard/home/ComingDays";
 import { Figure } from "@/components/dashboard/home/Figure";
 import {
   awayLabel,
-  clockTime,
   dayAndTime,
   joinOpensNote,
+  untilLabel,
 } from "@/components/dashboard/home/labels";
 import {
   NeedsList,
@@ -164,16 +164,15 @@ export default function HomeTab({
   );
 
   // Same key (and cache entry) as the Billing page's Needs-you band.
-  const { data: money, isError: moneyFailed } = useQuery(
-    pendingPaymentsQuery(learnerId),
-  );
-  const { data: reviewable } = useQuery({
+  const moneyRead = useQuery(pendingPaymentsQuery(learnerId));
+  const money = moneyRead.data;
+  const reviewsRead = useQuery({
     queryKey: ["reviewable-sessions"],
     staleTime: 5 * 60_000,
     enabled: isOwner,
     queryFn: () => fetchReviewableSessions({ unreviewed: "1" }),
   });
-  const { data: revisions } = useQuery({
+  const revisionsRead = useQuery({
     queryKey: ["documents", "library", "learner", learnerId, "your-turn"],
     staleTime: 2 * 60_000,
     queryFn: () =>
@@ -191,17 +190,29 @@ export default function HomeTab({
         true,
       ),
   });
-  const { data: sessionCases } = useQuery({
+  const casesRead = useQuery({
     queryKey: ["support-requests", "session", "home"],
     staleTime: 2 * 60_000,
     enabled: isOwner,
     queryFn: () =>
       fetchJson<SessionCaseRow[]>("/api/support/requests?scope=session", true),
   });
-  const alerts = useMyAlerts(viewerZone, {
+  const { rows: alerts, ...alertsRead } = useMyAlerts(viewerZone, {
     enabled: isOwner,
     actionClass: ALERT_ACTION,
   });
+
+  const reviewable = reviewsRead.data;
+  const revisions = revisionsRead.data;
+  const sessionCases = casesRead.data;
+  // "Nothing is waiting" is only true once every read behind the list has answered.
+  const needsReads = [
+    moneyRead,
+    reviewsRead,
+    revisionsRead,
+    casesRead,
+    alertsRead,
+  ];
 
   const payments = payRows({
     payments: money?.pendingPayments ?? [],
@@ -291,22 +302,18 @@ export default function HomeTab({
   );
 
   const describe = (entry: LearnerSession) => {
-    const { event, joinable } = entry;
+    const { event, joinable, slot } = entry;
     const sponsor = resolveSponsoringOrgName(
       event.organizationId,
       orgMemberships,
     );
     const booked = isBooked(event);
-    const { joinableAppointment, joinableSlot } = event;
+    const { joinableAppointment } = event;
     const join =
-      joinable &&
-      booked &&
-      joinableAppointment &&
-      joinableSlot &&
-      !joinableSlot.isTentative
+      joinable && booked && joinableAppointment && slot && !slot.isTentative
         ? async () => {
             setJoiningKey(entry.key);
-            await joinMeeting(joinableAppointment, joinableSlot);
+            await joinMeeting(joinableAppointment, slot);
             setJoiningKey(null);
           }
         : undefined;
@@ -341,7 +348,7 @@ export default function HomeTab({
         person={row.person}
         detail={[
           row.with,
-          `until ${clockTime(entry.endsAt, viewerZone)}`,
+          untilLabel(entry, viewerZone),
           row.progress,
           row.sponsor,
         ]
@@ -416,7 +423,8 @@ export default function HomeTab({
         <div className="min-w-0 space-y-6">
           <NeedsList
             items={needs}
-            incomplete={moneyFailed}
+            incomplete={needsReads.some((read) => read.isError)}
+            checking={needsReads.some((read) => read.isLoading)}
             emptyText={
               isOwner
                 ? "Nothing is waiting on you right now."

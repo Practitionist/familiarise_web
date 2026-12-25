@@ -53,6 +53,7 @@ export function NeedsList({
   items,
   emptyText,
   incomplete = false,
+  checking = false,
   footer,
 }: Readonly<{
   items: (ActionItem | NeedsRow)[];
@@ -60,6 +61,8 @@ export function NeedsList({
   emptyText: string;
   /** Part of the list could not be read, so an empty list proves nothing. */
   incomplete?: boolean;
+  /** Part of the list is still being read. */
+  checking?: boolean;
   /** One line under the rows, e.g. where the rows can be managed. */
   footer?: ReactNode;
 }>) {
@@ -113,7 +116,7 @@ export function NeedsList({
       )}
       {!incomplete && items.length === 0 && (
         <p className="px-4 py-6 text-sm text-muted-foreground sm:px-5">
-          {emptyText}
+          {checking ? "Checking…" : emptyText}
         </p>
       )}
       {footer}
