@@ -170,7 +170,7 @@ it("carries the sort between the two session lists", () => {
   expect(tabLink("Session documents")?.getAttribute("href")).toBe(
     "/dashboard/learner/c1/library?tab=documents&sort=oldest",
   );
-  expect(tabLink("Purchases")?.getAttribute("href")).toBe(
+  expect(tabLink("Digital products")?.getAttribute("href")).toBe(
     "/dashboard/learner/c1/library?tab=purchases",
   );
 });

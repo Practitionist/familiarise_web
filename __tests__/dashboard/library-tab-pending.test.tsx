@@ -67,7 +67,7 @@ it("clears the pending state when the server answers with the new tab", () => {
 
 it("clears the pending state on back and forward", () => {
   render(<Nav active="recordings" />);
-  fireEvent.click(tab("Purchases"));
+  fireEvent.click(tab("Digital products"));
   expect(screen.getByText("Loading…")).toBeInTheDocument();
   act(() => {
     globalThis.dispatchEvent(new PopStateEvent("popstate"));

@@ -209,7 +209,7 @@ Library means only what the viewer bought, attended or was given access to. One 
 
 | Role         | Route                                     | Title        | Tabs                                                                                                                 |
 | ------------ | ----------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Learner      | `/dashboard/learner/<id>/library`         | Library      | Purchases, Session recordings, Session documents                                                                     |
+| Learner      | `/dashboard/learner/<id>/library`         | Library      | Digital products, Session recordings, Session documents                                                              |
 | Expert       | `/dashboard/expert/<id>/library`          | My purchases | Purchases only; with a learner profile, a line links to the learner Library and old session-tab links redirect there |
 | Organization | `/dashboard/organization/<orgId>/library` | Library      | Session documents, Session recordings, each keeping the Mine and Everyone scope (`?scope=`)                          |
 
@@ -279,7 +279,7 @@ The support area is called Support cases wherever the viewer sees it: the first 
 ## Planned phases
 
 1. Glossary and labels: renames only, no route moves (done).
-2. A shared buyer Library with Purchases, Session recordings and Session documents for every role that can buy (done).
+2. A shared buyer Library with Digital products, Session recordings and Session documents for every role that can buy (done).
 3. An expert Studio group holding the hosted Recordings, Session documents and Products, the Sell grouping of plans into sessions and group programs, and Collaborations in Inbox (done).
 4. The organization regrouping into My work, Sponsor and Host, with Billing and Payouts tabs merged to at most three visible plus a "More" menu (done).
 5. Public pages: expert profile anchor tabs, a products index, breadcrumbs and a public header account menu.
