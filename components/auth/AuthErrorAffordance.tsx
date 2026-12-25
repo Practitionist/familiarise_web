@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { AUTH_LINK } from "@/components/auth/auth-styles";
 import type { AuthErrorAction } from "@/lib/labels/auth-errors";
+import { cn } from "@/utils/tailwind";
 
 /**
  * How a page services one of the catalog's `AuthErrorAction`s.
@@ -53,18 +54,11 @@ export interface AuthErrorAffordanceProps {
   className?: string;
 }
 
-/**
- * Renders the one thing a failure asks the customer to do next.
- *
- * Colourless on purpose — it inherits `currentColor` and a `text-sm` scale, so
- * the same component is legible on the dark `bg-neutral-950` auth cards and on
- * the light `bg-background` settings sections without a `tone` prop guessing
- * which one it landed in.
- */
+/** Renders the one thing a failure asks the customer to do next. */
 export function AuthErrorAffordance({
   action,
   target,
-  className = "mt-2 text-sm font-medium underline-offset-4 hover:underline",
+  className = AUTH_LINK,
 }: Readonly<AuthErrorAffordanceProps>) {
   if (!action || !target) return null;
   if (action === "retry") return null;
@@ -74,22 +68,20 @@ export function AuthErrorAffordance({
 
   if (target.kind === "link") {
     return (
-      <Link href={target.href} className={className}>
+      <Link href={target.href} className={cn("self-start", className)}>
         {label}
       </Link>
     );
   }
 
   return (
-    <Button
+    <button
       type="button"
-      variant="outline"
-      size="sm"
       onClick={target.onClick}
       disabled={target.disabled}
-      className={className}
+      className={cn("self-start", className)}
     >
       {label}
-    </Button>
+    </button>
   );
 }

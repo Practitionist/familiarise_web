@@ -54,7 +54,7 @@ function typeInto(input: HTMLInputElement, value: string) {
 
 function resendButton(): HTMLButtonElement {
   const button = Array.from(container.querySelectorAll("button")).find((b) =>
-    b.textContent?.startsWith("Resend code"),
+    b.textContent?.startsWith("Send a new code"),
   );
   if (!button) throw new Error("resend button missing");
   return button;
@@ -147,7 +147,7 @@ describe("verify email code page", () => {
     await renderPage("email=ada%40example.com");
 
     expect(resendButton().disabled).toBe(true);
-    expect(resendButton().textContent).toBe("Resend code in 60s");
+    expect(resendButton().textContent).toBe("Send a new code in 60s");
 
     for (let i = 0; i < 60; i++) {
       act(() => {
@@ -166,7 +166,7 @@ describe("verify email code page", () => {
       }),
     );
     expect(resendButton().disabled).toBe(true);
-    expect(resendButton().textContent).toBe("Resend code in 60s");
+    expect(resendButton().textContent).toBe("Send a new code in 60s");
   });
 
   it("asks for the email when the link carries none, without a cooldown", async () => {

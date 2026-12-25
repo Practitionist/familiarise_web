@@ -13,11 +13,11 @@ import {
 } from "@/lib/labels/auth-errors";
 
 const inputClass =
-  "w-full max-w-sm rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-white";
+  "min-h-11 w-full max-w-sm rounded-xl border border-zinc-300 bg-white px-3 text-base text-zinc-950";
 const secondaryButton =
-  "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-white disabled:opacity-50";
+  "min-h-11 rounded-xl border-2 border-zinc-300 bg-white px-4 text-sm font-bold text-zinc-950 disabled:opacity-50";
 const linkButton =
-  "text-sm text-neutral-300 underline-offset-4 hover:text-white hover:underline disabled:opacity-50";
+  "min-h-11 text-sm font-semibold text-zinc-950 underline underline-offset-4 disabled:opacity-50";
 
 const ERROR_ID = "passkey-error";
 
@@ -117,21 +117,21 @@ export function PasskeyList() {
   }
 
   return (
-    <div className="mt-6 border-t border-neutral-800 pt-6">
-      <h3 className="text-base font-semibold text-white">Passkeys</h3>
-      <p className="mt-1 text-sm text-neutral-400">
+    <div className="mt-6 border-t border-zinc-200 pt-6">
+      <h3 className="text-base font-semibold">Passkeys</h3>
+      <p className="mt-1 text-sm text-zinc-600">
         Sign in with your device&apos;s fingerprint, face or PIN instead of a
         password and code. Your authenticator app stays your backup.
       </p>
 
       {isPending ? (
-        <p className="mt-3 text-sm text-neutral-400">Loading passkeys…</p>
+        <p className="mt-3 text-sm text-zinc-600">Loading passkeys…</p>
       ) : loadError ? (
-        <p className="mt-3 text-sm text-red-400">
+        <p className="mt-3 text-sm text-red-700">
           We couldn&apos;t load your passkeys. Refresh the page to try again.
         </p>
       ) : passkeys && passkeys.length > 0 ? (
-        <ul className="mt-3 divide-y divide-neutral-800 rounded-md border border-neutral-800">
+        <ul className="mt-3 divide-y divide-zinc-200 rounded-xl border border-zinc-200">
           {passkeys.map((passkey) => {
             const label = passkey.name || "Passkey";
             const created = formatCreated(passkey.createdAt);
@@ -177,23 +177,19 @@ export function PasskeyList() {
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-sm text-white">{label}</p>
+                      <p className="text-sm font-medium">{label}</p>
                       {created ? (
-                        <p className="text-xs text-neutral-400">
-                          Added {created}
-                        </p>
+                        <p className="text-xs text-zinc-600">Added {created}</p>
                       ) : null}
                     </div>
                     {confirmingDelete === passkey.id ? (
                       <div className="flex items-center gap-2">
-                        <span className="text-sm text-neutral-300">
-                          Remove this passkey?
-                        </span>
+                        <span className="text-sm">Remove this passkey?</span>
                         <button
                           type="button"
                           disabled={busy !== null}
                           onClick={() => void deletePasskey(passkey.id)}
-                          className="rounded-md bg-red-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                          className="min-h-11 rounded-xl bg-red-700 px-4 text-sm font-bold text-white disabled:opacity-50"
                         >
                           {busy === `delete:${passkey.id}`
                             ? "Removing…"
@@ -245,7 +241,7 @@ export function PasskeyList() {
           })}
         </ul>
       ) : (
-        <p className="mt-3 text-sm text-neutral-400">No passkeys yet.</p>
+        <p className="mt-3 text-sm text-zinc-600">No passkeys yet.</p>
       )}
 
       <form
@@ -253,10 +249,7 @@ export function PasskeyList() {
         onSubmit={(event) => void addPasskey(event)}
       >
         <div className="grow">
-          <label
-            className="block text-sm text-neutral-300"
-            htmlFor="passkey-new-name"
-          >
+          <label className="block text-sm" htmlFor="passkey-new-name">
             Name (optional)
           </label>
           <input
@@ -279,7 +272,11 @@ export function PasskeyList() {
       </form>
 
       {error ? (
-        <p id={ERROR_ID} role="alert" className="mt-3 text-sm text-red-400">
+        <p
+          id={ERROR_ID}
+          role="alert"
+          className="mt-3 text-sm font-medium text-red-700"
+        >
           {error}
         </p>
       ) : null}
