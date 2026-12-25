@@ -20,6 +20,14 @@ An issue caused by the pass is resolved with a one-line comment naming the QA re
 
 `FAMILIARISE_WEB-9` and `-A` are cross-region cold-connect timeouts on the single-connection pool, ignored until escalating, tracked on #932/#937 and #1124. `-44` is the edge layer answering non-JSON to a `fetch().json()` on the checkout success page during an instance-boot stall, ignored, same family. `-51` is the session lookup's replica-lag guard firing as designed (warning, expected); since #1752 the success page waits it out instead of routing to failure. `-4P` (`reconcile-payment-status: N pending payments have gateway ids the gateway does not know`) fired every five minutes for weeks on thirteen seed rows that no sweep could claim; #1761 retires such rows once, so a recurrence means a new orphan, not the old ones. `-4Y`/`-4Z`/`-59` are the overlapping-occurrence seed data on `reconcile-occurrence-availability`. `-56` is `SessionLookupFailedError` thrown from the `/profile` layout server component, which throws where an API route would answer 503; it is tracked on #1611; the `/profile` page was later deleted. The four `cron failed:` ids from 2026-09-20 are the sink's first deliveries (previous page).
 
+## Three things that look like production and are not
+
+- **Another repository.** `environment:production` with no `release` or `branch` tag, a `localhost` URL and a stack path outside this repository means a shared cloud environment handed our DSN to another project. On 24 December 2026 that paged the high-priority rule. Resolve the issue and give the other project its own environment.
+- **Another database's refunds.** Until live Razorpay keys, every environment shares one test account, so refund discovery on production lists refunds that belong elsewhere.
+- **A job that is only new.** The probe shows it as `pending`; see [freshness budgets](../../jobs/08-monitoring-and-tracing-failures.md#why-freshness-budgets-come-from-the-schedule).
+
+A job failure can also be missing from Sentry by design: one failed run is only a log line. Read `SystemJobExecution` as well. In December the refund and dispute reconciles failed 31 times there, while Sentry held one issue, for the disputes alone.
+
 ## A trickled issue's event count is a lower bound, and that is not a bug
 
 Some issue classes are throttled: `INFRA_TRANSIENT_PATTERNS` in `sentry.shared.config.ts` keeps one event per class per hour and drops the rest before they reach the transport, because a repeat carries no information the first one did not. The affected issues are the infrastructure-transient ones named in that list, plus `[system-events] write failed`.

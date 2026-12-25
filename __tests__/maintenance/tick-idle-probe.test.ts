@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 const create = vi.hoisted(() => vi.fn());
 const updateMany = vi.hoisted(() => vi.fn());
 const findUnique = vi.hoisted(() => vi.fn());
+const findFirst = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -14,6 +15,7 @@ vi.mock("../../lib/prisma", () => ({
       create: (...a: unknown[]) => create(...a),
       updateMany: (...a: unknown[]) => updateMany(...a),
       findUnique: (...a: unknown[]) => findUnique(...a),
+      findFirst: (...a: unknown[]) => findFirst(...a),
     },
   },
 }));
@@ -46,6 +48,7 @@ vi.mock(
 );
 
 import { PATCH, POST } from "../../app/api/health/jobs/tick/route";
+import { TARGETS } from "../../lib/cron/schedule";
 import { probeTick } from "../../lib/cron/idle-probe";
 import prisma from "../../lib/prisma";
 import { CLEANUP_JOB_BUILDERS } from "../../lib/cron/cleanup-registry";
@@ -67,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   create.mockReset().mockResolvedValue({ id: "tick" });
   updateMany.mockReset().mockResolvedValue({ count: 1 });
+  findFirst.mockReset().mockResolvedValue({ result: { appRelease: "sha-2" } });
   findUnique.mockReset().mockResolvedValue({
     result: {
       reason: "tick-claim",
@@ -117,6 +121,28 @@ describe("tick claim idle probe", () => {
       appRelease: "app-sha",
       receiptSkewMs: 7_000,
     });
+  });
+
+  it.each([
+    ["lists the targets on a release's first tick", "sha-1", true],
+    ["does not repeat the list on its later ticks", "sha-2", false],
+  ])("%s", async (_name, newestRelease, listed) => {
+    process.env.BUILD_SHA = "sha-2";
+    findFirst.mockResolvedValue({ result: { appRelease: newestRelease } });
+    try {
+      await call([]);
+    } finally {
+      delete process.env.BUILD_SHA;
+    }
+    expect(create.mock.calls[0][0].data.result.targets).toEqual(
+      listed ? TARGETS : undefined,
+    );
+  });
+
+  it("still claims the slot, listing the targets, when the newest tick cannot be read", async () => {
+    findFirst.mockRejectedValue(new Error("pool timeout"));
+    expect(await (await call([])).json()).toMatchObject({ claim: "owned" });
+    expect(create.mock.calls[0][0].data.result.targets).toEqual(TARGETS);
   });
 
   it("fails open: a throwing probe, an unknown name and an always-run job are dispatched", async () => {
