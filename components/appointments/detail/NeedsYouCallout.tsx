@@ -154,8 +154,11 @@ function Shell({
       >
         Needs you
       </p>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-sm text-foreground">{children}</div>
+      {/* The words keep a readable width; the buttons wrap under them when short of room. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-72 text-sm text-foreground">
+          {children}
+        </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {actions}
           {!embedded && (

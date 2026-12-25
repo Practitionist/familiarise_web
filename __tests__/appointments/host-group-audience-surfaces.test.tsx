@@ -1,5 +1,5 @@
 /**
- * The expert list row, side sheet, Next up card and Home never address a host's own
+ * The expert list row, table row, side sheet and Home never address a host's own
  * webinar or class audience as a person; a 1:1 keeps the learner's name and a
  * co-host still sees the owner's. At phone width the list row's actions wrap
  * under its time instead of running off the card.
@@ -24,7 +24,7 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
 
 import { AppointmentRow } from "@/components/appointments/AppointmentRow";
 import { AppointmentSheet } from "@/components/appointments/AppointmentSheet";
-import { NextUpHero } from "@/components/appointments/NextUpHero";
+import { AppointmentTable } from "@/components/appointments/AppointmentTable";
 import { HomeTab } from "@/app/dashboard/expert/[expertId]/(features)/home/HomeTab";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
@@ -128,13 +128,15 @@ const surfaces: [string, (vm: AppointmentVM) => React.ReactElement][] = [
     ),
   ],
   [
-    "Next up card",
+    "table row",
     (vm) => (
-      <NextUpHero
-        vm={vm}
+      <AppointmentTable
+        vms={[vm]}
+        sort="soonest"
+        onSortChange={vi.fn()}
         adapter={adapter}
         viewerZone={viewerZone}
-        stats={[]}
+        onOpen={vi.fn()}
       />
     ),
   ],
