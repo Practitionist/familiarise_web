@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
-import { Separator } from "@/components/ui/separator";
 import {
   PLAN_EMAIL_SUPPORT_LABEL,
   planLevelLabel,
@@ -13,6 +12,7 @@ import {
   planDurationText,
   planPriceLabel,
 } from "@/lib/offerings/plan-length-copy";
+import { chooseAnotherTimeHref } from "@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -31,6 +31,10 @@ import type { ExpertProfile, MentorshipPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
+  CheckoutWhen,
+  hoursText,
+} from "@/app/checkout/components/CheckoutSplit";
+import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
@@ -282,7 +286,13 @@ export function useMentorshipCheckout(
       typeLabel: "Mentorship",
       title: plan?.title || "Monthly Plan",
     },
-    detailsTitle: "Mentorship Details",
+    back: expertDetails?.id
+      ? {
+          href: `/explore/experts/${expertDetails.id}`,
+          label: `Back to ${expertDetails.user?.name?.split(" ")[0] ?? "the expert"}’s page`,
+        }
+      : undefined,
+    detailsTitle: "Mentorship details",
     detailsBanner:
       isRenewal ||
       feasibility?.notice ||
@@ -325,39 +335,47 @@ export function useMentorshipCheckout(
             schedules one cycle at a time from it. */}
         {shownStartIso !== null && (
           <>
-            <CheckoutDetailRow label="Starts" className="text-right text-sm">
-              {firstCycle?.starts ??
-                formatInViewerZone(shownStartIso, viewer.zone, DATE_PATTERN)}
-            </CheckoutDetailRow>
+            <CheckoutWhen
+              label="Starts"
+              value={
+                firstCycle?.starts ??
+                formatInViewerZone(shownStartIso, viewer.zone, DATE_PATTERN)
+              }
+              // A renewal starts when the current period ends.
+              change={
+                expertDetails?.id && !isRenewal
+                  ? {
+                      label: "Choose another start date",
+                      href: chooseAnotherTimeHref(expertDetails.id, planId),
+                    }
+                  : null
+              }
+            />
             {firstCycle && (
-              <CheckoutDetailRow
-                label="First cycle"
-                className="text-right text-sm"
-              >
+              <CheckoutDetailRow label="First cycle">
                 {firstCycle.cycle} · {sessionsPerWeek} session
                 {sessionsPerWeek === 1 ? "" : "s"} per cycle ·{" "}
                 {plan?.totalSessions ?? "—"} in the plan
               </CheckoutDetailRow>
             )}
-            <Separator className="bg-border" />
           </>
         )}
         <CheckoutDetailRow label="Duration">
           {planDurationText(plan ?? {})}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Sessions per Week">
+        <CheckoutDetailRow label="Sessions per week">
           {sessionsPerWeek} {sessionsPerWeek === 1 ? "session" : "sessions"}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Session Duration">
-          {sessionDurationInHours} hour(s)
+        <CheckoutDetailRow label="Session length">
+          {hoursText(sessionDurationInHours)}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Total Sessions">
+        <CheckoutDetailRow label="Total sessions">
           {totalSessions} sessions
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Total Hours">
-          {planTotalHours({ totalSessions, sessionDurationInHours })} hours
+        <CheckoutDetailRow label="Total hours">
+          {hoursText(planTotalHours({ totalSessions, sessionDurationInHours }))}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Email Support">
+        <CheckoutDetailRow label="Email support">
           {PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Language">
@@ -369,21 +387,17 @@ export function useMentorshipCheckout(
         <CheckoutDetailRow label="Prerequisites">
           {plan?.prerequisites || "None"}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Material Provided">
+        <CheckoutDetailRow label="Material provided">
           {plan?.materialProvided || "None"}
         </CheckoutDetailRow>
       </>
     ),
     groupDisclosure: false,
     basePricePaise: plan?.pricePaise || 0,
-    pricingTitle: "Mentorship Pricing",
+    pricingTitle: "Mentorship pricing",
     feeLabel: planPriceLabel(plan ?? {}),
-    includes: planIncludes(plan?.whatsIncluded, [
-      `${totalSessions} total sessions (${planTotalHours({ totalSessions, sessionDurationInHours })} hours)`,
-      `${sessionsPerWeek} sessions per week`,
-      `${sessionDurationInHours} hour sessions`,
-      `${PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]} email support`,
-    ]),
+    // Sessions, hours and email support are rows above, so only what the expert wrote.
+    includes: planIncludes(plan?.whatsIncluded, []),
     renderFooter: (ctx) => (
       <>
         {/* Plans are paid at purchase; the 48 h promise. */}
@@ -391,7 +405,7 @@ export function useMentorshipCheckout(
           <p className="text-xs text-muted-foreground">
             You pay {ctx.formatPrice(ctx.pricing.total)} now ·{" "}
             {expertDetails?.user?.name ?? "Your expert"} schedules your first
-            week within 48 h or you&apos;re refunded in full.
+            week within 48 hours or you&apos;re refunded in full.
           </p>
         )}
         <CheckoutTotalNotes
@@ -405,7 +419,7 @@ export function useMentorshipCheckout(
           eventKind="individual"
           funding={ctx.purchaseFunding}
           viewerZone={viewer}
-          className="border-t border-border pt-3 text-xs text-muted-foreground"
+          className="border-t border-border pt-4"
         />
       </>
     ),

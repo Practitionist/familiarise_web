@@ -48,7 +48,7 @@ sequenceDiagram
     participant B as Browser
     participant A as App
     participant S as Razorpay stand-in
-    B->>A: Pay with Razorpay
+    B->>A: Pay ₹X
     A->>S: Create the order
     S-->>A: order_…
     A-->>B: The sheet shows the order and its amount

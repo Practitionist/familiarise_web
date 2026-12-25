@@ -201,7 +201,7 @@ export function DiscountCodeField({
   return (
     <div className="grid gap-4">
       <label htmlFor="discount-code-input" className="font-semibold">
-        Discount Codes
+        Discount code
       </label>
       <div className="flex items-center gap-2">
         <Input

@@ -111,6 +111,9 @@ it("sends calendar links while the buyer's seat is paid", async () => {
   const body = await verify();
   expect(body.bookingState).toBe("CONFIRMED");
   expect(body.calendar?.icsUrl).toContain("/api/calendar/appt-web");
+  // The page shows the same session it links to.
+  expect(body.title).toBeTruthy();
+  expect(new Date(body.startsAt).getTime()).toBeGreaterThan(Date.now());
   expect(seatFindFirst.mock.calls[0][0].where).toEqual({
     appointmentId: "appt-web",
     ...calendarSeatWhere("buyer"),

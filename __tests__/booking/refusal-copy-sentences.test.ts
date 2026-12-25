@@ -14,7 +14,7 @@ import {
 } from "@/lib/booking/misses";
 import {
   CANCEL_FREEZE_LINE,
-  ladderSentence,
+  ladderRows,
   purchaseCancellationCopy,
 } from "@/components/booking/CancellationPolicyNote";
 import { PLATFORM_DEFAULT_TERMS } from "@/lib/payments/operations/cancellation-policy";
@@ -153,9 +153,17 @@ describe("MAKEUP_WINDOW_LAPSED: one sentence per condition", () => {
 
 describe("the cancellation note names the zero tier and the freeze", () => {
   it("reads the real tiers", () => {
-    expect(ladderSentence(PLATFORM_DEFAULT_TERMS)).toBe(
-      "100% back with 24 hours or more notice — including before a time is agreed at all · 50% back with 2 hours or more notice · 0% back with less than 2 hours notice",
-    );
+    expect(ladderRows(PLATFORM_DEFAULT_TERMS)).toEqual([
+      { when: "24 hours or more", back: "All of it back" },
+      { when: "2 to 24 hours", back: "Half back" },
+      { when: "Less than 2 hours", back: "Nothing back" },
+    ]);
+    expect(
+      purchaseCancellationCopy({
+        eventKind: "individual",
+        funding: { kind: "gateway" },
+      }).lines,
+    ).toContain("Before a time is agreed, all of it comes back.");
   });
 
   it("names the 15-minute freeze on a 1:1", () => {
@@ -174,15 +182,16 @@ describe("the cancellation note names the zero tier and the freeze", () => {
     const at = { eventWindowHours: 168, funding: { kind: "gateway" } } as const;
     expect(purchaseCancellationCopy({ ...at, eventKind: "class" })).toEqual({
       heading: "If you leave this class",
-      lines: [
-        "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.",
-        "Sessions already held are not refunded.",
-      ],
+      intro:
+        "Leave any time. For each session you have left, by how early you leave:",
+      rows: ladderRows(PLATFORM_DEFAULT_TERMS),
+      lines: ["Sessions already held are not refunded."],
     });
     expect(
-      purchaseCancellationCopy({ ...at, eventKind: "webinar" }).lines,
+      purchaseCancellationCopy({ ...at, eventKind: "webinar" }).rows,
     ).toEqual([
-      "Cancel at least 7 days before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded.",
+      { when: "7 days or more before it starts", back: "All of it back" },
+      { when: "Less than 7 days before it starts", back: "Nothing back" },
     ]);
   });
 });
@@ -231,5 +240,26 @@ describe("failed-save titles name the action", () => {
     expect(
       saveFailedTitle({ publish: true, wasPublished: true, notFeasible: true }),
     ).toBe("Your open hours can't fit this plan");
+  });
+});
+
+describe("the cancellation rows follow whatever ladder the terms hold", () => {
+  it("words any shares and notice the terms carry", () => {
+    const terms = {
+      ...PLATFORM_DEFAULT_TERMS,
+      tiers: [
+        { hoursBefore: 96, refundPct: 100 },
+        { hoursBefore: 12, refundPct: 25 },
+        { hoursBefore: 0, refundPct: 10 },
+      ],
+    };
+    expect(ladderRows(terms)).toEqual([
+      { when: "4 days or more", back: "All of it back" },
+      { when: "12 hours to 4 days", back: "25% back" },
+      { when: "Less than 12 hours", back: "10% back" },
+    ]);
+    expect(ladderRows({ ...terms, tiers: [terms.tiers[0]] })).toEqual([
+      { when: "4 days or more", back: "All of it back" },
+    ]);
   });
 });

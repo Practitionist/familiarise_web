@@ -118,8 +118,22 @@ A priced booking cannot reach ₹0 without credit: the discounts and credit are 
 
 **Example.** Charlotte opens Hannah's free 30-minute consultation. The total reads ₹0, one button confirms it and she lands on her dashboard with no gateway step.
 
+## 7. What the checkout pages show
+
+Every checkout page is one split (`CheckoutSplit`): what is bought on the left, the price on the right. On the four plan pages the price, the cancel rules and the pay button are one card (`PayCard`) that stays in view while the left side scrolls; it is never taller than the screen, so its summary scrolls inside it on a short laptop. On a phone the total and the button are a bar at the bottom.
+
+| Rule                                   | How                                                                                                                                                                                                         |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The button waits for the tax           | It reads "Pay" and is off until the checkout context loads; a failed load offers "Try again"                                                                                                                |
+| It says what the press does            | "Pay ₹X" when a payment window opens, "Book with &lt;organisation>" on a `WALLET`, `INVOICE` or `LICENSE` payer, "Confirm booking" when nothing is due                                                      |
+| Why nothing was paid stays on the page | A box above the button, until the next press (`useCheckoutProblem`)                                                                                                                                         |
+| Cancel rules are rows from the terms   | `purchaseCancellationCopy`: `PLATFORM_DEFAULT_TERMS` for a 1:1 or a class, the plan's own window for a webinar. The pay-link and unfinished-payment pages show none, because their order can be of any kind |
+
+A refused discount code is shown in its field, a changed price waits for its own confirmation, and a time that can no longer be bought still returns the buyer to the expert's page.
+
 ## Where in code
 
+- `app/checkout/` (the pages), `components/booking/CancellationPolicyNote.tsx`
 - `lib/payments/checkout/handlers/`, `commit/`, `orchestrate.ts`, `booked-notice.ts`, `seats.ts`
 - `lib/payments/webhooks/handlers.ts`, `capture-time.ts`, `lib/booking/pending-payment-expiry.ts`, `abandon.ts`
 - `utils/scheduling-engine/occupancyPolicy.ts`, `lib/payments/constants.ts`

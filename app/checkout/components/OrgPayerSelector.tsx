@@ -89,15 +89,12 @@ function OverageWarning({
         <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div className="space-y-1 text-amber-950">
-            <p className="font-medium">
-              Co-Pay Split Checkout — {total} Personal Overage
-            </p>
+            <p className="font-medium">You pay {total} of this</p>
             <p className="text-xs text-amber-900 leading-relaxed">
-              This booking exceeds your covered allocation under{" "}
-              {data.programName ?? organizationName}. Your organization covers
-              your remaining entitlement, and you&apos;ll be charged{" "}
-              <strong>{total}</strong> with your personal card or UPI at
-              checkout.
+              This booking goes over what {data.programName ?? organizationName}{" "}
+              covers for you. Your organisation pays the rest. We send you a
+              link to pay <strong>{total}</strong> by card or UPI after you
+              book.
             </p>
           </div>
         </div>

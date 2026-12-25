@@ -55,7 +55,7 @@ test("a learner joins a free class and finds its sessions in their bookings", as
   const checkout = checkoutScreen(page);
   await expect(page).toHaveURL(/\/checkout\/plans\/class\//);
   await expect(checkout.planTitle(FREE_CLASS.title)).toBeVisible();
-  await expect(checkout.classSummary).toContainText(
+  await expect(checkout.classDetails).toContainText(
     "4 total sessions (4 hours)",
   );
   await checkout.confirmFreeBooking();
