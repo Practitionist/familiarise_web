@@ -18,7 +18,6 @@ import { BuyerFilesWithReview } from "@/components/digital-products/reviews/Buye
 import { RateProductForm } from "@/components/digital-products/reviews/RateProductForm";
 import { ProductCover } from "@/components/explore/ProductCover";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -324,7 +323,7 @@ function PurchaseRow({ product }: Readonly<{ product: LibraryProduct }>) {
         <div
           id={panelId}
           hidden={!open}
-          className="space-y-3 border-t border-border bg-muted/30 px-4 py-3 sm:px-5 [&_li_a]:min-h-10 [&_li_a]:min-w-10 [&_li_button]:min-h-10 [&_li_button]:min-w-10"
+          className="space-y-3 border-t border-border bg-muted/30 px-4 py-3 sm:px-5 [&_button]:min-h-10 [&_li_a]:min-h-10 [&_li_a]:min-w-10 [&_li_button]:min-w-10"
         >
           <BuyerFilesWithReview
             productId={product.productId}
@@ -373,22 +372,23 @@ function LapsedReviews({
           or delete it here.
         </p>
       </div>
-      <ul className="space-y-3">
-        {reviews.map((lapsed) => (
-          <li key={lapsed.productId}>
-            <Card>
-              <CardContent className="space-y-3 p-4">
-                <p className="font-medium">{lapsed.title}</p>
-                <RateProductForm
-                  productId={lapsed.productId}
-                  review={lapsed.review}
-                  canReview={lapsed.canReview}
-                />
-              </CardContent>
-            </Card>
-          </li>
-        ))}
-      </ul>
+      <Panel>
+        <PanelRows>
+          {reviews.map((lapsed) => (
+            <li
+              key={lapsed.productId}
+              className="space-y-3 px-4 py-3 sm:px-5 [&_button]:min-h-10"
+            >
+              <p className="text-sm font-medium">{lapsed.title}</p>
+              <RateProductForm
+                productId={lapsed.productId}
+                review={lapsed.review}
+                canReview={lapsed.canReview}
+              />
+            </li>
+          ))}
+        </PanelRows>
+      </Panel>
     </section>
   );
 }
