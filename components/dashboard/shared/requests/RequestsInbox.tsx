@@ -64,10 +64,10 @@ import { InboxBuckets } from "./InboxBuckets";
 import {
   InboxRow,
   answerableProposal,
-  formatDateTime,
   isDialogFreeApproval,
   type RowAction,
 } from "./InboxRow";
+import { formatDateTime } from "./request-facts";
 import { InboxSortControl } from "./InboxSort";
 import {
   RequestedSlotsDialog,
