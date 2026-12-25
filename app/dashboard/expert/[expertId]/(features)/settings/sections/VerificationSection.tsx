@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "components/ui/button";
 import {
   ResponsiveModal,
@@ -10,25 +13,17 @@ import {
 } from "@/components/ui/responsive-modal";
 import { useToast } from "components/ui/use-toast";
 import ExpertVerificationForm from "@/components/verification/ExpertVerificationForm";
-import {
-  CheckCircle,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  FileText,
-  Loader2,
-  RefreshCw,
-  Shield,
-  XCircle,
-} from "lucide-react";
+import { FileText, Loader2, RefreshCw } from "lucide-react";
 import type { ExpertVerificationStatus } from "@prisma/client";
 import {
   isPersistedDocument,
   type UploadedDocument,
 } from "@/components/verification/VerificationDocumentUpload";
 import type { TExpertProfile } from "types/expert";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { verificationStatusBadge } from "@/lib/labels/session-labels";
+import type { Tone } from "@/lib/ui/tone";
+import { expertSettingsQueryKey } from "../settings";
 import { useVerificationStatus } from "@/hooks/useVerificationStatus";
 import { useSession } from "@/lib/auth-client";
 import {
@@ -45,66 +40,52 @@ interface VerificationSubmitData {
   verificationDocuments?: VerificationDocument[];
 }
 
-// One tone entry per status replaces the 4-way ternary walls that used to
-// repeat for every color decision in the monolith.
-const STATUS_TONE: Record<
+// One entry per status: what the panel says first.
+const STATUS_COPY: Record<
   ExpertVerificationStatus,
-  {
-    icon: typeof CheckCircle;
-    card: string;
-    iconWrap: string;
-    icon_: string;
-    heading: string;
-    body: string;
-    title: string;
-    description: string;
-  }
+  { title: string; description: string; tone: Tone; badge: string }
 > = {
   VERIFIED: {
-    icon: CheckCircle,
-    card: "border-green-200 bg-green-50",
-    iconWrap: "bg-green-100",
-    icon_: "text-green-600",
-    heading: "text-green-900",
-    body: "text-green-700",
-    title: "Profile Verified",
+    badge: "Verified",
+    tone: "success",
+    title: "Your profile is verified",
     description:
       "Great job! Your profile has been verified. You are now visible in the expert directory and can accept bookings.",
   },
   PENDING_VERIFICATION: {
-    icon: Clock,
-    card: "border-amber-200 bg-amber-50",
-    iconWrap: "bg-amber-100",
-    icon_: "text-amber-600",
-    heading: "text-amber-900",
-    body: "text-amber-700",
-    title: "Verification Required",
+    badge: "Verification required",
+    tone: "warning",
+    title: "Verification required",
     description:
       "Action is needed on your profile. Please review any feedback below, make necessary updates, and submit for verification.",
   },
   UNDER_REVIEW: {
-    icon: Shield,
-    card: "border-blue-200 bg-blue-50",
-    iconWrap: "bg-blue-100",
-    icon_: "text-blue-600",
-    heading: "text-blue-900",
-    body: "text-blue-700",
-    title: "Verification Under Review",
+    badge: "Under review",
+    tone: "info",
+    title: "Verification under review",
     description:
       "Hold tight! Our team is currently reviewing your profile details and documents. This typically takes 1-2 business days.",
   },
   REJECTED: {
-    icon: XCircle,
-    card: "border-red-200 bg-red-50",
-    iconWrap: "bg-red-100",
-    icon_: "text-red-600",
-    heading: "text-red-900",
-    body: "text-red-700",
-    title: "Verification Not Approved",
+    badge: "Not approved",
+    tone: "critical",
+    title: "Verification not approved",
     description:
       "Your profile verification was not approved. Please review the feedback below, update your profile as needed, and resubmit for review.",
   },
 };
+
+/** One document's own standing, from the reviewer's mark. */
+function documentState(
+  isValid: boolean | null,
+  underReview: boolean,
+): { label: string; tone: Tone } {
+  if (isValid === true) return { label: "Accepted", tone: "success" };
+  if (isValid === false) return { label: "Needs attention", tone: "warning" };
+  return underReview
+    ? { label: "Under review", tone: "info" }
+    : { label: "Not reviewed", tone: "neutral" };
+}
 
 /**
  * Verification tab of the expert settings page. Consumes the shared
@@ -117,6 +98,8 @@ export function VerificationSection({
 }: Readonly<{ expert: TExpertProfile }>) {
   const { toast } = useToast();
   const { data: session } = useSession();
+  const { expertId } = useParams<{ expertId: string }>();
+  const queryClient = useQueryClient();
   const status = expert.verificationStatus as ExpertVerificationStatus;
   // The endpoint reads the SIGNED-IN user's verification record, so fetch
   // only when the viewer owns this profile (an admin/staff viewing someone
@@ -126,15 +109,11 @@ export function VerificationSection({
   const isOwnProfile = !!viewerUserId && viewerUserId === expert.userId;
   const { data: verification, isLoading: isLoadingVerification } =
     useVerificationStatus(viewerUserId, !!status && isOwnProfile);
-  const [showDetails, setShowDetails] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isResubmitting, setIsResubmitting] = useState(false);
 
   const latest = verification?.latestRequest ?? null;
-  const invalidDocuments =
-    latest?.documentFeedback?.filter((doc) => doc.isValid === false) ?? [];
-  const validDocuments =
-    latest?.documentFeedback?.filter((doc) => doc.isValid === true) ?? [];
+  const documents = latest?.documentFeedback ?? [];
 
   const handleVerificationSubmit = async (data: VerificationSubmitData) => {
     setIsResubmitting(true);
@@ -172,9 +151,15 @@ export function VerificationSection({
 
       setIsModalOpen(false);
 
-      // Reload so the layout gate/banner and this section pick up the new
-      // status from the server in one shot.
-      window.location.reload();
+      // The page, the dashboard's gate and banner, and the reviewer feedback
+      // each hold their own read of the standing.
+      await Promise.all(
+        [
+          expertSettingsQueryKey(expertId),
+          ["expert-data", expertId],
+          ["verification-status", viewerUserId],
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
     } catch (error) {
       console.error("Error submitting verification:", error);
       toast({
@@ -192,193 +177,120 @@ export function VerificationSection({
 
   if (!status) return null;
 
-  const tone = STATUS_TONE[status];
-  const Icon = tone.icon;
+  const copy = STATUS_COPY[status];
   const isActionable =
     status === "REJECTED" || status === "PENDING_VERIFICATION";
+  const submitLabel =
+    status === "REJECTED"
+      ? "Resubmit for verification"
+      : "Submit for verification";
+  const settingsHref = `/dashboard/expert/${expertId}/settings`;
 
   return (
-    <div className={`border-2 rounded-xl p-6 ${tone.card}`}>
-      <div className="flex items-start gap-4">
-        <div
-          className={`flex-shrink-0 w-12 h-12 rounded-full flex items-center justify-center ${tone.iconWrap}`}
-        >
-          <Icon className={`w-6 h-6 ${tone.icon_}`} />
-        </div>
+    <div className="space-y-6">
+      <Panel padded>
+        <StatusBadge label={copy.badge} tone={copy.tone} withDot />
+        <h2 className="mt-3 font-semibold text-foreground">{copy.title}</h2>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          {copy.description}
+        </p>
 
-        <div className="flex-1">
-          <div className="flex items-center gap-3 mb-2">
-            <h2 className={`text-xl font-bold ${tone.heading}`}>
-              {tone.title}
-            </h2>
-            <StatusBadge {...verificationStatusBadge(status)} />
+        {isLoadingVerification && (
+          <output className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            Loading feedback...
+          </output>
+        )}
+        {latest?.rejectionReason && (
+          <div className="mt-4 rounded-lg bg-muted p-3 text-sm">
+            <p className="font-medium">
+              {status === "REJECTED"
+                ? "Reason for rejection:"
+                : "Changes requested:"}
+            </p>
+            <p className="mt-1">{latest.rejectionReason}</p>
           </div>
-          <p className={`text-sm mb-4 ${tone.body}`}>{tone.description}</p>
+        )}
+        {latest?.feedbackDetails && (
+          <div className="mt-3 rounded-lg bg-muted p-3 text-sm">
+            <p className="font-medium">Additional feedback from reviewer:</p>
+            <p className="mt-1 whitespace-pre-wrap">{latest.feedbackDetails}</p>
+          </div>
+        )}
 
-          {/* Loading State */}
-          {isLoadingVerification ? (
-            <div className={`flex items-center gap-2 ${tone.icon_}`}>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span className="text-sm">Loading feedback...</span>
-            </div>
-          ) : latest ? (
-            <>
-              {latest.rejectionReason && (
-                <div
-                  className={`border rounded-lg p-4 mb-4 ${
-                    status === "REJECTED"
-                      ? "bg-red-100 border-red-200"
-                      : "bg-amber-100 border-amber-200"
-                  }`}
-                >
-                  <p className={`text-sm font-medium mb-1 ${tone.heading}`}>
-                    {status === "REJECTED"
-                      ? "Reason for rejection:"
-                      : "Changes requested:"}
-                  </p>
-                  <p className={`text-sm ${tone.body}`}>
-                    {latest.rejectionReason}
-                  </p>
-                </div>
-              )}
-
-              {/* Expandable Details - Only show if there are details */}
-              {(latest.feedbackDetails ||
-                invalidDocuments.length > 0 ||
-                validDocuments.length > 0) && (
-                <div className="mb-4">
-                  <button
-                    type="button"
-                    onClick={() => setShowDetails(!showDetails)}
-                    className={`flex items-center gap-2 text-sm font-medium transition-colors ${tone.body} hover:${tone.heading}`}
-                  >
-                    {showDetails ? (
-                      <>
-                        <ChevronUp className="w-4 h-4" />
-                        Hide detailed feedback
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="w-4 h-4" />
-                        View detailed feedback
-                      </>
-                    )}
-                  </button>
-
-                  {showDetails && (
-                    <div className="mt-3 space-y-3">
-                      {latest.feedbackDetails && (
-                        <div className="bg-white border border-zinc-200 rounded-lg p-4">
-                          <p className="text-sm font-medium text-zinc-700 mb-2">
-                            Additional feedback from reviewer:
-                          </p>
-                          <p className="text-sm text-zinc-600 whitespace-pre-wrap">
-                            {latest.feedbackDetails}
-                          </p>
-                        </div>
-                      )}
-
-                      {invalidDocuments.length > 0 && (
-                        <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
-                          <p className="text-sm font-medium text-amber-800 mb-3">
-                            Documents requiring attention:
-                          </p>
-                          <ul className="space-y-2">
-                            {invalidDocuments.map((doc) => (
-                              <li
-                                key={doc.documentId}
-                                className="flex items-start gap-3 text-sm"
-                              >
-                                <FileText className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
-                                <div>
-                                  <p className="font-medium text-amber-900">
-                                    {doc.originalName || doc.fileName}
-                                  </p>
-                                  {doc.issue && (
-                                    <p className="text-amber-800 mt-0.5">
-                                      {
-                                        VERIFICATION_DOCUMENT_ISSUE_LABEL[
-                                          doc.issue
-                                        ]
-                                      }
-                                      {" — "}
-                                      {
-                                        VERIFICATION_DOCUMENT_ISSUE_FIX[
-                                          doc.issue
-                                        ]
-                                      }
-                                    </p>
-                                  )}
-                                  {doc.staffFeedback && (
-                                    <p className="text-amber-700 mt-0.5">
-                                      {doc.staffFeedback}
-                                    </p>
-                                  )}
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {validDocuments.length > 0 && (
-                        <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                          <p className="text-sm font-medium text-green-800 mb-2">
-                            Verified documents:
-                          </p>
-                          <ul className="space-y-1">
-                            {validDocuments.map((doc) => (
-                              <li
-                                key={doc.documentId}
-                                className="flex items-center gap-2 text-sm text-green-700"
-                              >
-                                <CheckCircle className="w-4 h-4 flex-shrink-0" />
-                                <span>{doc.originalName || doc.fileName}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </>
-          ) : null}
-
-          {/* Action Buttons */}
-          {isActionable && (
-            <div className="flex items-center gap-4">
-              <Button
-                type="button"
-                onClick={() => setIsModalOpen(true)}
-                disabled={isResubmitting}
-                className="gap-2"
-                variant={status === "REJECTED" ? "destructive" : "default"}
+        {isActionable && (
+          <>
+            <p className="mt-4 text-sm">
+              Make sure your profile is up to date before you send it:{" "}
+              <Link
+                href={`${settingsHref}/profile`}
+                className="font-medium underline underline-offset-4"
               >
-                {isResubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {status === "REJECTED"
-                      ? "Resubmitting..."
-                      : "Submitting..."}
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-4 h-4" />
-                    {status === "REJECTED"
-                      ? "Resubmit for Verification"
-                      : "Submit for Verification"}
-                  </>
-                )}
-              </Button>
-              <p className={`text-xs ${tone.body}`}>
-                Make sure to update your profile before submitting
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
+                Update your profile
+              </Link>
+              {" or "}
+              <Link
+                href={`${settingsHref}/experience`}
+                className="font-medium underline underline-offset-4"
+              >
+                add experience and education
+              </Link>
+              .
+            </p>
+            <Button
+              type="button"
+              onClick={() => setIsModalOpen(true)}
+              disabled={isResubmitting}
+              className="mt-4 h-10 gap-2"
+            >
+              {isResubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <RefreshCw className="h-4 w-4" aria-hidden />
+              )}
+              {submitLabel}
+            </Button>
+          </>
+        )}
+      </Panel>
+
+      {documents.length > 0 && (
+        <Panel title="Documents you sent" count={documents.length}>
+          <PanelRows>
+            {documents.map((doc) => (
+              <PanelRow
+                key={doc.documentId}
+                title={doc.originalName || doc.fileName}
+                leading={
+                  <FileText
+                    className="h-4 w-4 text-muted-foreground"
+                    aria-hidden
+                  />
+                }
+                detail={
+                  (doc.issue || doc.staffFeedback) && (
+                    <>
+                      {doc.issue && (
+                        <p>
+                          {VERIFICATION_DOCUMENT_ISSUE_LABEL[doc.issue]}.{" "}
+                          {VERIFICATION_DOCUMENT_ISSUE_FIX[doc.issue]}
+                        </p>
+                      )}
+                      {doc.staffFeedback && <p>{doc.staffFeedback}</p>}
+                    </>
+                  )
+                }
+                status={
+                  <StatusBadge
+                    {...documentState(doc.isValid, status === "UNDER_REVIEW")}
+                    withDot
+                  />
+                }
+              />
+            ))}
+          </PanelRows>
+        </Panel>
+      )}
 
       {/* Verification Resubmission Modal */}
       <ResponsiveModal open={isModalOpen} onOpenChange={setIsModalOpen}>
