@@ -233,7 +233,6 @@ export function DocumentBookingCard({
   group,
   href,
   openThreadId,
-  headingLevel = 2,
 }: Readonly<{
   group: LibraryGroup<LibraryDocument>;
   /** The booking's Documents page. */
@@ -248,7 +247,6 @@ export function DocumentBookingCard({
   const { session } = group;
   const materials = group.materials ?? [];
   const hasRows = group.files.length > 0 || materials.length > 0;
-  const Heading = headingLevel === 3 ? "h3" : "h2";
   const facts = [
     session.counterpartName,
     sessionLine(session, day),
@@ -281,9 +279,9 @@ export function DocumentBookingCard({
           )}
           <div className="min-w-0 py-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Heading className="min-w-0 break-words font-semibold text-foreground">
+              <h2 className="min-w-0 break-words font-semibold text-foreground">
                 {session.title}
-              </Heading>
+              </h2>
               <KindChip kind={session.kind} />
             </div>
             <p className="text-[13px] text-muted-foreground">{facts}</p>

@@ -23,9 +23,9 @@ describe("org Library query", () => {
     );
   });
 
-  it("parses leniently, with a safe default sort and organise", () => {
+  it("parses leniently, with a safe default sort", () => {
     const sp = new URLSearchParams(
-      "kind=WORKSHOP&from=2026-02-30x&source=mine&page=0&q=%20cv%20&sort=amount&organise=flat",
+      "kind=WORKSHOP&from=2026-02-30x&source=mine&page=0&q=%20cv%20&sort=amount",
     );
     expect(parseLibraryQuery((k) => sp.get(k))).toEqual({
       q: "cv",
@@ -36,7 +36,6 @@ describe("org Library query", () => {
       person: null,
       status: null,
       sort: "newest",
-      organise: "appointment",
       page: 1,
     });
   });

@@ -8,7 +8,7 @@ import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
 import { LinkPendingLabel } from "@/components/ui/NavLink";
 import type { LibraryTab } from "@/lib/dashboard/library-tabs";
-import { LIBRARY_ORGANISE, LIBRARY_SORTS } from "@/lib/library/library-query";
+import { LIBRARY_SORTS } from "@/lib/library/library-query";
 import { cn } from "@/utils/tailwind";
 
 const TAB_LABEL: Record<LibraryTab, string> = {
@@ -18,8 +18,8 @@ const TAB_LABEL: Record<LibraryTab, string> = {
 };
 
 /**
- * The Library's tab links and the panel under them. The org scope pick, sort
- * and organise are written with `replaceUrl`, so they are read from the live
+ * The Library's tab links and the panel under them. The org scope pick and
+ * sort are written with `replaceUrl`, so they are read from the live
  * URL here, never from the server's initial params. A click highlights its tab and swaps the panel
  * for the loading skeleton at once; the `?tab=` navigation and the server
  * render are unchanged, and the new `active` clears the pending tab.
@@ -51,14 +51,10 @@ export function LibraryTabNav({
   const hrefFor = (tab: LibraryTab) => {
     const params = new URLSearchParams({ tab });
     if (scope) params.set("scope", scope);
-    // The two session lists share these settings; Purchases does not.
+    // The two session lists share the sort; Purchases does not.
     if (tab !== "purchases") {
       const sort = LIBRARY_SORTS.find((s) => s === searchParams?.get("sort"));
-      const organise = LIBRARY_ORGANISE.find(
-        (o) => o === searchParams?.get("organise"),
-      );
       if (sort) params.set("sort", sort);
-      if (organise) params.set("organise", organise);
     }
     return `${basePath}?${params.toString()}`;
   };

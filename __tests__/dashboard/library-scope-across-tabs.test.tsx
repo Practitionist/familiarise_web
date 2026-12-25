@@ -150,11 +150,11 @@ it("carries no scope for a personal Library", () => {
   );
 });
 
-it("carries the sort and organise settings between the two session lists", () => {
+it("carries the sort between the two session lists", () => {
   nativeReplaceState(
     null,
     "",
-    "/dashboard/learner/c1/library?tab=recordings&sort=oldest&organise=type&q=cv",
+    "/dashboard/learner/c1/library?tab=recordings&sort=oldest&q=cv",
   );
   act(() =>
     root.render(
@@ -168,7 +168,7 @@ it("carries the sort and organise settings between the two session lists", () =>
     ),
   );
   expect(tabLink("Session documents")?.getAttribute("href")).toBe(
-    "/dashboard/learner/c1/library?tab=documents&sort=oldest&organise=type",
+    "/dashboard/learner/c1/library?tab=documents&sort=oldest",
   );
   expect(tabLink("Purchases")?.getAttribute("href")).toBe(
     "/dashboard/learner/c1/library?tab=purchases",

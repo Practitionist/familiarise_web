@@ -6,6 +6,7 @@ import { ChevronRight, Info, Play } from "lucide-react";
 
 import { KindChip } from "@/components/dashboard/KindChip";
 import { Panel, PanelLink } from "@/components/dashboard/Panel";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -42,6 +43,13 @@ import { cn } from "@/utils/tailwind";
  * Recordings page: a header that says when and how long once, then one row
  * per session of the viewer's own booking, with its parts behind a toggle.
  */
+
+/** Tells past and current batches of one class apart at a glance. */
+const PHASE = {
+  not_started: { label: "Not started", tone: "info" },
+  running: { label: "Running", tone: "success" },
+  finished: { label: "Finished", tone: "neutral" },
+} as const;
 
 function useDates() {
   const format = useZonedFormat();
@@ -277,7 +285,6 @@ export function RecordingTimelineCard({
   moreHref,
   weekly = false,
   latestFirst = false,
-  headingLevel = 2,
   rows,
   ...item
 }: Readonly<
@@ -294,14 +301,11 @@ export function RecordingTimelineCard({
     /** Sub-headings by schedule week, for a mentorship's or class's own sessions. */
     weekly?: boolean;
     latestFirst?: boolean;
-    headingLevel?: 2 | 3;
   }
 >) {
   const bodyId = useId();
   const { day, dateTime, localDay } = useDates();
   const [open, setOpen] = useState(true);
-  const Heading = headingLevel === 3 ? "h3" : "h2";
-  const WeekHeading = headingLevel === 3 ? "h4" : "h3";
   const chip = LIBRARY_KINDS.find((k) => k === kind);
   const subline = [who, timelineSubline(kind, timeline, day, dateTime)]
     .filter(Boolean)
@@ -335,10 +339,13 @@ export function RecordingTimelineCard({
           </button>
           <div className="min-w-0 py-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Heading className="min-w-0 break-words font-semibold text-foreground">
+              <h2 className="min-w-0 break-words font-semibold text-foreground">
                 {title}
-              </Heading>
+              </h2>
               {chip && <KindChip kind={chip} />}
+              {timeline.phase && (
+                <StatusBadge {...PHASE[timeline.phase]} withDot size="sm" />
+              )}
             </div>
             {subline && (
               <p className="text-[13px] text-muted-foreground">{subline}</p>
@@ -356,12 +363,12 @@ export function RecordingTimelineCard({
           {weeks.map(({ week, range, sessions }) => (
             <div key={week ?? "all"}>
               {week !== null && (
-                <WeekHeading className="flex flex-wrap gap-x-2 border-b border-border bg-muted/50 px-4 py-1.5 text-[13px] font-normal sm:px-5">
+                <h3 className="flex flex-wrap gap-x-2 border-b border-border bg-muted/50 px-4 py-1.5 text-[13px] font-normal sm:px-5">
                   <span className="font-medium text-foreground">
                     Week {week}
                   </span>
                   <span className="text-muted-foreground">{range}</span>
-                </WeekHeading>
+                </h3>
               )}
               <ul className="divide-y divide-border">
                 {sessions.map((row) => (

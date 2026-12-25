@@ -7,7 +7,6 @@ import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 import {
   LIBRARY_PAGE_SIZE,
   arrangeLibrary,
-  countKinds,
   everyoneLibraryQuery,
   type LibraryKind,
   type LibraryPage,
@@ -40,7 +39,7 @@ import { personNameArms, planTitleArms } from "./library-search";
  * The Recordings library read. Each booking is read with the same slot rule
  * as its Recording details page, so a row here always plays there: the
  * viewer's own sessions, parts and catch-up, never another run as a group.
- * The org Everyone view returns counts only. Sort, organise and `total` cover
+ * The org Everyone view returns counts only. Sort and `total` cover
  * every booking read, before the page is cut.
  */
 
@@ -434,7 +433,6 @@ async function readEveryoneRecordings(
       lastStartsAt: row.occurrences.at(-1)?.startsAt.toISOString() ?? null,
     })),
     (r) => ({
-      kind: r.session.kind,
       activity: r.lastStartsAt ?? r.session.startsAt,
       person: null,
     }),
@@ -457,7 +455,6 @@ async function readEveryoneRecordings(
       },
     })),
     total: sessions.length,
-    typeCounts: countKinds(sessions.map((r) => r.session.kind)),
     ...(rows.length === EVERYONE_CAP ? { cappedAt: EVERYONE_CAP } : {}),
     page: query.page,
     pageSize: LIBRARY_PAGE_SIZE,
@@ -499,7 +496,6 @@ export async function readRecordingLibrary(args: {
       return hit ? [{ ...group, loaded: hit }] : [];
     }),
     (g) => ({
-      kind: g.loaded.view.kind as LibraryKind,
       activity: g.timeline.lastSessionAt,
       person: counterpartOf(g.loaded.view),
     }),
@@ -518,9 +514,6 @@ export async function readRecordingLibrary(args: {
       timeline: g.timeline,
     })),
     total: rendered.length,
-    typeCounts: countKinds(
-      rendered.map((g) => g.loaded.view.kind as LibraryKind),
-    ),
     ...(candidates.length === CANDIDATE_CAP ? { cappedAt: CANDIDATE_CAP } : {}),
     page: query.page,
     pageSize: LIBRARY_PAGE_SIZE,

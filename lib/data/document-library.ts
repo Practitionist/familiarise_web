@@ -32,7 +32,6 @@ import {
   LIBRARY_PAGE_SIZE,
   arrangeLibrary,
   compareLibraryThreads,
-  countKinds,
   everyoneLibraryQuery,
   type LibraryDocStatus,
   type LibraryDocument,
@@ -47,7 +46,7 @@ import {
 /**
  * The Documents library read, for the personal trees and the org tree. The
  * newest candidates are read in one statement, and what is shown is decided in
- * memory, so `total`, sort and organise cover every booking before the page is
+ * memory, so `total`, the sort cover every booking before the page is
  * cut. Each booking carries its threads with every version and, apart, the plan
  * materials the viewer may open. The org Everyone view returns counts only.
  */
@@ -564,7 +563,6 @@ function toGroup(
   const inStatus = (thread: ThreadView) =>
     !query.status || threadMatches(thread, query.status, role);
   const factsAt = (times: string[]): LibraryFacts => ({
-    kind: session.kind,
     // ISO instants, so the greatest string is the latest time.
     activity: times.length
       ? times.reduce((latest, time) => (time > latest ? time : latest))
@@ -700,7 +698,6 @@ export async function readDocumentLibrary(args: {
   return {
     groups: shown.slice(skip, skip + LIBRARY_PAGE_SIZE).map((e) => e.group),
     total: shown.length,
-    typeCounts: countKinds(shown.map((e) => e.facts.kind)),
     ...(rows.length === CANDIDATE_CAP ? { cappedAt: CANDIDATE_CAP } : {}),
     page: query.page,
     pageSize: LIBRARY_PAGE_SIZE,

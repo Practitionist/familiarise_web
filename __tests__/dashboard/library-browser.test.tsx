@@ -85,8 +85,8 @@ const row = (n: number, day: string) => ({
 const headings = () =>
   [...container.querySelectorAll("h2, h3, h4")].map((h) => h.textContent);
 
-it("shows type headings with counts and weeks from the first session", async () => {
-  nav.search = "organise=type&view=flat";
+it("says a mentorship is running and counts weeks from the first session", async () => {
+  nav.search = "view=flat";
   await show("recordings", {
     groups: [
       {
@@ -97,22 +97,22 @@ it("shows type headings with counts and weeks from the first session", async () 
           sessionCount: 2,
           firstSessionAt: "2026-12-01T04:30:00Z",
           lastSessionAt: "2026-12-15T04:30:00Z",
+          phase: "running",
           retention: null,
           moreUpcoming: 0,
         },
       },
     ],
     total: 12,
-    typeCounts: { MENTORSHIP: 12 },
     page: 1,
     pageSize: 10,
   });
   expect(headings()).toEqual([
-    "Mentorships12",
     "PM mentorship",
     "Week 315–21 Dec",
     "Week 11–7 Dec",
   ]);
+  expect(container.textContent).toContain("Running");
 });
 
 const version = {

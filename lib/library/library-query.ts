@@ -1,8 +1,8 @@
 /**
  * The Library list contract (Documents · Recordings) shared by the server
  * reads and the client browser. Pure: no prisma, so client components import
- * it. One page is a page of bookings, each carrying its rows; sort and organise
- * run over every matching booking before the page is cut.
+ * it. One page is a page of bookings, each carrying its rows; the sort
+ * runs over every matching booking before the page is cut.
  */
 
 import type { OrgRole, MemberStatus } from "@prisma/client";
@@ -34,7 +34,7 @@ export const LIBRARY_KIND_LABEL: Record<LibraryKind, string> = {
   CLASS: "Class",
 };
 
-/** Filter chips and the headings of the By type view. */
+/** Filter chips. */
 export const LIBRARY_KIND_PLURAL: Record<LibraryKind, string> = {
   CONSULTATION: "Consultations",
   MENTORSHIP: "Mentorships",
@@ -46,9 +46,6 @@ export const LIBRARY_KIND_PLURAL: Record<LibraryKind, string> = {
 /** Newest and oldest go by a booking's latest session or file; person by the other side's name. */
 export const LIBRARY_SORTS = ["newest", "oldest", "person"] as const;
 export type LibrarySort = (typeof LIBRARY_SORTS)[number];
-
-export const LIBRARY_ORGANISE = ["appointment", "type"] as const;
-export type LibraryOrganise = (typeof LIBRARY_ORGANISE)[number];
 
 /** Document thread filters, relative to the viewer. */
 export const LIBRARY_DOC_STATUSES = [
@@ -90,7 +87,6 @@ export interface LibraryQuery {
   person: string | null;
   status: LibraryDocStatus | null;
   sort: LibrarySort;
-  organise: LibraryOrganise;
   page: number;
 }
 
@@ -109,7 +105,6 @@ export const LIBRARY_READ_FILTERS = [
   "person",
   "status",
   "sort",
-  "organise",
 ] as const;
 
 /** The read's query string; the client's query key ends with it, so a server seed builds it here too. */
@@ -149,7 +144,6 @@ export function parseLibraryQuery(
     person: /^[\w-]{1,64}$/.test(get("person") ?? "") ? get("person") : null,
     status: oneOf(LIBRARY_DOC_STATUSES, get("status")),
     sort: oneOf(LIBRARY_SORTS, get("sort")) ?? "newest",
-    organise: oneOf(LIBRARY_ORGANISE, get("organise")) ?? "appointment",
     page: Number.isFinite(page) && page >= 1 ? page : 1,
   };
 }
@@ -334,6 +328,8 @@ export interface LibraryTimeline {
   sessionCount: number;
   firstSessionAt: string | null;
   lastSessionAt: string | null;
+  /** A class batch or mentorship: whether its sessions are to come, under way or over; null for other bookings. */
+  phase: "not_started" | "running" | "finished" | null;
   retention: LibraryRetention | null;
   moreUpcoming: number;
 }
@@ -358,8 +354,6 @@ export interface LibraryPage<F> {
   groups: LibraryGroup<F>[];
   /** Bookings shown under the filters, not files. */
   total: number;
-  /** `total` per booking type, for the By type headings. */
-  typeCounts?: Partial<Record<LibraryKind, number>>;
   /** Set when only the newest this-many bookings were read, so older ones are left out. */
   cappedAt?: number;
   page: number;
@@ -369,7 +363,6 @@ export interface LibraryPage<F> {
 
 /** What a booking is sorted and grouped by. */
 export interface LibraryFacts {
-  kind: LibraryKind;
   /** ISO time of its latest session or file. */
   activity: string | null;
   /** The other person's name; null for a group or a counts-only view. */
@@ -390,30 +383,14 @@ function byFacts(sort: LibrarySort) {
   };
 }
 
-/** Orders every matching booking; By type keeps each type together in `LIBRARY_KINDS` order. */
+/** Orders every matching booking, before the page is cut. */
 export function arrangeLibrary<T>(
   items: readonly T[],
   factsOf: (item: T) => LibraryFacts,
-  { sort, organise }: Pick<LibraryQuery, "sort" | "organise">,
+  { sort }: Pick<LibraryQuery, "sort">,
 ): T[] {
   const compare = byFacts(sort);
-  return [...items].sort((a, b) => {
-    const x = factsOf(a);
-    const y = factsOf(b);
-    const types =
-      organise === "type"
-        ? LIBRARY_KINDS.indexOf(x.kind) - LIBRARY_KINDS.indexOf(y.kind)
-        : 0;
-    return types || compare(x, y);
-  });
-}
-
-export function countKinds(
-  kinds: readonly LibraryKind[],
-): Partial<Record<LibraryKind, number>> {
-  const counts: Partial<Record<LibraryKind, number>> = {};
-  for (const kind of kinds) counts[kind] = (counts[kind] ?? 0) + 1;
-  return counts;
+  return [...items].sort((a, b) => compare(factsOf(a), factsOf(b)));
 }
 
 /** The shared thread order, read off a Library row. */

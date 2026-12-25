@@ -1,7 +1,7 @@
 /**
  * The Documents and Recordings library reads on real Postgres: search by plan
  * title, person, file name and recording title; totals and paging after the
- * retention and status filters; sort and organise; and the four viewers.
+ * retention and status filters; sort; and the four viewers.
  */
 import { randomUUID } from "node:crypto";
 import type { DocumentReviewStatus, RecordingStatus } from "@prisma/client";
@@ -341,8 +341,8 @@ describe("documents totals and paging", () => {
   });
 });
 
-describe("documents sort and organise", () => {
-  it("orders by latest activity, oldest first or by person, and keeps types together", async () => {
+describe("documents sort", () => {
+  it("orders by latest activity, oldest first or by person", async () => {
     const w = await world();
     const h = w.host.userId;
     const oldZed = await consultation(w, w.zed, "One");
@@ -356,15 +356,12 @@ describe("documents sort and organise", () => {
     expect(ids(await documents(h))).toEqual([t, n, o]);
     expect(ids(await documents(h, "sort=oldest"))).toEqual([o, n, t]);
     expect(ids(await documents(h, "sort=person"))).toEqual([t, n, o]);
-    const byType = await documents(h, "organise=type");
-    expect(ids(byType)).toEqual([n, o, t]);
-    expect(byType.typeCounts).toEqual({ CONSULTATION: 2, TRIAL: 1 });
     expect(ids(await documents(h, "kind=TRIAL"))).toEqual([t]);
   });
 });
 
 describe("recordings", () => {
-  it("names the learner or the audience to a host, sorts, organises and searches", async () => {
+  it("names the learner or the audience to a host, sorts and searches", async () => {
     const w = await world();
     const h = w.host.userId;
     const career = await consultation(w, w.zed, "Career chat");
@@ -395,13 +392,6 @@ describe("recordings", () => {
     expect(ids(all)).toEqual([c, wb, t]);
     expect(ids(await recordings(h, "sort=oldest"))).toEqual([t, wb, c]);
     expect(ids(await recordings(h, "sort=person"))).toEqual([t, c, wb]);
-    const byType = await recordings(h, "organise=type");
-    expect(ids(byType)).toEqual([c, t, wb]);
-    expect(byType.typeCounts).toEqual({
-      CONSULTATION: 1,
-      TRIAL: 1,
-      WEBINAR: 1,
-    });
 
     const found = async (
       who: string,

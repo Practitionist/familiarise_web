@@ -2,8 +2,7 @@
 
 /**
  * The Library list: one page of bookings, each a panel, with search, type,
- * person, status, date and source filters, a sort and By appointment or By
- * type. Every value lives in the URL (`useListParams`) and is applied by the
+ * person, status, date and source filters and a sort. Every value lives in the URL (`useListParams`) and is applied by the
  * server across all pages. All other work happens on the booking's page.
  */
 
@@ -39,7 +38,6 @@ import {
   LIBRARY_DOC_STATUSES,
   LIBRARY_KIND_PLURAL,
   LIBRARY_KINDS,
-  LIBRARY_ORGANISE,
   LIBRARY_SORTS,
   libraryQueryString,
   type DocumentSource,
@@ -58,9 +56,9 @@ import { LibrarySkeleton } from "./LibrarySkeleton";
 type Artifact = "documents" | "recordings";
 type LibraryFile = LibraryDocument | LibraryRecording;
 
-/** The filters; `sort` and `organise` are settings, so they never count as filtering. */
+/** The filters; `sort` is a setting, so it never counts as filtering. */
 const FILTERS = ["kind", "from", "to", "source", "person", "status"] as const;
-const PARAM_KEYS = [...FILTERS, "sort", "organise"] as const;
+const PARAM_KEYS = [...FILTERS, "sort"] as const;
 
 const DOCUMENT_KINDS: ReadonlySet<string> = new Set([
   "CONSULTATION",
@@ -150,9 +148,6 @@ export function LibraryBrowser({
   const { q, page, filters } = list;
   const { zone } = useViewerZone();
   const docs = artifact === "documents";
-  const organise =
-    LIBRARY_ORGANISE.find((o) => o === filters.organise) ?? "appointment";
-  const byType = organise === "type";
 
   const qs = libraryQueryString(fixedParams, { q, page, filters });
 
@@ -225,7 +220,6 @@ export function LibraryBrowser({
   const openThreadId = docs
     ? firstToOpen(groups as LibraryGroup<LibraryDocument>[])
     : null;
-  const headingLevel = byType ? 3 : 2;
 
   const card = (group: LibraryGroup<LibraryFile>) => {
     const { session, timeline } = group;
@@ -239,7 +233,6 @@ export function LibraryBrowser({
           who={session.counterpartName}
           kind={session.kind}
           timeline={timeline}
-          headingLevel={headingLevel}
           weekly={
             own && (session.kind === "CLASS" || session.kind === "MENTORSHIP")
           }
@@ -262,7 +255,6 @@ export function LibraryBrowser({
         }
         href={sessionHref(session.appointmentId)}
         openThreadId={openThreadId}
-        headingLevel={headingLevel}
       />
     );
   };
@@ -292,21 +284,6 @@ export function LibraryBrowser({
         )}
       </Panel>
     );
-  } else if (byType) {
-    body = LIBRARY_KINDS.map((kind) => {
-      const ofKind = groups.filter((g) => g.session.kind === kind);
-      return ofKind.length === 0 ? null : (
-        <section key={kind} className="space-y-3">
-          <h2 className="text-sm font-semibold text-foreground">
-            {LIBRARY_KIND_PLURAL[kind]}
-            <span className="ml-2 font-normal tabular-nums text-muted-foreground">
-              {data?.typeCounts?.[kind] ?? ofKind.length}
-            </span>
-          </h2>
-          {ofKind.map(card)}
-        </section>
-      );
-    });
   } else {
     body = groups.map(card);
   }
@@ -380,36 +357,18 @@ export function LibraryBrowser({
           onChange={(v) => list.setFilter("status", v === ALL ? null : v)}
         />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <FilterChips
-          label="Booking type"
-          value={filters.kind ?? ALL}
-          options={[
-            { value: ALL, label: "All types" },
-            ...LIBRARY_KINDS.filter((k) => !docs || DOCUMENT_KINDS.has(k)).map(
-              (k) => ({ value: k, label: LIBRARY_KIND_PLURAL[k] }),
-            ),
-          ]}
-          onChange={(v) => list.setFilter("kind", v === ALL ? null : v)}
-          className="max-w-full"
-        />
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground" aria-hidden>
-            Organise
-          </span>
-          <Segmented
-            label="Organise"
-            value={organise}
-            options={[
-              { value: "appointment", label: "By appointment" },
-              { value: "type", label: "By type" },
-            ]}
-            onChange={(v) =>
-              list.setFilter("organise", v === "appointment" ? null : v)
-            }
-          />
-        </div>
-      </div>
+      <FilterChips
+        label="Booking type"
+        value={filters.kind ?? ALL}
+        options={[
+          { value: ALL, label: "All types" },
+          ...LIBRARY_KINDS.filter((k) => !docs || DOCUMENT_KINDS.has(k)).map(
+            (k) => ({ value: k, label: LIBRARY_KIND_PLURAL[k] }),
+          ),
+        ]}
+        onChange={(v) => list.setFilter("kind", v === ALL ? null : v)}
+        className="max-w-full"
+      />
       <FilterBar
         search={
           everyone
