@@ -1,10 +1,16 @@
 "use client";
 
 import { PlanLevel } from "@prisma/client";
-import { useCallback, useMemo } from "react";
-import { motion } from "framer-motion";
+import { useCallback, useMemo, useState } from "react";
+
+import { WRAP } from "@/components/marketing/Section";
 import { useSession } from "@/lib/auth-client";
+import { COMING_UP_ROWS, nextRunByPlan } from "@/lib/explore/upcoming";
 import { type Program, type TopicWithCount } from "@/lib/explore/programs";
+import type { IPublicStat, ProgramStatKey } from "@/lib/data/public-stats";
+import type { UpcomingProgram } from "@/lib/data/upcoming-programs";
+import { showsShelves } from "@/lib/explore/shelves";
+import { cn } from "@/utils/tailwind";
 import {
   useCuratedPrograms,
   useInfiniteScroll,
@@ -14,32 +20,52 @@ import {
   useTopicsWithCount,
 } from "./hooks";
 import type { FirstProgramsPage } from "./hooks/usePrograms";
+import { ProgramsHead } from "./components/ProgramsHead";
 import ProgramTabs from "./components/ProgramTabs";
-import SectionHeader from "./components/SectionHeader";
 import AdvancedFilters from "./components/AdvancedFilters";
+import ComingUp from "./components/ComingUp";
 import FilterChips from "./components/FilterChips";
 import StaticTopRows from "./components/StaticTopRows";
 import ProgramResults from "./components/ProgramResults";
 import ResultsToolbar from "./components/ResultsToolbar";
+import { NoPrograms } from "@/components/explore/WarmPanel";
+import { SECTION_SPACE, SHELF_HEADING } from "./components/styles";
+
+interface ProgramStats {
+  publishedClassCount: number;
+  publishedWebinarCount: number;
+  enrolledLearnerCount: number;
+}
 
 interface ProgramsInteractiveContentProps {
   initialTrending: Program[];
   initialNewest: Program[];
   initialTopics: TopicWithCount[];
+  initialStats: ProgramStats;
+  /** The figures worth saying at the top of the page. */
+  stats?: IPublicStat<ProgramStatKey>[];
   firstPage?: FirstProgramsPage;
   /** Every level in the catalog, read server-side — not just loaded rows. */
   availableLevels?: PlanLevel[];
   /** Every language a listed plan is taught in, read server-side. */
   availableLanguages?: string[];
+  /** Classes and webinars that have not started, soonest first. */
+  upcoming?: UpcomingProgram[];
 }
+
+/** Fewer topics than this make a small catalogue look emptier, not fuller. */
+const TOPICS_FROM = 4;
 
 export default function ProgramsInteractiveContent({
   initialTrending,
   initialNewest,
   initialTopics,
+  initialStats,
+  stats = [],
   firstPage,
   availableLevels = [],
   availableLanguages = [],
+  upcoming = [],
 }: ProgramsInteractiveContentProps) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
@@ -72,14 +98,8 @@ export default function ProgramsInteractiveContent({
   // Data hooks. Curated and topics are pre-warmed via initialData for the
   // default `programType === "all"` query keys; tab switches still trigger
   // normal client fetches via the existing query-key plumbing.
-  const { programs, isLoading, isRefreshing, hasMore, loadMore } = usePrograms(
-    programType,
-    {
-      userId,
-      filters,
-      firstPage,
-    },
-  );
+  const { programs, error, isLoading, isRefreshing, hasMore, loadMore } =
+    usePrograms(programType, { userId, filters, firstPage });
 
   const { programs: trendingPrograms, isLoading: trendingLoading } =
     useCuratedPrograms(
@@ -144,43 +164,100 @@ export default function ProgramsInteractiveContent({
     [filters.topicIds, updateFilters],
   );
 
-  // `programs` is already fully filtered by the API — search and level used to
-  // be re-applied here over the loaded page only, which silently dropped
-  // matches that lived on later pages.
-  const filteredAndSortedPrograms = programs;
+  const handleSeeAll = useCallback(
+    (sort: "trending" | "newest") => {
+      clearAllFilters();
+      updateFilters({ sort });
+      document
+        .getElementById("all-programs")
+        ?.scrollIntoView({ behavior: "smooth" });
+    },
+    [clearAllFilters, updateFilters],
+  );
 
-  const uniqueLevels = availableLevels;
+  // The page is cached, so a run in it may have started before this visit.
+  const [openedAt] = useState(() => new Date().toISOString());
+  const notStarted = useMemo(
+    () => upcoming.filter((run) => run.startsAt > openedAt),
+    [upcoming, openedAt],
+  );
+  const tabUpcoming = useMemo(
+    () =>
+      notStarted
+        .filter((p) => programType === "all" || p.type === programType)
+        .slice(0, COMING_UP_ROWS),
+    [notStarted, programType],
+  );
+  const nextRuns = useMemo(() => nextRunByPlan(notStarted), [notStarted]);
+
+  const total =
+    initialStats.publishedClassCount + initialStats.publishedWebinarCount;
+  const tabTotal = {
+    all: total,
+    class: initialStats.publishedClassCount,
+    webinar: initialStats.publishedWebinarCount,
+  }[programType];
+  const bigCatalogue = showsShelves(total);
+
+  const filtered =
+    Boolean(
+      filters.topicIds?.length ||
+      filters.language ||
+      filters.domainId ||
+      filters.search ||
+      filters.level,
+    ) ||
+    filters.minPrice !== undefined ||
+    filters.maxPrice !== undefined;
+  const nothingToFilter =
+    !filtered &&
+    programs.length === 0 &&
+    (tabTotal === 0 || (!isLoading && !isRefreshing && !error));
+
+  const kind = {
+    all: "classes or webinars",
+    class: "classes",
+    webinar: "webinars",
+  }[programType];
 
   return (
-    <section className="py-10 md:py-16">
-      <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12">
-        {/* Tabs */}
-        <div className="mb-10">
-          <ProgramTabs activeTab={programType} onTabChange={handleTabChange} />
-        </div>
+    <>
+      <ProgramsHead stats={stats}>
+        <ProgramTabs activeTab={programType} onTabChange={handleTabChange} />
+      </ProgramsHead>
 
-        <StaticTopRows
-          trendingPrograms={trendingPrograms}
-          newPrograms={newPrograms}
-          topics={topicsWithCount}
-          trendingLoading={trendingLoading}
-          newLoading={newLoading}
-          topicsLoading={topicsLoading}
-          onTopicSelect={handleTopicSelect}
-        />
+      <ComingUp programs={tabUpcoming} />
 
-        {/* All Programs Section */}
-        <div id="all-programs">
-          <SectionHeader title="All Programs" />
+      <StaticTopRows
+        trendingPrograms={trendingPrograms}
+        newPrograms={newPrograms}
+        topics={topicsWithCount}
+        trendingLoading={trendingLoading}
+        newLoading={newLoading}
+        topicsLoading={topicsLoading}
+        showShelves={bigCatalogue}
+        showTopics={bigCatalogue || topicsWithCount.length >= TOPICS_FROM}
+        viewerOrgs={viewerOrgs}
+        onTopicSelect={handleTopicSelect}
+        onSeeAll={handleSeeAll}
+      />
 
-          {/* Advanced Filters */}
-          <motion.div
-            className="mb-8"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
-          >
+      <section
+        id="all-programs"
+        aria-labelledby="all-programs-heading"
+        className={cn(
+          WRAP,
+          SECTION_SPACE,
+          "scroll-mt-[var(--header-height,5rem)]",
+        )}
+      >
+        <h2 id="all-programs-heading" className={cn(SHELF_HEADING, "mb-5")}>
+          All programs
+        </h2>
+        {nothingToFilter ? (
+          <NoPrograms kind={kind} />
+        ) : (
+          <>
             <AdvancedFilters
               filters={filters}
               onFiltersChange={updateFilters}
@@ -188,43 +265,43 @@ export default function ProgramsInteractiveContent({
               onLocalSearchChange={onLocalSearchChange}
               selectedLevel={selectedLevel}
               onLevelChange={setSelectedLevel}
-              uniqueLevels={uniqueLevels}
+              uniqueLevels={availableLevels}
               languages={availableLanguages}
               topics={topicsWithCount}
             />
-          </motion.div>
-
-          {/* Active Filter Chips */}
-          {chips.length > 0 && (
-            <div className="mb-6">
-              <FilterChips
-                filters={chips}
-                onRemove={removeChip}
-                onClearAll={clearAllChips}
-              />
-            </div>
-          )}
-
-          <ResultsToolbar
-            count={filteredAndSortedPrograms.length}
-            hasMore={hasMore}
-            isLoading={isLoading}
-            sort={filters.sort}
-            onSortChange={(sort) => updateFilters({ sort })}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-          />
-
-          <ProgramResults
-            programs={filteredAndSortedPrograms}
-            isLoading={isLoading}
-            isRefreshing={isRefreshing}
-            viewMode={viewMode}
-            sentinelRef={sentinelRef}
-            viewerOrgs={viewerOrgs}
-          />
-        </div>
-      </div>
-    </section>
+            {chips.length > 0 && (
+              <div className="my-3">
+                <FilterChips
+                  filters={chips}
+                  onRemove={removeChip}
+                  onClearAll={clearAllChips}
+                />
+              </div>
+            )}
+            <ResultsToolbar
+              count={programs.length}
+              hasMore={hasMore}
+              isLoading={isLoading}
+              sort={filters.sort}
+              onSortChange={(sort) => updateFilters({ sort })}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+            />
+            <ProgramResults
+              programs={programs}
+              isLoading={isLoading}
+              isRefreshing={isRefreshing}
+              failed={Boolean(error)}
+              viewMode={viewMode}
+              sentinelRef={sentinelRef}
+              viewerOrgs={viewerOrgs}
+              upcoming={nextRuns}
+              activeFilters={chips.map((chip) => chip.value)}
+              onClearFilters={clearAllChips}
+            />
+          </>
+        )}
+      </section>
+    </>
   );
 }

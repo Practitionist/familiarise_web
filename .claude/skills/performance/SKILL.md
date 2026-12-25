@@ -22,8 +22,8 @@ You are working on performance, Core Web Vitals (LCP, TBT, INP, CLS), or Lightho
 
 - **NEVER put Framer Motion `initial={{ opacity: 0 }}` on above-the-fold Hero elements** (`<h1>`, hero badge, subheadline, primary CTAs, or hero imagery).
   - Framer Motion serializes `style="opacity:0"` into SSR/ISR HTML, causing Chromium's Largest Contentful Paint (LCP) algorithm to ignore the element until all client JavaScript bundles download, parse, and hydrate (turning a `300 ms` SSR paint into an `8.3 s` mobile LCP).
-  - Keep `components/home/HeroSection.tsx`, `app/explore/programs/components/ProgramsHero.tsx` and the experts hero as **Server Components** with static `opacity: 1` SSR markup.
-- **NEVER use `renderLCPImage` (`priority={true}`) on below-the-fold sections** (e.g., `BenefitsSection`). Only the single true above-the-fold hero image on a route may use `priority={true}` (`renderLCPImage` in `utils/image.tsx`). All other images must use `renderLazyImage` or default `loading="lazy"`.
+  - Keep `components/home/HeroSection.tsx`, `app/explore/experts/components/ExpertsHead.tsx` and `app/explore/programs/components/ProgramsHead.tsx` free of `"use client"`, with static `opacity: 1` SSR markup.
+- **NEVER use `priority` (`next/image`) on below-the-fold sections** (e.g., `BenefitsSection`). Only the single true above-the-fold hero image on a route may use `priority`. All other images keep the default `loading="lazy"`.
 - **NEVER use non-composited CSS animations (`background-position`, `blur()` + `animate-blob`) on above-the-fold text or hero backgrounds**:
   - `.silver-text` in `app/globals.css` must remain a static gradient (`background-clip: text`) without `@keyframes silver-shimmer` (`background-position-x` triggers Lighthouse's `non-composited-animations` penalty).
   - Hero background glows must use static `radial-gradient(...)` divs rather than `blur-[50px] animate-blob` layers.

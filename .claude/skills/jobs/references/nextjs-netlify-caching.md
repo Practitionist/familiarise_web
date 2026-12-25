@@ -232,7 +232,7 @@ A fail-open path on an ISR route converts a transient database blip into a cache
 
 Worse, the degrade is often cheap: several of those poisoned entries were produced in **0.47 s**, because a pooler that fails fast reaches the fallback fast. Do not assume a degraded render announces itself by being slow.
 
-The rule: the reads of a page with a `revalidate` export throw, and only a Route Handler that answers `no-store` may return an empty result. `lib/data/fail-open.ts` states it and `__tests__/explore/isr-routes-never-fail-open.test.ts` enforces it.
+The rule: the reads of a page with a `revalidate` export throw, and only a `force-dynamic` page or a Route Handler that answers `no-store` may use a fallback (`fallbackOnTransientDbError` with `perRequest: true`). `lib/data/fail-open.ts` states it and `__tests__/explore/isr-routes-never-fail-open.test.ts` enforces it.
 
 **Both halves of the framework behaviour that makes rethrowing correct were verified by observation**, on a temporary ISR route shaped like the real one, on deploy preview 1123:
 

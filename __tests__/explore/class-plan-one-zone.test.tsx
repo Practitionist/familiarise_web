@@ -28,23 +28,15 @@ vi.mock("next/image", () => ({
   __esModule: true,
   default: () => null,
 }));
-vi.mock("framer-motion", () => ({
-  motion: {
-    div: ({ children }: { children?: React.ReactNode }) => (
-      <div>{children}</div>
-    ),
-  },
-}));
-vi.mock("@/app/explore/programs/plans/components/PlanDetailBody", () => ({
-  PlanDetailBody: () => null,
-}));
-vi.mock("@/app/explore/programs/plans/components/CoHostList", () => ({
-  CoHostList: () => null,
-  hasPublicExpertPage: () => false,
+vi.mock("@/components/marketing/font", () => ({
+  hanken: { variable: "font-headline-variable" },
 }));
 vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   BuyerPrice: () => <>₹500</>,
-  useBuyerPrice: () => ({ formatBuyerPriceLabel: () => "₹500" }),
+  useBuyerPrice: () => ({
+    formatBuyerPrice: () => "₹500",
+    formatBuyerPriceLabel: () => "₹500",
+  }),
 }));
 vi.mock("@/components/booking/GroupSessionDisclosure", () => ({
   GroupSessionDisclosure: () => null,
@@ -126,6 +118,13 @@ beforeEach(() => {
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
     timeZone: "Asia/Kolkata",
   } as Intl.ResolvedDateTimeFormatOptions);
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.useFakeTimers({ now: new Date("2026-12-01T00:00:00Z") });
 });
 
@@ -176,8 +175,8 @@ it("puts the one way to register before the host and the course content", () => 
     "/checkout/plans/class/plan-1?eventId=cls-1",
   );
   for (const later of [
-    getByText("Your Instructor"),
-    getByRole("heading", { name: "Class Schedule" }),
+    getByRole("heading", { name: "Your teacher" }),
+    getByRole("heading", { name: "Batches and dates" }),
   ]) {
     expect(
       register.compareDocumentPosition(later) &

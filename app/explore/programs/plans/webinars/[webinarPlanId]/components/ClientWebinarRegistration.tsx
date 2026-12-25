@@ -4,16 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, useMemo } from "react";
 import { useSession } from "@/lib/auth-client";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { CheckCircle } from "lucide-react";
+import { DetailsPanel } from "@/components/explore/details/DetailsFrame";
+import { PRIMARY } from "@/components/explore/details/styles";
 import {
   BuyerPrice,
   useBuyerPrice,
@@ -26,6 +18,16 @@ import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
+import {
+  NOTIFY_SLOT,
+  PANEL_ACTION,
+  PANEL_FINE,
+  PANEL_PRICE,
+  PANEL_TITLE,
+} from "../../../components/panel";
+import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
+
+const PANEL_ID = "register";
 
 type ClientWebinarRegistrationProps = {
   webinarPlanId: string; // The WebinarPlan ID (for URL path)
@@ -184,6 +186,87 @@ export function ClientWebinarRegistration({
     buttonDisabled = true;
   }
 
+  const upcoming = sessionStatus === "Upcoming";
+  const notifyButton = notifyMe && (
+    <div className={NOTIFY_SLOT}>{notifyMe}</div>
+  );
+  const soldOut = isFull && (
+    <p className="font-bold">{`Sold out, all ${capacity.max} seats taken`}</p>
+  );
+  const showsPrice =
+    !isAlreadyRegistered &&
+    sessionStatus !== "Completed" &&
+    sessionStatus !== "Happening Now";
+  const price = showsPrice && (
+    <span className={PANEL_PRICE}>
+      <BuyerPrice paise={pricePaise} />
+    </span>
+  );
+  const seatsNote =
+    upcoming && webinarId && !isFull
+      ? `${capacity.remaining} of ${capacity.max} seats left`
+      : null;
+
+  const shell = (
+    body: React.ReactNode,
+    bar: { action: string; note: string; disabled?: boolean },
+  ) => (
+    <>
+      <DetailsPanel id={PANEL_ID} label="Register for this webinar">
+        <h2 className={PANEL_TITLE}>Webinar registration</h2>
+        <p className="font-bold">{sessionInfoText}</p>
+        {price}
+        {seatsNote && <p>{seatsNote}</p>}
+        {body}
+        {/* It reads the plan's window; a seat already held keeps the one it was sold with. */}
+        {upcoming && !isAlreadyRegistered && (
+          <FreeCancellationLine
+            startsAt={nextSessionDate}
+            windowHours={refundWindowHours}
+            className={PANEL_FINE}
+          />
+        )}
+        {pricePaise > 0 && (
+          <p className={PANEL_FINE}>
+            If the host cancels, you’re refunded in full.
+          </p>
+        )}
+        <GroupSessionDisclosure className={PANEL_FINE} />
+        {pricePaise > 0 && showsPrice && (
+          <p className={PANEL_FINE}>
+            We don’t add a booking fee, and you see the total before you pay.
+          </p>
+        )}
+      </DetailsPanel>
+      <PlanPhoneBar
+        panelId={PANEL_ID}
+        price={
+          isAlreadyRegistered ? "Registered" : <BuyerPrice paise={pricePaise} />
+        }
+        note={bar.note}
+        action={bar.action}
+        disabled={bar.disabled}
+      />
+    </>
+  );
+
+  let barNote = seatsNote ?? "Time to be announced";
+  let barAction = "Register";
+  if (sessionStatus === "Completed") {
+    barNote = "This webinar has ended";
+    barAction = "Ended";
+  } else if (sessionStatus === "Happening Now") {
+    barNote = "Live now";
+    barAction = "In progress";
+  } else if (sessionStatus === "To be announced" || !webinarId) {
+    barAction = "Opening soon";
+  } else if (isFull) {
+    barNote = "Sold out";
+    barAction = notifyMe ? "Notify me" : "Sold out";
+  }
+  const barDisabled =
+    sessionStatus !== "Upcoming" || !webinarId || (isFull && !waitlistEnabled);
+
   if (!isLoggedIn) {
     // For non-logged in users, the button primarily serves to redirect to sign-in.
     // We can still reflect the session status in the button text and disable it if not upcoming.
@@ -206,143 +289,104 @@ export function ClientWebinarRegistration({
       signInButtonDisabled = true;
     }
 
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Webinar Registration</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground mb-4">
-            {sessionInfoText} {/* Show current session status info */}
+    return shell(
+      <>
+        {soldOut}
+        {notifyButton || (
+          <button
+            type="button"
+            data-panel-action
+            onClick={handleRegistration} // This redirects to sign-in
+            className={`${PRIMARY} ${PANEL_ACTION}`}
+            disabled={signInButtonDisabled}
+          >
+            {signInButtonText}
+          </button>
+        )}
+        {!signInButtonDisabled && (
+          <p className={PANEL_FINE}>
+            Please sign in to register for this webinar.
           </p>
-          {isFull && (
-            <Badge
-              variant="secondary"
-              className="mb-4 bg-amber-100 text-amber-800"
-            >
-              Sold out — all {capacity.max} seats taken
-            </Badge>
-          )}
-          {!signInButtonDisabled && (
-            <p className="mb-4 text-lg font-semibold text-foreground">
-              <BuyerPrice paise={pricePaise} />
-            </p>
-          )}
-          {!signInButtonDisabled && (
-            <p className="text-muted-foreground mb-4">
-              Please sign in to register for this webinar.
-            </p>
-          )}
-          {notifyMe ?? (
-            <Button
-              onClick={handleRegistration} // This redirects to sign-in
-              className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
-              disabled={signInButtonDisabled}
-            >
-              {signInButtonText}
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+        )}
+      </>,
+      {
+        note: barNote,
+        action: barAction === "Register" ? "Sign in" : barAction,
+        disabled: barDisabled,
+      },
     );
   }
 
   // Show "Already Registered" state for logged-in users who are already registered
   if (isAlreadyRegistered) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Webinar Registration</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center gap-2 mb-4">
-            <CheckCircle className="h-5 w-5 text-green-600" />
-            <Badge className="bg-green-100 text-green-800 border-green-300">
-              Already Registered
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mb-4">
-            {sessionInfoText}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Check your email for webinar details and join link.
-          </p>
-        </CardContent>
-      </Card>
+    return shell(
+      <>
+        <p className="mt-3 font-bold">✓ Already registered</p>
+        <Link
+          href="/dashboard"
+          data-panel-action
+          className={`${PRIMARY} ${PANEL_ACTION}`}
+        >
+          Go to your dashboard
+        </Link>
+        <p className={PANEL_FINE}>
+          Check your email for webinar details and join link. We remind you by
+          email and in the app about 24 hours, 1 hour and 15 minutes before.
+        </p>
+      </>,
+      { note: sessionInfoText, action: "Dashboard" },
     );
   }
 
   // Sold out: registration is closed, and the notify-me list (when the host
   // takes one) tells every waiter at once when a seat frees.
-  if (isFull && isLoggedIn && !isAlreadyRegistered) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Webinar Registration</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground mb-4">
-            {sessionInfoText}
-          </p>
-          <Badge
-            variant="secondary"
-            className="mb-4 bg-amber-100 text-amber-800"
+  if (isFull) {
+    return shell(
+      <>
+        {soldOut}
+        {notifyButton || (
+          <button
+            type="button"
+            className={`${PRIMARY} ${PANEL_ACTION}`}
+            disabled
           >
-            Sold out — all {capacity.max} seats taken
-          </Badge>
-          <p className="text-sm text-muted-foreground">
-            {notifyMe
-              ? "Registration for this session is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
-              : "Registration for this session is closed. Check back in case the host opens more seats, or browse the other sessions on this plan."}
-          </p>
-        </CardContent>
-        <CardFooter>
-          {notifyMe ?? (
-            <Button className="w-full" disabled>
-              Sold out
-            </Button>
-          )}
-        </CardFooter>
-      </Card>
+            Sold out
+          </button>
+        )}
+        <p className={PANEL_FINE}>
+          {notifyMe
+            ? "Registration for this session is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
+            : "Registration for this session is closed. Check back in case the host opens more seats, or browse the other sessions on this plan."}
+        </p>
+      </>,
+      { note: barNote, action: barAction, disabled: barDisabled },
     );
   }
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Webinar Registration</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className="text-sm text-muted-foreground mb-4">{sessionInfoText}</p>
-        {sessionStatus === "Upcoming" && (
-          <FreeCancellationLine
-            startsAt={nextSessionDate}
-            windowHours={refundWindowHours}
-          />
-        )}
-        <GroupSessionDisclosure className="mt-2" />
-      </CardContent>
-      <CardFooter className="flex flex-col gap-2">
-        {checkoutUrl && !buttonDisabled ? (
-          <Button
-            asChild
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
-          >
-            <Link href={checkoutUrl} prefetch>
-              {buttonText}
-            </Link>
-          </Button>
-        ) : (
-          <Button
-            onClick={handleRegistration}
-            className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
-            disabled={buttonDisabled}
-          >
-            {buttonText}
-          </Button>
-        )}
-        {isWaiting && notifyMe}
-      </CardFooter>
-    </Card>
+  return shell(
+    <>
+      {checkoutUrl && !buttonDisabled ? (
+        <Link
+          href={checkoutUrl}
+          prefetch
+          data-panel-action
+          className={`${PRIMARY} ${PANEL_ACTION}`}
+        >
+          {buttonText}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          data-panel-action
+          onClick={handleRegistration}
+          className={`${PRIMARY} ${PANEL_ACTION}`}
+          disabled={buttonDisabled}
+        >
+          {buttonText}
+        </button>
+      )}
+      {isWaiting && notifyButton}
+    </>,
+    { note: barNote, action: barAction, disabled: barDisabled },
   );
 }

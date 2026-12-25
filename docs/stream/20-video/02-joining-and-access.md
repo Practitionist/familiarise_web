@@ -81,6 +81,10 @@ A 1:1 seat needs only be live (`HELD`, `CONFIRMED` or `ATTENDED`), because the b
 
 A collaborator's own participant row is history and opens nothing. A webinar or class seat whose payment is under a bank dispute is suspended until the bank decides; the session goes on for every other seat.
 
+A class session the seat got back in full, or is owed, is closed to it: "This session was refunded to you, so its room is closed for you. Your other sessions are not affected." The answer is by session number (`readSessionsReturnedToSeats`, `lib/booking/session-number-refunds.ts`), the one every refund door reads, so the make-up's room is closed too, whether the learner gave the session up, a make-up was skipped or never came, a platform problem or staff refunded it, or the host [ended the class early](../../booking/08-cancellation-flow.md#a-class-its-host-ends-early). The seat is also left out when paid seats are added to open calls (`addSeatHoldersToOpenCalls`). These leave the room open: a part returned, a refund that failed at the bank, and a session returned in credit, whose refund names no session. The host, co-hosts and the class's extra sessions are not affected. Pinned in `__tests__/db/stream/refunded-session-room.db.test.ts`.
+
+**Example.** A learner takes ₹1,000.00 back for session 3 of eight. The make-up's room refuses them, and sessions 4 to 8 admit them as before.
+
 **Example.** A buyer is charged ₹99.99 for a ₹100.00 seat and the automatic refund call fails. The payment reads `SUCCEEDED` with the description `Auto-refund pending: …`, and the seat stays out of the room until the booking is recovered.
 
 The same seat rule decides who keeps a class's recordings ([who may watch](../30-recordings/03-who-may-watch.md)).
@@ -91,7 +95,7 @@ The same seat rule decides who keeps a class's recordings ([who may watch](../30
 
 `SUCCEEDED` says the gateway took money, not that the money bought a seat: a capture refused for a wrong amount, a released hold or a full event is still `SUCCEEDED`. Seat status alone is not enough either, because a confirmed seat can point at a failed payment in inconsistent data.
 
-The two arms differ on purpose. A confirmed seat ignores refund-owed markers, because a platform incident refunds one session of a class and the seat must keep opening the rest. It also ignores the manual-recovery marker, since an admin who recovers a booking confirms the seat. A confirmed seat with no payment is admitted, because re-seated learners and free seats have none. A held seat is admitted only for a capture that is still being applied.
+The two arms differ on purpose. A confirmed seat ignores refund-owed markers, because a platform incident refunds one session of a class and the seat must keep opening the rest; that one session is refused by its number, above. It also ignores the manual-recovery marker, since an admin who recovers a booking confirms the seat. A confirmed seat with no payment is admitted, because re-seated learners and free seats have none. A held seat is admitted only for a capture that is still being applied.
 
 | Considered                                                    | Why not                                                                                                                                                               |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

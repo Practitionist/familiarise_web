@@ -40,9 +40,10 @@ const isCacheable = (src: string) =>
   !/export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/.test(src);
 const isForceDynamic = (src: string) =>
   /export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/.test(src);
-const degrades = (src: string) => /isTransientDbError\(/.test(src);
+const degrades = (src: string) => /perRequest|isTransientDbError\(/.test(src);
 
-// `degrades` above sees a route that tests for a transient error itself. A bare
+// `degrades` above sees a route that uses the fail-open helper or tests for a
+// transient error itself. A bare
 // `catch { return [] }` is the same hazard and contains no such token.
 //
 // The invariant pinned instead is narrower and sharper than "returns a

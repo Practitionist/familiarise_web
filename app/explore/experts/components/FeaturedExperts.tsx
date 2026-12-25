@@ -1,215 +1,321 @@
 "use client";
 
-import { memo } from "react";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { memo, useId, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { BadgeCheck, Star } from "lucide-react";
+
 import {
-  User,
-  Star,
-  StarHalf,
-  ArrowRight,
-  Award,
-  BadgeCheck,
-  Globe,
-} from "lucide-react";
+  ExpertFace,
+  jobLine,
+  sessionLength,
+} from "@/components/explore/ExpertMiniCard";
+import { WRAP } from "@/components/marketing/Section";
+import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { CompanyLogo } from "@/components/ui/company-logo";
+import { rowLayout } from "@/lib/explore/shelves";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 import type { IExpertCardData } from "@/types/expert";
+import { cn } from "@/utils/tailwind";
 
 interface FeaturedExpertsProps {
   experts: IExpertCardData[];
-  isLoading: boolean;
+  onQuickView?: (expert: IExpertCardData) => void;
 }
 
-function FeaturedExpertsImpl({ experts, isLoading }: FeaturedExpertsProps) {
-  const renderRating = (rating: number) => {
-    const fullStars = Math.floor(rating);
-    const hasHalfStar = rating % 1 >= 0.5;
+const FOCUS_DARK =
+  "focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white";
+const LINK = `inline-flex min-h-11 items-center text-[0.9375rem] font-bold underline underline-offset-[5px] ${FOCUS_DARK}`;
+const SILVER =
+  "bg-gradient-to-br from-zinc-400 via-white to-zinc-400 bg-clip-text text-transparent";
 
-    return (
-      <div className="flex items-center gap-1">
-        {[...Array(fullStars)].map((_, i) => (
-          <Star key={i} className="w-4 h-4 fill-amber-400 text-amber-400" />
-        ))}
-        {hasHalfStar && (
-          <StarHalf className="w-4 h-4 fill-amber-400 text-amber-400" />
-        )}
-        <span className="text-sm font-medium text-muted-foreground ml-1">
-          {rating.toFixed(1)}
+/** How the cards after the first are laid out, by how many there are. */
+const REST_COLUMNS: Record<number, string> = {
+  2: "md:grid-cols-2",
+  3: "md:grid-cols-3",
+  4: "md:grid-cols-2 [@media(min-width:2200px)]:grid-cols-4",
+};
+
+function Name({
+  expert,
+  className,
+}: Readonly<{ expert: IExpertCardData; className: string }>) {
+  return (
+    <h3 className={cn("flex items-center gap-1.5 font-bold", className)}>
+      <span className="min-w-0">{expert.user.name}</span>
+      {expert.isVerified && (
+        <BadgeCheck
+          aria-label="Verified by Familiarise"
+          className="h-5 w-5 shrink-0"
+        />
+      )}
+    </h3>
+  );
+}
+
+function role(expert: IExpertCardData) {
+  const job = expert.user.workExperiences?.[0];
+  return job ? jobLine(job) : expert.domain?.name;
+}
+
+function Facts({ expert }: Readonly<{ expert: IExpertCardData }>) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-sm">
+      {expert.rating !== null && (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <Star aria-hidden className="h-4 w-4 fill-current" />
+          <b>{expert.rating.toFixed(1)}</b>
+          {expert.reviewCount !== undefined && (
+            <span className="text-zinc-400">
+              {reviewerCountLabel(expert.reviewCount)}
+            </span>
+          )}
+        </span>
+      )}
+      {expert.experience !== null && expert.experience > 0 && (
+        <span className="text-zinc-400">{expert.experience} years</span>
+      )}
+      {expert.domain?.name && (
+        <span className="text-zinc-400">{expert.domain.name}</span>
+      )}
+    </p>
+  );
+}
+
+/** Headline, description, companies, languages and skills. */
+function Story({
+  expert,
+  large,
+}: Readonly<{ expert: IExpertCardData; large?: boolean }>) {
+  const companies = expert.user.workExperiences?.slice(0, 2) ?? [];
+  const languages = expert.languages?.slice(0, 3) ?? [];
+  const skills = expert.tags.slice(0, 2);
+  return (
+    <>
+      {expert.headline && (
+        <p
+          className={cn(
+            "line-clamp-3 font-headline leading-snug",
+            large ? "text-[clamp(1.375rem,1.7vw,2.125rem)]" : "text-lg",
+          )}
+        >
+          “{expert.headline}”
+        </p>
+      )}
+      {expert.description && (
+        <p className="line-clamp-2 text-sm text-zinc-400">
+          {expert.description}
+        </p>
+      )}
+      {companies.length > 0 && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-2">
+          {companies.map((job, i) => (
+            <li
+              key={`${job.company}-${i}`}
+              className="flex items-center gap-2 text-sm font-semibold"
+            >
+              <CompanyLogo
+                companyName={job.company}
+                companyDomain={job.companyDomain ?? undefined}
+                size={26}
+              />
+              {job.company}
+            </li>
+          ))}
+        </ul>
+      )}
+      {languages.length > 0 && (
+        <p className="text-sm text-zinc-400">Speaks {languages.join(", ")}</p>
+      )}
+      {skills.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5">
+          {skills.map((tag) => (
+            <li
+              key={tag.id}
+              className="rounded-full bg-zinc-800 px-3 py-1 text-sm font-semibold"
+            >
+              {tag.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Price({ expert }: Readonly<{ expert: IExpertCardData }>) {
+  const session = expert.consultationPlans?.[0];
+  if (!session) return <span />;
+  return (
+    <p className="text-sm text-zinc-400">
+      <b className="whitespace-nowrap font-headline text-[1.75rem] text-white">
+        <BuyerPrice paise={session.pricePaise} />
+      </b>{" "}
+      <span className="whitespace-nowrap">
+        1:1, {sessionLength(session.durationInHours)}
+      </span>
+    </p>
+  );
+}
+
+function RankCard({
+  expert,
+  rank,
+}: Readonly<{ expert: IExpertCardData; rank: number }>) {
+  const [open, setOpen] = useState(false);
+  const storyId = useId();
+  const firstName = expert.user.name?.split(" ")[0];
+  return (
+    <li className="flex flex-col gap-2.5 rounded-[20px] border border-zinc-800 bg-zinc-950 p-5">
+      <div className="flex items-center gap-3.5">
+        <ExpertFace
+          name={expert.user.name}
+          image={expert.user.image}
+          className="h-14 w-14"
+        />
+        <div className="min-w-0">
+          <Name expert={expert} className="text-lg md:text-xl" />
+          {role(expert) && (
+            <p className="line-clamp-2 text-sm text-zinc-400">{role(expert)}</p>
+          )}
+        </div>
+        <span
+          className={cn(
+            "ml-auto font-headline text-5xl font-extrabold leading-none md:text-6xl",
+            SILVER,
+          )}
+        >
+          {rank}
         </span>
       </div>
-    );
-  };
+      <Facts expert={expert} />
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={storyId}
+        onClick={() => setOpen((was) => !was)}
+        className={cn(LINK, "self-start md:hidden")}
+      >
+        {open ? "Less" : "More"} about {firstName}
+      </button>
+      <div
+        id={storyId}
+        className={cn("flex-col gap-2.5 md:flex", open ? "flex" : "hidden")}
+      >
+        <Story expert={expert} />
+      </div>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
+        <Price expert={expert} />
+        <Link
+          href={`/explore/experts/${expert.id}`}
+          aria-label={`View profile of ${expert.user.name}`}
+          className={LINK}
+        >
+          View profile
+        </Link>
+      </div>
+    </li>
+  );
+}
+
+function FeaturedExpertsImpl({
+  experts,
+  onQuickView,
+}: Readonly<FeaturedExpertsProps>) {
+  const rated = experts.filter((expert) => expert.rating !== null).slice(0, 5);
+  if (rowLayout(rated.length) === "none") return null;
+  const [first, ...rest] = rated;
+  const plan = first.mentorshipPlans?.[0];
 
   return (
-    <section className="py-20 bg-gradient-to-b from-zinc-100 to-white relative overflow-hidden">
-      {/* Background Pattern */}
-      <div className="absolute inset-0 dot-pattern opacity-30" />
-
-      <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 relative z-10">
-        {/* Section Header */}
-        <motion.div
-          className="text-center mb-16"
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5 }}
-        >
-          <div className="inline-flex items-center gap-2 px-4 py-2 bg-primary rounded-full mb-6">
-            <Award className="w-4 h-4 text-primary-foreground" />
-            <span className="text-sm font-medium text-primary-foreground">
-              Highest rated
-            </span>
-          </div>
-          <h2 className="text-fluid-3xl md:text-fluid-4xl font-bold tracking-tight text-foreground mb-4">
-            Highest rated <span className="silver-text">experts</span>
+    <section
+      aria-labelledby="highest-rated"
+      className="relative isolate bg-black py-9 text-white md:py-12"
+    >
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 -z-10 bg-[radial-gradient(#ffffff2e_1px,transparent_1.5px)] bg-[length:24px_24px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_35%,#000_30%,transparent_80%)]"
+      />
+      <div className={WRAP}>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+          <h2
+            id="highest-rated"
+            className={cn(
+              "pb-1 font-headline text-[clamp(2.125rem,4.4vw,6rem)] font-extrabold leading-none tracking-[-0.045em]",
+              SILVER,
+            )}
+          >
+            Highest rated
           </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Experts with the highest ratings from clients who booked them.
-            Ordered by rating, not by payment.
-          </p>
-        </motion.div>
-
-        {/* Experts Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
-          {isLoading
-            ? Array(5)
-                .fill(0)
-                .map((_, index) => (
-                  <div
-                    key={index}
-                    className="bg-card rounded-2xl p-6 shadow-sm border border-border animate-pulse"
-                  >
-                    <div className="w-20 h-20 rounded-full bg-muted mx-auto mb-4" />
-                    <div className="h-5 bg-muted rounded w-3/4 mx-auto mb-3" />
-                    <div className="h-4 bg-muted rounded w-1/2 mx-auto mb-4" />
-                    <div className="flex gap-2 justify-center">
-                      <div className="h-6 bg-muted rounded-full w-16" />
-                      <div className="h-6 bg-muted rounded-full w-16" />
-                    </div>
-                  </div>
-                ))
-            : experts.map((expert, index) => (
-                <motion.div
-                  key={expert.id}
-                  className="h-full"
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{
-                    duration: 0.4,
-                    delay: Math.min(index * 0.1, 0.6),
-                  }}
+          <p className="text-zinc-400">Ordered by rating, not by payment.</p>
+        </div>
+        <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] xl:gap-6">
+          <div className="flex flex-col gap-3.5 rounded-3xl border border-zinc-700 bg-zinc-900 p-5 md:p-[clamp(1.25rem,2vw,2.5rem)]">
+            <div className="flex items-start justify-between gap-4">
+              <ExpertFace
+                name={first.user.name}
+                image={first.user.image}
+                className="h-24 w-24 text-3xl md:h-32 md:w-32 md:text-5xl"
+              />
+              <span
+                className={cn(
+                  "font-headline text-[clamp(4.75rem,7vw,9.5rem)] font-extrabold leading-[0.8]",
+                  SILVER,
+                )}
+              >
+                1
+              </span>
+            </div>
+            <p className="self-start rounded-full bg-zinc-800 px-3 py-1 text-sm font-semibold">
+              Top rated
+            </p>
+            <Name
+              expert={first}
+              className="font-headline text-[clamp(2.125rem,2.8vw,3.75rem)] font-extrabold leading-tight tracking-[-0.035em]"
+            />
+            {role(first) && <p className="text-zinc-400">{role(first)}</p>}
+            <Facts expert={first} />
+            <Story expert={first} large />
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-4">
+              <div>
+                <Price expert={first} />
+                {plan && (
+                  <p className="text-sm text-zinc-400">
+                    Mentorship from{" "}
+                    <span className="whitespace-nowrap">
+                      <BuyerPrice paise={plan.pricePaise} />
+                    </span>
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  href={`/explore/experts/${first.id}`}
+                  aria-label={`View profile of ${first.user.name}`}
+                  className={cn(
+                    "inline-flex min-h-12 items-center rounded-xl bg-white px-5 font-bold text-zinc-950",
+                    FOCUS_DARK,
+                  )}
                 >
-                  <Link
-                    href={`/explore/experts/${expert.id}`}
-                    className="group block h-full"
+                  View profile
+                </Link>
+                {onQuickView && (
+                  <button
+                    type="button"
+                    onClick={() => onQuickView(first)}
+                    aria-label={`Quick view of ${first.user.name}`}
+                    className={LINK}
                   >
-                    <div className="bg-card rounded-2xl p-6 shadow-sm border border-border hover:border-border hover:shadow-lg transition-all duration-300 h-full flex flex-col">
-                      {/* Avatar */}
-                      <div className="relative mb-4">
-                        <Avatar className="mx-auto h-20 w-20 ring-4 ring-muted group-hover:ring-border transition-all">
-                          <AvatarImage
-                            src={expert.user.image || "/placeholder-user.jpg"}
-                            alt={expert.user.name || "Expert"}
-                            className="object-cover"
-                          />
-                          <AvatarFallback className="bg-primary text-primary-foreground">
-                            <User className="h-10 w-10" />
-                          </AvatarFallback>
-                        </Avatar>
-                        {/* Top Expert Badge */}
-                        {index === 0 && (
-                          <div className="absolute -top-2 -right-2 w-8 h-8 bg-gradient-to-br from-amber-400 to-amber-600 rounded-full flex items-center justify-center shadow-lg">
-                            <Award className="w-4 h-4 text-white" />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Name */}
-                      <div className="flex items-center justify-center gap-1 mb-2">
-                        <h3 className="text-lg font-semibold text-foreground text-center line-clamp-1 group-hover:text-muted-foreground transition-colors">
-                          {expert.user.name}
-                        </h3>
-                        {expert.isVerified && (
-                          <span title="Verified by Familiarise">
-                            <BadgeCheck className="w-4 h-4 text-foreground flex-shrink-0" />
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Rating */}
-                      <div className="flex justify-center mb-3">
-                        {expert.rating !== null && renderRating(expert.rating)}
-                      </div>
-
-                      {/* Headline */}
-                      <div className="text-center">
-                        <p className="text-sm text-muted-foreground font-medium line-clamp-1 mb-1">
-                          {expert.headline || expert.domain?.name}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {expert.experience} experience
-                        </p>
-                      </div>
-
-                      {/* Bottom section — pinned to bottom for consistent card height */}
-                      <div className="mt-auto pt-3">
-                        {/* Company Logos */}
-                        {expert.user.workExperiences &&
-                          expert.user.workExperiences.length > 0 && (
-                            <div className="flex items-center justify-center gap-1.5 mb-3">
-                              {expert.user.workExperiences
-                                .slice(0, 2)
-                                .map((exp, i) => (
-                                  <CompanyLogo
-                                    key={`${expert.id}-company-${i}`}
-                                    companyName={exp.company}
-                                    companyDomain={
-                                      exp.companyDomain ?? undefined
-                                    }
-                                    size={22}
-                                    className="border-border"
-                                  />
-                                ))}
-                            </div>
-                          )}
-
-                        {/* Languages */}
-                        {expert.languages && expert.languages.length > 0 && (
-                          <div className="flex items-center justify-center gap-1 mb-3">
-                            <Globe className="w-3 h-3 text-muted-foreground/70 flex-shrink-0" />
-                            <p className="text-xs text-muted-foreground line-clamp-1">
-                              {expert.languages.slice(0, 3).join(", ")}
-                            </p>
-                          </div>
-                        )}
-
-                        {/* Tags */}
-                        {expert.tags && expert.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 justify-center mb-3">
-                            {expert.tags.slice(0, 2).map((tag) => (
-                              <Badge
-                                key={tag.id}
-                                className="text-xs px-2 py-0.5 bg-muted text-muted-foreground hover:bg-muted/80 border-0"
-                              >
-                                {tag.name}
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* View Profile */}
-                        <div className="flex items-center justify-center gap-1 text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors">
-                          <span>View Profile</span>
-                          <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                        </div>
-                      </div>
-                    </div>
-                  </Link>
-                </motion.div>
-              ))}
+                    Quick view
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          <ol start={2} className={cn("grid gap-4", REST_COLUMNS[rest.length])}>
+            {rest.map((expert, i) => (
+              <RankCard key={expert.id} expert={expert} rank={i + 2} />
+            ))}
+          </ol>
         </div>
       </div>
     </section>

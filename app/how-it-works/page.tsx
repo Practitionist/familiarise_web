@@ -111,15 +111,12 @@ export default function HowItWorksPage() {
         subtitle="Choose an expert, see the price, pick a time and meet on video. You’ll know what happens next at every step, and what you’d get back if plans change."
         cta={CTA}
       />
-      <Stage
-        tone="soft"
-        caption="Session lengths and prices, as they appear on a profile. Sample prices."
-      >
+      <Stage caption="Session lengths and prices, as they appear on a profile. Sample prices.">
         <Screen
           src="/images/marketing/session-prices.webp"
-          alt="A booking panel listing three session lengths with their prices and a Book Now button"
+          alt="A booking panel listing three session lengths with their prices and a Book now button"
           width={1000}
-          height={1200}
+          height={1558}
           priority
           className="max-w-[460px]"
         />
@@ -132,7 +129,9 @@ export default function HowItWorksPage() {
               className="grid gap-2 border-t-[1.5px] border-page-line py-7 md:grid-cols-[1fr_1.3fr] md:gap-[6vw]"
             >
               <h3 className={SUBHEADING}>{step.title}</h3>
-              <p className="max-w-[34em] text-lg md:text-xl">{step.text}</p>
+              <p className="max-w-[34em] text-lg md:text-xl [@media(min-width:1700px)]:text-2xl">
+                {step.text}
+              </p>
             </li>
           ))}
         </ol>

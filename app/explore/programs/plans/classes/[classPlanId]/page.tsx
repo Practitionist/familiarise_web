@@ -1,5 +1,4 @@
 import { PageTiming } from "@/components/PageTiming";
-import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { PlanReviews } from "@/app/explore/programs/plans/components/PlanReviews";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -97,7 +96,6 @@ export default async function ClassDetailsPage({
   return (
     <>
       <PageTiming />
-      <PlanBreadcrumb plan={classPlan} />
       <ClassDetails
         plan={planWithDefaults}
         enrolledAppointmentIds={enrolledAppointmentIds}

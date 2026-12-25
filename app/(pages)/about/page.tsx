@@ -1,216 +1,146 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { Badge } from "@/components/ui/badge";
-import { Users, Target, Award, BookOpen } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { Closing } from "@/components/marketing/Closing";
+import { CtaLink } from "@/components/marketing/CtaLink";
+import { Hero } from "@/components/marketing/Hero";
+import { OfferCompare } from "@/components/marketing/OfferCompare";
+import { PALETTES } from "@/components/marketing/palettes";
+import { LEAD, Section, SUBHEADING } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { Trust } from "@/components/marketing/Trust";
 import { COMPANY_INFO } from "@/lib/company";
-import { PAGE_META, ABOUT_DATA, getMailtoLink, getTelLink } from "../constants";
+import { cn } from "@/utils/tailwind";
+
+import { getMailtoLink, getTelLink } from "../constants";
 
 export const metadata: Metadata = {
-  title: `${PAGE_META.about.title} | Live Classes, Webinars & 1-on-1 Sessions`,
-  description: PAGE_META.about.description,
+  title: "About Familiarise | Someone to ask",
+  description:
+    "Some people have a cousin at the company or a mentor at work. Familiarise is for everyone else: live sessions with experts, with the price shown before you pay.",
 };
+
+const CTA = { label: "Find your person", href: "/explore/experts" };
+
+const BELIEFS = [
+  {
+    title: "Advice should come from someone who has done it.",
+    text: "Our team reviews every expert’s profile and documents before it is listed, so you can read who you’d be talking to.",
+  },
+  {
+    title: "You should see the price first.",
+    text: "The total is shown before you pay, and there is no booking fee.",
+  },
+  {
+    title: "Nobody should be promised a result.",
+    text: "You pay for someone’s time and what they know. We don’t promise you a job, a rank or a score.",
+  },
+  {
+    title: "Your call shouldn’t be recorded behind your back.",
+    text: "A one-to-one call is recorded only if you both agree.",
+  },
+];
+
+const LINK =
+  "font-semibold underline underline-offset-4 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+
+function Detail({
+  label,
+  children,
+}: Readonly<{ label: string; children: ReactNode }>) {
+  return (
+    <div className="grid gap-1 border-t-[1.5px] border-page-line py-5 md:grid-cols-[1fr_2fr] md:gap-8">
+      <dt className="font-bold">{label}</dt>
+      <dd className="min-w-0 [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
 
 export default function AboutPage() {
   return (
-    <section className="w-full">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Hero Section */}
-        <div className="text-center mb-12">
-          <h1 className="text-fluid-4xl md:text-fluid-5xl font-bold tracking-tight mb-4">
-            {PAGE_META.about.title}
-          </h1>
-          <p className="text-fluid-lg text-muted-foreground max-w-3xl mx-auto">
-            {PAGE_META.about.description}
-          </p>
-        </div>
-
-        {/* Main Content */}
-        <div className="max-w-4xl mx-auto space-y-8">
-          {/* Mission & Vision */}
-          <Card className="shadow-elevation-1">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Target className="h-6 w-6 text-foreground" />
-                <CardTitle className="text-fluid-2xl">
-                  Our Mission & Vision
-                </CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <h3 className="font-semibold text-lg mb-2">Mission</h3>
-                <p className="text-muted-foreground">{ABOUT_DATA.mission}</p>
-              </div>
-              <Separator />
-              <div>
-                <h3 className="font-semibold text-lg mb-2">Vision</h3>
-                <p className="text-muted-foreground">{ABOUT_DATA.vision}</p>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* What We Offer */}
-          <Card className="shadow-elevation-1">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-6 w-6 text-foreground" />
-                <CardTitle className="text-fluid-2xl">What We Offer</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid md:grid-cols-2 gap-6">
-                {ABOUT_DATA.offerings.map((offering) => (
-                  <div key={offering.title} className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline">{offering.title}</Badge>
-                    </div>
-                    <p className="text-sm text-muted-foreground">
-                      {offering.description}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* How It Works */}
-          <Card className="shadow-elevation-1">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Users className="h-6 w-6 text-foreground" />
-                <CardTitle className="text-fluid-2xl">How It Works</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-6">
-                {ABOUT_DATA.howItWorks.map((item) => (
-                  <div key={item.step} className="flex gap-4">
-                    <div className="flex-shrink-0 w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold">
-                      {item.step}
-                    </div>
-                    <div>
-                      <h4 className="font-semibold mb-1">{item.title}</h4>
-                      <p className="text-sm text-muted-foreground">
-                        {item.description}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Platform Benefits */}
-          <Card className="shadow-elevation-1">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Award className="h-6 w-6 text-foreground" />
-                <CardTitle className="text-fluid-2xl">
-                  Why Choose Familiarise
-                </CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid md:grid-cols-2 gap-4">
-                {ABOUT_DATA.benefits.map((benefit) => (
-                  <div key={benefit.title} className="flex items-start gap-2">
-                    <div className="text-green-600 mt-1">✓</div>
-                    <div>
-                      <p className="font-semibold">{benefit.title}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {benefit.description}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Company Information */}
-          <Card className="shadow-elevation-1">
-            <CardHeader>
-              <CardTitle className="text-fluid-2xl">
-                Company Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div>
-                <p className="text-sm font-semibold text-muted-foreground">
-                  Legal Name
-                </p>
-                <p>{COMPANY_INFO.name}</p>
-                <p className="text-sm text-muted-foreground">
-                  Familiarise is the platform operated by {COMPANY_INFO.name}.
-                </p>
-              </div>
-              <Separator />
-              <div>
-                <p className="text-sm font-semibold text-muted-foreground">
-                  Corporate Identity Number (CIN)
-                </p>
-                <p>{COMPANY_INFO.cin}</p>
-              </div>
-              <Separator />
-              <div>
-                <p className="text-sm font-semibold text-muted-foreground">
-                  Registered Office
-                </p>
-                <p>{COMPANY_INFO.registeredAddress}</p>
-              </div>
-              <Separator />
-              <div>
-                <p className="text-sm font-semibold text-muted-foreground">
-                  Contact Email
-                </p>
-                <p>
-                  <a
-                    href={getMailtoLink()}
-                    className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
-                  >
-                    {COMPANY_INFO.email}
-                  </a>
-                </p>
-              </div>
-              {COMPANY_INFO.phone ? (
-                <>
-                  <Separator />
-                  <div>
-                    <p className="text-sm font-semibold text-muted-foreground">
-                      Phone
-                    </p>
-                    <p>
-                      <a
-                        href={getTelLink()}
-                        className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
-                      >
-                        {COMPANY_INFO.phone}
-                      </a>
-                    </p>
-                  </div>
-                </>
-              ) : null}
-              <Separator />
-              <div>
-                <p className="text-sm font-semibold text-muted-foreground">
-                  Support
-                </p>
-                <p>
-                  For any questions or support, please{" "}
-                  <Link
-                    href="/contactus"
-                    className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
-                  >
-                    contact us
-                  </Link>
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+    <Shell palette={PALETTES.wine} cta={CTA}>
+      <Hero
+        title="Everyone should have someone to ask."
+        subtitle="Some people have a cousin at the company, a mentor at work, an alumni network. Familiarise is for everyone else."
+        cta={CTA}
+      />
+      <div className="relative h-[16rem] w-full md:h-[34rem]">
+        <Image
+          src="/images/marketing/table.webp"
+          alt="Two people talking across a wooden table, one with an open notebook and a pen"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover"
+        />
       </div>
-    </section>
+      <Section title="What we believe" tone="soft">
+        <ul>
+          {BELIEFS.map((belief) => (
+            <li
+              key={belief.title}
+              className="grid gap-3 border-t-[1.5px] border-page-line py-7 md:grid-cols-[1fr_1.3fr] md:gap-[6vw]"
+            >
+              <h3 className={SUBHEADING}>{belief.title}</h3>
+              <p className="max-w-[34em] text-lg md:text-xl [@media(min-width:1700px)]:text-2xl">
+                {belief.text}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <OfferCompare title="Five ways to learn from someone" />
+      <Trust flush />
+      <Section title="Know something worth sharing?" tone="soft">
+        <p className={cn(LEAD, "mb-8")}>
+          Set your own price for calls, mentorships, classes, webinars or
+          digital products.
+        </p>
+        <CtaLink
+          cta={{ label: "Become an expert", href: "/become-an-expert" }}
+        />
+      </Section>
+      <Section title="Who we are" split>
+        <dl>
+          <Detail label="Legal name">
+            {COMPANY_INFO.name}
+            <span className="block text-zinc-600">
+              Familiarise is the platform operated by {COMPANY_INFO.name}.
+            </span>
+          </Detail>
+          <Detail label="Corporate Identity Number (CIN)">
+            {COMPANY_INFO.cin}
+          </Detail>
+          <Detail label="Registered office">
+            {COMPANY_INFO.registeredAddress}
+          </Detail>
+          <Detail label="Contact email">
+            <a href={getMailtoLink()} className={LINK}>
+              {COMPANY_INFO.email}
+            </a>
+          </Detail>
+          {COMPANY_INFO.phone ? (
+            <Detail label="Phone">
+              <a href={getTelLink()} className={LINK}>
+                {COMPANY_INFO.phone}
+              </a>
+            </Detail>
+          ) : null}
+          <Detail label="Support">
+            For any questions or support, please{" "}
+            <Link href="/contactus" className={LINK}>
+              contact us
+            </Link>
+          </Detail>
+        </dl>
+      </Section>
+      <Closing
+        title="Who do you wish you could ask?"
+        description="Search by skill, field, company, language or price."
+        cta={CTA}
+      />
+    </Shell>
   );
 }

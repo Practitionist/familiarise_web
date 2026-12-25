@@ -38,7 +38,7 @@ export default function OneToOnePage() {
           src="/images/marketing/booking-dialog.webp"
           alt="The Familiarise booking screen: a calendar of open days beside the times on offer"
           width={1680}
-          height={1178}
+          height={1130}
           priority
         />
       </Stage>

@@ -31,6 +31,10 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import {
+  hasNoTokenToRevoke,
+  isMissingStreamAccount,
+} from "@/lib/stream/account-gone";
+import {
   HOLDABLE_EARNING_STATUSES,
   placeEarningsHolds,
 } from "@/lib/payments/payouts/earnings-holds";
@@ -849,6 +853,7 @@ export function hasStreamEnforcement(
 export async function applyStreamEnforcement(
   actionType: ModerationActionType,
   report: ModerationReportRef,
+  enforcedAt = new Date(),
 ): Promise<void> {
   await withStreamCircuitBreaker(async () => {
     const chat = getStreamChatClient();
@@ -865,7 +870,12 @@ export async function applyStreamEnforcement(
     // `iat` at all, and Stream treats an iat-less token as INVALID whenever
     // revocation is active — so every future token was rejected too and a 7-day
     // suspension was permanent. lib/stream-client.ts now always sets `iat`.
-    await chat.revokeUserToken(report.targetUserId, new Date());
+    try {
+      await chat.revokeUserToken(report.targetUserId, new Date());
+    } catch (error) {
+      if (hasNoTokenToRevoke(error, enforcedAt)) return;
+      throw error;
+    }
     if (actionType === "USER_BANNED") {
       // Deactivated users cannot connect at all; history is preserved.
       // Permanent by design — USER_BANNED sets banExpires null. Lifting one
@@ -912,7 +922,8 @@ async function runStreamStep(
     summary.stream = "failed";
     summary.streamAttempts = 1;
     errors.push(`${streamErrorPrefix(actionType)}: ${errMsg(error)}`);
-    captureModerationError(error);
+    // The sweep settles an account Stream does not hold; that is no fault.
+    if (!isMissingStreamAccount(errMsg(error))) captureModerationError(error);
   }
 }
 
@@ -1150,7 +1161,13 @@ function isAlreadyActiveResponse(error: unknown): boolean {
 export async function restoreStreamAccess(userId: string): Promise<void> {
   await withStreamCircuitBreaker(async () => {
     const chat = getStreamChatClient();
-    await chat.revokeUserToken(userId, null);
+    try {
+      await chat.revokeUserToken(userId, null);
+    } catch (error) {
+      // Stream never held this account, so there is nothing to lift.
+      if (/\buser \S+ does not exist/.test(errMsg(error))) return;
+      throw error;
+    }
     try {
       await chat.reactivateUser(userId);
     } catch (error) {

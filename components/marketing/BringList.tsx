@@ -1,7 +1,7 @@
 /** Two columns of things a reader might bring to a call. */
 export function BringList({ items }: Readonly<{ items: string[] }>) {
   return (
-    <ul className="gap-x-[6vw] md:columns-2">
+    <ul className="gap-x-[6vw] md:columns-2 2xl:columns-3">
       {items.map((item) => (
         <li
           key={item}

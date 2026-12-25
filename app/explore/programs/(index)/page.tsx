@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { PageTiming } from "@/components/PageTiming";
+import { WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { getFirstProgramsPage } from "@/app/api/plans/shared/plan-lists";
 import {
   getCuratedPrograms,
   getTopicsWithCount,
@@ -7,20 +11,27 @@ import {
 } from "@/lib/data/explore-programs";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
 import { buildProgramHeroStats } from "@/lib/data/public-stats";
-import { getFirstProgramsPage } from "@/app/api/plans/shared/plan-lists";
 import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { sortPlanLevels } from "@/lib/labels/plan-labels";
+import {
+  getUpcomingPrograms,
+  type UpcomingProgram,
+} from "@/lib/data/upcoming-programs";
+import { countsWorthShowing } from "@/lib/explore/shelves";
+import { COMING_UP_ROWS } from "@/lib/explore/upcoming";
+import { cn } from "@/utils/tailwind";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
-import { PageTiming } from "@/components/PageTiming";
-import { ProgramsHero } from "../components/ProgramsHero";
+import ComingUp from "../components/ComingUp";
+import { ProgramsHead } from "../components/ProgramsHead";
 import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
-import { ProgramsListSkeleton } from "../ProgramsExploreSkeleton";
 
 // ISR: the render reads no session and no searchParams, so every visitor gets the same HTML and a
 // cached copy needs no function. What belongs to the viewer (seats held, organisation badges) loads
 // in the browser. Two minutes is the shortest window of the reads below; a plan write purges sooner.
 export const revalidate = 120;
+
+const PALETTE = { deep: "#14264f", soft: "#fff0b8", line: "#e2c65a" };
 
 export const metadata: Metadata = {
   title: "Live classes and webinars | Familiarise",
@@ -29,38 +40,103 @@ export const metadata: Metadata = {
   alternates: { canonical: "/explore/programs" },
 };
 
+/** Stands in for the list until the browser has read the address. */
+function ListLoading({
+  stats,
+  upcoming,
+}: Readonly<{
+  stats: ReturnType<typeof buildProgramHeroStats>;
+  upcoming: UpcomingProgram[];
+}>) {
+  return (
+    <>
+      <ProgramsHead stats={stats}>
+        <div className="flex flex-wrap gap-2">
+          {["w-16", "w-28", "w-32"].map((width) => (
+            <div
+              key={width}
+              className={cn(
+                "h-12 rounded-full border-2 border-page-line",
+                width,
+              )}
+            />
+          ))}
+        </div>
+      </ProgramsHead>
+      <ComingUp programs={upcoming} />
+      <div className={cn(WRAP, "space-y-4 py-9")} aria-busy="true">
+        {["first", "second", "third", "fourth"].map((row) => (
+          <div
+            key={row}
+            className="h-24 animate-pulse rounded-xl bg-zinc-100 motion-reduce:animate-none"
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 /**
  * A failed read throws instead of rendering an empty row: this page is cached, so an empty row would
  * be replayed to every visitor. The last good copy keeps serving while a refresh fails.
  */
 export default async function ExplorePrograms() {
-  const [trending, newest, topics, stats, levels, languages, firstPage] =
-    await Promise.all([
-      withBuildTimeRetry(() => getCuratedPrograms("all", "trending", 8)),
-      withBuildTimeRetry(() => getCuratedPrograms("all", "newest", 8)),
-      withBuildTimeRetry(() => getTopicsWithCount("all")),
-      withBuildTimeRetry(getProgramCounts),
-      withBuildTimeRetry(getCachedProgramLevels),
-      withBuildTimeRetry(getCachedProgramLanguages),
-      withBuildTimeRetry(getFirstProgramsPage),
-    ]);
+  const [
+    trending,
+    newest,
+    topics,
+    counts,
+    levels,
+    languages,
+    upcoming,
+    firstPage,
+  ] = await Promise.all([
+    withBuildTimeRetry(() => getCuratedPrograms("all", "trending", 8)),
+    withBuildTimeRetry(() => getCuratedPrograms("all", "newest", 8)),
+    withBuildTimeRetry(() => getTopicsWithCount("all")),
+    withBuildTimeRetry(getProgramCounts),
+    withBuildTimeRetry(getCachedProgramLevels),
+    withBuildTimeRetry(getCachedProgramLanguages),
+    withBuildTimeRetry(getUpcomingPrograms),
+    withBuildTimeRetry(getFirstProgramsPage),
+  ]);
+
+  const stats = countsWorthShowing(buildProgramHeroStats(counts));
+  const isEmpty =
+    counts.publishedClassCount + counts.publishedWebinarCount === 0;
 
   return (
-    <main className="min-h-screen bg-background">
+    <Shell
+      palette={PALETTE}
+      cta={
+        isEmpty
+          ? { label: "Find an expert", href: "/explore/experts" }
+          : { label: "See all programs", href: "#all-programs" }
+      }
+    >
       <PageTiming />
-      <ProgramsHero stats={buildProgramHeroStats(stats)} />
-      {/* The filters read the URL, so on a cached page this part renders in the browser. */}
-      <Suspense fallback={<ProgramsListSkeleton />}>
+      {/* The list reads the address, so it renders in the browser; the fallback keeps the top of the page in the HTML. */}
+      <Suspense
+        fallback={
+          <ListLoading
+            stats={stats}
+            upcoming={upcoming.slice(0, COMING_UP_ROWS)}
+          />
+        }
+      >
         <ProgramsInteractiveContent
           initialTrending={trending}
           initialNewest={newest}
           initialTopics={topics}
+          initialStats={counts}
+          stats={stats}
           firstPage={firstPage}
           availableLevels={levels}
           availableLanguages={languages}
+          upcoming={upcoming}
         />
       </Suspense>
-    </main>
+    </Shell>
   );
 }
 

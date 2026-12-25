@@ -16,7 +16,7 @@ import {
   dmEligibleStatusFilter,
   excludeNonDmDirectBooking,
 } from "@/lib/stream/dm-eligibility-statuses";
-import { checkConsent, ConsentRequiredError } from "@/lib/compliance/dpdp";
+import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import type { UpsertRefusal } from "@/lib/stream/connect-failure";
 import * as Sentry from "@sentry/nextjs";
@@ -186,10 +186,8 @@ export const upsertUserToStream = async (
           userId: user.id,
         },
       );
-      throw new ConsentRequiredError(
-        PURPOSE_CODES.STREAM_DATA_PROCESSING,
-        "Video and chat are unavailable because data-processing consent for messaging has not been granted (or was withdrawn). Consent is established at signup and managed by your organization administrator.",
-      );
+      const refusal: UpsertRefusal = { refused: "consent" };
+      return refusal;
     }
 
     const client = getStreamChatClient();
@@ -216,12 +214,6 @@ export const upsertUserToStream = async (
 
     return stripStreamUserEmails(upserted, actor);
   } catch (error) {
-    // A consent gate is a deliberate refusal (already warn-logged above), not
-    // an infra failure — rethrow without an error-level log so it doesn't
-    // pollute error-monitoring dashboards with false positives.
-    if (error instanceof ConsentRequiredError) {
-      throw error;
-    }
     // Code 16 / 404 on an upsert is the account itself — deactivated by a
     // moderation ban, or missing — not an outage. Returned, not thrown: Sentry
     // auto-captures anything a server action throws, and this made three error

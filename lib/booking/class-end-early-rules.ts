@@ -6,6 +6,9 @@ import type {
 
 import { pendingVoidVerdict } from "./pending-void-verdict";
 
+/** The history reason of a class its host ended early. */
+export const CLASS_ENDED_EARLY_REASON = "host-ended-class-early";
+
 /** One stored session of the class; the caller passes the rows that are not deleted. */
 export interface EndEarlySession {
   id: string;
@@ -34,6 +37,18 @@ export interface EndEarlyState {
   refusal: string | null;
 }
 
+/** A session the end does not pay back; one unverified and not parked is counted as held by every refund too. */
+const countsAsHeld = (status: OccurrenceCompletionStatus): boolean =>
+  status === "COMPLETED" || status === "UNVERIFIED";
+
+/** Whether a session was held when its class ended at `endedAt`; a verdict that voids it later does not change that. */
+export const heldWhenEnded = (
+  session: Pick<EndEarlySession, "completionStatus" | "voidedAt">,
+  endedAt: Date,
+): boolean =>
+  countsAsHeld(session.completionStatus) ||
+  (session.voidedAt !== null && session.voidedAt > endedAt);
+
 export function endEarlyState(
   sessions: readonly EndEarlySession[],
   sold: number,
@@ -43,12 +58,7 @@ export function endEarlyState(
 ): EndEarlyState {
   const heldNumbers = new Set(
     sessions
-      // Unverified and not parked: counted as held by every refund too.
-      .filter(
-        (s) =>
-          s.completionStatus === "COMPLETED" ||
-          s.completionStatus === "UNVERIFIED",
-      )
+      .filter((s) => countsAsHeld(s.completionStatus))
       .map((s) => s.ordinal),
   );
   const ahead = sessions.filter(

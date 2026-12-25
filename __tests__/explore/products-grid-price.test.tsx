@@ -88,7 +88,7 @@ describe("ProductsGrid struck price", () => {
       ]),
     );
     render(await ProductsGrid({ query: QUERY }));
-    const row = screen.getByText("Template").parentElement;
+    const row = screen.getByText("₹2,49,999").parentElement;
     expect(row).toHaveTextContent("₹2,49,999");
     expect(row).toHaveTextContent("₹1,49,999");
     expect(row).toHaveClass("flex-wrap");
@@ -155,7 +155,9 @@ describe("ProductsGrid paging and empty states", () => {
       }),
     );
     expect(screen.getByText("That page has no products")).toBeTruthy();
-    expect(screen.queryByText("No digital products yet")).toBeNull();
+    expect(
+      screen.queryByText("Ask the person who’d write the guide"),
+    ).toBeNull();
     expect(hrefs()).toContain("/explore/products?category=TEMPLATE");
   });
 });

@@ -1,11 +1,13 @@
 import { PageTiming } from "@/components/PageTiming";
-import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { notFound } from "next/navigation";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getOptionalSession } from "@/lib/auth-server";
 import { reportSentryError } from "@/lib/observability/report";
 import type { Metadata } from "next";
-import { hiddenPlanMetadata } from "@/lib/seo/event-plan-share";
+import {
+  hiddenPlanMetadata,
+  personPlanMetadata,
+} from "@/lib/seo/event-plan-share";
 import { getConsultationPlanDetail } from "@/lib/data/plan-details";
 import { ConsultationDetails } from "./components/ConsultationDetails";
 
@@ -27,14 +29,7 @@ export async function generateMetadata({
   if (!plan || !(await canViewPlanDetail(plan, session))) {
     return hiddenPlanMetadata();
   }
-  const expert = plan.expertProfile?.user?.name;
-  return {
-    title: `${plan.title}${expert ? ` with ${expert}` : ""} — Familiarise`,
-    description:
-      plan.subtitle ??
-      plan.description?.slice(0, 155) ??
-      `${plan.durationInHours}-hour 1:1 consultation on Familiarise.`,
-  };
+  return personPlanMetadata(plan, "consultation");
 }
 
 export default async function ConsultationDetailsPage({
@@ -67,7 +62,6 @@ export default async function ConsultationDetailsPage({
   return (
     <>
       <PageTiming />
-      <PlanBreadcrumb plan={plan} />
       <ConsultationDetails plan={plan} />
     </>
   );

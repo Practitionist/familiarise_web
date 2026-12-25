@@ -20,6 +20,7 @@ const mockUrl = vi.hoisted(() => ({
 }));
 const mockPush = vi.hoisted(() => vi.fn());
 const mockSession = vi.hoisted(() => ({ data: null as unknown }));
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } =
     await vi.importActual<typeof import("react")>("react");
@@ -72,6 +73,7 @@ vi.mock("@/app/explore/experts/[expertId]/components/ProfileHeader", () => ({
   ProfileHeader: () => null,
 }));
 vi.mock("@/app/explore/experts/[expertId]/components/AboutSection", () => ({
+  aboutContent: () => ({ present: true }),
   AboutSection: () => null,
 }));
 vi.mock(
@@ -82,32 +84,15 @@ vi.mock(
   "@/app/explore/experts/[expertId]/components/ClassesAndWebinars",
   () => ({ ClassesAndWebinars: () => null }),
 );
-vi.mock(
-  "@/app/explore/experts/[expertId]/components/DigitalProductsSection",
-  () => ({ DigitalProductsSection: () => null }),
-);
+vi.mock("@/app/explore/experts/[expertId]/components/ProfileProducts", () => ({
+  ProfileProducts: () => null,
+}));
 vi.mock("@/app/explore/experts/[expertId]/components/ReviewsSection", () => ({
   ReviewsSection: () => null,
 }));
 vi.mock("@/components/reviews/ProfileReviewComposer", () => ({
   ProfileReviewComposer: () => null,
 }));
-vi.mock(
-  "@/app/explore/experts/[expertId]/components/ProfileAnchorTabs",
-  async () => ({
-    ...(await vi.importActual<
-      typeof import("@/app/explore/experts/[expertId]/components/ProfileAnchorTabs")
-    >("@/app/explore/experts/[expertId]/components/ProfileAnchorTabs")),
-    ProfileAnchorTabs: ({ present }: { present: Record<string, boolean> }) => (
-      <nav aria-label="Profile sections">
-        {Object.keys(present)
-          .filter((id) => present[id])
-          .join(",")}
-      </nav>
-    ),
-  }),
-);
-
 interface SidebarOption {
   id: string;
 }
@@ -245,6 +230,9 @@ const expert = () =>
       mentorshipPlan("m2", "Growth", 3),
     ],
     classPlans: [],
+    achievements: [],
+    scheduleType: "WEEKLY",
+    availabilityWindowsWeekly: [],
     webinarPlans: [],
     _count: { reviews: 0 },
     publishedRating: null,
@@ -275,7 +263,7 @@ function renderProfile() {
 
 const snapshot = () => within(screen.getByRole("region", { name: "Plans" }));
 const snapshotPlanHeading = () =>
-  snapshot().getByRole("heading", { level: 4 }).textContent;
+  snapshot().getByRole("heading", { level: 3 }).textContent;
 
 /** Opens the profile on this query, as a fresh visit would. */
 function visit(query: Record<string, string> = {}) {
@@ -293,7 +281,7 @@ class QuietObserver {
 beforeAll(() => {
   globalThis.IntersectionObserver =
     QuietObserver as unknown as typeof IntersectionObserver;
-  // A phone-width screen: the panel's sticky offset is not measured.
+  // The price provider's media queries.
   window.matchMedia = () =>
     ({
       matches: false,
@@ -313,7 +301,7 @@ describe("the booking panel drives the Plans section", () => {
     renderProfile();
     expect(
       screen.getByRole("navigation", { name: "Profile sections" }),
-    ).toHaveTextContent("about,plans,sessions");
+    ).toHaveTextContent(/^AboutPlans$/);
   });
 
   it("the Plans section has no picker of its own", () => {
@@ -330,6 +318,18 @@ describe("the booking panel drives the Plans section", () => {
     expect(snapshotPlanHeading()).toBe("Deep dive");
   });
 
+  it("choosing a plan never scrolls the page", () => {
+    const into = vi.fn();
+    const to = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    window.scrollTo = to;
+    renderProfile();
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
+    expect(into).not.toHaveBeenCalled();
+    expect(to).not.toHaveBeenCalled();
+  });
+
   it("switching the panel to Mentorship switches the Plans section", () => {
     renderProfile();
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
@@ -343,7 +343,7 @@ describe("the booking panel drives the Plans section", () => {
     renderProfile();
     fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
     expect(
-      screen.getByRole("button", { name: "Book" }).parentElement,
+      screen.getByRole("button", { name: "See times" }).parentElement,
     ).toHaveTextContent("Deep dive");
   });
 
@@ -353,7 +353,7 @@ describe("the booking panel drives the Plans section", () => {
   ])("the phone bar offers no booking to %s", (_who, user) => {
     mockSession.data = { user: { id: "u-viewer", ...user } };
     renderProfile();
-    expect(screen.queryByRole("button", { name: "Book" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "See times" })).toBeNull();
   });
 });
 

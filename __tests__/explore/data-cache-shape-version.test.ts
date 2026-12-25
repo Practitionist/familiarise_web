@@ -49,7 +49,6 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { getHomeExperts } from "@/lib/data/home";
 import {
   getCuratedExperts,
   getDefaultExpertsPage,
@@ -86,13 +85,6 @@ const cases: {
     oldKey: "default-experts-page",
     args: ["rating", 12, null],
     read: () => getDefaultExpertsPage("rating", 12, null),
-    reader: () => db.expertProfile.findMany,
-  },
-  {
-    name: "home experts",
-    oldKey: "home-experts",
-    args: [],
-    read: () => getHomeExperts(),
     reader: () => db.expertProfile.findMany,
   },
   {
@@ -174,7 +166,6 @@ describe("Data Cache keys after the single review score", () => {
       ["rating", 12, null],
       () => getDefaultExpertsPage("rating", 12, null),
     ],
-    ["home experts", "home-experts", "v3", [], () => getHomeExperts()],
     [
       "newest programs",
       "curated-programs-newest",

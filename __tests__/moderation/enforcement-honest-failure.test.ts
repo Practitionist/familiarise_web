@@ -98,7 +98,11 @@ vi.mock("../../lib/moderation/cancel-user-engagements", () => ({
   }),
 }));
 
-import { applyBestEffortEffects } from "../../lib/moderation/side-effects";
+import * as Sentry from "@sentry/nextjs";
+import {
+  applyBestEffortEffects,
+  applyStreamEnforcement,
+} from "../../lib/moderation/side-effects";
 
 const banInput = {
   actionType: "USER_BANNED" as const,
@@ -151,6 +155,59 @@ describe("Stream enforcement reports its own failure", () => {
     });
     expect(summary.stream).toBe("ok");
     expect(summary.errors).toBeUndefined();
+  });
+});
+
+describe("a ban of someone Stream does not hold", () => {
+  const refusal = (what: string) =>
+    Object.assign(
+      new Error(
+        `StreamChat error code 16: UpdateUsersPartial failed with error: "user u1 ${what}"`,
+      ),
+      { code: 16, status: 404 },
+    );
+  const HOUR = 3_600_000;
+
+  it("is settled at once when the account was deleted, which cannot connect", async () => {
+    chat.revokeUserToken.mockRejectedValueOnce(refusal("was deleted"));
+
+    const summary = await applyBestEffortEffects(banInput, {});
+
+    expect(summary.stream).toBe("ok");
+    expect(chat.deactivateUser).not.toHaveBeenCalled();
+  });
+
+  it("stays owed, unreported, while a token issued before the ban could still create the account", async () => {
+    chat.revokeUserToken.mockRejectedValueOnce(refusal("does not exist"));
+
+    const summary = await applyBestEffortEffects(banInput, {});
+
+    expect(summary.stream).toBe("failed");
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("is settled by the sweep once every such token has expired", async () => {
+    const ban = (agoMs: number) => {
+      chat.revokeUserToken.mockRejectedValueOnce(refusal("does not exist"));
+      return applyStreamEnforcement(
+        "USER_BANNED",
+        banInput.report,
+        new Date(Date.now() - agoMs),
+      );
+    };
+    await expect(ban(HOUR / 2)).rejects.toThrow("does not exist");
+    // The action row is dated before its ban commits, so just past the hour is too soon.
+    await expect(ban(HOUR + 60_000)).rejects.toThrow("does not exist");
+    await expect(ban(HOUR + 6 * 60_000)).resolves.toBeUndefined();
+  });
+
+  it("still fails and reports when Stream itself is down", async () => {
+    chat.revokeUserToken.mockRejectedValueOnce(new Error("socket hang up"));
+
+    const summary = await applyBestEffortEffects(banInput, {});
+
+    expect(summary.stream).toBe("failed");
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
   });
 });
 

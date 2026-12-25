@@ -1,6 +1,8 @@
+import type { PlanLevel } from "@prisma/client";
+
 import { isClassProgram, type Program } from "@/lib/explore/programs";
 
-const LEVEL_LABEL: Record<string, string> = {
+export const LEVEL_LABEL: Record<PlanLevel, string> = {
   BEGINNER: "Beginner",
   INTERMEDIATE: "Intermediate",
   ADVANCED: "Advanced",
@@ -19,7 +21,7 @@ function hours(value: number): string {
 }
 
 /** The earliest class batch start still ahead of `now`, or null. */
-function nextClassStart(
+export function nextClassStart(
   program: Extract<Program, { type: "class" }>,
   now: Date,
 ): Date | null {

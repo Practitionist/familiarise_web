@@ -15,20 +15,20 @@ Never run a step here yourself: they change live vendor settings. Prepare, expla
 
 ## 1. What was paused before launch
 
-**This is the state of 8 December 2026.** On 24 December the ticker heartbeat, the digest heartbeat and the fleet probe at Better Stack were up and jobs were completing, so steps 4, 6 and 7 are at least partly done. The Sentry rows and the telemetry alerts were not read again: check each before you rely on it.
+**This is the state of 8 December 2026.** All rows were read again from both vendors on 24 December: steps 4, 6 and 7 are done, and so is step 8 for the eight existing alerts, which the owner chose to unpause before the go-live data reset. The `sentry-canary` heartbeat and the `parkedCaptures` alert are still not created.
 
 The switch is the Upstash key `ops:active_cron_platform`, set to `paused-prelaunch`, so each five-minute tick of `netlify/functions/cron-tick.mts` stands down before it claims a slot. Every monitor that would page on the silence is paused with it. The table was read from the vendors on 8 December 2026.
 
-| Watcher                                                                           | Vendor       | State on 8 Dec   | Resume step |
-| --------------------------------------------------------------------------------- | ------------ | ---------------- | ----------- |
-| Heartbeat `familiarise cron-tick (prod)` (521597, period 300 s)                   | Better Stack | paused           | 4           |
-| Heartbeat `familiarise ops digest (prod)` (523773, period 86,400 s)               | Better Stack | paused           | 6           |
-| Heartbeat `sentry-canary`                                                         | Better Stack | not yet created  | 5           |
-| Uptime monitor `familiarise job fleet probe (prod)` (5189236, `/api/health/jobs`) | Better Stack | paused           | 7           |
-| Cron monitor `cron-tick`                                                          | Sentry       | disabled         | 7           |
-| Uptime detector `familiarise job fleet probe (second watcher)` (7689936)          | Sentry       | disabled         | 7           |
-| Telemetry alerts `Ticker telemetry stale` and seven `Backlog: <gauge>` alerts     | Better Stack | all eight paused | 8           |
-| Telemetry alert `Backlog: parkedCaptures`                                         | Better Stack | not yet created  | 8           |
+| Watcher                                                                           | Vendor       | State on 8 Dec   | On 24 Dec   | Resume step |
+| --------------------------------------------------------------------------------- | ------------ | ---------------- | ----------- | ----------- |
+| Heartbeat `familiarise cron-tick (prod)` (521597, period 300 s)                   | Better Stack | paused           | on          | 4           |
+| Heartbeat `familiarise ops digest (prod)` (523773, period 86,400 s)               | Better Stack | paused           | on          | 6           |
+| Heartbeat `sentry-canary`                                                         | Better Stack | not yet created  | not created | 5           |
+| Uptime monitor `familiarise job fleet probe (prod)` (5189236, `/api/health/jobs`) | Better Stack | paused           | on          | 7           |
+| Cron monitor `cron-tick`                                                          | Sentry       | disabled         | on          | 7           |
+| Uptime detector `familiarise job fleet probe (second watcher)` (7689936)          | Sentry       | disabled         | on          | 7           |
+| Telemetry alerts `Ticker telemetry stale` and seven `Backlog: <gauge>` alerts     | Better Stack | all eight paused | on          | 8           |
+| Telemetry alert `Backlog: parkedCaptures`                                         | Better Stack | not yet created  | not created | 8           |
 
 The site monitors `familiarisenow.com` and `familiarisenow.com/api/health` stay on, so an outage of the site itself still pages. The heartbeat `actions-daily` (for `cron-heartbeat.yml`) is also not yet created; it watches GitHub Actions, not the fleet, and is covered in the setup guide.
 

@@ -1765,3 +1765,26 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
     expect(mockRows.get("d1")!.refundOwedKey).toBe("event-cancel:web1:pay:d1");
   });
 });
+
+it("a plan's close owes ₹3,000 for its undelivered sessions, and one of them is refunded under its own key: ₹2,000 stays owed", async () => {
+  const row = seat("plan1", 600_000);
+  Object.assign(row, {
+    refundOwedKey: "cancel:plan1",
+    refundOwedPaise: 300_000,
+    refundOwedReason: "plan cancelled",
+    appointment: { mentorship: { status: "CANCELLED" } },
+  });
+
+  const settled = await claimOwedMarker(
+    mockDb as never,
+    "plan1",
+    { settlesOwedByHand: true, dedupeKey: "occ:s2:pay:plan1" },
+    { kind: "amount", handPaise: 100_000, refundableBeforePaise: 600_000 },
+  );
+
+  expect(settled).toMatchObject({ key: "cancel:plan1", settledPaise: 100_000 });
+  expect(row).toMatchObject({
+    refundOwedKey: "cancel:plan1",
+    refundOwedPaise: 200_000,
+  });
+});
