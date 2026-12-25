@@ -212,6 +212,29 @@ describe("leaving", () => {
   }, 15_000);
 });
 
+describe("start over", () => {
+  it("empties the form on screen and saves none of the old answers", async () => {
+    h.load.mockResolvedValue(draft(PERSON, 0, "LEARNER"));
+    open();
+    const field = (await nameField()) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe("Riya Menon"), SAVE_WAIT);
+    type(field, "Old Answer");
+    await saved((d) => expect(d.payload.name).toBe("Old Answer"));
+    h.save.mockClear();
+    press(/start over/i);
+    const confirm = screen.queryByRole("button", { name: /delete and start/i });
+    if (confirm) fireEvent.click(confirm);
+    await waitFor(() => expect(h.clear).toHaveBeenCalled());
+    await waitFor(async () =>
+      expect(((await nameField()) as HTMLInputElement).value).toBe(""),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    for (const [input] of h.save.mock.calls) {
+      expect((input as Saved).payload.name).toBeUndefined();
+    }
+  }, 15_000);
+});
+
 describe("consent", () => {
   it("is never written to the draft", async () => {
     h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 3));

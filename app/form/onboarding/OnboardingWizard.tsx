@@ -422,6 +422,8 @@ export function OnboardingWizard({
   // Another tab or device saved a newer draft; this tab stopped saving.
   const [draftConflict, setDraftConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Remounts the step forms after "Start over", which hold their own values.
+  const [formRun, setFormRun] = useState(0);
   const router = useRouter();
   const { toast } = useToast();
 
@@ -751,6 +753,8 @@ export function OnboardingWizard({
     setDraftQuarantined(false);
     setDraftOverBudget(false);
     setFormData({});
+    stepOverlayRef.current = {};
+    setFormRun((run) => run + 1);
     // Always a backward jump to step 0, so the card must animate backwards.
     setDirection(-1);
     setStep(0);
@@ -1324,7 +1328,7 @@ export function OnboardingWizard({
               }}
             >
               <motion.div
-                key={activeStep?.key ?? step}
+                key={`${formRun}-${activeStep?.key ?? step}`}
                 custom={direction}
                 initial="hidden"
                 animate="visible"
