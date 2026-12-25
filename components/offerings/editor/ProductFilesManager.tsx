@@ -78,7 +78,7 @@ function dropzoneHint(category: DigitalProductCategory): string {
   return `${types} · up to ${caps.fileLabel} each, ${caps.totalLabel} and ${caps.files} files in all`;
 }
 
-const STATUS_CHIP: Record<
+export const FILE_STATUS_CHIP: Record<
   OwnedProductAsset["status"],
   { label: string; tone: Tone }
 > = {
@@ -436,7 +436,7 @@ export function ProductFilesManager({
             const checking = asset.status === "PENDING" && verify.isPending;
             const chip = checking
               ? { label: "Checking…", tone: "info" as const }
-              : STATUS_CHIP[asset.status];
+              : FILE_STATUS_CHIP[asset.status];
             const history = historyText(asset);
             const video = isDigitalProductVideo(asset.mimeType);
             const length = formatRunningTime(asset.durationSeconds);

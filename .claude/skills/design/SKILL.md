@@ -1,9 +1,11 @@
 ---
 name: design
-description: How the public pages of Familiarise are designed and built — the product-first look, colours per page, type, the shared parts in components/marketing, one usable main section per page, pictures, phone layout, avoiding the AI-made look, mockups before code, splitting the build between agents, checking the preview at two widths, and archiving the page that was replaced. Use when the user says "redesign", "new page", "landing page", "explore page", "details page", "mockup", "make it look better", "looks like AI", "AI slop", "layout", "colours", "typography" or "UI/UX", or when editing components/marketing or any public page. Words on the page belong to the copywriting skill.
+description: How the public pages and the dashboards of Familiarise are designed and built — the product-first look, colours per page, type, the shared parts in components/marketing, one usable main section per page, pictures, phone layout, avoiding the AI-made look, mockups before code, splitting the build between agents, checking the preview at two widths, and archiving the page that was replaced. Use when the user says "redesign", "new page", "landing page", "explore page", "details page", "mockup", "make it look better", "looks like AI", "AI slop", "layout", "colours", "typography" or "UI/UX", "dashboard page", or when editing components/marketing, components/dashboard or any public or dashboard page. Words on the page belong to the copywriting skill.
 ---
 
-# Designing public pages
+# Designing pages
+
+For a dashboard page (expert, learner, organisation or back office), read `references/dashboards.md` and stop here: everything below is about public pages.
 
 The look is product first: a white page, a very large headline, a real screen of the product on a band of colour, and plain ruled lists. Pages are related, never identical.
 
@@ -15,6 +17,7 @@ Load the `copywriting` skill too. The headline decides the layout, so write it f
 | --------------------------------------------- | -------------------------- |
 | A new page or a redesign, from idea to merge  | `references/process.md`    |
 | Building or changing a page in code           | `references/parts.md`      |
+| A dashboard page                              | `references/dashboards.md` |
 | Explore or details pages                      | both, and the rules below  |
 | Seeing which looks were tried and turned down | `design/screens/README.md` |
 

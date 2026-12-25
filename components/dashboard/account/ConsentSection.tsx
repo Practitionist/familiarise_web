@@ -83,7 +83,15 @@ const PERSONAL_CONSENT_KEY = "account-personal-consent";
  * §11 self-serve JSON data export) for every user, plus per-organisation
  * consent when the user belongs to one or more enterprise organisations.
  */
-export function ConsentSection() {
+export function ConsentSection({
+  bare = false,
+  onCloseAccount,
+}: Readonly<{
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+  /** Opens the account deletion that sits elsewhere on the page. */
+  onCloseAccount?: () => void;
+}>) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const { toast } = useToast();
@@ -212,10 +220,10 @@ export function ConsentSection() {
 
   return (
     <Section
-      id={DATA_CONSENT_ANCHOR}
-      title="Data consent & privacy rights"
+      id={bare ? undefined : DATA_CONSENT_ANCHOR}
+      title={bare ? undefined : "Data consent & privacy rights"}
       description="Choose what we may use your information for, download a copy of your data and see who we share it with, or withdraw your consent and close your account."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       <div className="space-y-6">
         {/* Data export and account-closing action bar */}
@@ -232,7 +240,7 @@ export function ConsentSection() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              size="sm"
+              className="h-10"
               variant="outline"
               asChild
               data-testid="download-personal-data-btn"
@@ -243,13 +251,14 @@ export function ConsentSection() {
               </a>
             </Button>
             <Button
-              size="sm"
               variant="ghost"
-              className="text-destructive hover:text-destructive"
-              onClick={() =>
-                document
-                  .getElementById("delete-account")
-                  ?.scrollIntoView({ behavior: "smooth" })
+              className="h-10 whitespace-normal text-red-700 hover:text-red-700"
+              onClick={
+                onCloseAccount ??
+                (() =>
+                  document
+                    .getElementById("delete-account")
+                    ?.scrollIntoView({ behavior: "smooth" }))
               }
             >
               Withdraw consent &amp; close account
@@ -275,9 +284,9 @@ export function ConsentSection() {
               return (
                 <li
                   key={code}
-                  className="flex items-center justify-between gap-4 py-3"
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1 basis-56">
                     <p className="text-sm font-medium text-foreground">
                       {meta.label}
                     </p>
@@ -300,9 +309,9 @@ export function ConsentSection() {
               return (
                 <li
                   key={code}
-                  className="flex items-center justify-between gap-4 py-3"
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1 basis-56">
                     <p className="text-sm font-medium text-foreground">
                       {meta.label}
                     </p>
@@ -316,7 +325,7 @@ export function ConsentSection() {
                       tone={isGranted ? "success" : "neutral"}
                     />
                     <Button
-                      size="sm"
+                      className="h-10"
                       variant="outline"
                       disabled={personalConsent.isLoading || busy}
                       onClick={() =>
@@ -386,9 +395,9 @@ export function ConsentSection() {
                     return (
                       <li
                         key={code}
-                        className="flex items-center justify-between gap-4 py-3"
+                        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1 basis-56">
                           <p className="text-sm font-medium text-foreground">
                             {meta.label}
                           </p>
@@ -413,7 +422,7 @@ export function ConsentSection() {
                             <ConfirmDialog
                               trigger={
                                 <Button
-                                  size="sm"
+                                  className="h-10"
                                   variant="outline"
                                   disabled={query?.isLoading || busy}
                                 >
@@ -435,7 +444,7 @@ export function ConsentSection() {
                           ) : (
                             canGive && (
                               <Button
-                                size="sm"
+                                className="h-10"
                                 variant="outline"
                                 disabled={query?.isLoading || busy}
                                 onClick={() =>

@@ -26,11 +26,13 @@ vi.mock("../../lib/prisma", async () =>
 import prisma from "@/lib/prisma";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
+import type { InboxRowInput } from "@/lib/dashboard/requests-inbox-state";
+import type { ViewerZone } from "@/lib/time/viewer-zone";
+import { rowActions } from "@/components/dashboard/shared/requests/InboxRow";
 import {
   proposalLine,
-  rowActions,
-  whenLine,
-} from "@/components/dashboard/shared/requests/InboxRow";
+  requestFacts,
+} from "@/components/dashboard/shared/requests/request-facts";
 import { proposalAnswerToast } from "@/components/dashboard/shared/requests/labels";
 import {
   CP,
@@ -73,6 +75,18 @@ const actionsOf = (row: Awaited<ReturnType<typeof rowFor>>) =>
   );
 
 beforeEach(() => vi.clearAllMocks());
+
+const factsOf = (row: InboxRowInput, zone: ViewerZone) =>
+  requestFacts(
+    row,
+    deriveBookingPresentation(row.presentation, "EXPERT", {
+      viewerZone: zone.zone,
+      now: NOW,
+    }),
+    zone,
+  ).facts;
+const whenOf = (row: InboxRowInput, zone: ViewerZone) =>
+  factsOf(row, zone)[0]?.value;
 
 describe("Requests inbox rows for a booking being moved", () => {
   it("the client's proposal with times: Accept, or keep the original — never Decline", async () => {
@@ -120,14 +134,14 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("headlines a move from its original time to the proposed one, in the viewer's zone", async () => {
-    expect(whenLine(await rowFor("LEARNER", true), viewer)).toBe(
+    expect(whenOf(await rowFor("LEARNER", true), viewer)).toBe(
       "Move: Wed 23 Sep, 5:30 PM to Thu 24 Sep, 5:30 PM IST",
     );
-    expect(whenLine(await rowFor("LEARNER", false), viewer)).toBe(
+    expect(whenOf(await rowFor("LEARNER", false), viewer)).toBe(
       "Move from Wed 23 Sep, 5:30 PM IST",
     );
     expect(
-      whenLine(await rowFor("LEARNER", true), { zone: "UTC", own: false }),
+      whenOf(await rowFor("LEARNER", true), { zone: "UTC", own: false }),
     ).toBe("Move: Wed 23 Sep, 12:00 PM to Thu 24 Sep, 12:00 PM UTC");
   });
 
@@ -146,10 +160,17 @@ describe("Requests inbox rows for a booking being moved", () => {
     });
     const sub = rows.find((r) => r.id === "s-paid");
     if (!sub?.entitlement) throw new Error("mentorship row missing");
-    expect(whenLine(sub, viewer)).toBe("0 of 24 booked · pick 2");
+    expect(factsOf(sub, viewer)).toEqual([
+      { label: "Sessions", value: "24", hint: "in the whole plan" },
+      {
+        label: "To set now",
+        value: "2 times",
+        hint: expect.stringMatching(/^for week \d+ of \d+$/),
+      },
+    ]);
     const moving = await rowFor("LEARNER", true);
     expect(
-      whenLine(
+      whenOf(
         { ...sub, slots: moving.slots, proposal: moving.proposal },
         viewer,
       ),

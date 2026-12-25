@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check, Copy, Share2 } from "lucide-react";
 
-import { Section } from "@/components/dashboard/Section";
-import { Stat, StatRow } from "@/components/dashboard/Stat";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useExpertShareHref } from "@/hooks/useExpertShareHref";
@@ -13,11 +12,15 @@ import { useSession } from "@/lib/auth-client";
 import { useOfferingsListed } from "@/hooks/useVerificationStatus";
 import { SocialShareDialog } from "../reviews/SocialShareDialog";
 import { scoreProgressLabel } from "@/lib/reviews-display";
+import type {
+  TExpertDashboardResponse,
+  TPerformanceSnapshot,
+} from "@/types/expert-events";
 
 /** Round numbers worth a line of recognition; the next one ahead is shown. */
 const MILESTONES = [1, 10, 25, 50, 100, 250, 500, 1000];
 
-/** #1827 adapted — one motivating line, no milestone engine. */
+/** One motivating line: what was reached and how far the next one is. */
 export function milestoneLine(delivered: number): string | null {
   const reached = MILESTONES.findLast((m) => delivered >= m);
   const next = MILESTONES.find((m) => delivered < m);
@@ -26,20 +29,45 @@ export function milestoneLine(delivered: number): string | null {
   return next ? `${done} · ${next - delivered} to ${next}` : done;
 }
 
+function Figure({
+  label,
+  value,
+  hint,
+  href,
+}: Readonly<{ label: string; value: string; hint: string; href: string }>) {
+  return (
+    <li>
+      <Link
+        href={href}
+        className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+      >
+        <span className="min-w-0">
+          <span className="block text-sm">{label}</span>
+          <span className="block text-xs text-muted-foreground">{hint}</span>
+        </span>
+        <span className="shrink-0 text-xl font-semibold tabular-nums">
+          {value}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** The month in figures. A figure whose read is missing is left out, never shown as zero. */
 export function ThisMonthCard({
   expertId,
   sessionsThisMonth,
   sessionsDelivered,
   availablePaise,
-  publishedRating,
-  ratedReviewerCount,
+  rating,
+  responseRate,
 }: Readonly<{
   expertId: string;
   sessionsThisMonth: number | null;
   sessionsDelivered: number | null;
-  availablePaise: number;
-  publishedRating?: number | null;
-  ratedReviewerCount?: number;
+  availablePaise: number | null;
+  rating?: TPerformanceSnapshot;
+  responseRate?: TExpertDashboardResponse["responseRate"];
 }>) {
   const base = `/dashboard/expert/${expertId}`;
   const shareHref = useExpertShareHref(expertId);
@@ -62,41 +90,56 @@ export function ThisMonthCard({
     ? `I just crossed ${reachedMilestone} ${sessionWord} mentoring on Familiarise! Book a 1:1 session or join an upcoming cohort with me: ${fullShareUrl}`
     : "";
 
-  const score = publishedRating ?? null;
-  const scoreHint = scoreProgressLabel(score, ratedReviewerCount ?? 0);
+  const answered = responseRate?.withinTargetPct ?? null;
 
   return (
-    <Section title="This month" variant="card">
-      <StatRow columns={2}>
-        <Stat
-          label="Sessions"
-          value={sessionsThisMonth ?? "—"}
-          hint="Delivered since the 1st"
-          href={`${base}/appointments?tab=past`}
-        />
-        <Stat
-          label="Available"
-          value={formatCurrencyAmount(availablePaise, "INR")}
-          hint="Ready for your next payout"
-          href={`${base}/earnings`}
-        />
-        <Stat
-          label="Rating"
-          value={score === null ? "—" : score.toFixed(1)}
-          hint={scoreHint}
-          href={`${base}/reviews`}
-        />
-      </StatRow>
+    <Panel title="This month">
+      <ul className="divide-y divide-border">
+        {sessionsThisMonth !== null && (
+          <Figure
+            label="Sessions"
+            value={String(sessionsThisMonth)}
+            hint="Delivered since the 1st"
+            href={`${base}/appointments?tab=past`}
+          />
+        )}
+        {availablePaise !== null && (
+          <Figure
+            label="Available"
+            value={formatCurrencyAmount(availablePaise, "INR")}
+            hint="Ready for your next payout"
+            href={`${base}/earnings`}
+          />
+        )}
+        {rating && (
+          <Figure
+            label="Rating"
+            value={rating.publishedRating?.toFixed(1) ?? "None yet"}
+            hint={scoreProgressLabel(
+              rating.publishedRating,
+              rating.ratedReviewerCount,
+            )}
+            href={`${base}/reviews`}
+          />
+        )}
+        {responseRate && answered !== null && (
+          <Figure
+            label="Answered in a day"
+            value={`${answered}%`}
+            hint={`Requests, last 30 days (${responseRate.total} answered)`}
+            href={`${base}/requests`}
+          />
+        )}
+      </ul>
       {milestone && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 sm:px-5">
           <p className="text-sm text-muted-foreground">{milestone}</p>
           {reachedMilestone && (
             <Button
               type="button"
-              size="sm"
               variant="outline"
               onClick={() => setShareOpen(true)}
-              className="gap-1.5"
+              className="min-h-10 gap-1.5"
             >
               <Share2 className="h-3.5 w-3.5" aria-hidden />
               Share milestone
@@ -116,11 +159,11 @@ export function ThisMonthCard({
         copyLabel="Copy post & link"
         copiedLabel="Copied post"
       />
-    </Section>
+    </Panel>
   );
 }
 
-/** The last Home block: people book from the public page, so make it one click to share. */
+/** People book from the public page, so sharing it is one click. */
 export function ShareProfilePrompt({
   expertId,
 }: Readonly<{ expertId: string }>) {
@@ -146,31 +189,38 @@ export function ShareProfilePrompt({
     }
   };
   return (
-    <Section
-      title="Share your page"
-      description="When a buyer first discovers and purchases from you through your shared link (?via=), their bookings with you use the personal-link platform fee rate instead of the Marketplace rate. Add your link to your bio, emails, and posts."
-      variant="card"
-    >
+    <Panel title="Share your page" padded>
       {listed === false && (
         <p className="text-sm text-muted-foreground">
           Your page goes live for learners once you are verified.
         </p>
       )}
       {listed === true && (
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => void copy()}>
+        <p className="text-sm text-muted-foreground">
+          If someone&apos;s first paid booking with you comes through this link,
+          you pay your personal-link fee rate on their bookings, not the
+          marketplace rate.
+        </p>
+      )}
+      {listed === true && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() => void copy()}
+          >
             {copied ? (
-              <Check className="mr-1.5 h-3.5 w-3.5" />
+              <Check className="mr-1.5 h-4 w-4" aria-hidden />
             ) : (
-              <Copy className="mr-1.5 h-3.5 w-3.5" />
+              <Copy className="mr-1.5 h-4 w-4" aria-hidden />
             )}
             {copied ? "Copied" : "Copy link"}
           </Button>
-          <Button size="sm" variant="ghost" asChild>
+          <Button variant="ghost" className="min-h-10" asChild>
             <Link href={href}>Open</Link>
           </Button>
         </div>
       )}
-    </Section>
+    </Panel>
   );
 }

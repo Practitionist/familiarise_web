@@ -70,4 +70,21 @@ test("an expert changes their weekly hours, and a learner is offered only the ne
   await profile.pickDay("Wednesday");
   await expect(profile.noFreeTimes).toBeVisible();
   await expect(profile.freeTimes).toHaveCount(0);
+
+  // The expert adds Friday night, 10 pm to 2 am, and reads it back after a reload.
+  await availability.openDay("Friday", "22:00", "02:00");
+  await availability.save();
+  await expect
+    .poll(async () =>
+      (await weeklyHours()).find((row) => row.localStartDay === "FRIDAY"),
+    )
+    .toEqual({
+      localStartDay: "FRIDAY",
+      localStartMinutes: 22 * 60,
+      localEndMinutes: 2 * 60,
+    });
+  await theirPage.reload();
+  await expect(availability.slot("Friday").start).toHaveValue("22:00");
+  await expect(availability.slot("Friday").end).toHaveValue("02:00");
+  await expect(availability.overnightNote("2:00 am on Saturday")).toBeVisible();
 });

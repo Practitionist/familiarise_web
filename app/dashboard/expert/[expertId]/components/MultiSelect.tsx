@@ -12,6 +12,8 @@ interface MultiSelectProps {
   selected: string[];
   onChange: (values: string[]) => void;
   placeholder?: string;
+  /** The visible label above the control; names it for a screen reader. */
+  label: string;
 }
 
 export function MultiSelect({
@@ -19,6 +21,7 @@ export function MultiSelect({
   selected = [],
   onChange,
   placeholder = "Select options",
+  label,
 }: MultiSelectProps) {
   const [isOpen, setIsOpen] = React.useState(false);
   const [searchTerm, setSearchTerm] = React.useState("");
@@ -67,64 +70,75 @@ export function MultiSelect({
   };
 
   return (
-    <div className="relative" ref={containerRef}>
-      <div
-        className="min-h-[38px] px-3 py-2 border rounded-md cursor-pointer bg-white flex flex-wrap gap-1 items-center"
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        {selectedOptions.length > 0 ? (
-          selectedOptions.map((option) => (
-            <span
-              key={option.value}
-              className="bg-gray-100 px-2 py-1 rounded-md text-sm flex items-center gap-1"
+    <div
+      className="relative"
+      ref={containerRef}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setIsOpen(false);
+      }}
+    >
+      <div className="flex min-h-10 flex-wrap items-center gap-1 rounded-md border border-input bg-background px-2 py-1">
+        {selectedOptions.map((option) => (
+          <span
+            key={option.value}
+            className="flex items-center gap-1 rounded-md bg-muted pl-2 text-sm"
+          >
+            {option.label}
+            <button
+              type="button"
+              onClick={(e) => handleRemoveOption(e, option.value)}
+              aria-label={`Remove ${option.label}`}
+              className="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {option.label}
-              <button
-                onClick={(e) => handleRemoveOption(e, option.value)}
-                className="ml-1 text-gray-500 hover:text-gray-700"
-              >
-                ×
-              </button>
-            </span>
-          ))
-        ) : (
-          <span className="text-gray-400">{placeholder}</span>
-        )}
+              ×
+            </button>
+          </span>
+        ))}
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          aria-expanded={isOpen}
+          aria-label={`${selectedOptions.length > 0 ? "Add more" : placeholder}: ${label}`}
+          className="min-h-8 min-w-24 flex-1 rounded-md px-1 text-left text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {selectedOptions.length > 0 ? "Add more" : placeholder}
+        </button>
       </div>
 
       {isOpen && (
-        <div className="absolute z-10 w-full mt-1 bg-white border rounded-md shadow-lg max-h-60 overflow-auto">
-          <div className="sticky top-0 bg-white border-b p-2">
+        <div className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-md border border-border bg-card shadow-lg">
+          <div className="sticky top-0 border-b border-border bg-card p-2">
             <input
-              type="text"
+              type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full px-2 py-1 border rounded-md"
+              // Enter must not save the form the picker sits in.
+              onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+              className="h-10 w-full rounded-md border border-input px-2 text-base sm:text-sm"
               placeholder="Search..."
-              onClick={(e) => e.stopPropagation()}
+              aria-label={`Search ${label.toLowerCase()}`}
             />
           </div>
           {filteredOptions.map((option) => (
-            <div
+            <label
               key={option.value}
-              className={`px-3 py-2 cursor-pointer hover:bg-gray-100 ${
-                safeSelected.includes(option.value) ? "bg-gray-50" : ""
+              className={`flex min-h-10 cursor-pointer items-center gap-2 px-3 text-sm hover:bg-muted ${
+                safeSelected.includes(option.value) ? "bg-muted/50" : ""
               }`}
-              onClick={() => handleToggleOption(option.value)}
             >
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={safeSelected.includes(option.value)}
-                  onChange={() => {}}
-                  className="h-4 w-4"
-                />
-                <span>{option.label}</span>
-              </div>
-            </div>
+              <input
+                type="checkbox"
+                checked={safeSelected.includes(option.value)}
+                onChange={() => handleToggleOption(option.value)}
+                className="h-4 w-4"
+              />
+              <span>{option.label}</span>
+            </label>
           ))}
           {filteredOptions.length === 0 && (
-            <div className="px-3 py-2 text-gray-500">No options available</div>
+            <div className="px-3 py-2 text-sm text-muted-foreground">
+              No options available
+            </div>
           )}
         </div>
       )}

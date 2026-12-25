@@ -7,6 +7,7 @@ import {
   Handshake,
   Home,
   Inbox,
+  LayoutGrid,
   Library,
   LifeBuoy,
   MessageSquare,
@@ -25,7 +26,7 @@ import { personalSupportLinks, type DashboardNav } from "./types";
 
 /**
  * Expert IA: Sell is what the expert offers, Studio what they made in
- * sessions, and My library what they bought.
+ * sessions, and My purchases what they bought.
  */
 export function buildExpertNav(expertId: string): DashboardNav {
   const publicHref = `/explore/experts/${expertId}`;
@@ -73,6 +74,7 @@ export function buildExpertNav(expertId: string): DashboardNav {
       {
         label: "Studio",
         items: [
+          { name: "Overview", icon: LayoutGrid, path: "studio" },
           { name: "Recordings", icon: Video, path: "recordings" },
           { name: "Session documents", icon: FileText, path: "documents" },
           { name: "Products", icon: Package, path: "products" },
@@ -90,9 +92,8 @@ export function buildExpertNav(expertId: string): DashboardNav {
         label: "Reputation",
         items: [{ name: "Reviews", icon: Star, path: "reviews" }],
       },
-      // The expert as a buyer: purchases, plus attended sessions when they
-      // also hold a learner profile.
-      { items: [{ name: "My library", icon: Library, path: "library" }] },
+      // The expert as a buyer; the path keeps the address old receipts use.
+      { items: [{ name: "My purchases", icon: Library, path: "library" }] },
       {
         label: "Settings & help",
         items: [
@@ -147,6 +148,7 @@ export const EXPERT_PAGE_LABELS: Record<string, string> = {
   sessions: "1:1 & mentorships",
   programs: "Group programs",
   products: "Products",
+  studio: "Studio",
   blog: "Write for the blog",
   availability: "Availability",
   requests: "Booking requests",
@@ -157,7 +159,7 @@ export const EXPERT_PAGE_LABELS: Record<string, string> = {
   reviews: "Reviews",
   recordings: "Recordings",
   documents: "Session documents",
-  library: "My library",
+  library: "My purchases",
   earnings: "Earnings & payouts",
   referrals: "Invite & earn",
   settings: "Settings",

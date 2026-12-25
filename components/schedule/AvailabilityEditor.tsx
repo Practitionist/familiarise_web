@@ -1,18 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ScheduleType } from "@prisma/client";
 import { Alert, AlertDescription, AlertTitle } from "components/ui/alert";
-import { Label } from "components/ui/label";
-import { RadioGroup, RadioGroupItem } from "components/ui/radio-group";
-import { Calendar, CalendarDays, Globe } from "lucide-react";
+import { Switch } from "components/ui/switch";
+import { CalendarDays, Globe } from "lucide-react";
+import { Panel } from "@/components/dashboard/Panel";
+import { Segmented } from "@/components/dashboard/Segmented";
 import { SlotValidationFeedback } from "@/components/schedule/SlotValidationFeedback";
 import type { CalendarMonth, SlotsType } from "@/utils/schedule/types";
 import { DAYS_OF_WEEK, formatDayDisplay } from "@/utils/dateTimeUtils";
 import { calendarMonthDayKeys, plainDate } from "@/utils/schedule/editor-slots";
 import { AvailabilityGrid } from "./AvailabilityGrid";
 import { CopyDayHours } from "./CopyDayHours";
+import { WeekCalendar, useCalendarShown } from "./WeekCalendar";
 import { sameTimeZone } from "@/utils/schedule/weekly-projection";
+import { getSlotStatistics } from "@/utils/scheduling-engine/interval-validation";
+import {
+  dayName,
+  nextDayKey,
+  type AddRangeResult,
+  type BookedTime,
+} from "@/utils/schedule/week-calendar";
+import { cn } from "@/utils/tailwind";
 
 export interface AvailabilityEditorProps {
   scheduleType: ScheduleType;
@@ -42,7 +52,22 @@ export interface AvailabilityEditorProps {
   profileTimezone: string | null;
   /** The zone this browser reports. */
   browserTimezone: string | null;
+  /** Closes a weekly day, or opens it with the hours it had. */
+  onSetDayOpen: (dayKey: string, open: boolean) => void;
+  /** The week calendar above the day rows; the sign-up wizard has none. */
+  calendar?: {
+    /** Confirmed sessions in the coming days; null when they could not be read. */
+    bookings: readonly BookedTime[] | null;
+    onAddRange: (day: string, from: number, to: number) => AddRangeResult;
+  };
+  /** Said under the hours when nothing is wrong, for a page with a next step. */
+  readyText?: string;
 }
+
+const nextDateKey = (dateKey: string) =>
+  new Date(plainDate(dateKey).getTime() + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 
 /** A plain date printed as itself, in no zone. */
 const printPlainDate = (dateKey: string, parts: Intl.DateTimeFormatOptions) =>
@@ -115,33 +140,30 @@ function ScheduleZoneNotice({
   );
 }
 
+const SCHEDULE_TYPES = [
+  { value: ScheduleType.WEEKLY, label: "Same hours every week" },
+  { value: ScheduleType.CUSTOM, label: "Only on chosen dates" },
+] as const;
+
 /**
- * Stands in for the schedule type that is not selected. Its rows stay in the
- * editor until the hours are saved, and a save stores the selected type only.
+ * Only the selected type is saved. Hours typed under the other are kept while
+ * the expert edits and discarded once the hours are saved, so say how many.
+ * Empty when there is nothing to lose.
  */
-function UnselectedScheduleNote({
-  label,
-  count,
-  noun,
-}: Readonly<{
-  label: string;
-  /** How many of `noun` are typed under this type. */
-  count: number;
-  noun: "slot" | "date";
-}>) {
-  return (
-    <div
-      aria-live="polite"
-      className="rounded-lg border border-dashed border-muted-foreground/30 bg-muted/50 p-4 text-sm text-muted-foreground"
-    >
-      <p className="font-medium">{label} is not selected</p>
-      <p className="mt-1">
-        Only the selected schedule type is saved.
-        {count > 0 &&
-          ` The ${count} ${count === 1 ? `${noun} typed here is` : `${noun}s typed here are`} kept while you edit and discarded once your hours are saved.`}
-      </p>
-    </div>
-  );
+function otherTypeNote(
+  scheduleType: ScheduleType,
+  weeklySlots: SlotsType,
+  customSlots: SlotsType,
+): string {
+  const isWeekly = scheduleType === ScheduleType.WEEKLY;
+  const count = isWeekly
+    ? Object.keys(customSlots).length
+    : Object.values(weeklySlots).reduce((n, rows) => n + rows.length, 0);
+  if (count === 0) return "";
+  const noun = isWeekly ? "date" : "time range";
+  const typed = count === 1 ? `${noun} under` : `${noun}s under`;
+  const other = SCHEDULE_TYPES[isWeekly ? 1 : 0].label;
+  return `Only the chosen type is saved. The ${count} ${typed} "${other}" ${count === 1 ? "is" : "are"} kept while you edit and discarded once your hours are saved.`;
 }
 
 /**
@@ -176,8 +198,8 @@ function CustomDateList({
   const month = printPlainDate(monthDays[0], { month: "long" });
   const total = `${dates.length} date${dates.length === 1 ? "" : "s"}`;
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 text-sm text-muted-foreground sm:px-5">
         <p aria-live="polite">
           {listed.length === 0
             ? `No dates in ${month} ${calendarMonth.year}.`
@@ -193,28 +215,36 @@ function CustomDateList({
           </button>
         )}
       </div>
-      {listed.map((date) => (
-        <AvailabilityGrid
-          key={date}
-          dayKey={date}
-          label={printPlainDate(date, {
-            weekday: "long",
-            month: "long",
-            day: "numeric",
-          })}
-          slots={customSlots[date]}
-          {...handlers}
-        />
-      ))}
+      <div className="divide-y divide-border">
+        {listed.map((date) => (
+          <AvailabilityGrid
+            key={date}
+            dayKey={date}
+            label={printPlainDate(date, {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            })}
+            nextDayLabel={printPlainDate(nextDateKey(date), {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            })}
+            slots={customSlots[date]}
+            {...handlers}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
 /**
  * The hours editor the Availability page and the onboarding wizard both mount:
- * the schedule-type choice, the weekly days or the custom-date calendar, and
- * the validation summary. Presentational only; `useAvailabilityEditor` holds
- * the rows and each page wires its own loading and saving around it.
+ * the schedule-type choice, the weekly days (with the week calendar where the
+ * page asks for it) or the custom-date calendar, and the validation summary.
+ * Presentational only; `useAvailabilityEditor` holds the rows and each page
+ * wires its own loading and saving around it.
  */
 export function AvailabilityEditor({
   scheduleType,
@@ -233,15 +263,37 @@ export function AvailabilityEditor({
   timezone,
   profileTimezone,
   browserTimezone,
+  onSetDayOpen,
+  calendar,
+  readyText,
 }: Readonly<AvailabilityEditorProps>) {
   const monthDayKeys = calendarMonthDayKeys(calendarMonth);
+  const isWeekly = scheduleType === ScheduleType.WEEKLY;
+  const calendarId = useId();
+  const [calendarShown, setCalendarShown] = useCalendarShown();
+  const root = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<{
+    day: string;
+    index: number;
+  } | null>(null);
+  const select = (day: string, index: number) => setSelected({ day, index });
+  /** From a calendar block to its row. */
+  const goToRow = (day: string, index: number) => {
+    select(day, index);
+    const input = root.current?.querySelector<HTMLInputElement>(
+      `[data-slot="${day}-${index}"]`,
+    );
+    input?.scrollIntoView?.({ block: "center" });
+    input?.focus({ preventScroll: true });
+  };
+  const hours = getSlotStatistics(weeklySlots).totalDurationHours;
 
   const renderCalendarDays = () => {
     const firstDayOfMonth = plainDate(monthDayKeys[0]).getUTCDay();
     const days = [];
 
     for (let i = 0; i < firstDayOfMonth; i++) {
-      days.push(<div key={`empty-${i}`} className="p-2"></div>);
+      days.push(<div key={`empty-${i}`} />);
     }
 
     for (const [index, dateString] of monthDayKeys.entries()) {
@@ -265,7 +317,7 @@ export function AvailabilityEditor({
         <button
           key={`day-${i}`}
           type="button"
-          className={`p-2 rounded-full ${dayClass}`}
+          className={`min-h-10 rounded-full p-2 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${dayClass}`}
           aria-label={isOver ? `${fullDate}, in the past` : fullDate}
           aria-pressed={isSelected}
           aria-disabled={isOver || undefined}
@@ -282,97 +334,133 @@ export function AvailabilityEditor({
   };
 
   return (
-    <>
-      <RadioGroup
-        aria-label="Schedule type"
-        value={scheduleType}
-        onValueChange={onScheduleTypeChange}
-        className="flex flex-col md:flex-row md:space-x-8 space-y-4 md:space-y-0"
-      >
-        <div className="flex-1">
-          <div className="flex items-center justify-between mb-4">
-            <Label htmlFor="WEEKLY" className="font-medium flex items-center">
-              <Calendar className="w-4 h-4 mr-1" />
-              Weekly Recurring
-              <span className="ml-2 text-xs text-muted-foreground">
-                (Shows recurring slots)
-              </span>
-            </Label>
-            <RadioGroupItem id="WEEKLY" value={ScheduleType.WEEKLY} />
+    <div ref={root} className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label="Schedule type"
+          value={scheduleType}
+          options={SCHEDULE_TYPES}
+          onChange={(value) => {
+            if (value !== scheduleType) onScheduleTypeChange(value);
+          }}
+          className="w-full sm:w-fit [&>button]:min-h-10 [&>button]:flex-auto [&>button]:shrink [&>button]:justify-center [&>button]:whitespace-normal [&>button]:px-2 [&>button]:text-[13px] sm:[&>button]:flex-none sm:[&>button]:px-3 sm:[&>button]:text-sm"
+        />
+        {isWeekly && (
+          <div className="ml-auto flex items-center gap-3">
+            <p className="text-sm tabular-nums text-muted-foreground">
+              {hours} {hours === 1 ? "hour" : "hours"} a week
+            </p>
+            {calendar && (
+              <button
+                type="button"
+                aria-label={calendarShown ? "Hide calendar" : "Show calendar"}
+                title={calendarShown ? "Hide calendar" : "Show calendar"}
+                aria-expanded={calendarShown}
+                aria-controls={calendarShown ? calendarId : undefined}
+                onClick={() => setCalendarShown(!calendarShown)}
+                className={cn(
+                  "grid h-10 w-10 place-items-center rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  calendarShown
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-card text-foreground hover:bg-muted",
+                )}
+              >
+                <CalendarDays className="h-4 w-4" aria-hidden />
+              </button>
+            )}
           </div>
-          {scheduleType === ScheduleType.WEEKLY ? (
-            <div className="space-y-4">
-              <ScheduleZoneNotice
-                arm={ScheduleType.WEEKLY}
-                timezone={timezone}
-                profileTimezone={profileTimezone}
-                browserTimezone={browserTimezone}
-              />
+        )}
+      </div>
+      <p aria-live="polite" className="text-sm text-muted-foreground">
+        {otherTypeNote(scheduleType, weeklySlots, customSlots)}
+      </p>
+      <ScheduleZoneNotice
+        arm={scheduleType}
+        timezone={timezone}
+        profileTimezone={profileTimezone}
+        browserTimezone={browserTimezone}
+      />
+
+      {isWeekly ? (
+        <>
+          {calendar && calendarShown && (
+            <WeekCalendar
+              id={calendarId}
+              weeklySlots={weeklySlots}
+              timezone={timezone}
+              bookings={calendar.bookings}
+              selected={selected}
+              onSelect={goToRow}
+              onAdded={select}
+              onAddRange={calendar.onAddRange}
+            />
+          )}
+          <Panel>
+            <div className="divide-y divide-border">
               {DAYS_OF_WEEK.map((day) => {
                 const dayKey = day.toLowerCase();
                 const label = formatDayDisplay(day);
+                const open = Boolean(weeklySlots[dayKey]?.length);
+                const switchId = `${calendarId}-${dayKey}`;
                 return (
-                  <div key={day} className="space-y-2">
-                    <AvailabilityGrid
-                      dayKey={dayKey}
-                      label={label}
-                      slots={weeklySlots[dayKey]}
-                      onAddSlot={onAddSlot}
-                      onUpdateSlot={onUpdateSlot}
-                      onDeleteSlot={onDeleteSlot}
-                    />
-                    <CopyDayHours
-                      dayKey={dayKey}
-                      label={label}
-                      weeklySlots={weeklySlots}
-                      onCopyDay={onCopyDay}
-                    />
-                  </div>
+                  <AvailabilityGrid
+                    key={day}
+                    dayKey={dayKey}
+                    label={label}
+                    nextDayLabel={dayName(nextDayKey(dayKey))}
+                    emptyText="Closed"
+                    heading={
+                      <>
+                        <Switch
+                          id={switchId}
+                          aria-label={`Open on ${label}`}
+                          checked={open}
+                          onCheckedChange={(next) => onSetDayOpen(dayKey, next)}
+                        />
+                        <label
+                          htmlFor={switchId}
+                          className="flex min-h-10 flex-1 cursor-pointer items-center"
+                        >
+                          {label}
+                        </label>
+                      </>
+                    }
+                    slots={weeklySlots[dayKey]}
+                    selectedIndex={
+                      calendar && calendarShown && selected?.day === dayKey
+                        ? selected.index
+                        : undefined
+                    }
+                    onFocusSlot={select}
+                    onAddSlot={onAddSlot}
+                    onUpdateSlot={onUpdateSlot}
+                    onDeleteSlot={(key, index) => {
+                      setSelected(null);
+                      onDeleteSlot(key, index);
+                    }}
+                    actions={
+                      <CopyDayHours
+                        dayKey={dayKey}
+                        label={label}
+                        weeklySlots={weeklySlots}
+                        onCopyDay={onCopyDay}
+                      />
+                    }
+                  />
                 );
               })}
             </div>
-          ) : (
-            <UnselectedScheduleNote
-              label="Weekly Recurring"
-              count={Object.values(weeklySlots).reduce(
-                (n, rows) => n + (rows?.length ?? 0),
-                0,
-              )}
-              noun="slot"
-            />
-          )}
-        </div>
-
-        <div className="flex-1">
-          <div className="flex items-center justify-between mb-4">
-            <Label htmlFor="CUSTOM" className="font-medium flex items-center">
-              <CalendarDays className="w-4 h-4 mr-1" />
-              Custom Schedule
-              <span className="ml-2 text-xs text-muted-foreground">
-                (Shows specific date slots)
-              </span>
-            </Label>
-            <RadioGroupItem id="CUSTOM" value={ScheduleType.CUSTOM} />
-          </div>
-          {scheduleType !== ScheduleType.CUSTOM ? (
-            <UnselectedScheduleNote
-              label="Custom Schedule"
-              count={Object.keys(customSlots).length}
-              noun="date"
-            />
-          ) : (
-            <div className="space-y-4">
-              <ScheduleZoneNotice
-                arm={ScheduleType.CUSTOM}
-                timezone={timezone}
-                profileTimezone={profileTimezone}
-                browserTimezone={browserTimezone}
-              />
-              <div className="calendar-container bg-card border p-4 rounded-lg">
-                <div className="flex justify-between items-center mb-4">
+          </Panel>
+        </>
+      ) : (
+        <Panel>
+          <div className="grid gap-x-2 gap-y-4 py-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+            <div className="space-y-4 px-4 sm:px-5">
+              <div className="calendar-container rounded-lg border bg-card p-3">
+                <div className="mb-4 flex items-center justify-between">
                   <button
                     type="button"
-                    className="text-foreground hover:bg-accent p-2 rounded-full"
+                    className="h-10 w-10 rounded-full text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={onPrevMonth}
                     aria-label="Previous month"
                   >
@@ -387,7 +475,7 @@ export function AvailabilityEditor({
                   </span>
                   <button
                     type="button"
-                    className="text-foreground hover:bg-accent p-2 rounded-full"
+                    className="h-10 w-10 rounded-full text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={onNextMonth}
                     aria-label="Next month"
                   >
@@ -412,23 +500,25 @@ export function AvailabilityEditor({
                   you.
                 </p>
               )}
-
-              <CustomDateList
-                customSlots={customSlots}
-                calendarMonth={calendarMonth}
-                onAddSlot={onAddSlot}
-                onUpdateSlot={onUpdateSlot}
-                onDeleteSlot={onDeleteSlot}
-              />
             </div>
-          )}
-        </div>
-      </RadioGroup>
+
+            <CustomDateList
+              customSlots={customSlots}
+              calendarMonth={calendarMonth}
+              onAddSlot={onAddSlot}
+              onUpdateSlot={onUpdateSlot}
+              onDeleteSlot={onDeleteSlot}
+            />
+          </div>
+        </Panel>
+      )}
 
       <SlotValidationFeedback
-        slots={scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots}
-        className="mt-4"
+        slots={isWeekly ? weeklySlots : customSlots}
+        readyText={readyText}
+        // The hours a week above already say this for a sound weekly schedule.
+        quietWhenValid={isWeekly && !readyText}
       />
-    </>
+    </div>
   );
 }

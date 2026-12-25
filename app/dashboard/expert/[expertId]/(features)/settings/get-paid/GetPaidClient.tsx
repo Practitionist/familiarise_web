@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Circle, Landmark, ReceiptText } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { NO_PAN_BPS_194O } from "@/lib/compliance/tds";
@@ -105,69 +107,59 @@ function StepList({
 }: Readonly<{ currentlyDue: Requirement[]; eventuallyDue: Requirement[] }>) {
   if (currentlyDue.length === 0 && eventuallyDue.length === 0) {
     return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <p className="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground sm:px-5">
         <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
         Everything we need is in place.
       </p>
     );
   }
   const row = (r: Requirement, due: "now" | "later") => (
-    <li key={r.code} className="flex items-center gap-2 text-sm">
-      <Circle
-        className={
-          due === "now"
-            ? "h-3.5 w-3.5 text-amber-600"
-            : "h-3.5 w-3.5 text-muted-foreground/60"
-        }
-        aria-hidden
-      />
-      <a href={r.href} className="underline-offset-2 hover:underline">
-        {r.label}
-      </a>
-      {due === "later" && (
-        <span className="text-xs text-muted-foreground">later is fine</span>
-      )}
-    </li>
+    <PanelRow
+      key={r.code}
+      title={r.label}
+      detail={due === "later" ? "later is fine" : undefined}
+      actions={
+        <Button
+          asChild
+          variant={due === "now" ? "default" : "outline"}
+          className="h-10"
+        >
+          <a href={r.href} aria-label={`Open: ${r.label}`}>
+            Open
+          </a>
+        </Button>
+      }
+    />
   );
   return (
-    <ol className="space-y-1.5">
+    <PanelRows>
       {currentlyDue.map((r) => row(r, "now"))}
       {eventuallyDue.map((r) => row(r, "later"))}
-    </ol>
+    </PanelRows>
   );
 }
 
 function SectionCard({
   id,
-  icon: Icon,
   title,
   badge,
   children,
 }: Readonly<{
   id: string;
-  icon: typeof Landmark;
   title: string;
   badge: { label: string; tone: Tone };
   children: React.ReactNode;
 }>) {
   return (
-    <section
+    <Panel
       id={id}
-      aria-labelledby={`${id}-heading`}
-      className="scroll-mt-24 rounded-xl border border-border bg-card p-5"
+      title={title}
+      action={<StatusBadge {...toneBadge(badge.tone, badge.label)} size="sm" />}
+      className="scroll-mt-24"
+      padded
     >
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2
-          id={`${id}-heading`}
-          className="flex items-center gap-2 text-base font-semibold"
-        >
-          <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
-          {title}
-        </h2>
-        <StatusBadge {...toneBadge(badge.tone, badge.label)} size="sm" />
-      </div>
       {children}
-    </section>
+    </Panel>
   );
 }
 
@@ -194,7 +186,6 @@ function AccountCard({
   return (
     <SectionCard
       id="account"
-      icon={Landmark}
       title="Bank account or UPI"
       badge={ACCOUNT_FACE[face]}
     >
@@ -209,7 +200,11 @@ function AccountCard({
               </p>
             )}
           </div>
-          <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
+          <Button
+            variant="outline"
+            className="h-10"
+            onClick={() => setChanging(true)}
+          >
             Change
           </Button>
         </div>
@@ -336,7 +331,7 @@ function TaxCard({
     : { label: "PAN missing", tone: "caution" as const };
 
   return (
-    <SectionCard id="pan" icon={ReceiptText} title="Tax details" badge={badge}>
+    <SectionCard id="pan" title="Tax details" badge={badge}>
       {hasPan && !editing ? (
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2">
@@ -356,7 +351,7 @@ function TaxCard({
             </div>
             <Button
               variant="outline"
-              size="sm"
+              className="h-10"
               onClick={() => setEditing(true)}
             >
               Change
@@ -412,12 +407,16 @@ export function GetPaidView({
   setup,
 }: Readonly<{ expertId: string; setup: PayoutSetup }>) {
   const { requirements, eligibilityReason } = setup;
+  const stillNeeded =
+    requirements.currentlyDue.length + requirements.eventuallyDue.length;
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <section className="rounded-xl border border-border bg-card p-5">
-        <h2 className="mb-1 text-base font-semibold">What we still need</h2>
+    <div className="space-y-6">
+      <Panel
+        title="What we still need"
+        count={stillNeeded > 0 ? stillNeeded : undefined}
+      >
         {eligibilityReason && (
-          <p className="mb-3 text-sm text-muted-foreground">
+          <p className="border-b border-border px-4 py-3 text-sm sm:px-5">
             {REASON_LINE[eligibilityReason]}
           </p>
         )}
@@ -425,10 +424,10 @@ export function GetPaidView({
           currentlyDue={requirements.currentlyDue}
           eventuallyDue={requirements.eventuallyDue}
         />
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-5">
           {newExpertHoldCopy()}
         </p>
-      </section>
+      </Panel>
       <AccountCard expertId={expertId} setup={setup} />
       <TaxCard expertId={expertId} setup={setup} />
     </div>
@@ -436,7 +435,7 @@ export function GetPaidView({
 }
 
 export function GetPaidClient({ expertId }: Readonly<{ expertId: string }>) {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: payoutSetupQueryKey(expertId),
     queryFn: fetchPayoutSetup,
     // Money-setup truth: always confirm the seed on mount.
@@ -446,12 +445,14 @@ export function GetPaidClient({ expertId }: Readonly<{ expertId: string }>) {
 
   let body: React.ReactNode = null;
   if (isLoading && !data) {
-    body = <SettingsBodySkeleton />;
+    body = <SettingsBodySkeleton wide />;
   } else if (error && !data) {
     body = (
-      <div className="mx-auto max-w-md rounded-lg bg-red-50 p-4 text-center text-sm text-red-600">
-        {error.message || "Failed to load your payout setup."}
-      </div>
+      <ErrorState
+        title="Failed to load your payout setup."
+        description={error.message || undefined}
+        onRetry={() => void refetch()}
+      />
     );
   } else if (data) {
     body = <GetPaidView expertId={expertId} setup={data} />;

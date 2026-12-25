@@ -60,7 +60,10 @@ export function TablePagination({
             value={String(pageSize)}
             onValueChange={(v) => onPageSizeChange(Number(v))}
           >
-            <SelectTrigger className="h-8 w-[88px]" aria-label="Rows per page">
+            <SelectTrigger
+              className="h-10 w-[112px] sm:h-9"
+              aria-label="Rows per page"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -77,7 +80,10 @@ export function TablePagination({
           variant="outline"
           size="sm"
           aria-disabled={atStart}
-          className={cn(atStart && "cursor-not-allowed opacity-50")}
+          className={cn(
+            "h-10 sm:h-9",
+            atStart && "cursor-not-allowed opacity-50",
+          )}
           onClick={() => !atStart && onPageChange(page - 1)}
         >
           <ChevronLeft className="mr-1 h-4 w-4" aria-hidden />
@@ -88,7 +94,10 @@ export function TablePagination({
           variant="outline"
           size="sm"
           aria-disabled={atEnd}
-          className={cn(atEnd && "cursor-not-allowed opacity-50")}
+          className={cn(
+            "h-10 sm:h-9",
+            atEnd && "cursor-not-allowed opacity-50",
+          )}
           onClick={() => !atEnd && onPageChange(page + 1)}
         >
           Next

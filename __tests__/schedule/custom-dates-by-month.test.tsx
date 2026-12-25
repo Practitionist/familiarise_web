@@ -38,6 +38,7 @@ function editor(customSlots: SlotsType, month = 11) {
       onUpdateSlot={noop}
       onDeleteSlot={noop}
       onCopyDay={noop}
+      onSetDayOpen={noop}
       timezone="Asia/Kolkata"
       profileTimezone="Asia/Kolkata"
       browserTimezone="Asia/Kolkata"

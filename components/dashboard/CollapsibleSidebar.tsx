@@ -178,6 +178,8 @@ interface SidebarNavLinkProps {
   basePath: string;
   pathname: string;
   collapsed?: boolean;
+  /** Pointer-sized rows for the desktop rail; the phone sheet keeps 40px touch rows. */
+  dense?: boolean;
   onNavigate?: () => void;
 }
 
@@ -186,6 +188,7 @@ export function SidebarNavLink({
   basePath,
   pathname,
   collapsed = false,
+  dense = false,
   onNavigate,
 }: Readonly<SidebarNavLinkProps>) {
   const nav = usePendingNavContext();
@@ -202,7 +205,11 @@ export function SidebarNavLink({
       aria-label={collapsed ? item.name : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+        "relative flex items-center font-medium transition-colors",
+        dense
+          ? "min-h-8 gap-2.5 rounded-md px-2.5 py-1.5 text-[13px]"
+          : "gap-3 rounded-lg px-3 py-2.5 text-sm",
+        collapsed && "justify-center",
         active
           ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
           : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100",
@@ -210,6 +217,7 @@ export function SidebarNavLink({
     >
       <DelayedLinkPendingIcon
         Icon={item.icon}
+        className={dense ? "h-4 w-4 shrink-0" : undefined}
         onSettled={nav ? () => nav.settle(href) : undefined}
       />
       {collapsed ? (
@@ -250,6 +258,7 @@ interface SidebarNavGroupsProps {
   basePath: string;
   pathname: string;
   collapsed?: boolean;
+  dense?: boolean;
   onNavigate?: () => void;
 }
 
@@ -259,19 +268,25 @@ export function SidebarNavGroups({
   basePath,
   pathname,
   collapsed = false,
+  dense = false,
   onNavigate,
 }: Readonly<SidebarNavGroupsProps>) {
   return (
     <TooltipProvider delayDuration={0}>
-      <div className="space-y-3">
+      <div className={dense ? "space-y-2" : "space-y-3"}>
         {groups.map((group, gi) => (
           <div key={group.label ?? `__group_${gi}`}>
             {!collapsed && group.label && (
-              <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <p
+                className={cn(
+                  "text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400",
+                  dense ? "px-2.5 pb-1 pt-2" : "px-3 pb-1 pt-3",
+                )}
+              >
                 {group.label}
               </p>
             )}
-            <ul className="space-y-1">
+            <ul className={dense ? "space-y-0.5" : "space-y-1"}>
               {group.items.map((item) => (
                 <li key={item.path}>
                   <SidebarNavLink
@@ -279,6 +294,7 @@ export function SidebarNavGroups({
                     basePath={basePath}
                     pathname={pathname}
                     collapsed={collapsed}
+                    dense={dense}
                     onNavigate={onNavigate}
                   />
                 </li>
@@ -306,8 +322,8 @@ export interface CollapsibleSidebarProps {
 }
 
 /**
- * Desktop sidebar for every dashboard shell. Width animates between `w-64`
- * and `w-16`; slot content reads `useSidebarCollapsed()` to go icon-only.
+ * Desktop sidebar for every dashboard shell. Width animates between `w-56`
+ * and `w-14`; slot content reads `useSidebarCollapsed()` to go icon-only.
  */
 export function CollapsibleSidebar({
   groups,
@@ -325,7 +341,7 @@ export function CollapsibleSidebar({
         <aside
           className={cn(
             "flex h-full min-h-0 flex-col overflow-hidden border-r border-border bg-card transition-all duration-300",
-            collapsed ? "w-16" : "w-64",
+            collapsed ? "w-14" : "w-56",
             className,
           )}
         >
@@ -338,7 +354,7 @@ export function CollapsibleSidebar({
             <div
               className={cn(
                 "shrink-0 pt-3",
-                collapsed ? "flex justify-center" : "px-3",
+                collapsed ? "flex justify-center" : "px-2.5",
               )}
             >
               {find}
@@ -347,13 +363,14 @@ export function CollapsibleSidebar({
 
           <nav
             aria-label="Dashboard"
-            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-4"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2.5 py-3"
           >
             <SidebarNavGroups
               groups={groups}
               basePath={basePath}
               pathname={pathname}
               collapsed={collapsed}
+              dense
             />
           </nav>
         </aside>
@@ -371,11 +388,11 @@ export function CollapsibleSidebarSkeleton() {
   return (
     <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 pt-[var(--announcement-bar-height,0px)] dark:bg-zinc-950">
       {/* Hidden below md, like the real sidebar (#1527). */}
-      <aside className="hidden h-full w-64 border-r border-border bg-card p-4 md:block">
+      <aside className="hidden h-full w-56 border-r border-border bg-card p-4 md:block">
         <Skeleton className="mb-6 h-8 w-32" />
         <div className="space-y-2">
           {[1, 2, 3, 4, 5, 6].map((i) => (
-            <Skeleton key={i} className="h-10 w-full rounded-lg" />
+            <Skeleton key={i} className="h-8 w-full rounded-md" />
           ))}
         </div>
       </aside>

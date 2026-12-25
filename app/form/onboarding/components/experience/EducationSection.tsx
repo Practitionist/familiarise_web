@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Plus, Pencil, Trash2, GraduationCap, Calendar } from "lucide-react";
+import { EntryActions, entryClass, entryListClass } from "./EntryRow";
+import { Plus, GraduationCap, Calendar } from "lucide-react";
 import { AddEducationModal } from "./AddEducationModal";
 import { InstitutionLogo } from "@/components/ui/institution-logo";
 
@@ -22,11 +23,14 @@ export interface Education {
 interface EducationSectionProps {
   education: Education[];
   onUpdate: (education: Education[]) => void;
+  /** Ruled rows for a panel that already draws the border. */
+  rows?: boolean;
 }
 
 export function EducationSection({
   education,
   onUpdate,
+  rows = false,
 }: EducationSectionProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEducation, setEditingEducation] = useState<Education | null>(
@@ -73,7 +77,7 @@ export function EducationSection({
   };
 
   return (
-    <div className="space-y-4">
+    <div className={rows ? undefined : "space-y-4"}>
       {education.length === 0 ? (
         <div className="text-center py-8 text-muted-foreground">
           <GraduationCap className="w-10 h-10 mx-auto mb-3 opacity-50" />
@@ -81,26 +85,23 @@ export function EducationSection({
           <p className="text-xs mt-1">Add your educational background</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={entryListClass(rows)}>
           {education.map((edu) => (
-            <div
-              key={edu.id}
-              className="group flex items-start gap-4 p-4 rounded-lg border bg-card hover:shadow-sm transition-shadow"
-            >
+            <div key={edu.id} className={entryClass(rows)}>
               <InstitutionLogo
                 institutionName={edu.institution}
                 institutionDomain={edu.institutionDomain || undefined}
                 size={40}
               />
               <div className="flex-1 min-w-0">
-                <h4 className="font-medium text-foreground">
+                <h3 className="font-medium text-foreground">
                   {edu.institution}
-                </h4>
+                </h3>
                 <p className="text-sm text-muted-foreground">
                   {edu.degree}
                   {edu.fieldOfStudy && ` in ${edu.fieldOfStudy}`}
                 </p>
-                <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   {(edu.startYear || edu.endYear) && (
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3 h-3" />
@@ -119,26 +120,11 @@ export function EducationSection({
                   </p>
                 )}
               </div>
-              <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => openEditModal(edu)}
-                >
-                  <Pencil className="w-4 h-4" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-destructive hover:text-destructive"
-                  onClick={() => handleDelete(edu.id)}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
+              <EntryActions
+                name={edu.institution}
+                onEdit={() => openEditModal(edu)}
+                onDelete={() => handleDelete(edu.id)}
+              />
             </div>
           ))}
         </div>
@@ -147,7 +133,11 @@ export function EducationSection({
       <Button
         type="button"
         variant="outline"
-        className="w-full"
+        className={
+          rows
+            ? "h-11 w-full rounded-none rounded-b-xl border-0 border-t"
+            : "w-full"
+        }
         onClick={() => setIsModalOpen(true)}
       >
         <Plus className="w-4 h-4 mr-2" />

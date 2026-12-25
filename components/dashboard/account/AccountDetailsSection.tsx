@@ -158,6 +158,9 @@ function WeeklyZonePrompt({
   );
 }
 
+/** An IANA zone as it is read: "America/New York". */
+export const zoneName = (zone: string) => zone.replaceAll("_", " ");
+
 /** Every IANA zone the browser knows, with the saved one kept if it is not. */
 function zoneOptions(current: string): string[] {
   const zones =
@@ -270,7 +273,7 @@ export function AvatarEditor({
         }}
       >
         <DialogTrigger asChild>
-          <Button type="button" variant="outline" size="sm">
+          <Button type="button" variant="outline" className="h-10">
             <Camera className="mr-1.5 h-4 w-4" />
             Change photo
           </Button>
@@ -347,7 +350,12 @@ export function AvatarEditor({
  */
 export function AccountDetailsSection({
   timezone: asksTimezone = true,
-}: Readonly<{ timezone?: boolean }>) {
+  bare = false,
+}: Readonly<{
+  timezone?: boolean;
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { data: session } = useSession();
   const { toast } = useToast();
   const user = session?.user;
@@ -442,9 +450,9 @@ export function AccountDetailsSection({
 
   return (
     <Section
-      title="Your details"
+      title={bare ? undefined : "Your details"}
       description="How experts and our team see and reach you."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       <form onSubmit={submit} className="space-y-5">
         <AvatarEditor image={user?.image} name={form.name} />
@@ -492,7 +500,7 @@ export function AccountDetailsSection({
                 <SelectContent className="max-h-72">
                   {zones.map((zone) => (
                     <SelectItem key={zone} value={zone}>
-                      {zone.replaceAll("_", " ")}
+                      {zoneName(zone)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -516,6 +524,7 @@ export function AccountDetailsSection({
             setForm(baseline);
             setNameError(null);
           }}
+          guardLeave
         />
       </form>
       <WeeklyZonePrompt

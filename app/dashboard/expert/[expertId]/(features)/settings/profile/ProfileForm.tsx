@@ -1,20 +1,25 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { SettingsIcon } from "lucide-react";
 import type { TExpertProfile } from "types/expert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { EmptyState } from "@/components/dashboard/DataCard";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import type {
   ProfileMediaChange,
   ProfileMediaValues,
 } from "@/components/profile/ProfileMediaSection";
 import { ProfileSection } from "../sections/ProfileSection";
-import { SettingsFormActions } from "../SettingsFormActions";
 import { useExpertSettingsForm } from "../use-expert-settings-form";
-import { expertSettingsQueryKey } from "../settings";
+import {
+  expertSettingsQueryKey,
+  getInitialFormData,
+  type FormData,
+} from "../settings";
+
+/** The number field hands back text, so "11" and 11 are the same answer. */
+const comparable = (data: FormData) =>
+  JSON.stringify({ ...data, experience: Number(data.experience) });
 
 /** The Profile section's form — the domain lists ride in with `content`; it never sends hours. */
 export function ProfileForm({ expert }: Readonly<{ expert: TExpertProfile }>) {
@@ -48,31 +53,22 @@ export function ProfileForm({ expert }: Readonly<{ expert: TExpertProfile }>) {
   };
 
   if (form.isContentLoading || form.timezoneLoading) {
-    return <SettingsBodySkeleton />;
+    return <SettingsBodySkeleton wide />;
   }
 
   if (form.contentError && form.domains.length === 0) {
     return (
-      <Card>
-        <CardContent className="py-6">
-          <EmptyState
-            icon={SettingsIcon}
-            title="Couldn't load settings data"
-            description="The domain and expertise options failed to load. Please retry."
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void form.fetchContentData()}
-              >
-                Retry
-              </Button>
-            }
-          />
-        </CardContent>
-      </Card>
+      <ErrorState
+        title="Couldn't load settings data"
+        description="The domain and expertise options failed to load. Please retry."
+        onRetry={() => void form.fetchContentData()}
+        retryLabel="Retry"
+      />
     );
   }
+
+  const isDirty =
+    comparable(form.formData) !== comparable(getInitialFormData(expert));
 
   return (
     <form
@@ -80,24 +76,30 @@ export function ProfileForm({ expert }: Readonly<{ expert: TExpertProfile }>) {
       className="space-y-6"
       aria-label="Profile form"
     >
-      <Card>
-        <CardContent className="p-6 space-y-8">
-          <ProfileSection
-            formData={form.formData}
-            setFormData={form.setFormData}
-            domains={form.domains}
-            subDomainOptions={form.subDomainOptions}
-            tagOptions={form.tagOptions}
-            onInputChange={form.handleInputChange}
-            onDomainChange={form.handleDomainChange}
-            onSubDomainChange={form.handleSubDomainChange}
-            onTagChange={form.handleTagChange}
-            media={media}
-            onMediaChange={onMediaChange}
-          />
-        </CardContent>
-      </Card>
-      <SettingsFormActions isSaving={form.isSaving} onReset={form.reset} />
+      <ProfileSection
+        formData={form.formData}
+        setFormData={form.setFormData}
+        domains={form.domains}
+        subDomainOptions={form.subDomainOptions}
+        tagOptions={form.tagOptions}
+        onInputChange={form.handleInputChange}
+        onDomainChange={form.handleDomainChange}
+        onSubDomainChange={form.handleSubDomainChange}
+        onTagChange={form.handleTagChange}
+        media={media}
+        onMediaChange={onMediaChange}
+      />
+      <SettingsSaveBar
+        isSaving={form.isSaving}
+        isDirty={isDirty}
+        onReset={form.reset}
+        saveBlockedReason={
+          form.formData.domainId
+            ? null
+            : "Choose your field of expertise to save."
+        }
+        guardLeave
+      />
     </form>
   );
 }

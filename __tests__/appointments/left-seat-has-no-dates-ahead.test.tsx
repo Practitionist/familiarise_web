@@ -67,11 +67,8 @@ const list = (vm: AppointmentVM) =>
   render(
     <AppointmentList
       vms={[vm]}
-      bucket="cancelled"
       adapter={adapter}
       viewerZone={{ zone: "Asia/Kolkata", own: true }}
-      emptyTitle=""
-      emptyDescription=""
     />,
   );
 

@@ -95,8 +95,11 @@ The Availability page and the onboarding wizard use one editor; only where hours
 | Availability page                                                                 | Loads the owner read, keeps the digest, previews, saves the selected type only          |
 | Wizard step (`utils/schedule/onboarding-hours.ts`)                                | On Continue passes both types' complete rows to the wizard. No digest, lock or preview  |
 
-- **Both types keep what was typed** until the save, so switching back loses nothing. The unselected type shows a note that only the selected type is saved.
-- **Copy to other days.** A weekly day whose rows are all valid offers "Copy these hours to other days". It names how many days will be replaced and copies only on confirm. An overnight window is copied onto its start day; an overlap it then causes blocks the save.
+- **Both types keep what was typed** until the save, so switching back loses nothing. A line under the type choice says that only the chosen type is saved, and how much typed under the other will be discarded.
+- **Copy to other days.** A weekly day whose rows are all valid offers "Copy". It names how many days will be replaced and copies only on confirm. An overnight window is copied onto its start day; an overlap it then causes blocks the save.
+- **Week calendar.** The Availability page alone draws the weekly rows over all 24 hours (`WeekCalendar`), from the same editor state. A mouse drag on a day adds a snapped range, joined to the rows it overlaps or touches up to 12 hours and refused otherwise; touch only scrolls and opens rows. An overnight row is drawn on both days. It can be hidden, which the device remembers.
+- **Booked times.** The calendar marks the expert's confirmed sessions of the next seven days, co-hosted ones included (`lib/data/expert-booked-times.ts`). If that read fails, the page says so and the hours stay editable.
+- **Day switch.** Switching a weekly day off removes its rows from the editor; switching it on again brings them back until the hours are reloaded.
 - **Every control has its own accessible name,** and colours are theme tokens only, because the dark onboarding shell sets token values instead of a `.dark` class (`__tests__/schedule/availability-editor-theme.test.ts`).
 - **Snapping.** A custom date snaps with the offset of its own date, which is what the save uses. Weekly hours snap on the save probe date, 1 January 1970, in the editor and the save alike.
 

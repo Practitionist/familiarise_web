@@ -1,7 +1,7 @@
 ---
 title: I forgot my password — how do I sign back in?
 excerpt: Reset a forgotten password, change a known one, and fix common sign-in errors.
-updated: September 2026
+updated: December 2026
 contactCategory: general
 related:
   - getting-started/how-to-sign-up
@@ -15,7 +15,7 @@ Choose Forgot password on the sign-in page, enter your account email, and follow
 
 ## Change a known password
 
-Sign in, open Settings, and use Change password. You will need your current password to set a new one.
+Sign in, open Settings, choose Account, and press Change next to Password. You will need your current password to set a new one.
 
 ## If sign-in still fails
 

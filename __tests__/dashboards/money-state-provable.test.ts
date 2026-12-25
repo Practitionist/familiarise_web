@@ -90,7 +90,7 @@ import {
   type MoneyState,
   type Viewer,
 } from "@/lib/dashboard/money-state";
-import { moneyLine } from "@/components/dashboard/shared/requests/InboxRow";
+import { moneyLine } from "@/components/dashboard/shared/requests/request-facts";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 const MIN = 60_000;

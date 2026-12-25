@@ -1,12 +1,21 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
-import { TableSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { Section } from "@/components/dashboard/Section";
+import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import {
   BLOG_SUBMISSION_ENDPOINTS,
@@ -31,24 +40,95 @@ async function readMine(): Promise<ExpertBlogSubmissionsResponse> {
   return body as ExpertBlogSubmissionsResponse;
 }
 
-/** "Write for the blog": the form, or why there is none, and the expert's submissions under it. */
-export function BlogWorkspace() {
+/** A form's panel: a named region that takes focus when it opens. */
+function FormPanel({
+  title,
+  region,
+  hidden,
+  onClose,
+  children,
+}: Readonly<{
+  title: string;
+  region: RefObject<HTMLDivElement>;
+  hidden?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}>) {
+  return (
+    <div
+      ref={region}
+      role="region"
+      aria-label={title}
+      tabIndex={-1}
+      hidden={hidden}
+      className="scroll-mt-20 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Panel
+        title={title}
+        padded
+        action={
+          <Button variant="ghost" className="min-h-10" onClick={onClose}>
+            Close
+          </Button>
+        }
+      >
+        {children}
+      </Panel>
+    </div>
+  );
+}
+
+/**
+ * "Write for the blog": the expert's articles, and the form for a new one or
+ * for a new version, opened on request.
+ */
+export function BlogWorkspace({
+  startOpen = false,
+  focusArticle,
+}: Readonly<{
+  /** Open the new article form at once, for a "New article" link. */
+  startOpen?: boolean;
+  /** The article a link names; it is scrolled to and focused. */
+  focusArticle?: string;
+}>) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [revising, setRevising] = useState<string | null>(null);
+  const [writing, setWriting] = useState(startOpen);
+  // Once opened, the new article form stays mounted so closing keeps the draft.
+  const [drafted, setDrafted] = useState(startOpen);
   const [formKey, setFormKey] = useState(0);
   const [withdrawn, setWithdrawn] = useState<string | null>(null);
+  const [opened, setOpened] = useState(0);
   const top = useRef<HTMLDivElement>(null);
+  const newForm = useRef<HTMLDivElement>(null);
+  const versionForm = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: QUERY_KEY,
     queryFn: readMine,
   });
 
-  // Sending, cancelling and withdrawing remove the pressed button, and focus with it.
+  // Sending and withdrawing remove the pressed button, and focus with it.
   const focusTop = () => {
     top.current?.scrollIntoView({ block: "start" });
     top.current?.focus({ preventScroll: true });
   };
+  useEffect(() => {
+    if (!opened) return;
+    const form = versionForm.current ?? newForm.current;
+    form?.scrollIntoView({ block: "start" });
+    form?.focus({ preventScroll: true });
+  }, [opened]);
+
+  const loaded = data !== undefined;
+  useEffect(() => {
+    if (!loaded || !focusArticle) return;
+    const row = document.getElementById(`article-${focusArticle}`);
+    row?.scrollIntoView({ block: "center" });
+    row?.focus({ preventScroll: true });
+  }, [loaded, focusArticle]);
+
   const withdrawnIsGone =
     withdrawn !== null &&
     data !== undefined &&
@@ -62,16 +142,30 @@ export function BlogWorkspace() {
 
   const reload = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY });
 
-  if (isPending) return <TableSkeleton />;
-  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />;
+  const open = (revision: string | null) => {
+    opener.current = document.activeElement as HTMLElement | null;
+    setRevising(revision);
+    if (revision === null) {
+      setWriting(true);
+      setDrafted(true);
+    }
+    setOpened((n) => n + 1);
+  };
+  const close = () => {
+    if (revising) setRevising(null);
+    else setWriting(false);
+    opener.current?.focus();
+  };
 
-  const revised = data.submissions.find(
+  const revised = data?.submissions.find(
     (entry) => entry.id === revising && entry.status === "CHANGES_REQUESTED",
   );
 
   const sent = async (message: string) => {
     toast({ title: message });
     setRevising(null);
+    setWriting(false);
+    setDrafted(false);
     setFormKey((key) => key + 1);
     await reload();
     focusTop();
@@ -99,68 +193,94 @@ export function BlogWorkspace() {
       role="region"
       aria-label="Write for the blog"
       tabIndex={-1}
-      className="scroll-mt-20 space-y-6 outline-none"
+      className="scroll-mt-20 outline-none"
     >
-      {revised ? (
-        <Section variant="card" title={`New version of "${revised.title}"`}>
-          {revised.feedback && (
-            <p className="mb-4 whitespace-pre-wrap break-words rounded-lg bg-muted/50 px-3 py-2 text-sm">
-              {revised.feedback}
-            </p>
-          )}
-          <SubmissionForm
-            key={revised.id}
-            submission={revised}
-            pendingFiles={data.pendingFiles}
-            onFilesChanged={reload}
-            onSent={() => sent("New version sent")}
-            onCancel={() => {
-              setRevising(null);
-              focusTop();
-            }}
-          />
-        </Section>
-      ) : (
-        <Section variant="card" title="New article">
-          {data.canSubmit ? (
-            <SubmissionForm
-              key={formKey}
-              pendingFiles={data.pendingFiles}
-              onFilesChanged={reload}
-              onSent={() => sent("Article submitted")}
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {data.isApprovedExpert
-                ? `You have ${MAX_OPEN_SUBMISSIONS} articles open already. You can send another once one of them is approved or declined, or after you withdraw one.`
-                : "You can write for the blog once your expert profile is approved. Check its status under Settings, Verification."}
-            </p>
-          )}
-        </Section>
-      )}
+      <DashboardHeader
+        title="Write for the blog"
+        description="Our team reads every article and tells you what they decide."
+        actions={
+          data?.canSubmit ? (
+            <Button className="min-h-10" onClick={() => open(null)}>
+              <Plus className="h-4 w-4" aria-hidden />
+              New article
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <Section title="Your submissions">
-        {data.submissions.length === 0 ? (
-          <EmptyState
-            title="Nothing submitted yet"
-            description="Articles you send appear here with their status."
-          />
-        ) : (
-          <ul className="space-y-3">
-            {data.submissions.map((submission) => (
-              <SubmissionCard
-                key={submission.id}
-                submission={submission}
-                onNewVersion={() => {
-                  setRevising(submission.id);
-                  focusTop();
-                }}
-                onWithdraw={() => withdraw(submission.id)}
+      {isPending && <PanelRowsSkeleton />}
+      {!isPending && (isError || !data) && (
+        <ErrorState onRetry={() => void refetch()} />
+      )}
+      {data && (
+        <div className="space-y-6">
+          {revised && (
+            <FormPanel
+              title={`New version of "${revised.title}"`}
+              region={versionForm}
+              onClose={close}
+            >
+              {revised.feedback && (
+                <p className="mb-4 whitespace-pre-wrap break-words rounded-lg bg-muted/50 px-3 py-2 text-sm">
+                  {revised.feedback}
+                </p>
+              )}
+              <SubmissionForm
+                key={revised.id}
+                submission={revised}
+                pendingFiles={data.pendingFiles}
+                onFilesChanged={reload}
+                onSent={() => sent("New version sent")}
+                onCancel={close}
               />
-            ))}
-          </ul>
-        )}
-      </Section>
+            </FormPanel>
+          )}
+          {data.canSubmit && drafted && (
+            <FormPanel
+              title="New article"
+              region={newForm}
+              hidden={!writing || Boolean(revised)}
+              onClose={close}
+            >
+              <SubmissionForm
+                key={formKey}
+                pendingFiles={data.pendingFiles}
+                onFilesChanged={reload}
+                onSent={() => sent("Article submitted")}
+              />
+            </FormPanel>
+          )}
+          {!data.canSubmit && !revised && (
+            <Panel padded>
+              <p className="text-sm text-muted-foreground">
+                {data.isApprovedExpert
+                  ? `You have ${MAX_OPEN_SUBMISSIONS} articles open already. You can send another once one of them is approved or declined, or after you withdraw one.`
+                  : "You can write for the blog once your expert profile is approved. Check its status under Settings, Verification."}
+              </p>
+            </Panel>
+          )}
+
+          <Panel title="Your articles" count={data.submissions.length || null}>
+            {data.submissions.length === 0 ? (
+              <EmptyState
+                title="Nothing submitted yet"
+                description="Articles you send appear here with their status."
+              />
+            ) : (
+              <PanelRows>
+                {data.submissions.map((submission) => (
+                  <SubmissionCard
+                    key={submission.id}
+                    submission={submission}
+                    onNewVersion={() => open(submission.id)}
+                    onWithdraw={() => withdraw(submission.id)}
+                  />
+                ))}
+              </PanelRows>
+            )}
+          </Panel>
+        </div>
+      )}
     </div>
   );
 }

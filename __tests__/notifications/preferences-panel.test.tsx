@@ -31,6 +31,8 @@ vi.mock("@/lib/auth-client", () => ({
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
+// The quiet-hours save bar warns before an in-app link leaves unsaved times.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import { NotificationPreferencesPanel } from "@/components/notifications/NotificationPreferencesPanel";
 
@@ -261,4 +263,40 @@ it("the membership and feedback switches say which emails always arrive", async 
   expect(await described("Feedback & reviews")).toContain(
     "Moderation decision emails always arrive",
   );
+});
+
+it("says Saved once a switch is stored", async () => {
+  renderPanel();
+  fireEvent.click(
+    await screen.findByRole("switch", { name: "Email notifications" }),
+  );
+  await waitFor(() =>
+    expect(mockToast).toHaveBeenCalledWith({ title: "Saved" }),
+  );
+});
+
+it("keeps typed quiet hours until Save changes, and refuses equal times with the reason", async () => {
+  mockUser = { id: "u1", role: "USER", expertProfileId: "cp1" };
+  stored = { quietHoursEnabled: true, quietHoursTimezone: "Asia/Kolkata" };
+  renderPanel();
+  const start = await screen.findByLabelText("Start time");
+  const puts = () =>
+    vi
+      .mocked(global.fetch)
+      .mock.calls.filter(([, init]) => init?.method === "PUT");
+
+  fireEvent.change(start, { target: { value: "08:00" } });
+  fireEvent.blur(start);
+  expect(puts()).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(
+    screen.getAllByText("Quiet hours must start and end at different times."),
+  ).not.toHaveLength(0);
+
+  fireEvent.change(start, { target: { value: "23:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(JSON.parse(String(puts()[0]?.[1]?.body))).toEqual({
+    quietHoursStart: "23:00",
+  });
 });
