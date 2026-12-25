@@ -254,17 +254,9 @@ export function VerificationDocumentUpload({
         onDragOver={handleDrag}
         onDrop={handleDrop}
         onClick={() => canAddMore && fileInputRef.current?.click()}
-        role="button"
-        tabIndex={canAddMore ? 0 : -1}
-        aria-disabled={!canAddMore}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" && e.key !== " ") return;
-          e.preventDefault();
-          if (canAddMore) fileInputRef.current?.click();
-        }}
         className={cn(
           "border-2 border-dashed rounded-lg p-6 text-center transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "focus-within:ring-2 focus-within:ring-ring",
           canAddMore ? "cursor-pointer" : "cursor-not-allowed",
           dragActive
             ? "border-primary bg-primary/5"
@@ -277,7 +269,10 @@ export function VerificationDocumentUpload({
           type="file"
           accept={acceptedTypes.join(",")}
           onChange={(e) => handleFiles(e.target.files)}
-          className="hidden"
+          // Off screen rather than hidden, so a keyboard can reach it.
+          className="sr-only"
+          aria-label="Choose files to upload"
+          onClick={(e) => e.stopPropagation()}
           multiple
           disabled={!canAddMore}
         />
