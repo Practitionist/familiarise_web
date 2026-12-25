@@ -17,13 +17,19 @@ import {
 import { orgInfoSchema, type OrgInfoFormData } from "./schemas";
 import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
-import { MotivationBanner } from "@/components/organization/MotivationBanner";
-
-// Why no WIP banner import: per PR #655 reviewer feedback ("WIP banners
-// are not production gates"), `canHost: true` is hard-gated server-side
-// at app/api/organizations/route.ts (returns 400 HOST_ORGS_GATED when
-// ENABLE_HOST_ORGS is explicitly disabled). The wizard's submit path catches that
-// code and surfaces the friendly copy from lib/labels/org-errors.ts.
+import {
+  ACTION_LINK,
+  AREA,
+  FIELD,
+  LABEL,
+  MUTED,
+  Panel,
+} from "@/components/onboarding/parts";
+import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
+import { FieldError } from "@/components/ui/field-error";
+import { Textarea } from "@/components/ui/textarea";
+import { ORG_SIZE_BUCKET_LABEL } from "@/lib/labels/org-labels";
+import { cn } from "@/utils/tailwind";
 
 const INDUSTRIES = [
   "Education",
@@ -38,20 +44,13 @@ const INDUSTRIES = [
   "Other",
 ];
 
-const SIZE_BUCKETS = [
-  { value: "SMALL_1_50", label: "1-50 employees" },
-  { value: "MEDIUM_51_200", label: "51-200 employees" },
-  { value: "LARGE_201_1000", label: "201-1000 employees" },
-  { value: "ENTERPRISE_1000_PLUS", label: "1000+ employees" },
-];
-
 export function OrgInfoStep({
   onNext,
   onBack,
   canGoBack,
   initialData,
   isSubmitting,
-  hostOrgsEnabled = true,
+  hostOrgsEnabled,
   onDraftChange,
 }: StepProps) {
   const {
@@ -97,7 +96,7 @@ export function OrgInfoStep({
     // on a useless inert org.
     if (!data.canSponsor && !data.canHost) {
       setCapabilityError(
-        "Pick at least one capability. An organisation that neither sponsors members nor hosts experts has nothing to do.",
+        "Choose at least one. Without it, the organisation has nothing to do here.",
       );
       return;
     }
@@ -105,177 +104,184 @@ export function OrgInfoStep({
     onNext(data);
   };
 
+  const area = watch("description");
+
+  const choice = (
+    id: "canSponsor" | "canHost",
+    checked: boolean,
+    title: string,
+    text: string,
+  ) => (
+    <label className="flex cursor-pointer items-start gap-3 py-1.5">
+      <Checkbox
+        checked={checked}
+        onCheckedChange={(v) => setValue(id, v === true)}
+        className="mt-0.5 h-6 w-6 shrink-0 rounded-[6px]"
+      />
+      <span>
+        <span className="block font-bold">{title}</span>
+        <span className={cn("block", MUTED)}>{text}</span>
+      </span>
+    </label>
+  );
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-      {/* Capability selection replaces the legacy kind radio. Two
-          independent booleans keep HYBRID as a natural consequence of
-          checking both rather than a distinct top-level type. */}
-      <div className="space-y-2">
-        <Label>What does this organisation do?</Label>
-        <div className="grid grid-cols-1 gap-2">
-          <label className="flex items-start gap-3 rounded-lg border border-zinc-200 p-3 cursor-pointer hover:border-zinc-300">
-            <Checkbox
-              checked={canSponsor}
-              onCheckedChange={(v) => setValue("canSponsor", v === true)}
-              className="mt-0.5"
+      <Panel title="Your organisation">
+        <div className="grid gap-5 md:grid-cols-2 md:gap-x-6">
+          <div className="space-y-2">
+            <Label htmlFor="name" className={LABEL}>
+              Organisation name
+            </Label>
+            <Input
+              id="name"
+              {...register("name")}
+              placeholder="For example, Sample School"
+              className={FIELD}
             />
-            <div>
-              <p className="text-sm font-medium">Sponsor members</p>
-              <p className="text-xs text-zinc-500">
-                The organisation pays for its members&apos; sessions. Creates a
-                billing account.
-              </p>
-            </div>
-          </label>
-          {/* #863 — host capability only shown when ENABLE_HOST_ORGS is on.
-              Hidden (not disabled) when off so the user can't tick a box the
-              POST would reject with 400 HOST_ORGS_GATED. */}
-          {hostOrgsEnabled && (
-            <label className="flex items-start gap-3 rounded-lg border border-zinc-200 p-3 cursor-pointer hover:border-zinc-300">
-              <Checkbox
-                checked={canHost}
-                onCheckedChange={(v) => setValue("canHost", v === true)}
-                className="mt-0.5"
-              />
-              <div>
-                <p className="text-sm font-medium">Host experts</p>
-                <p className="text-xs text-zinc-500">
-                  The organisation hosts experts who deliver sessions. Enables
-                  the payout account and rate cards. Admin verification required
-                  before the first booking.
-                </p>
-              </div>
-            </label>
-          )}
+            <FieldError message={errors.name?.message} />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="billingEmail" className={LABEL}>
+              Billing email
+            </Label>
+            <Input
+              id="billingEmail"
+              type="email"
+              {...register("billingEmail")}
+              placeholder="accounts@yourschool.ac.in"
+              className={FIELD}
+            />
+            <p className={cn("text-[0.9375rem]", MUTED)}>
+              Invoices go here. It can be your own email.
+            </p>
+            {profileEmail && (
+              <button
+                type="button"
+                onClick={() =>
+                  setValue(
+                    "billingEmail",
+                    usingProfileEmail ? "" : profileEmail,
+                    { shouldValidate: true },
+                  )
+                }
+                className={ACTION_LINK}
+              >
+                {usingProfileEmail ? "Clear" : "Use my account email"}
+              </button>
+            )}
+            <FieldError message={errors.billingEmail?.message} />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="industry" className={LABEL}>
+              Industry (optional)
+            </Label>
+            <Select
+              value={watch("industry")}
+              onValueChange={(v) => setValue("industry", v)}
+            >
+              <SelectTrigger id="industry" className={FIELD}>
+                <SelectValue placeholder="Choose" />
+              </SelectTrigger>
+              <SelectContent>
+                {INDUSTRIES.map((ind) => (
+                  <SelectItem key={ind} value={ind}>
+                    {ind}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="size" className={LABEL}>
+              Size (optional)
+            </Label>
+            <Select
+              value={watch("sizeBucket")}
+              onValueChange={(v) => setValue("sizeBucket", v)}
+            >
+              <SelectTrigger id="size" className={FIELD}>
+                <SelectValue placeholder="Choose" />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(ORG_SIZE_BUCKET_LABEL).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="website" className={LABEL}>
+              Website (optional)
+            </Label>
+            <Input
+              id="website"
+              type="url"
+              {...register("website")}
+              placeholder="https://"
+              className={FIELD}
+            />
+            <FieldError message={errors.website?.message} />
+          </div>
+
+          <div className="space-y-2 md:col-span-2">
+            <Label htmlFor="description" className={LABEL}>
+              What it does (optional)
+            </Label>
+            <Textarea
+              id="description"
+              {...register("description")}
+              rows={2}
+              className={AREA}
+            />
+            <p className={cn("text-[0.9375rem]", MUTED)}>
+              {area?.length ?? 0} of 2000 letters.
+            </p>
+            <FieldError message={errors.description?.message} />
+          </div>
         </div>
+      </Panel>
+
+      <Panel title="What it will do here">
+        {choice(
+          "canSponsor",
+          canSponsor,
+          "Pay for its members’ sessions",
+          "We set up a billing account for it.",
+        )}
+        {hostOrgsEnabled &&
+          choice(
+            "canHost",
+            canHost,
+            "Host experts",
+            "Its experts give sessions. This adds a payout account and lets you set how earnings are split. Our team verifies the organisation before the first booking.",
+          )}
         {canHost && (
-          <MotivationBanner
-            tier={canSponsor ? "ADVANCED" : "RECOMMENDED"}
-            title={
-              canSponsor
-                ? "Hybrid Organisation (Sponsor + Host Supply)"
-                : "Host Organisation (Expert Supply & 3-Way Split)"
-            }
-            message="You will configure your default RateCard revenue split in the wizard. After creation, complete Payout Bank Verification and KYB/GSTIN verification to receive organisation share payouts."
-            recommendation={
-              canSponsor
-                ? "Internal bookings where your learners book your own hosted experts automatically respect your RateCard split while cross-org bookings track Buyer vs Host org attribution independently."
-                : "Invite verified experts with the EXPERT role and set their payout routing to Organisation or Self."
-            }
-            compact
-          />
+          <OnboardingNotice tone="info" className="mt-4">
+            <p>
+              You’ll set how each booking is split. After creating the
+              organisation, verify your payout bank account and your business
+              (KYB/GSTIN), so that you can receive your share.
+            </p>
+            <p className="mt-2">
+              {canSponsor
+                ? "When your members book your own experts, your split applies. Bookings with other organisations are recorded for the paying and the hosting side separately."
+                : "Invite experts, and choose whether each one’s earnings go to the organisation or to them."}
+            </p>
+          </OnboardingNotice>
         )}
         {capabilityError && (
-          <p className="text-sm text-red-500" role="alert">
+          <p className="mt-2 font-medium text-red-700" role="alert">
             {capabilityError}
           </p>
         )}
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="name">Organisation name</Label>
-        <Input
-          id="name"
-          {...register("name")}
-          placeholder="For example, Sample School"
-        />
-        {errors.name && (
-          <p className="text-sm text-red-500">{errors.name.message}</p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="billingEmail">Billing email</Label>
-          {profileEmail && (
-            <button
-              type="button"
-              onClick={() =>
-                setValue(
-                  "billingEmail",
-                  usingProfileEmail ? "" : profileEmail,
-                  { shouldValidate: true },
-                )
-              }
-              className="text-xs text-zinc-500 hover:text-zinc-800 underline underline-offset-2 transition-colors"
-            >
-              {usingProfileEmail ? "Clear" : "Use my account email"}
-            </button>
-          )}
-        </div>
-        <Input
-          id="billingEmail"
-          type="email"
-          {...register("billingEmail")}
-          placeholder="accounts@yourschool.ac.in"
-        />
-        {errors.billingEmail && (
-          <p className="text-sm text-red-500">{errors.billingEmail.message}</p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="description">Description</Label>
-        <textarea
-          id="description"
-          {...register("description")}
-          className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm min-h-20"
-          placeholder="A short description of your organisation"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor="industry">Industry</Label>
-          <Select
-            value={watch("industry")}
-            onValueChange={(v) => setValue("industry", v)}
-          >
-            <SelectTrigger id="industry">
-              <SelectValue placeholder="Select industry" />
-            </SelectTrigger>
-            <SelectContent>
-              {INDUSTRIES.map((ind) => (
-                <SelectItem key={ind} value={ind}>
-                  {ind}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="size">Size</Label>
-          <Select
-            value={watch("sizeBucket")}
-            onValueChange={(v) => setValue("sizeBucket", v)}
-          >
-            <SelectTrigger id="size">
-              <SelectValue placeholder="Select size" />
-            </SelectTrigger>
-            <SelectContent>
-              {SIZE_BUCKETS.map((s) => (
-                <SelectItem key={s.value} value={s.value}>
-                  {s.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="website">Website</Label>
-        <Input
-          id="website"
-          type="url"
-          {...register("website")}
-          placeholder="https://example.com"
-        />
-        {errors.website && (
-          <p className="text-sm text-red-500">{errors.website.message}</p>
-        )}
-      </div>
+      </Panel>
 
       <StepButtons
         embedded={!!onDraftChange}

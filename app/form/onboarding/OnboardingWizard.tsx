@@ -44,7 +44,7 @@ import {
   type FinishedExpert,
 } from "@/components/onboarding/OnboardingFinished";
 import {
-  getSteps,
+  readOrgDraft,
   type StepKey,
 } from "@/components/organization/create-wizard/types";
 import {
@@ -140,6 +140,8 @@ const CreateOrganizationWizard = dynamic(
  * own component instead of a single prop contract being forced on all of them.
  */
 interface OnboardingStepContext {
+  /** ENABLE_HOST_ORGS, read by the server page. */
+  hostOrgsEnabled: boolean;
   formData: Partial<OnboardingFormData>;
   userId?: string;
   /** Add mode: an onboarded account adding an expert identity (PR-6). */
@@ -315,11 +317,10 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       label: "Organisation",
       description: "",
       render: (ctx) => (
-        // hostOrgsEnabled stays false (host capability hidden) while
-        // ENABLE_HOST_ORGS is off; this client wizard has no server flag read.
         <CreateOrganizationWizard
           onCancel={ctx.onBack}
           draft={ctx.organisationDraft}
+          hostOrgsEnabled={ctx.hostOrgsEnabled}
           // Org, platform role, onboarding and consent commit in one tx.
           onboarding={transformOrgOnboardingForm(ctx.formData)}
           afterLaunch={async () => {
@@ -441,11 +442,14 @@ interface OnboardingWizardProps {
   addIdentity: boolean;
   /** The guard sent an onboarded user whose path profile is missing. */
   missingProfile: boolean;
+  /** Whether organisations may host experts (ENABLE_HOST_ORGS). */
+  hostOrgsEnabled: boolean;
 }
 
 export function OnboardingWizard({
   addIdentity,
   missingProfile,
+  hostOrgsEnabled,
 }: Readonly<OnboardingWizardProps>) {
   const { data: session } = useSession();
   const [step, setStep] = useState(0);
@@ -1177,13 +1181,9 @@ export function OnboardingWizard({
   const activeStep = steps[step];
 
   // The organisation step is several screens; each has its own place in the list.
-  const orgSteps = getSteps({
-    canSponsor: organisation.answers?.canSponsor ?? true,
-    canHost: organisation.answers?.canHost ?? false,
-  });
-  const orgIndex = Math.max(
-    0,
-    orgSteps.findIndex((s) => s.key === organisation.stepKey),
+  const { steps: orgSteps, index: orgIndex } = readOrgDraft(
+    organisation,
+    hostOrgsEnabled,
   );
   const inOrgSteps = activeStep?.key === "org";
   const railSteps = steps.flatMap((s): { key: string; label: string }[] =>
@@ -1210,6 +1210,7 @@ export function OnboardingWizard({
   };
 
   const stepContext: OnboardingStepContext = {
+    hostOrgsEnabled,
     formData,
     userId: session?.user?.id,
     addIdentity,
@@ -1337,10 +1338,11 @@ export function OnboardingWizard({
           {draftRestored && (
             <OnboardingNotice
               tone="info"
+              compact
               title={
                 offerResume
                   ? `Welcome back. You had reached step ${resumeStep + 1}`
-                  : "Welcome back. Your answers are here"
+                  : "We kept your answers"
               }
               actions={
                 <>
@@ -1361,9 +1363,13 @@ export function OnboardingWizard({
                 </>
               }
             >
-              {offerResume && "What you type here is kept either way."}
-              {askTermsAgain &&
-                "Please agree to the terms again. We record your agreement only when you finish."}
+              {(offerResume || askTermsAgain) && (
+                <>
+                  {offerResume && "What you type here is kept either way. "}
+                  {askTermsAgain &&
+                    "Please agree to the terms again. We record your agreement only when you finish."}
+                </>
+              )}
             </OnboardingNotice>
           )}
 

@@ -101,8 +101,14 @@ const EXPERTISE = {
   tags: [],
 };
 
-const open = (addIdentity = false) =>
-  render(<OnboardingWizard addIdentity={addIdentity} missingProfile={false} />);
+const open = (addIdentity = false, hostOrgsEnabled = false) =>
+  render(
+    <OnboardingWizard
+      addIdentity={addIdentity}
+      missingProfile={false}
+      hostOrgsEnabled={hostOrgsEnabled}
+    />,
+  );
 
 const nameField = () => screen.findByLabelText(/full name/i, {}, SAVE_WAIT);
 const type = (field: HTMLElement, value: string) =>
@@ -351,6 +357,53 @@ describe("the organisation steps", () => {
       SAVE_WAIT,
     );
     expect((name as HTMLInputElement).value).toBe("Sample Company");
+  }, 15_000);
+});
+
+describe("host organisations", () => {
+  const hosting = {
+    ...PERSON,
+    organisation: {
+      stepKey: "org-info",
+      answers: {
+        name: "Sample Company",
+        billingEmail: "accounts@sample.example",
+        canHost: true,
+      },
+    },
+  };
+  const openSteps = async (hostOrgsEnabled: boolean) => {
+    h.load.mockResolvedValue(draft(hosting, 2, "ORGANISATION"));
+    open(false, hostOrgsEnabled);
+    fireEvent.click(
+      await screen.findByRole(
+        "checkbox",
+        { name: /terms and conditions/i },
+        SAVE_WAIT,
+      ),
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: /privacy policy/i }));
+    press(/^continue$/i);
+    await screen.findByLabelText(/organisation name/i, {}, SAVE_WAIT);
+  };
+
+  it("offers nothing to host, and drops a saved choice, while the flag is off", async () => {
+    await openSteps(false);
+    expect(screen.queryByText("Host experts")).toBeNull();
+    expect(screen.queryByText("Revenue rates")).toBeNull();
+    press(/^continue$/i);
+    await saved((d) =>
+      expect(d.payload.organisation).toMatchObject({
+        stepKey: "billing",
+        answers: { canHost: false },
+      }),
+    );
+  }, 15_000);
+
+  it("keeps the choice and its rates step while the flag is on", async () => {
+    await openSteps(true);
+    screen.getByText("Host experts");
+    screen.getByText("Revenue rates");
   }, 15_000);
 });
 

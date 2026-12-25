@@ -47,7 +47,7 @@ beforeEach(() => {
 
 it("a first-time expert in India sees the hours they typed, not UTC, with the zone named", () => {
   renderReview(mondayNineToFive("Asia/Kolkata"));
-  expect(weeklyRows()).toEqual(["Monday 09:00 to 17:00"]);
+  expect(weeklyRows()).toEqual(["Monday 9:00 AM to 5:00 PM"]);
   expect(screen.getByText(/Times are in IST \(UTC\+05:30\)\.$/)).toBeTruthy();
 });
 
@@ -57,7 +57,7 @@ it("shows weekly hours in the account's zone when the device is in another", () 
     timezone: "Asia/Kolkata",
     ...mondayNineToFive("Asia/Kolkata"),
   });
-  expect(weeklyRows()).toEqual(["Monday 09:00 to 17:00"]);
+  expect(weeklyRows()).toEqual(["Monday 9:00 AM to 5:00 PM"]);
   expect(screen.getByText(/Times are in IST \(UTC\+05:30\)\.$/)).toBeTruthy();
 });
 

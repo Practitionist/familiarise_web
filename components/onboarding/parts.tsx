@@ -76,7 +76,7 @@ export function StepActions({
   children: ReactNode;
 }>) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-4 flex gap-3 border-t border-zinc-200 bg-white px-4 py-3 md:-mx-8 md:px-8 lg:static lg:mx-0 lg:justify-between lg:border-0 lg:px-0">
+    <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-3 border-t border-zinc-200 bg-white px-4 py-3 md:-mx-8 md:px-8 lg:static lg:mx-0 lg:justify-between lg:border-0 lg:px-0">
       {onBack ? (
         <button
           type="button"
@@ -89,7 +89,8 @@ export function StepActions({
       ) : (
         <span className="hidden lg:block" />
       )}
-      <div className="flex flex-1 justify-end gap-3 lg:flex-none">
+      {/* `contents` on a phone, so a full-width button can take its own row. */}
+      <div className="contents sm:flex sm:flex-1 sm:justify-end sm:gap-3 lg:flex-none">
         {children}
       </div>
     </div>

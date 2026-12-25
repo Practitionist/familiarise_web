@@ -13,7 +13,7 @@
  * This exists so an expert learns that before building a profile, not after
  * earning money they cannot withdraw.
  */
-import { Globe, Info } from "lucide-react";
+import { Info } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
@@ -44,20 +44,24 @@ export function IndiaOnlyPayoutNotice({
 
   return (
     <Alert
-      className={`border-border bg-muted ${className ?? ""}`}
+      className={`rounded-2xl border-amber-300 bg-amber-50 text-amber-950 ${className ?? ""}`}
       data-testid="india-only-payout-notice"
     >
-      <Globe className="h-4 w-4" />
-      <AlertTitle className="text-foreground">
-        Clients worldwide, payouts to India only
+      <AlertTitle className="text-base font-bold">
+        You need an Indian bank account to be paid
       </AlertTitle>
-      <AlertDescription className="text-muted-foreground">
-        Learners can book and pay you from anywhere — international cards are
-        accepted and settled in INR. To be paid, though, you need an Indian bank
-        account: we withhold TDS under Section 194-O, which applies to
-        residents, and our payout rail only reaches Indian accounts. Support for
-        non-resident experts is not built yet, so if you cannot receive INR into
-        an Indian account, please hold off until we announce it.
+      <AlertDescription className="space-y-2 text-[0.9375rem]">
+        <p>
+          Learners can book and pay you from anywhere: international cards are
+          accepted and the money is settled in INR. We can only pay you into an
+          Indian account, and we take TDS (Section 194-O), which applies to
+          people resident in India.
+        </p>
+        <p>
+          We can’t yet pay experts who live outside India. If you can’t receive
+          INR into an Indian account, please wait to sign up until we announce
+          it.
+        </p>
       </AlertDescription>
     </Alert>
   );

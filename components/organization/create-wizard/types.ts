@@ -8,6 +8,7 @@ import type {
   SelfServiceMemberRole,
 } from "@/lib/labels/org-labels";
 import type { RegisteredAddressForm } from "@/schemas/registered-address";
+import type { OrganisationDraft } from "@/utils/onboarding-draft";
 
 export interface OrgWizardData {
   // Step 0: Org Info
@@ -59,9 +60,8 @@ export interface StepProps {
    * button.
    */
   canGoBack?: boolean;
-  /** #863 — host orgs enabled (ENABLE_HOST_ORGS). OrgInfoStep hides the host
-   *  capability when false. Server-read, threaded through the wizard. */
-  hostOrgsEnabled?: boolean;
+  /** ENABLE_HOST_ORGS as the server reads it; the host choice is hidden when off. */
+  hostOrgsEnabled: boolean;
   /**
    * First-time owner only: the gate fields sent with `POST /api/organizations`,
    * which completes onboarding in the org-create transaction.
@@ -86,6 +86,32 @@ export interface WizardStep {
   key: StepKey;
   label: string;
   subtitle: string;
+}
+
+/**
+ * The answers and sub-step as this server can take them. With host
+ * organisations off, a saved host choice is dropped, so it neither adds the
+ * rates step nor is sent, and answers left with no capability go back to the
+ * first screen to be chosen again.
+ */
+export function readOrgDraft(
+  draft: OrganisationDraft,
+  hostOrgsEnabled: boolean,
+) {
+  const answers: Partial<OrgWizardData> = hostOrgsEnabled
+    ? { ...draft.answers }
+    : { ...draft.answers, canHost: false };
+  const canSponsor = answers.canSponsor ?? true;
+  const canHost = answers.canHost ?? false;
+  const steps = getSteps({ canSponsor, canHost });
+  const index =
+    canSponsor || canHost
+      ? Math.max(
+          0,
+          steps.findIndex((s) => s.key === draft.stepKey),
+        )
+      : 0;
+  return { answers, steps, index };
 }
 
 /**

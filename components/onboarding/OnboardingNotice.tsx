@@ -18,12 +18,15 @@ export function OnboardingNotice({
   actions,
   children,
   className,
+  compact = false,
 }: Readonly<{
   tone?: Tone;
   title?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
   className?: string;
+  /** One row, with the actions beside the words where they fit. */
+  compact?: boolean;
 }>) {
   return (
     <div
@@ -31,14 +34,25 @@ export function OnboardingNotice({
       // is typing, and must not talk over them.
       role="status"
       className={cn(
-        "rounded-2xl border p-4 text-[0.9375rem] leading-relaxed",
+        "rounded-2xl border text-[0.9375rem] leading-relaxed",
+        compact
+          ? "flex flex-wrap items-center justify-between gap-x-4 px-3 text-sm md:px-4 md:text-[0.9375rem]"
+          : "p-4",
         TONE_CLASS[tone],
         className,
       )}
     >
-      {title && <p className="font-bold">{title}</p>}
-      {children && <div>{children}</div>}
-      {actions && <div className="mt-1 flex flex-wrap gap-x-5">{actions}</div>}
+      {(title || children) && (
+        <div className={cn(compact && "py-2")}>
+          {title && <p className="font-bold">{title}</p>}
+          {children && <div>{children}</div>}
+        </div>
+      )}
+      {actions && (
+        <div className={cn("flex flex-wrap gap-x-5", !compact && "mt-1")}>
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

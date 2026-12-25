@@ -5,11 +5,10 @@ import {
   STEP_BUTTON,
   StepActions,
 } from "@/components/onboarding/parts";
-import { zoneDisplayLabel } from "@/lib/time/viewer-zone";
+import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import { formatDayDisplay, type DayOfWeek } from "@/utils/dateTimeUtils";
 import { timeRangeParts } from "@/lib/time/time-range";
 import { formatDate } from "@/utils/dateTimeUtils";
-import { minutesToTimeString } from "@/utils/scheduling-engine/slotTimeUtils";
 import {
   weeklyRowLocalColumns,
   weeklySaveProbeOffsetMinutes,
@@ -26,6 +25,10 @@ interface Props {
   formData: Partial<OnboardingFormData>;
   onGoToStep?: (step: number) => void;
 }
+
+/** Minutes after midnight as the hours step shows them: "10:00 AM". */
+const clock = (minutes: number) =>
+  formatInViewerZone(minutes * 60_000, "UTC", "h:mm a");
 
 const ExpertReviewForm: React.FC<Props> = ({
   onSubmit,
@@ -78,8 +81,8 @@ const ExpertReviewForm: React.FC<Props> = ({
           );
           return {
             day: formatDayDisplay(local.localStartDay as DayOfWeek),
-            from: minutesToTimeString(local.localStartMinutes),
-            to: minutesToTimeString(local.localEndMinutes),
+            from: clock(local.localStartMinutes),
+            to: clock(local.localEndMinutes),
             endDay:
               local.localStartDay === local.localEndDay
                 ? ""

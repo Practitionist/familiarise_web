@@ -32,11 +32,15 @@ export function StepButtons({
   if (embedded) {
     return (
       <StepActions onBack={onBack} backDisabled={backDisabled}>
+        {/* On a phone it takes the row above, so Continue stays on screen. */}
         {skip && (
           <button
             type="button"
             onClick={skip}
-            className={cn(SECONDARY_BUTTON, "whitespace-nowrap px-4")}
+            className={cn(
+              SECONDARY_BUTTON,
+              "order-first w-full sm:order-none sm:w-auto",
+            )}
           >
             Skip for now
           </button>

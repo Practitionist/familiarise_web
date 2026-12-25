@@ -90,7 +90,7 @@ One numbered list of steps sits beside the step (bars on a phone), and a finishe
 | ------------ | ---------------------------------------------------------------------- | ------------------------------------------- |
 | Expert       | Professional profile, availability, agreement and verification, review | `updateOnboardingInformationAction`         |
 | Learner      | Agreement, then submit                                                 | The same action                             |
-| Organisation | Agreement, then the organisation screens, listed as their own steps    | `POST /api/organizations` with `onboarding` |
+| Organisation | Agreement, then the organisation screens; hosting needs its flag       | `POST /api/organizations` with `onboarding` |
 | Add mode     | The expert steps, path fixed, first step filled from the account       | `addExpertIdentityAction`                   |
 
 **Expert steps.**
