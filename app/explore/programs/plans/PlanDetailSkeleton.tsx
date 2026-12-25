@@ -1,38 +1,47 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import { WRAP } from "@/components/marketing/Section";
+import { PALETTES } from "@/components/marketing/palettes";
+import { LoadingShell } from "@/components/explore/details/LoadingShell";
+import type { Palette } from "@/components/marketing/types";
+import { cn } from "@/utils/tailwind";
 
-/** Explore plan detail: image hero + 2/1 content + sticky sidebar. */
-export function PlanDetailSkeleton() {
+const BLOCK = "animate-pulse rounded-[14px] motion-reduce:animate-none";
+
+/**
+ * A plan page's loading shape: the opening, then the content beside the panel.
+ * With a palette the opening is that page's dark ground.
+ */
+export function PlanDetailSkeleton({
+  palette,
+}: Readonly<{ palette?: Palette }>) {
+  const bar = cn(BLOCK, palette ? "bg-white/15" : "bg-white");
   return (
-    <main className="min-h-screen bg-muted">
-      <div className="relative h-[350px] w-full overflow-hidden bg-zinc-900 md:h-[400px]">
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
-        <div className="absolute bottom-0 left-0 right-0 space-y-3 p-6 md:p-10">
-          <Skeleton className="h-6 w-24 rounded-full bg-zinc-700" />
-          <Skeleton className="h-10 w-full max-w-xl bg-zinc-700" />
-          <Skeleton className="h-4 w-64 bg-zinc-700" />
+    <LoadingShell palette={palette ?? PALETTES.wine}>
+      <div aria-busy="true" aria-label="Loading">
+        <div className={cn(palette ? "bg-page-deep" : "bg-page-soft")}>
+          <div className={cn(WRAP, "space-y-4 pb-12 pt-6")}>
+            <div className={cn(bar, "h-4 w-56")} />
+            <div className={cn(bar, "mt-12 h-16 w-full max-w-3xl md:h-24")} />
+            <div className={cn(bar, "h-5 w-full max-w-md")} />
+          </div>
+        </div>
+        <div
+          className={cn(
+            WRAP,
+            "flex flex-col gap-8 py-8 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:py-10",
+          )}
+        >
+          <div className={cn(BLOCK, "h-72 bg-page-soft lg:order-2")} />
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className={cn(BLOCK, "h-16 bg-zinc-100")} />
+              ))}
+            </div>
+            <div className={cn(BLOCK, "h-10 w-64 bg-zinc-100")} />
+            <div className={cn(BLOCK, "h-48 bg-zinc-100")} />
+          </div>
         </div>
       </div>
-      <div className="mx-auto grid max-w-[92%] gap-8 py-8 lg:grid-cols-3 lg:py-12">
-        <div className="space-y-6 lg:col-span-2">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[1, 2, 3, 4].map((i) => (
-              <Skeleton key={i} className="h-20 rounded-xl" />
-            ))}
-          </div>
-          <Skeleton className="h-8 w-48" />
-          <div className="space-y-3">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-5/6" />
-            <Skeleton className="h-4 w-4/6" />
-          </div>
-          <Skeleton className="h-48 rounded-xl" />
-        </div>
-        <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-          <Skeleton className="h-40 rounded-xl" />
-          <Skeleton className="h-64 rounded-xl" />
-        </div>
-      </div>
-    </main>
+    </LoadingShell>
   );
 }

@@ -21,7 +21,7 @@ function hours(value: number): string {
 }
 
 /** The earliest class batch start still ahead of `now`, or null. */
-function nextClassStart(
+export function nextClassStart(
   program: Extract<Program, { type: "class" }>,
   now: Date,
 ): Date | null {

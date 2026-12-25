@@ -63,14 +63,16 @@ function rehypePrepare() {
   return (tree: HastNode) => prepare(tree);
 }
 
+const HEADING = "font-headline text-2xl font-extrabold leading-tight";
+
 // The page's own h1 is the title, so a description's headings start at h2.
 const COMPONENTS: Components = {
-  h1: ({ children }) => <h2 className="text-base font-semibold">{children}</h2>,
-  h2: ({ children }) => <h2 className="text-base font-semibold">{children}</h2>,
-  h3: ({ children }) => <h3 className="font-semibold">{children}</h3>,
-  h4: ({ children }) => <h3 className="font-semibold">{children}</h3>,
-  h5: ({ children }) => <h3 className="font-semibold">{children}</h3>,
-  h6: ({ children }) => <h3 className="font-semibold">{children}</h3>,
+  h1: ({ children }) => <h2 className={HEADING}>{children}</h2>,
+  h2: ({ children }) => <h2 className={HEADING}>{children}</h2>,
+  h3: ({ children }) => <h3 className="font-bold">{children}</h3>,
+  h4: ({ children }) => <h3 className="font-bold">{children}</h3>,
+  h5: ({ children }) => <h3 className="font-bold">{children}</h3>,
+  h6: ({ children }) => <h3 className="font-bold">{children}</h3>,
   // A single line break in the text stays a line break, as in a plain description.
   p: ({ children }) => <p className="whitespace-pre-line">{children}</p>,
   ul: ({ children }) => (
@@ -89,7 +91,7 @@ const COMPONENTS: Components = {
         href={href}
         target="_blank"
         rel="nofollow noopener noreferrer ugc"
-        className="font-medium underline underline-offset-4"
+        className="font-bold underline underline-offset-4"
       >
         {children}
       </a>
@@ -103,7 +105,7 @@ export function ProductDescription({
   markdown,
 }: Readonly<{ markdown: string }>) {
   return (
-    <div className="space-y-3 break-words text-sm leading-relaxed">
+    <div className="max-w-[34em] space-y-4 break-words text-fluid-lg leading-relaxed">
       <Markdown
         allowedElements={DESCRIPTION_ELEMENTS}
         unwrapDisallowed

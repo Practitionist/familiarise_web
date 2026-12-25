@@ -3,13 +3,8 @@
 import { User } from "@prisma/client";
 import type { ExpertDetailData } from "../types";
 import { webHref } from "@/schemas/url";
-import {
-  User2,
-  Sparkles,
-  Wrench,
-  MessagesSquare,
-  PlayCircle,
-} from "lucide-react";
+import { DetailsSection } from "@/components/explore/details/DetailsSection";
+import { SUBTITLE, TEXT_LINK } from "@/components/explore/details/styles";
 
 interface AboutSectionProps {
   userDetails: Pick<User, "name">;
@@ -29,109 +24,112 @@ const isRealDescription = (
   return !/^(none|n\/?a|na|null|nil|tbd|-+|\.+)$/i.test(trimmed);
 };
 
-function SectionTitle({
-  icon: Icon,
-  children,
-}: Readonly<{ icon: typeof User2; children: React.ReactNode }>) {
-  return (
-    <div className="flex items-center gap-2 mb-3">
-      <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center">
-        <Icon className="w-4 h-4 text-muted-foreground" />
-      </div>
-      <h3 className="text-lg font-semibold text-foreground">{children}</h3>
-    </div>
+/** What the About section has to say; all empty means no section and no menu entry. */
+export function aboutContent(expert: ExpertDetailData) {
+  // An uploaded intro video plays here; a pasted URL is the fallback link.
+  const uploadedVideo = webHref(expert.videoIntroPath);
+  const introVideo = uploadedVideo ? null : webHref(expert.videoIntroUrl);
+  const description = isRealDescription(expert.description)
+    ? expert.description.trim()
+    : null;
+  const mentoringStyle = isRealDescription(expert.mentoringStyle)
+    ? expert.mentoringStyle.trim()
+    : null;
+  const skills = [...(expert.subDomains ?? []), ...(expert.tags ?? [])].map(
+    (item) => item.name,
   );
+  const tools = (expert.toolsAndTechnologies ?? []).filter(Boolean);
+  const rows = [
+    { label: "Skills and specialties", values: [...new Set(skills)] },
+    { label: "Tools and technologies", values: tools },
+  ].filter((row) => row.values.length > 0);
+  return {
+    uploadedVideo,
+    introVideo,
+    description,
+    mentoringStyle,
+    rows,
+    present: Boolean(
+      uploadedVideo ||
+      introVideo ||
+      description ||
+      mentoringStyle ||
+      rows.length,
+    ),
+  };
 }
 
-function Chips({
-  items,
-}: Readonly<{ items: { key: string; label: string }[] }>) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {items.map((item) => (
-        <span
-          key={item.key}
-          className="px-3 py-1.5 bg-muted text-muted-foreground text-sm font-medium rounded-full"
-        >
-          {item.label}
-        </span>
-      ))}
-    </div>
-  );
+/** "Intro video · 1 min 40 sec", or without the length when it is unknown. */
+function videoCaption(seconds: number | null | undefined): string {
+  if (!seconds) return "Intro video";
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  const length = [minutes && `${minutes} min`, rest && `${rest} sec`]
+    .filter(Boolean)
+    .join(" ");
+  return `Intro video · ${length}`;
 }
 
 export function AboutSection({
   userDetails,
   expertDetails,
 }: AboutSectionProps) {
-  // An uploaded intro video plays here; a pasted URL is the fallback link.
-  const uploadedVideo = webHref(expertDetails.videoIntroPath);
-  const introVideo = uploadedVideo
-    ? null
-    : webHref(expertDetails.videoIntroUrl);
-  const tags = expertDetails.tags ?? [];
-  const tools = (expertDetails.toolsAndTechnologies ?? []).filter(Boolean);
-  const mentoringStyle = isRealDescription(expertDetails.mentoringStyle)
-    ? expertDetails.mentoringStyle.trim()
-    : null;
-  const headline = expertDetails.headline?.trim();
+  const about = aboutContent(expertDetails);
+  if (!about.present) return null;
 
   return (
-    <div className="bg-card rounded-2xl border border-border p-6 md:p-8 space-y-6">
-      <div>
-        <SectionTitle icon={User2}>About</SectionTitle>
-        <p className="text-muted-foreground leading-relaxed">
-          {isRealDescription(expertDetails.description)
-            ? expertDetails.description.trim()
-            : [userDetails.name, headline].filter(Boolean).join(", ")}
+    <DetailsSection id="about" title="About">
+      {about.description && (
+        <p className="max-w-[34em] whitespace-pre-line break-words text-fluid-lg [@media(min-width:1700px)]:text-2xl/relaxed">
+          {about.description}
         </p>
-        {uploadedVideo && (
-          <video
-            src={uploadedVideo}
-            controls
-            playsInline
-            preload="metadata"
-            className="mt-4 aspect-video w-full max-w-2xl rounded-xl bg-black"
-            aria-label={`Intro video from ${userDetails.name ?? "this expert"}`}
-          />
-        )}
-        {introVideo && (
-          <a
-            href={introVideo}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-foreground underline underline-offset-4 hover:no-underline"
-          >
-            <PlayCircle className="w-4 h-4" aria-hidden />
-            Watch intro video
-          </a>
-        )}
-      </div>
-
-      {mentoringStyle && (
-        <div>
-          <SectionTitle icon={MessagesSquare}>How they work</SectionTitle>
-          <p className="text-muted-foreground leading-relaxed whitespace-pre-line">
-            {mentoringStyle}
+      )}
+      {about.mentoringStyle && (
+        <div className="mt-7">
+          <h3 className={SUBTITLE}>How they work</h3>
+          <p className="mt-2.5 max-w-[34em] whitespace-pre-line break-words text-fluid-lg">
+            {about.mentoringStyle}
           </p>
         </div>
       )}
-
-      {tags.length > 0 && (
-        <div>
-          <SectionTitle icon={Sparkles}>Skills & Specialties</SectionTitle>
-          <Chips
-            items={tags.map((tag) => ({ key: tag.id, label: tag.name }))}
+      {about.uploadedVideo && (
+        <figure className="mt-7 max-w-3xl">
+          <video
+            src={about.uploadedVideo}
+            controls
+            playsInline
+            preload="metadata"
+            className="aspect-video w-full rounded-[22px] bg-black"
+            aria-label={`Intro video from ${userDetails.name ?? "this expert"}`}
           />
-        </div>
+          <figcaption className="mt-2 text-sm font-semibold">
+            {videoCaption(expertDetails.videoIntroDurationSeconds)}
+          </figcaption>
+        </figure>
       )}
-
-      {tools.length > 0 && (
-        <div>
-          <SectionTitle icon={Wrench}>Tools & technologies</SectionTitle>
-          <Chips items={tools.map((tool) => ({ key: tool, label: tool }))} />
-        </div>
+      {about.introVideo && (
+        <a
+          href={about.introVideo}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${TEXT_LINK} mt-4`}
+        >
+          Watch intro video
+        </a>
       )}
-    </div>
+      {about.rows.length > 0 && (
+        <dl className="mt-7">
+          {about.rows.map((row) => (
+            <div
+              key={row.label}
+              className="grid gap-x-6 gap-y-2 border-t-[1.5px] border-page-line py-5 last:border-b-[1.5px] md:grid-cols-[11rem_minmax(0,1fr)]"
+            >
+              <dt className="font-bold">{row.label}</dt>
+              <dd className="break-words">{row.values.join(", ")}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </DetailsSection>
   );
 }

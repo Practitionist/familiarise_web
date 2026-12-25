@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { ICollaboratorInfo } from "../../types";
-import type { PlanFileIncluded } from "../../components/PlanDetailBody";
+import type { PlanContent } from "../../components/PlanSections";
 import type { ExpertPublicScalars } from "@/lib/data/expert-public";
 
 // pricePaise is number at runtime via the extended client
@@ -37,7 +37,7 @@ export type TWebinarPlanData = Omit<
   pricePaise: number;
   collaborators?: ICollaboratorInfo[];
   /** Names and types only, for the "Files included" card. */
-  materials?: PlanFileIncluded[];
+  materials?: PlanContent["materials"];
 };
 
 export type TSessionStatus =

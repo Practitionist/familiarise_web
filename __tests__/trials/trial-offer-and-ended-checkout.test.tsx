@@ -11,6 +11,15 @@ const db = vi.hoisted(() => ({
   payment: { findFirst: vi.fn() },
   bookingStatusHistory: { findFirst: vi.fn() },
 }));
+// The section menu watches scrolling, which jsdom cannot.
+vi.stubGlobal(
+  "IntersectionObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("@/lib/prisma", () => ({ default: db }));
 vi.mock("@/lib/auth-server", () => ({
   getSession: vi.fn(async () => ({
@@ -28,10 +37,6 @@ vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   }),
   BuyerPrice: () => null,
 }));
-vi.mock("@/app/explore/programs/plans/components/PlanDetailBody", () => ({
-  PlanDetailBody: () => null,
-}));
-
 import TrialCheckoutPage from "@/app/checkout/plans/trial/[trialId]/page";
 import { MentorshipDetails } from "@/app/explore/programs/plans/mentorships/[mentorshipPlanId]/components/MentorshipDetails";
 import { TRIAL_LAPSED_REASON } from "@/lib/trials/eligibility";
@@ -58,8 +63,14 @@ const plan = {
 };
 const learner = { learnerProfileId: "lp-1", expertProfileId: null };
 const TRIAL_LINK = "/explore/experts/cp-1?action=trial&plan=plan-1";
-const href = (name: string | RegExp) =>
-  screen.getByRole("link", { name }).getAttribute("href");
+/** The address every link of this name shares: a page may offer an action twice. */
+const href = (name: string | RegExp) => {
+  const [first, ...rest] = screen
+    .getAllByRole("link", { name })
+    .map((link) => link.getAttribute("href"));
+  expect(rest.filter((other) => other !== first)).toEqual([]);
+  return first;
+};
 
 beforeEach(() => {
   db.trial.findFirst.mockResolvedValue(null);
@@ -122,7 +133,7 @@ describe("the mentorship page's booking card", () => {
     expect(href("Book a free 30-minute trial")).toBe(TRIAL_LINK);
     expect(href("Start mentorship")).toContain("/checkout/plans/mentorship/");
     expect(
-      screen.getByText(/doesn't start the mentorship/),
+      screen.getByText(/doesn’t start the mentorship/),
     ).toBeInTheDocument();
   });
 
@@ -133,11 +144,11 @@ describe("the mentorship page's booking card", () => {
 
   it.each([
     ["held", /already booked or had a trial with Asha/],
-    ["paused", /isn't taking new trials right now/],
+    ["paused", /isn’t taking new trials right now/],
   ] as const)("says why there is no trial to book (%s)", (offer, why) => {
     show(offer);
     expect(screen.queryByRole("link", { name: /trial/i })).toBeNull();
-    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(screen.getAllByText(why).length).toBeGreaterThan(0);
     expect(screen.queryByText("Trial available")).toBeNull();
   });
 

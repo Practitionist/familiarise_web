@@ -59,7 +59,7 @@ const STEPS: { title: string; text: string; visual: ReactNode }[] = [
         src="/images/marketing/session-prices.webp"
         alt="Session lengths and prices on an expert’s profile"
         width={1000}
-        height={1200}
+        height={1558}
         sizes="(min-width: 1024px) 420px, 80vw"
         className="h-auto w-full max-w-[26rem] rounded-[18px]"
       />

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useMorePages } from "@/hooks/use-more-pages";
 import { reviewsPageUrl } from "@/lib/digital-products/review-requests";
 import { productReviewsPageResponseSchema } from "@/schemas/digital-product-reviews";
-import { ReviewItem, type ReviewItemData } from "./ReviewItem";
+import { REVIEW_GRID, ReviewItem, type ReviewItemData } from "./ReviewItem";
 import type { SellerReviewChange } from "./SellerReviewControls";
 
 /** A loaded row after its seller's write; the page's refresh re-renders only the first page. */
@@ -53,7 +53,7 @@ export function MoreProductReviews({
   return (
     <>
       {more.length > 0 && (
-        <ul className="divide-y rounded-lg border text-sm">
+        <ul className={REVIEW_GRID}>
           {more.map((review) => (
             <ReviewItem
               key={review.id}
@@ -79,7 +79,7 @@ export function MoreProductReviews({
       {cursor && (
         <Button
           variant="outline"
-          size="sm"
+          className="min-h-11"
           disabled={busy}
           onClick={() => void load(cursor)}
         >

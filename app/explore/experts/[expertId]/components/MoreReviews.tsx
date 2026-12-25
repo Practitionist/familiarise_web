@@ -2,7 +2,6 @@
 
 import { Loader2 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import { useMorePages } from "@/hooks/use-more-pages";
 import {
   publicReviewsPageResponseSchema,
@@ -11,6 +10,8 @@ import {
   type PublicReviewsSource,
 } from "@/schemas/public-reviews";
 import Review from "./Review";
+import { BUTTON, FOCUS_LIGHT } from "@/components/explore/details/styles";
+import { cn } from "@/utils/tailwind";
 
 /** "Show more reviews" under the first page: each press appends the next page. */
 export function MoreReviews({
@@ -44,20 +45,31 @@ export function MoreReviews({
         <Review key={review.id} {...review} actions={actionsFor(review.id)} />
       ))}
       {failed && (
-        <p className="text-sm text-muted-foreground">
+        <p className="col-span-full text-sm text-zinc-300">
           Couldn&apos;t load more reviews. Please try again.
         </p>
       )}
       {cursor && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => void load(cursor)}
-        >
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Show more reviews
-        </Button>
+        <div className="col-span-full">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void load(cursor)}
+            className={cn(
+              BUTTON,
+              FOCUS_LIGHT,
+              "border-white/40 text-white hover:bg-white/10",
+            )}
+          >
+            {busy && (
+              <Loader2
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin motion-reduce:animate-none"
+              />
+            )}
+            Show more reviews
+          </button>
+        </div>
       )}
     </>
   );

@@ -44,7 +44,7 @@ export function ProfileReviewComposer({
   // state.
   if (isError) {
     return (
-      <div className="mb-6 rounded-xl border border-dashed border-border p-4">
+      <div className="dark rounded-xl border border-dashed border-border p-4 text-foreground">
         <p className="text-sm text-muted-foreground">
           Couldn&apos;t check whether you can review this expert.
         </p>
@@ -64,11 +64,19 @@ export function ProfileReviewComposer({
   // Most recent qualifying session — the provenance the write records.
   const session = data[0];
 
-  // A dashed, muted surface with a rule under it: a form the viewer fills in,
-  // sitting beside the review cards rather than above them in any hierarchy.
+  // The form is shared with the booking page; `dark` gives it the black band's colours.
   return (
-    <div className="mb-6 border-b border-border pb-6">
-      <div className="rounded-xl border border-dashed border-border bg-muted/30 p-4">
+    <details className="group/write border-b border-zinc-800">
+      <summary className="flex min-h-[3.75rem] cursor-pointer list-none items-center justify-between gap-5 font-bold focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-white [&::-webkit-details-marker]:hidden">
+        {session.existingReview
+          ? "Edit your review"
+          : "Write a review of your session"}
+        <span aria-hidden="true" className="text-2xl">
+          <span className="group-open/write:hidden">+</span>
+          <span className="hidden group-open/write:inline">−</span>
+        </span>
+      </summary>
+      <div className="dark pb-5 text-foreground">
         <ReviewComposer
           appointmentId={session.appointmentId}
           expertName={expertName ?? session.expertName}
@@ -78,6 +86,6 @@ export function ProfileReviewComposer({
           invalidateKeys={[queryKey]}
         />
       </div>
-    </div>
+    </details>
   );
 }
