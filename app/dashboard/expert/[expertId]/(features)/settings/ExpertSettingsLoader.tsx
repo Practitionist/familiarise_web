@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { SettingsIcon } from "lucide-react";
 import { use, type ReactNode } from "react";
 import type { TExpertProfile } from "types/expert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { EmptyState } from "@/components/dashboard/DataCard";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel } from "@/components/dashboard/Panel";
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { fetchExpertData } from "../../utils/fetchHelpers";
@@ -38,44 +38,30 @@ export function ExpertSettingsLoader({
     retry: 2,
   });
 
-  if (isLoading) return <SettingsBodySkeleton />;
+  if (isLoading) return <SettingsBodySkeleton wide />;
 
   if (error) {
     return (
-      <Card>
-        <CardContent className="py-6">
-          <EmptyState
-            icon={SettingsIcon}
-            title="Couldn't load your profile"
-            description={
-              error.message || "Failed to load your profile. Please try again."
-            }
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void refetch()}
-              >
-                Retry
-              </Button>
-            }
-          />
-        </CardContent>
-      </Card>
+      <ErrorState
+        title="Couldn't load your profile"
+        description={
+          error.message || "Failed to load your profile. Please try again."
+        }
+        onRetry={() => void refetch()}
+        retryLabel="Retry"
+      />
     );
   }
 
   if (!expert) {
     return (
-      <Card>
-        <CardContent className="py-6">
-          <EmptyState
-            icon={SettingsIcon}
-            title="No profile yet"
-            description="We could not find an expert profile for this account."
-          />
-        </CardContent>
-      </Card>
+      <Panel padded>
+        <EmptyState
+          icon={SettingsIcon}
+          title="No profile yet"
+          description="We could not find an expert profile for this account."
+        />
+      </Panel>
     );
   }
 
