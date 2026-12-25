@@ -158,6 +158,7 @@ const personalInfoStep: OnboardingStep = {
       onNext={ctx.onNext}
       initialData={ctx.formData}
       lockedPath={ctx.addIdentity ? "EXPERT" : undefined}
+      onDraftChange={ctx.onDraftChange}
     />
   ),
 };

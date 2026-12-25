@@ -44,6 +44,8 @@ interface Props {
    * user is here BECAUSE of an invite.
    */
   lockedPath?: "EXPERT";
+  /** Field-level autosave: each answer as the person changes it. */
+  onDraftChange?: (partial: Record<string, unknown>) => void;
 }
 
 // User-facing copy avoids internal role jargon (#onboarding-ux): "LEARNER"
@@ -82,6 +84,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
   onNext,
   initialData,
   lockedPath,
+  onDraftChange,
 }) => {
   const { data: session } = useSession();
   const [optionalOpen, setOptionalOpen] = useState(false);
@@ -215,6 +218,16 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
       });
     }
   }, [session?.user?.email, reset]);
+
+  // Only what the person changed: an untouched default must not overwrite a
+  // saved answer that has yet to load.
+  useEffect(() => {
+    if (!onDraftChange) return;
+    const subscription = watch((values, { name, type }) => {
+      if (type === "change" && name) onDraftChange({ [name]: values[name] });
+    });
+    return () => subscription.unsubscribe();
+  }, [watch, onDraftChange]);
 
   const selectedPath = watch("path");
   const bioLength = watch("bio")?.length || 0;

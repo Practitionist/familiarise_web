@@ -133,6 +133,16 @@ beforeEach(() => {
   };
 });
 
+describe("answers on screen are saved before Continue", () => {
+  it("saves what is typed on the first step", async () => {
+    open();
+    const field = await nameField();
+    await waitFor(() => expect(h.load).toHaveBeenCalled());
+    type(field, "Aman Verma");
+    await saved((d) => expect(d.payload.name).toBe("Aman Verma"));
+  }, 15_000);
+});
+
 describe("consent", () => {
   it("is never written to the draft", async () => {
     h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 3));
