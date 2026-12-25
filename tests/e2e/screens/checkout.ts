@@ -3,11 +3,12 @@ import type { Page } from "@playwright/test";
 /** `/checkout/plans/<kind>/<planId>`: the summary before money moves. */
 export function checkoutScreen(page: Page) {
   return {
-    summary: page.getByRole("region", { name: "Consultation Pricing" }),
-    classSummary: page.getByRole("region", { name: "Class Pricing" }),
+    summary: page.getByRole("region", { name: "Consultation pricing" }),
+    classSummary: page.getByRole("region", { name: "Class pricing" }),
+    classDetails: page.getByRole("region", { name: "Class details" }),
     planTitle: (title: string) =>
       page.getByText(title, { exact: true }).first(),
-    payButton: page.getByRole("button", { name: "Pay with Razorpay" }),
+    payButton: page.getByRole("button", { name: /^Pay ₹/ }),
     /** A paid order needs the buyer's state, which the receipt prints. */
     async chooseBillingState(state: string) {
       await page.getByRole("combobox", { name: /^Billing state/ }).click();
