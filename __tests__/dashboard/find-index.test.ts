@@ -251,4 +251,15 @@ describe("Find index", () => {
     expect(groupOf("referrals")).toEqual(["Money"]);
     expect(groupOf("ratings")).toEqual(["Reputation"]);
   });
+
+  it("an expert's session files are in Studio, and My purchases holds bought products only", () => {
+    const expert = buildFindIndex({ nav: buildExpertNav("cp-1") });
+    const hits = (q: string) => filterFind(expert, q).map((e) => e.href);
+    const base = "/dashboard/expert/cp-1";
+    expect(hits("recordings")).toEqual([`${base}/recordings`]);
+    expect(hits("documents")).toEqual([`${base}/documents`]);
+    expect(hits("purchases")).toEqual([`${base}/library`]);
+    expect(hits("library")).toContain(`${base}/library`);
+    expect(hits("studio")[0]).toBe(`${base}/studio`);
+  });
 });
