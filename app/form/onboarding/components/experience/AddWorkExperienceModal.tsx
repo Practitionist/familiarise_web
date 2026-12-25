@@ -167,7 +167,7 @@ export function AddWorkExperienceModal({
                         : "",
                     })
                   }
-                  placeholder="e.g., Google"
+                  placeholder="e.g., Infosys"
                   required
                   className="flex-1"
                 />
@@ -215,7 +215,7 @@ export function AddWorkExperienceModal({
                 onChange={(e) =>
                   setFormData({ ...formData, location: e.target.value })
                 }
-                placeholder="e.g., San Francisco, CA"
+                placeholder="e.g., Bengaluru"
               />
             </div>
 

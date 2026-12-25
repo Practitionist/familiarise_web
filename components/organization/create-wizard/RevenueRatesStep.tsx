@@ -1,11 +1,13 @@
 "use client";
 
+import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { revenueRatesSchema, type RevenueRatesFormData } from "./schemas";
+import { Panel } from "@/components/onboarding/parts";
+import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
 
 // Defaults: 1000 / 1000 / 8000 basis points (10 / 10 / 80 %).
@@ -36,7 +38,12 @@ function clampBps(bps: number): number {
   return Math.min(TOTAL_BPS, Math.max(0, bps));
 }
 
-export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
+export function RevenueRatesStep({
+  onNext,
+  onBack,
+  initialData,
+  onDraftChange,
+}: StepProps) {
   // Form state is bps integers (matches `revenueRatesSchema`); each
   // Controller owns the percent ↔ bps translation so the schema stays
   // the canonical contract. `mode: "onChange"` so the sum-refine error
@@ -51,6 +58,12 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
     },
   });
 
+  useEffect(() => {
+    if (!onDraftChange) return;
+    const subscription = watch((values) => onDraftChange(values));
+    return () => subscription.unsubscribe();
+  }, [watch, onDraftChange]);
+
   const platformBps = watch("platformBps");
   const orgBps = watch("orgBps");
   const expertBps = watch("expertBps");
@@ -62,115 +75,117 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-      <p className="text-sm text-zinc-500">
-        Each booking payment is split three ways. Percentages must sum to{" "}
-        <strong>100%</strong> (10,000 basis points). A rate card can be set only
-        once a platform admin approves your organization, so set this split
-        then, under Payouts, Rate cards &amp; routing.
-      </p>
-
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="platform-rate">Platform commission (%)</Label>
-          <Controller
-            control={control}
-            name="platformBps"
-            render={({ field }) => (
-              <Input
-                id="platform-rate"
-                type="number"
-                step="0.01"
-                min={10}
-                max={100}
-                value={bpsToPct(field.value)}
-                onChange={(e) =>
-                  field.onChange(clampBps(pctToBps(e.target.value)))
-                }
-              />
-            )}
-          />
-          <p className="text-xs text-zinc-500">
-            Familiarise&apos;s fee per session.
+      <Panel title="How each booking is split">
+        <div className="space-y-5">
+          <p className="text-sm text-zinc-500">
+            Each booking payment is split three ways. Percentages must sum to{" "}
+            <strong>100%</strong>. A rate card can be set only once a platform
+            admin approves your organisation, so set this split then, under
+            Payouts, Rate cards &amp; routing.
           </p>
-        </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="org-rate">Organization share (%)</Label>
-          <Controller
-            control={control}
-            name="orgBps"
-            render={({ field }) => (
-              <Input
-                id="org-rate"
-                type="number"
-                step="0.01"
-                min={0}
-                max={100}
-                value={bpsToPct(field.value)}
-                onChange={(e) =>
-                  field.onChange(clampBps(pctToBps(e.target.value)))
-                }
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="platform-rate">Platform commission (%)</Label>
+              <Controller
+                control={control}
+                name="platformBps"
+                render={({ field }) => (
+                  <Input
+                    id="platform-rate"
+                    type="number"
+                    step="0.01"
+                    min={10}
+                    max={100}
+                    value={bpsToPct(field.value)}
+                    onChange={(e) =>
+                      field.onChange(clampBps(pctToBps(e.target.value)))
+                    }
+                  />
+                )}
               />
-            )}
-          />
-          <p className="text-xs text-zinc-500">
-            Your org&apos;s cut from each expert&apos;s booking.
-          </p>
-        </div>
+              <p className="text-xs text-zinc-500">
+                Familiarise&apos;s fee per session.
+              </p>
+            </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="expert-rate">Expert payout (%)</Label>
-          <Controller
-            control={control}
-            name="expertBps"
-            render={({ field }) => (
-              <Input
-                id="expert-rate"
-                type="number"
-                step="0.01"
-                min={0}
-                max={100}
-                value={bpsToPct(field.value)}
-                onChange={(e) =>
-                  field.onChange(clampBps(pctToBps(e.target.value)))
-                }
+            <div className="space-y-2">
+              <Label htmlFor="org-rate">Organisation share (%)</Label>
+              <Controller
+                control={control}
+                name="orgBps"
+                render={({ field }) => (
+                  <Input
+                    id="org-rate"
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={100}
+                    value={bpsToPct(field.value)}
+                    onChange={(e) =>
+                      field.onChange(clampBps(pctToBps(e.target.value)))
+                    }
+                  />
+                )}
               />
-            )}
-          />
-          <p className="text-xs text-zinc-500">
-            What each expert keeps. Can be overridden per expert via a
-            membership rate-card override.
-          </p>
-        </div>
-      </div>
+              <p className="text-xs text-zinc-500">
+                Your org&apos;s cut from each expert&apos;s booking.
+              </p>
+            </div>
 
-      {/* Live sum indicator — the schema's `.refine(sum === 10000)` is
+            <div className="space-y-2">
+              <Label htmlFor="expert-rate">Expert payout (%)</Label>
+              <Controller
+                control={control}
+                name="expertBps"
+                render={({ field }) => (
+                  <Input
+                    id="expert-rate"
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={100}
+                    value={bpsToPct(field.value)}
+                    onChange={(e) =>
+                      field.onChange(clampBps(pctToBps(e.target.value)))
+                    }
+                  />
+                )}
+              />
+              <p className="text-xs text-zinc-500">
+                What each expert keeps. Can be overridden per expert via a
+                membership rate-card override.
+              </p>
+            </div>
+          </div>
+
+          {/* Live sum indicator — the schema's `.refine(sum === 10000)` is
           the authoritative gate, but showing the running total inline
           lets the user fix the split before they hit Next. */}
-      <div
-        className={`flex items-center justify-between rounded-lg px-4 py-3 text-sm font-medium ${
-          isValid
-            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-            : "bg-red-50 text-red-700 border border-red-200"
-        }`}
-      >
-        <span>Total</span>
-        <span>
-          {bpsToPct(sum)}%{" "}
-          {isValid
-            ? "✓"
-            : `— needs to be 100% (${diffBps > 0 ? "+" : ""}${bpsToPct(diffBps)}%)`}
-        </span>
-      </div>
+          <div
+            className={`flex items-center justify-between rounded-lg px-4 py-3 text-sm font-medium ${
+              isValid
+                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                : "bg-red-50 text-red-700 border border-red-200"
+            }`}
+          >
+            <span>Total</span>
+            <span>
+              {bpsToPct(sum)}%{" "}
+              {isValid
+                ? "✓"
+                : `— needs to be 100% (${diffBps > 0 ? "+" : ""}${bpsToPct(diffBps)}%)`}
+            </span>
+          </div>
+        </div>
+      </Panel>
 
-      <div className="flex justify-between pt-4">
-        <Button type="button" variant="outline" onClick={onBack}>
-          Back
-        </Button>
-        <Button type="submit" disabled={!isValid}>
-          Next
-        </Button>
-      </div>
+      <StepButtons
+        embedded={!!onDraftChange}
+        onBack={onBack}
+        disabled={!isValid}
+        label={onDraftChange ? "Continue" : "Next"}
+      />
     </form>
   );
 }

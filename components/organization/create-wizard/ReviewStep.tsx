@@ -2,20 +2,17 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Pencil, Check, X, Loader2 } from "lucide-react";
+import { Check, X, Loader2 } from "lucide-react";
+import { ACTION_LINK, MUTED, Panel } from "@/components/onboarding/parts";
+import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
+import { cn } from "@/utils/tailwind";
 import { z } from "zod";
 import { getSteps } from "./types";
+import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
+import { PAY_WORDS } from "./words";
 import {
-  deriveCapabilityKind,
-  CAPABILITY_LABEL,
-  CAPABILITY_BADGE_CLASS,
-  FUNDING_SOURCE_LABEL,
-  FUNDING_SOURCE_BADGE_CLASS,
-  MEMBER_ROLE_LABEL,
+  memberRoleLabel,
   narrowFundingSource,
   narrowSelfServiceRole,
   orgSizeBucketLabel,
@@ -102,7 +99,9 @@ export function ReviewStep({
   onboarding,
   afterLaunch,
   finalRedirectPath,
+  onDraftChange,
 }: StepProps) {
+  const embedded = !!onDraftChange;
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [inviteResults, setInviteResults] = useState<InviteResult[] | null>(
@@ -122,7 +121,6 @@ export function ReviewStep({
   const emails = initialData.inviteEmails ?? [];
   const canSponsor = initialData.canSponsor ?? true;
   const canHost = initialData.canHost ?? false;
-  const capability = deriveCapabilityKind(canSponsor, canHost);
   const memberPersona = canSponsor ? "LEARNER" : "EXPERT";
 
   const addressBody =
@@ -136,7 +134,7 @@ export function ReviewStep({
   const handleLaunch = async () => {
     if (!initialData.name || !initialData.billingEmail) {
       setError(
-        "Missing organization name or billing email. Please go back to step 1.",
+        "Missing organisation name or billing email. Please go back and add them.",
       );
       return;
     }
@@ -188,7 +186,7 @@ export function ReviewStep({
         const created = await parseJsonResponse(
           createRes,
           CreateOrganizationResponseSchema,
-          "Failed to create organization",
+          "Failed to create organisation",
         );
         orgId = created.organization.id;
         createdOrgIdRef.current = orgId;
@@ -260,194 +258,185 @@ export function ReviewStep({
     }
   };
 
-  const Section = ({
-    title,
-    stepKey,
-    children,
-  }: {
-    title: string;
-    stepKey: string;
-    children: React.ReactNode;
-  }) => (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between py-3 px-4">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => onGoToStep?.(idx(stepKey))}
-          disabled={isSubmitting}
-        >
-          <Pencil className="h-3 w-3 mr-1" /> Edit
-        </Button>
-      </CardHeader>
-      <CardContent className="px-4 pb-4 text-sm text-zinc-600 space-y-1">
-        {children}
-      </CardContent>
-    </Card>
+  const change = (title: string, stepKey: string) => (
+    <button
+      type="button"
+      onClick={() => onGoToStep?.(idx(stepKey))}
+      disabled={isSubmitting}
+      className={ACTION_LINK}
+    >
+      Change<span className="sr-only"> {title}</span>
+    </button>
+  );
+
+  const facts = (rows: [string, React.ReactNode][]) => (
+    <dl className="grid gap-3.5">
+      {rows.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className={MUTED}>{label}</dt>
+          <dd className="break-words font-semibold">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 
   // Narrow through the Zod enums — same path the edit steps use — so
   // the review screen matches what the server will accept verbatim.
   const fundingSource = narrowFundingSource(initialData.fundingSource);
   const inviteRole = narrowSelfServiceRole(initialData.inviteRole);
+  const does = [
+    canSponsor && "Pays for its members’ sessions",
+    canHost && "Hosts experts",
+  ]
+    .filter(Boolean)
+    .join(", and ");
+
+  const optional: [string, string | undefined][] = [
+    ["What it does", initialData.description],
+    ["Industry", initialData.industry],
+    [
+      "Size",
+      initialData.sizeBucket
+        ? orgSizeBucketLabel(initialData.sizeBucket)
+        : undefined,
+    ],
+    ["Website", initialData.website],
+  ];
+  const share = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
   return (
-    <div className="space-y-4">
-      <Section title="Organization Info" stepKey="org-info">
-        <p>
-          <strong>Name:</strong> {initialData.name || "—"}
-        </p>
-        <p>
-          <strong>Email:</strong> {initialData.billingEmail || "—"}
-        </p>
-        <div className="flex items-center gap-1">
-          <strong>Capability:</strong>{" "}
-          <Badge
-            variant="secondary"
-            className={CAPABILITY_BADGE_CLASS[capability]}
-          >
-            {CAPABILITY_LABEL[capability]}
-          </Badge>
-        </div>
-        {initialData.description && (
-          <p>
-            <strong>Description:</strong> {initialData.description}
-          </p>
-        )}
-        {initialData.industry && (
-          <p>
-            <strong>Industry:</strong> {initialData.industry}
-          </p>
-        )}
-        {initialData.sizeBucket && (
-          <p>
-            <strong>Size:</strong> {orgSizeBucketLabel(initialData.sizeBucket)}
-          </p>
-        )}
-        {initialData.website && (
-          <p>
-            <strong>Website:</strong> {initialData.website}
-          </p>
-        )}
-      </Section>
-
-      {canSponsor && (
-        <Section title="Billing" stepKey="billing">
-          <div className="flex items-center gap-2">
-            <strong>Funding:</strong>{" "}
-            <Badge
-              variant="secondary"
-              className={FUNDING_SOURCE_BADGE_CLASS[fundingSource]}
-            >
-              {FUNDING_SOURCE_LABEL[fundingSource]}
-            </Badge>
-          </div>
-          {initialData.gstStateCode && (
-            <p>
-              <strong>GST state:</strong>{" "}
-              {STATE_NUMERIC_TO_NAME[initialData.gstStateCode] ??
-                initialData.gstStateCode}
-            </p>
-          )}
-          {addressBody && (
-            <p>
-              <strong>Registered address:</strong>{" "}
-              {[
-                addressBody.registeredAddressLine1,
-                addressBody.registeredAddressLine2,
-                addressBody.registeredCity,
-                addressBody.registeredPostalCode,
-              ]
-                .filter(Boolean)
-                .join(", ")}
-            </p>
-          )}
-        </Section>
-      )}
-
-      {canHost && (
-        <Section title="Revenue Rates" stepKey="revenue-rates">
-          <p>
-            <strong>Platform:</strong>{" "}
-            {((initialData.platformBps ?? 1000) / 100).toFixed(2)}%
-          </p>
-          <p>
-            <strong>Organization:</strong>{" "}
-            {((initialData.orgBps ?? 1000) / 100).toFixed(2)}%
-          </p>
-          <p>
-            <strong>Expert:</strong>{" "}
-            {((initialData.expertBps ?? 8000) / 100).toFixed(2)}%
-          </p>
-          <p className="text-xs text-zinc-500 mt-2">
-            This split is not saved at launch. Set it under Payouts, Rate cards
-            &amp; routing once a platform admin approves your organisation.
-            Until you do, the standard split of 10% platform, 10% organisation
-            and 80% expert applies.
-          </p>
-        </Section>
-      )}
-
-      <Section title="Team Invitations" stepKey="invite-team">
-        {emails.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
-            {emails.map((e) => (
-              <Badge key={e} variant="outline" className="text-xs">
-                {e}
-              </Badge>
-            ))}
-            <p className="text-xs text-zinc-500 mt-1">
-              Role: {MEMBER_ROLE_LABEL[inviteRole]}
-            </p>
-          </div>
-        ) : (
-          <span>No invitations — you can invite members later</span>
-        )}
-      </Section>
-
+    <div className="space-y-5">
       {inviteResults && (
-        <Card>
-          <CardContent className="py-3 px-4 space-y-1">
+        <Panel title="Invitations">
+          <ul className="space-y-1">
             {inviteResults.map((r) => (
-              <div key={r.email} className="flex items-center gap-2 text-sm">
+              <li key={r.email} className="flex flex-wrap items-center gap-2">
                 {r.ok ? (
-                  <Check className="h-4 w-4 text-emerald-500" />
+                  <Check className="h-4 w-4 text-emerald-700" />
                 ) : (
-                  <X className="h-4 w-4 text-red-500" />
+                  <X className="h-4 w-4 text-red-700" />
                 )}
-                <span>{r.email}</span>
-                {r.error && (
-                  <span className="text-xs text-red-500">{r.error}</span>
-                )}
-              </div>
+                <span className="break-all">{r.email}</span>
+                <span className={r.ok ? "sr-only" : "text-red-700"}>
+                  {r.ok ? "sent" : r.error}
+                </span>
+              </li>
             ))}
-          </CardContent>
-        </Card>
+          </ul>
+        </Panel>
       )}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <OnboardingNotice title="We couldn’t finish that">
+          {error}
+        </OnboardingNotice>
+      )}
 
-      <div className="flex justify-between pt-4">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onBack}
-          disabled={isSubmitting}
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <Panel
+          title="Your organisation"
+          aside={change("Your organisation", "org-info")}
         >
-          Back
-        </Button>
-        <Button type="button" onClick={handleLaunch} disabled={isSubmitting}>
-          {isSubmitting ? (
+          {facts([
+            ["Name", initialData.name || "Not added"],
+            ["Billing email", initialData.billingEmail || "Not added"],
+            ["What it does here", does],
+            ...optional.flatMap(([label, value]): [string, string][] =>
+              value ? [[label, value]] : [],
+            ),
+          ])}
+        </Panel>
+
+        {canSponsor && (
+          <Panel title="Billing" aside={change("Billing", "billing")}>
+            {facts([
+              ["How it pays", PAY_WORDS[fundingSource].title],
+              [
+                "GST state",
+                initialData.gstStateCode
+                  ? (STATE_NUMERIC_TO_NAME[initialData.gstStateCode] ??
+                    initialData.gstStateCode)
+                  : "Not added",
+              ],
+              [
+                "Registered address",
+                addressBody
+                  ? [
+                      addressBody.registeredAddressLine1,
+                      addressBody.registeredAddressLine2,
+                      addressBody.registeredCity,
+                      addressBody.registeredPostalCode,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")
+                  : "Not added",
+              ],
+            ])}
+          </Panel>
+        )}
+
+        {canHost && (
+          <Panel
+            title="Revenue rates"
+            aside={change("Revenue rates", "revenue-rates")}
+          >
+            {facts([
+              ["Platform", share(initialData.platformBps ?? 1000)],
+              ["Organisation", share(initialData.orgBps ?? 1000)],
+              ["Expert", share(initialData.expertBps ?? 8000)],
+            ])}
+            <p className={cn("mt-3", MUTED)}>
+              This split is not saved at launch. Set it under Payouts, Rate
+              cards &amp; routing once a platform admin approves your
+              organisation. Until you do, the standard split of 10% platform,
+              10% organisation and 80% expert applies.
+            </p>
+          </Panel>
+        )}
+
+        <Panel title="Your team" aside={change("Your team", "invite-team")}>
+          {emails.length > 0 ? (
+            facts([
+              [
+                "To invite",
+                <ul key="emails">
+                  {emails.map((email) => (
+                    <li key={email} className="break-all">
+                      {email}
+                    </li>
+                  ))}
+                </ul>,
+              ],
+              [
+                "They join as",
+                memberRoleLabel(
+                  inviteRole,
+                  inviteRole === "MEMBER" ? memberPersona : null,
+                ),
+              ],
+            ])
+          ) : (
+            <p>No invitations. You can invite people later.</p>
+          )}
+        </Panel>
+      </div>
+
+      <StepButtons
+        embedded={embedded}
+        onBack={onBack}
+        backDisabled={isSubmitting}
+        onClick={handleLaunch}
+        disabled={isSubmitting}
+        label={
+          isSubmitting ? (
             <>
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" /> Launching…
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Creating…
             </>
           ) : (
-            "Launch Organization"
-          )}
-        </Button>
-      </div>
+            "Create organisation"
+          )
+        }
+      />
     </div>
   );
 }
