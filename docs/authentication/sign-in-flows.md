@@ -3,7 +3,7 @@ title: Sign-in flows
 type: explanation
 audience: engineers changing a sign-in, sign-up or credential flow
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Sign-in flows
@@ -14,6 +14,8 @@ This page answers one question: what happens, step by step, on each way in and e
 | ---------------- | ------------------------------------------------------------ |
 | Customer account | Email and password, Google, GitHub, their organisation's SSO |
 | Operator         | Email and password plus an authenticator code, or a passkey  |
+
+Three rules hold on every page under `/auth/`. A refusal stays on the page, under its field until that field is edited, or in a box until the next try. A reset link that cannot work says why and waits for the person. Sign in offers Google and GitHub first, then email, with company sign-in and the staff passkey folded under **Work or staff sign-in**.
 
 ## 1. Sign-up, the code and sign-in
 
