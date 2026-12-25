@@ -13,7 +13,7 @@ import {
 } from "components/ui/select";
 import { SHORT_FORM_TEXT_MAX } from "@/schemas/user";
 import { Textarea } from "components/ui/textarea";
-import { type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { type Dispatch, type SetStateAction } from "react";
 import { Panel } from "@/components/dashboard/Panel";
 import {
   CommaListInput,
