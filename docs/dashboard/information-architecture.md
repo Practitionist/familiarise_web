@@ -22,7 +22,7 @@ This page records the words the dashboards use for their pages and the navigatio
 | Support cases                   | The conversations a person opens with the support team                                                                    | Booking requests                                                            |
 | Library                         | Only the buyer's or attendee's library                                                                                    | The organization Catalog, whose icon is `LayoutGrid` rather than `Library`  |
 
-In the expert dashboard, Studio holds what the expert made (Recordings, Session documents, Products and Write for the blog), Sell holds the plans the expert prices and schedules, Inbox holds what waits on an answer (Booking requests, Messages and Collaborations), and "My library" is the expert's buyer Library.
+In the expert dashboard, Studio holds what the expert made (an Overview, Recordings, Session documents, Products and Write for the blog), Sell holds the plans the expert prices and schedules, Inbox holds what waits on an answer (Booking requests, Messages and Collaborations), and "My purchases" lists what the expert bought.
 
 ## Current navigation trees
 
@@ -34,10 +34,10 @@ Each tree is built by a pure function, so the groups below are what the sidebar 
 - Inbox: Booking requests (badge), Messages (badge), Collaborations (`collaborations`)
 - Calendar: Appointments, Availability
 - Sell: 1:1 & mentorships (`sell/sessions`), Group programs (`sell/programs`)
-- Studio: Recordings (hosted sessions, `recordings`), Session documents (`documents`), Products (`products`), Write for the blog (`blog`)
+- Studio: Overview (`studio`), Recordings (hosted sessions, `recordings`), Session documents (`documents`), Products (`products`), Write for the blog (`blog`)
 - Money: Earnings & payouts, Invite & earn
 - Reputation: Reviews
-- My library (its own top-level item)
+- My purchases (its own top-level item, at `library`)
 - Settings & help: Help & support, Settings
 - Pinned: View public page. Mobile tabs: Home, Requests, Appointments, Messages.
 
@@ -207,15 +207,15 @@ Library means only what the viewer bought, attended or was given access to. One 
 - Purchases lists `readDigitalProductLibrary()` for the buyer's user id through `DigitalProductLibrary`.
 - Session recordings and Session documents seed page 1 of `readRecordingLibrary()` or `readDocumentLibrary()` and hand over to `PersonalLibrary` (learner side) or `OrgLibrary` (organization), which fetch filtered pages on the client.
 
-| Role         | Route                                     | Title      | Tabs                                                                                                                               |
-| ------------ | ----------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Learner      | `/dashboard/learner/<id>/library`         | Library    | Purchases, Session recordings, Session documents                                                                                   |
-| Expert       | `/dashboard/expert/<id>/library`          | My library | Purchases, plus Session recordings and Session documents only when the owner also has a learner profile; one tab hides the tab bar |
-| Organization | `/dashboard/organization/<orgId>/library` | Library    | Session documents, Session recordings, each keeping the Mine and Everyone scope (`?scope=`)                                        |
+| Role         | Route                                     | Title        | Tabs                                                                                                                 |
+| ------------ | ----------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Learner      | `/dashboard/learner/<id>/library`         | Library      | Purchases, Session recordings, Session documents                                                                     |
+| Expert       | `/dashboard/expert/<id>/library`          | My purchases | Purchases only; with a learner profile, a line links to the learner Library and old session-tab links redirect there |
+| Organization | `/dashboard/organization/<orgId>/library` | Library      | Session documents, Session recordings, each keeping the Mine and Everyone scope (`?scope=`)                          |
 
-An expert's attended sessions belong to their learner profile, so the expert's recordings and documents tabs read and link to the learner side (`/dashboard/learner/<learner id>/…`). The organization Library keeps its gates: every member, a suspended one included, reads Mine (`requireOrgAccess` with `allowSuspended`), and Everyone needs an active member with `operations.read` (`libraryScopeFor()`).
+An expert's attended sessions belong to their learner profile, so they are listed only in the learner Library. The Purchases list has search, a category filter and sorting (newest, name, seller) for both sides; a product's files unfold under its row. The organization Library keeps its gates: every member, a suspended one included, reads Mine (`requireOrgAccess` with `allowSuspended`), and Everyone needs an active member with `operations.read` (`libraryScopeFor()`).
 
-The account menu on every surface carries **My library**, which links to `/dashboard/go/library`. `resolveGoHref()` in `lib/dashboard/go.ts` sends a viewer with a learner profile to the learner Library, a viewer with only an expert profile to My library, and anyone else (an organization workspace operator, for example) to `/dashboard`. The go page forwards `?tab=`, so digital product receipts, the product page's "Open library" and "Back to library" links and the purchase email all use `/dashboard/go/library?tab=purchases` (`digitalProductLibraryHref()`); the email makes it absolute. Find matches the learner and expert Library rail items on "purchases", "products", "recordings", "documents", "downloads", "ebooks" and "templates"; the organization Library, which holds only session documents and recordings, answers to "purchases", "recordings", "documents" and "downloads". In a personal tree that already has a Library item, Find skips the account menu's My library row, so a learner sees one Library entry; elsewhere it lists My library under Account. The Sell pages also match "offerings".
+The account menu on every surface carries **My library**, which links to `/dashboard/go/library`. `resolveGoHref()` in `lib/dashboard/go.ts` sends a viewer with a learner profile to the learner Library, a viewer with only an expert profile to My purchases, and anyone else (an organization workspace operator, for example) to `/dashboard`. The go page forwards `?tab=`, so digital product receipts, the product page's "Open library" and "Back to library" links and the purchase email all use `/dashboard/go/library?tab=purchases` (`digitalProductLibraryHref()`); the email makes it absolute. Find matches the learner Library rail item on "purchases", "products", "recordings", "documents", "downloads", "ebooks" and "templates", and the expert's My purchases on "library", "purchases", "downloads", "ebooks" and "templates" (their own recordings and documents are the Studio pages); the organization Library, which holds only session documents and recordings, answers to "purchases", "recordings", "documents" and "downloads". In a personal tree that already has a Library or My purchases item, Find skips the account menu's My library row, so a learner sees one Library entry; elsewhere it lists My library under Account. The Sell pages also match "offerings".
 
 ## Sell, Studio products and Collaborations
 
@@ -232,7 +232,7 @@ Two pages sit outside Sell and do not use `SellPageShell`:
 
 | Page           | Group  | Route                                   | List                                                                 |
 | -------------- | ------ | --------------------------------------- | -------------------------------------------------------------------- |
-| Products       | Studio | `/dashboard/expert/<id>/products`       | `DigitalProductList`, with one **New digital product** action        |
+| Products       | Studio | `/dashboard/expert/<id>/products`       | `DigitalProductList`, with one **New product** action; a page each   |
 | Collaborations | Inbox  | `/dashboard/expert/<id>/collaborations` | `InvitationsPanel`: invitations to co-host and the plans you co-host |
 
 Recordings are not sold, so the dashboards carry no replay listing, tab or "Sell as replay" link: recordings stay with the booking, and a host can share a past batch.
