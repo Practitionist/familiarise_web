@@ -67,7 +67,7 @@ const CHANNEL_FIELDS: ToggleField[] = [
   {
     key: "emailEnabled",
     label: "Email notifications",
-    description: `Turns off optional emails. ${capitalise(SERVICE_EMAILS_PHRASE)} for your own bookings still arrive, as do the notices listed above.`,
+    description: `Turns off optional emails. ${capitalise(SERVICE_EMAILS_PHRASE)} for your own bookings still arrive, as do the notices listed below.`,
   },
 ];
 
