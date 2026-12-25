@@ -214,6 +214,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
         <ExpertAvailabilityStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
+          onDraftChange={ctx.onDraftChange}
           initialData={ctx.formData}
         />
       ),

@@ -46,7 +46,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { OnboardingWizard } from "@/app/form/onboarding/OnboardingWizard";
-import { stubResizeObserver } from "../fixtures/availability-editor";
+import {
+  addSlot,
+  stubResizeObserver,
+  typeSlot,
+} from "../fixtures/availability-editor";
 
 type Saved = {
   currentStep: number;
@@ -140,6 +144,16 @@ describe("answers on screen are saved before Continue", () => {
     await waitFor(() => expect(h.load).toHaveBeenCalled());
     type(field, "Aman Verma");
     await saved((d) => expect(d.payload.name).toBe("Aman Verma"));
+  }, 15_000);
+
+  it("saves hours as they are added", async () => {
+    h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 2));
+    open();
+    await screen.findByRole("button", { name: "Continue" }, SAVE_WAIT);
+    await screen.findAllByText(/Monday/, {}, SAVE_WAIT);
+    addSlot("Monday");
+    typeSlot("Monday", 1, "09:00", "10:00");
+    await saved((d) => expect(d.payload.weeklySlots).toHaveLength(1));
   }, 15_000);
 });
 

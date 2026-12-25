@@ -20,19 +20,22 @@ interface Props {
   onNext: (data: Partial<OnboardingFormData>) => void;
   onBack: () => void;
   initialData: Partial<OnboardingFormData>;
+  /** Field-level autosave: the hours as they are edited. */
+  onDraftChange?: (partial: Record<string, unknown>) => void;
 }
 
 const scheduleTypeSchema = z.nativeEnum(ScheduleType);
 
 /**
  * The wizard's availability step: the hours editor the Availability page
- * mounts, around the wizard's own persistence. Hours typed here reach the
- * wizard, and so its draft, when the expert continues.
+ * mounts, around the wizard's own persistence. Complete rows reach the draft as
+ * they are typed; Continue validates the whole step.
  */
 const ExpertAvailabilityStep: React.FC<Props> = ({
   onNext,
   onBack,
   initialData,
+  onDraftChange,
 }) => {
   const accountZone = initialData.timezone || null;
   const {
@@ -52,6 +55,17 @@ const ExpertAvailabilityStep: React.FC<Props> = ({
     if (timezoneLoading || !deviceZone || hasEdits()) return;
     install(onboardingHoursToEditor(initialData, zone));
   }, [initialData, zone, deviceZone, timezoneLoading, install, hasEdits]);
+
+  const { scheduleType, weeklySlots, customSlots } = editor;
+  useEffect(() => {
+    if (!hasEdits()) return;
+    onDraftChange?.(
+      onboardingHoursFromEditor(
+        { scheduleType, weeklySlots, customSlots },
+        zone,
+      ),
+    );
+  }, [scheduleType, weeklySlots, customSlots, zone, hasEdits, onDraftChange]);
 
   const hasRows = Object.keys(editor.activeSlots).length > 0;
   const blocked = availabilitySaveBlocker(editor.activeSlots) !== null;
