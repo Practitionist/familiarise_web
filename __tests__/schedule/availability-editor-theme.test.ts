@@ -1,9 +1,6 @@
 /**
- * The hours editor is drawn on the light Availability page and in the dark
- * onboarding wizard, so its colours must be theme tokens. Onboarding is dark
- * through the token values on `body:has(.onboarding-shell)`, not through a
- * `.dark` class, so a `dark:` variant never applies there and a fixed neutral
- * is wrong even with one.
+ * The Availability page and the onboarding wizard share the hours editor, so
+ * its colours are theme tokens: a fixed neutral would not follow the page.
  */
 import { describe, expect, it } from "vitest";
 import fs from "fs";

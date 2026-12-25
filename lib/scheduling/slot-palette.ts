@@ -75,7 +75,7 @@ export const SLOT_CLOSED_HATCH: Record<SlotTheme, string> = {
 };
 
 /** The selector `app/globals.css` declares its dark tokens under. */
-export const SLOT_DARK_SCOPE = ".dark, body:has(.onboarding-shell)";
+export const SLOT_DARK_SCOPE = ".dark";
 
 const PARTS = ["fill", "border", "text"] as const;
 
