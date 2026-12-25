@@ -21,6 +21,7 @@ import { PromisesSection } from "@/components/home/PromisesSection";
 import { SituationsSection } from "@/components/home/SituationsSection";
 import { TestimonialsSection } from "@/components/home/TestimonialsSection";
 import { UpcomingSection } from "@/components/home/UpcomingSection";
+import { UPCOMING_ROWS } from "@/components/home/data";
 import { WaysSection } from "@/components/home/WaysSection";
 import { PALETTES } from "@/components/marketing/palettes";
 import { Shell } from "@/components/marketing/Shell";
@@ -29,6 +30,7 @@ import { withBuildTimeRetry } from "@/lib/data/fail-open";
 import { getHomeReviews, getHomeStats } from "@/lib/data/home";
 import { buildExpertHeroStats } from "@/lib/data/public-stats";
 import { getUpcomingPrograms } from "@/lib/data/upcoming-programs";
+import { soonestForFilters } from "@/lib/explore/upcoming";
 import { hostOrgsOpen, orgBillingOpen } from "@/lib/enterprise/availability";
 import { countsWorthShowing } from "@/lib/explore/shelves";
 
@@ -75,8 +77,10 @@ async function FeaturedExpertsLoader() {
 }
 
 async function UpcomingLoader() {
-  const programs = await withBuildTimeRetry(() => getUpcomingPrograms(9));
-  return <UpcomingSection programs={programs} />;
+  const programs = await withBuildTimeRetry(getUpcomingPrograms);
+  return (
+    <UpcomingSection programs={soonestForFilters(programs, UPCOMING_ROWS)} />
+  );
 }
 
 async function ReviewsLoader() {

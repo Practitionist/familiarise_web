@@ -6,6 +6,7 @@ import { useCallback, useMemo } from "react";
 import { Shell } from "@/components/marketing/Shell";
 import { WRAP } from "@/components/marketing/Section";
 import { useSession } from "@/lib/auth-client";
+import { nextRunByPlan } from "@/lib/explore/upcoming";
 import { type Program, type TopicWithCount } from "@/lib/explore/programs";
 import {
   buildProgramHeroStats,
@@ -61,6 +62,8 @@ const STAT_LABELS: Record<ProgramStatKey, string> = {
   learners: "learners enrolled",
 };
 
+/** The most rows "Coming up" lists for the open tab. */
+const COMING_UP_ROWS = 24;
 /** Fewer topics than this make a small catalogue look emptier, not fuller. */
 const TOPICS_FROM = 4;
 
@@ -183,17 +186,12 @@ export default function ProgramsInteractiveContent({
 
   const tabUpcoming = useMemo(
     () =>
-      upcoming.filter((p) => programType === "all" || p.type === programType),
+      upcoming
+        .filter((p) => programType === "all" || p.type === programType)
+        .slice(0, COMING_UP_ROWS),
     [upcoming, programType],
   );
-  // The list is soonest first, so the first run of a plan wins.
-  const nextRuns = useMemo(() => {
-    const byPlan = new Map<string, UpcomingProgram>();
-    for (const run of upcoming) {
-      if (!byPlan.has(run.href)) byPlan.set(run.href, run);
-    }
-    return byPlan;
-  }, [upcoming]);
+  const nextRuns = useMemo(() => nextRunByPlan(upcoming), [upcoming]);
 
   const total = initialStats
     ? initialStats.publishedClassCount + initialStats.publishedWebinarCount

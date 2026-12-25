@@ -61,7 +61,7 @@ function ResultsToolbarImpl({
   onViewModeChange,
 }: Readonly<ResultsToolbarProps>) {
   return (
-    <div className="sticky top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem))] z-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b-[1.5px] border-page-line bg-white py-2.5">
+    <div className="sticky top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem))] z-20 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b-[1.5px] border-page-line bg-white py-2.5">
       <output className="font-headline text-2xl font-extrabold tracking-[-0.03em] md:text-[1.75rem]">
         {resultsSummary(count, hasMore, isLoading)}
       </output>

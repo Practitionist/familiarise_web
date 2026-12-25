@@ -141,6 +141,8 @@ function toUpcoming(
 
 /** Enough of each kind to fill any list; the soonest are picked after both are read. */
 const READ = 60;
+/** Webinars cannot be read in start order, so this is above any number that is scheduled at once. */
+const READ_WEBINARS = 300;
 
 /** Listed classes and webinars that have not started, soonest first. */
 export async function readUpcomingPrograms(
@@ -173,7 +175,7 @@ export async function readUpcomingPrograms(
         appointment: notStarted(now),
       },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      take: READ,
+      take: READ_WEBINARS,
       select: {
         id: true,
         maxParticipants: true,
@@ -208,11 +210,7 @@ const cachedUpcoming = unstable_cache(
 );
 
 /** A cached row can start while it is cached, so the past is dropped again on every read. */
-export async function getUpcomingPrograms(
-  limit: number,
-): Promise<UpcomingProgram[]> {
+export async function getUpcomingPrograms(): Promise<UpcomingProgram[]> {
   const now = new Date().toISOString();
-  return (await cachedUpcoming())
-    .filter((p) => p.startsAt > now)
-    .slice(0, limit);
+  return (await cachedUpcoming()).filter((p) => p.startsAt > now);
 }

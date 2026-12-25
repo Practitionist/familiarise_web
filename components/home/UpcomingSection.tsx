@@ -7,8 +7,10 @@ import { PickerTabs } from "@/components/marketing/PickerTabs";
 import { WRAP } from "@/components/marketing/Section";
 import type { UpcomingProgram } from "@/lib/data/upcoming-programs";
 import { rowLayout } from "@/lib/explore/shelves";
+import { isWeekend } from "@/lib/explore/upcoming";
 import { cn } from "@/utils/tailwind";
 
+import { UPCOMING_ROWS } from "./data";
 import { BUTTON, FOCUS, PAD, SectionHead } from "./ui";
 
 /** Fewer rows than this are read at a glance, so there is nothing to filter. */
@@ -28,13 +30,6 @@ const DAYS = [
   { label: "Weekends", weekend: true },
 ] as const;
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", {
-  weekday: "short",
-  timeZone: "Asia/Kolkata",
-});
-const isWeekend = (iso: string) =>
-  ["Sat", "Sun"].includes(WEEKDAY.format(new Date(iso)));
-
 const TAB = {
   optionClassName:
     "min-h-[46px] rounded-full border-2 border-page-deep px-3.5 py-2 text-[0.9375rem] font-semibold text-page-deep md:px-[18px] md:text-base",
@@ -52,11 +47,13 @@ export function UpcomingSection({
 
   const { type } = KINDS[kind];
   const { weekend } = DAYS[day];
-  const shown = programs.filter(
-    (p) =>
-      (type === null || p.type === type) &&
-      (weekend === null || isWeekend(p.startsAt) === weekend),
-  );
+  const shown = programs
+    .filter(
+      (p) =>
+        (type === null || p.type === type) &&
+        (weekend === null || isWeekend(p.startsAt) === weekend),
+    )
+    .slice(0, UPCOMING_ROWS);
   const reset = () => {
     setKind(0);
     setDay(0);
@@ -102,7 +99,7 @@ export function UpcomingSection({
           </ul>
         ) : (
           <div className="border-y-[1.5px] border-page-line py-7">
-            <p>Nothing matches both of those right now.</p>
+            <p>Nothing matches that right now.</p>
             <button
               type="button"
               onClick={reset}
