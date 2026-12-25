@@ -1,7 +1,18 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 
+import { CheckoutProblemNotice } from "@/app/checkout/components/CheckoutProblemNotice";
+import {
+  CheckoutSection,
+  CheckoutSplit,
+  PayBar,
+  PayCard,
+  PaymentMethodLine,
+  type BackLink,
+} from "@/app/checkout/components/CheckoutSplit";
+import { useCheckoutProblem } from "@/app/checkout/components/use-checkout-problem";
 import {
   BillingStateSelect,
   useBillingState,
@@ -9,8 +20,8 @@ import {
 import RazorpayCheckout, {
   type ExistingRazorpayOrder,
 } from "@/app/checkout/components/RazorpayCheckout";
-import { useToast } from "@/hooks/use-toast";
 import { checkoutSuccessPath } from "@/lib/payments/pay-link-href";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 /**
  * #1775 P-1 — opens an order minted at approval (or trial request) in the
@@ -22,19 +33,26 @@ export function PayExistingOrder({
   description,
   needsBuyerState,
   taxContext,
+  back = { href: "/dashboard", label: "Your dashboard" },
+  details,
+  priceRows,
 }: Readonly<{
   order: ExistingRazorpayOrder;
   description: string;
   needsBuyerState: boolean;
   taxContext: { billingStateCode: string | null };
+  back?: BackLink;
+  details?: ReactNode;
+  priceRows?: ReactNode;
 }>) {
   const router = useRouter();
-  const { toast } = useToast();
+  const { problem, setProblem, report, clear } = useCheckoutProblem();
   // The pay-link is always buyer-paid, so no org rail can waive the state.
   const billingState = useBillingState(taxContext, null);
 
   // The order's GST invoice needs the buyer's state, recorded before the sheet opens.
   const saveBuyerState = async (): Promise<boolean> => {
+    clear();
     if (!needsBuyerState) return true;
     if (!billingState.validate()) return false;
     let refusal = "Your billing state could not be saved. Try again.";
@@ -51,9 +69,9 @@ export function PayExistingOrder({
       const data: { error?: string } = await response.json().catch(() => ({}));
       refusal = data.error ?? refusal;
     } catch {
-      // A network failure leaves the order unopened; the toast below says so.
+      // A network failure leaves the order unopened; the notice below says so.
     }
-    toast({
+    report({
       title: "Payment not started",
       description: refusal,
       variant: "destructive",
@@ -61,29 +79,54 @@ export function PayExistingOrder({
     return false;
   };
 
+  const total = formatCurrencyAmount(order.amount, order.currency);
+
   return (
-    <div className="space-y-4">
-      {needsBuyerState && <BillingStateSelect {...billingState.selectProps} />}
-      <div className="[&>button]:w-full">
-        <RazorpayCheckout
-          existingOrder={order}
-          description={description}
-          onBeforeCheckout={saveBuyerState}
-          onPaymentSuccess={() => {
-            // The confirming step reads the capture from the server; the booking page would show the pre-capture state.
-            router.push(checkoutSuccessPath(order.orderId));
-          }}
-          onPaymentError={(error) => {
-            toast({
-              title: "Payment not completed",
-              description:
-                error.description ??
-                "The payment did not go through. Try again.",
-              variant: "destructive",
-            });
-          }}
-        />
-      </div>
-    </div>
+    <CheckoutSplit
+      back={back}
+      aside={
+        <PayCard
+          label="Price"
+          footer={
+            <>
+              <CheckoutProblemNotice problem={problem} />
+              <PaymentMethodLine />
+              <PayBar total={total}>
+                <RazorpayCheckout
+                  existingOrder={order}
+                  description={description}
+                  className="min-h-12 w-full"
+                  label={`Pay ${total}`}
+                  onProblem={setProblem}
+                  onBeforeCheckout={saveBuyerState}
+                  onPaymentSuccess={() => {
+                    // The confirming step reads the capture from the server; the booking page would show the pre-capture state.
+                    router.push(checkoutSuccessPath(order.orderId));
+                  }}
+                  onPaymentError={(error) => {
+                    report({
+                      title: "Payment not completed",
+                      description:
+                        error.description ??
+                        "The payment did not go through. Try again.",
+                      variant: "destructive",
+                    });
+                  }}
+                />
+              </PayBar>
+            </>
+          }
+        >
+          {priceRows}
+        </PayCard>
+      }
+    >
+      {details}
+      {needsBuyerState && (
+        <CheckoutSection>
+          <BillingStateSelect {...billingState.selectProps} />
+        </CheckoutSection>
+      )}
+    </CheckoutSplit>
   );
 }
