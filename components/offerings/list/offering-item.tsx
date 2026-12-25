@@ -311,9 +311,17 @@ export function useOfferingItem({
   const isGroup = row.type === "webinar" || row.type === "class";
   const setTimesHref = !row.startsAt ? (scheduleHref ?? null) : null;
   const phase = batchPhase(row, now);
-  let startText = formatStart(row.startsAt);
+  let startText: ReactNode = formatStart(row.startsAt);
   if (phase && row.startsAt) {
-    startText = `${phase} · ${phase === "Upcoming" ? "starts" : "started"} ${startText}`;
+    startText = (
+      <>
+        <span className="font-medium text-foreground">{phase}</span>
+        {phase === "Upcoming" ? ", starts " : ", started "}
+        {startText}
+      </>
+    );
+  } else if (phase) {
+    startText = <span className="font-medium text-foreground">{phase}</span>;
   }
   const startFact: OfferingFact | null = isGroup
     ? { label: "First session", value: startText }

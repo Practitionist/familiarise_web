@@ -49,7 +49,7 @@ export function OfferingRowItem(props: Readonly<OfferingItemProps>) {
       className="py-3 [&>div:first-child]:basis-72"
       title={
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h3 className="min-w-0 break-words">{row.title}</h3>
+          <h2 className="min-w-0 break-words">{row.title}</h2>
           {item.statusChip}
         </div>
       }
@@ -77,13 +77,13 @@ export function OfferingRowItem(props: Readonly<OfferingItemProps>) {
               <Link href={item.setTimesHref}>Set times</Link>
             </Button>
           )}
+          {item.editButton}
+          {item.shareButton}
           {item.trialsHref && (
             <Button asChild variant="ghost" className="min-h-10">
               <Link href={item.trialsHref}>{item.trialsContent}</Link>
             </Button>
           )}
-          {item.shareButton}
-          {item.editButton}
           {item.menu}
           {item.dialogs}
         </>

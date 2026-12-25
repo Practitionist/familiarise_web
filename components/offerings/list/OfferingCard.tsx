@@ -47,9 +47,9 @@ export function OfferingCard(props: Readonly<OfferingItemProps>) {
               />
             )}
           </div>
-          <h3 className="break-words text-sm font-semibold leading-snug text-foreground">
+          <h2 className="break-words text-sm font-semibold leading-snug text-foreground">
             {row.title}
-          </h3>
+          </h2>
         </div>
         {item.menu}
       </header>

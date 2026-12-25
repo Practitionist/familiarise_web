@@ -38,7 +38,7 @@ import { useSession } from "@/lib/auth-client";
 import { useListParams } from "@/hooks/useListParams";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { FilterBar, TOOLBAR_FILTERS } from "@/components/dashboard/FilterBar";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { Segmented } from "@/components/dashboard/Segmented";
 import { Button } from "@/components/ui/button";
@@ -568,7 +568,7 @@ export function EventManagementDashboard({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <FilterBar
-          className={TOOLBAR_FILTERS}
+          className="min-w-0 flex-1"
           search={{
             label: "Search offerings",
             placeholder: "Search by title",
