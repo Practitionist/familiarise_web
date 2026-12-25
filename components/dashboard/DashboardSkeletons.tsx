@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
  * of its own because the shell owns the gutter — the loaded page then lands
  * without a layout shift.
  */
-function LoadingRegion({
+export function LoadingRegion({
   className,
   children,
 }: Readonly<{ className?: string; children: ReactNode }>) {
