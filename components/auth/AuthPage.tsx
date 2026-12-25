@@ -1,5 +1,7 @@
+"use client";
+
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { AUTH_H1, AUTH_H2 } from "@/components/auth/auth-styles";
 import { cn } from "@/utils/tailwind";
@@ -26,7 +28,10 @@ export function AuthHeader({ className }: Readonly<{ className?: string }>) {
   );
 }
 
-/** The smaller sign-in pages: the one thing to do, and what to know beside it. */
+/**
+ * The smaller sign-in pages: the one thing to do, and what to know beside it.
+ * A new title means the page now shows a result, so its heading takes focus.
+ */
 export function AuthTaskPage({
   title,
   lead,
@@ -38,12 +43,26 @@ export function AuthTaskPage({
   know?: readonly (readonly [string, string])[];
   children?: ReactNode;
 }>) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shownTitleRef = useRef(title);
+  useEffect(() => {
+    if (shownTitleRef.current === title) return;
+    shownTitleRef.current = title;
+    headingRef.current?.focus();
+  }, [title]);
+
   return (
     <>
       <AuthHeader />
       <main className="grid w-full items-start gap-10 px-4 pb-16 pt-8 md:px-8 md:pt-14 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-[6vw] xl:px-12">
         <div className="min-w-0">
-          <h1 className={AUTH_H1}>{title}</h1>
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className={cn(AUTH_H1, "outline-none")}
+          >
+            {title}
+          </h1>
           {lead && (
             <p className="mt-4 max-w-[34em] break-words text-lg">{lead}</p>
           )}

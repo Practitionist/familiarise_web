@@ -26,9 +26,12 @@ import { SignInForm } from "@/app/auth/signin/SignInForm";
 import { AUTH_ERROR_COPY } from "@/lib/labels/auth-errors";
 
 const domainCheck = vi.fn();
+// jsdom has no scrollIntoView.
+const scrolledIntoView = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.HTMLElement.prototype.scrollIntoView = scrolledIntoView;
   domainCheck.mockResolvedValue({ ok: true, json: async () => ({}) });
   vi.stubGlobal("fetch", domainCheck);
 });
@@ -74,9 +77,10 @@ describe("a refused sign-in", () => {
     render(<SignInForm />);
     await submit();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      AUTH_ERROR_COPY.BANNED_USER.title,
-    );
+    const reason = await screen.findByRole("alert");
+    expect(reason).toHaveTextContent(AUTH_ERROR_COPY.BANNED_USER.title);
+    expect(scrolledIntoView).toHaveBeenCalledTimes(1);
+    expect(scrolledIntoView.mock.contexts[0]).toBe(reason);
     expect(
       screen.getByRole("link", { name: "Contact support" }),
     ).toBeInTheDocument();

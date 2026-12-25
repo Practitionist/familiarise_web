@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { AuthErrorCopy } from "@/lib/labels/auth-errors";
 import { cn } from "@/utils/tailwind";
@@ -10,7 +12,10 @@ const TONES = {
   good: "border-emerald-300 bg-emerald-50 text-emerald-950",
 } as const;
 
-/** A message that stays on the page: what happened, then what to do. */
+/**
+ * A message that stays on the page: what happened, then what to do. A failure
+ * can appear above the button that caused it, so it is brought into view.
+ */
 export function AuthNotice({
   tone = "bad",
   title,
@@ -22,11 +27,17 @@ export function AuthNotice({
   children?: ReactNode;
   action?: ReactNode;
 }>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tone === "bad") ref.current?.scrollIntoView({ block: "nearest" });
+  }, [tone]);
+
   return (
     <div
+      ref={ref}
       role={tone === "bad" || tone === "warn" ? "alert" : "status"}
       className={cn(
-        "break-words rounded-2xl border p-4 text-[0.9375rem] leading-relaxed",
+        "scroll-my-6 break-words rounded-2xl border p-4 text-[0.9375rem] leading-relaxed",
         TONES[tone],
       )}
     >

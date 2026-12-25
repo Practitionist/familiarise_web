@@ -54,6 +54,8 @@ async function press(label: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // jsdom has no scrollIntoView.
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -94,6 +96,8 @@ describe("the recovery link page", () => {
       "Sign in with your password to set up a new authenticator.",
     );
     expect(container.querySelector('a[href="/auth/signin"]')).not.toBeNull();
+    expect(document.activeElement?.tagName).toBe("H1");
+    expect(document.activeElement?.textContent).toBe("Two-factor is reset");
   });
 
   it("explains a spent or expired link", async () => {

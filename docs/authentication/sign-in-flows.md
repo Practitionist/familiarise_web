@@ -15,7 +15,7 @@ This page answers one question: what happens, step by step, on each way in and e
 | Customer account | Email and password, Google, GitHub, their organisation's SSO |
 | Operator         | Email and password plus an authenticator code, or a passkey  |
 
-Three rules hold on every page under `/auth/`. A refusal stays on the page, under its field or in a box, until the next try. A reset link that cannot work says why and waits for the person. Sign in offers Google and GitHub first, then email, with company sign-in and the staff passkey folded under **Work or staff sign-in**.
+Three rules hold on every page under `/auth/`. A refusal stays on the page, under its field until that field is edited, or in a box until the next try. A reset link that cannot work says why and waits for the person. Sign in offers Google and GitHub first, then email, with company sign-in and the staff passkey folded under **Work or staff sign-in**.
 
 ## 1. Sign-up, the code and sign-in
 
