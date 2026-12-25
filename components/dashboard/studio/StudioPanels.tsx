@@ -47,8 +47,7 @@ function Failed({
   return (
     <Panel title={title} padded>
       <p role="alert" className="text-sm text-muted-foreground">
-        We couldn&apos;t load this.{" "}
-        {/* A full load, so the read runs again. */}
+        We couldn&apos;t load this. {/* A full load, so the read runs again. */}
         <a
           href={studioHref}
           className="font-medium text-foreground underline underline-offset-4"
@@ -233,9 +232,7 @@ export async function ProductsPanel({
   return (
     <Panel
       title={title}
-      count={
-        products.length ? `${countOf(buyers, "buyer")} in all` : undefined
-      }
+      count={products.length ? `${countOf(buyers, "buyer")} in all` : undefined}
       action={<PanelLink href={`${base}/products`}>All products</PanelLink>}
     >
       {products.length === 0 ? (
@@ -305,8 +302,7 @@ export async function ArticlesPanel({
               title={article.title}
               detail={
                 <>
-                  Version {article.round}, sent{" "}
-                  {day(article.submittedAt, zone)}
+                  Version {article.round}, sent {day(article.submittedAt, zone)}
                   {article.feedback && article.status !== "PUBLISHED" && (
                     <span className="line-clamp-2 text-foreground">
                       {article.feedback}

@@ -53,7 +53,9 @@ function Numbers({ product }: Readonly<{ product: OwnerProduct }>) {
   const { numbers, reviews } = product;
   const rating = reviews.rating
     ? `${reviews.rating.average.toFixed(1)} from ${reviews.reviewCount}`
-    : countOf(reviews.reviewCount, "review");
+    : reviews.reviewCount
+      ? countOf(reviews.reviewCount, "review")
+      : "None yet";
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-elevation-1 lg:grid-cols-4">
       <Figure
@@ -95,7 +97,10 @@ function Files({
       action={<PanelLink href={editHref}>Manage files</PanelLink>}
     >
       {product.files.length === 0 ? (
-        <EmptyState title="No files yet. Add one before you publish." />
+        <EmptyState
+          title="No files yet"
+          description="Add one before you publish."
+        />
       ) : (
         <PanelRows>
           {product.files.map((file) => {
@@ -112,17 +117,14 @@ function Files({
               <PanelRow
                 key={file.id}
                 leading={
-                  <Icon
-                    className="h-4 w-4 text-muted-foreground"
-                    aria-hidden
-                  />
+                  <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
                 }
                 title={file.name}
                 detail={
                   <>
                     {facts.join(" · ")}
                     {file.status === "REJECTED" && (
-                      <span className="block text-destructive">
+                      <span className="block text-foreground">
                         {describeRejectReason(file.rejectReason).message}
                       </span>
                     )}
@@ -169,7 +171,10 @@ function Reviews({ product }: Readonly<{ product: OwnerProduct }>) {
       }
     >
       {reviews.length === 0 ? (
-        <EmptyState title="No reviews yet. Buyers can rate it once they have opened it." />
+        <EmptyState
+          title="No reviews yet"
+          description="Buyers can rate it once they have opened it."
+        />
       ) : (
         <PanelRows>
           {reviews.map((review) => (
@@ -278,7 +283,10 @@ export function ProductOverview({
         </header>
       </div>
       {product.takenDownAt && (
-        <Alert variant="destructive">
+        <Alert
+          variant="destructive"
+          className="text-foreground [&>svg]:text-destructive"
+        >
           <AlertTriangle className="h-4 w-4" aria-hidden />
           <AlertTitle>This product was taken down</AlertTitle>
           <AlertDescription>

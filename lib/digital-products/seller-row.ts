@@ -3,7 +3,7 @@
 import type { DigitalProductStatus } from "@prisma/client";
 
 import type { Tone } from "@/lib/ui/tone";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 export const SELLER_PRODUCT_STATES = [
   "Published",
@@ -27,7 +27,9 @@ export function sellerProductStatus(product: {
 }
 
 export const sellerPrice = (pricePaise: number) =>
-  pricePaise === 0 ? "Free" : formatCurrencyAmount(pricePaise, "INR");
+  pricePaise === 0
+    ? "Free"
+    : formatCurrencyAmountDroppingZeroFraction(pricePaise, "INR");
 
 export const countOf = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;

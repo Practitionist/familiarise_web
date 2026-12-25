@@ -30,9 +30,6 @@ export default async function ExpertBlogPage({
   }
   const query = await searchParams;
   return (
-    <BlogWorkspace
-      startOpen={query.new === "1"}
-      focusArticle={query.article}
-    />
+    <BlogWorkspace startOpen={query.new === "1"} focusArticle={query.article} />
   );
 }

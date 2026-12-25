@@ -108,8 +108,6 @@ it("says a taken-down product is unavailable without unfolding it, and keeps the
   );
   expect(screen.getByText("Unavailable")).toBeTruthy();
   expect(screen.getByText(/Contact support about a refund/)).toBeTruthy();
-  fireEvent.click(
-    screen.getByRole("button", { name: "You rated it 4 of 5" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "You rated it 4 of 5" }));
   expect(screen.getByLabelText("4 stars")).toBeTruthy();
 });

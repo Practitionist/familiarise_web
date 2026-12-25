@@ -143,9 +143,7 @@ describe("the page", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const openForm = async () =>
-    fireEvent.click(
-      await screen.findByRole("button", { name: "New article" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "New article" }));
 
   const show = (
     data: Partial<ExpertBlogSubmissionsResponse>,
@@ -224,9 +222,7 @@ describe("the page", () => {
       expect(
         screen.queryByRole("button", { name: "Submit article" }),
       ).toBeNull();
-      expect(
-        screen.queryByRole("button", { name: "New article" }),
-      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "New article" })).toBeNull();
     },
   );
 

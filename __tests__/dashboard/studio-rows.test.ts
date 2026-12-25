@@ -9,7 +9,10 @@ import type {
   LibrarySession,
 } from "@/lib/library/library-query";
 
-const session = (appointmentId: string, bookingId?: string): LibrarySession => ({
+const session = (
+  appointmentId: string,
+  bookingId?: string,
+): LibrarySession => ({
   appointmentId,
   bookingId,
   kind: "MENTORSHIP",
@@ -50,7 +53,11 @@ const thread = (id: string, day: number): LibraryDocument => ({
     url: "/x",
   },
   versionCount: 3,
-  versions: [version(3, null), version(2, "Cut the third project."), version(1, "Old")],
+  versions: [
+    version(3, null),
+    version(2, "Cut the third project."),
+    version(1, "Old"),
+  ],
 });
 
 const page = <F>(
@@ -82,7 +89,12 @@ describe("filesToReview", () => {
   it("shows the first few and says when further bookings were not counted", () => {
     const { rows, count, more } = filesToReview(
       page(
-        [{ session: session("a1"), files: [1, 2, 3].map((n) => thread(`t${n}`, n)) }],
+        [
+          {
+            session: session("a1"),
+            files: [1, 2, 3].map((n) => thread(`t${n}`, n)),
+          },
+        ],
         12,
       ),
       2,

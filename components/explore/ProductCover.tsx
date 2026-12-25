@@ -65,7 +65,9 @@ export function ProductCover({
     return (
       <div
         className={cn(
-          compact ? "relative aspect-[4/5] w-full overflow-hidden rounded-md" : shape,
+          compact
+            ? "relative aspect-[4/5] w-full overflow-hidden rounded-md"
+            : shape,
           "bg-page-soft",
         )}
       >

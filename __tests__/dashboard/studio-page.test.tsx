@@ -38,7 +38,8 @@ function panelProps(node: ReactNode, found = new Map<unknown, unknown>()) {
   return found;
 }
 
-const open = () => StudioPage({ params: Promise.resolve({ expertId: "cp-1" }) });
+const open = () =>
+  StudioPage({ params: Promise.resolve({ expertId: "cp-1" }) });
 
 beforeEach(() => {
   vi.clearAllMocks();

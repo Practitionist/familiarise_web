@@ -197,7 +197,7 @@ export function BlogWorkspace({
     >
       <DashboardHeader
         title="Write for the blog"
-        description="Our team reads every article, then asks for changes, approves or declines it, and tells you. We edit and publish approved articles."
+        description="Our team reads every article and tells you what they decide."
         actions={
           data?.canSubmit ? (
             <Button className="min-h-10" onClick={() => open(null)}>

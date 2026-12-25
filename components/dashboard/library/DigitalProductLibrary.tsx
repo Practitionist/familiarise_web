@@ -208,7 +208,7 @@ function PurchaseRow({ product }: Readonly<{ product: LibraryProduct }>) {
             <Link
               id={titleId}
               href={href}
-              className="min-w-0 break-words rounded-sm text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="-my-2.5 min-w-0 break-words rounded-sm py-2.5 text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {product.title}
             </Link>

@@ -14,9 +14,7 @@ import ProductsPage from "@/app/dashboard/expert/[expertId]/(features)/products/
 
 const open = async (isInspecting: boolean) => {
   access.mockResolvedValue({ userId: "u1", isInspecting });
-  render(
-    await ProductsPage({ params: Promise.resolve({ expertId: "cp-1" }) }),
-  );
+  render(await ProductsPage({ params: Promise.resolve({ expertId: "cp-1" }) }));
 };
 
 it("tells an operator only the expert sees their products, with no list or New product", async () => {
