@@ -255,8 +255,14 @@ function fakeTx(opts: {
   });
   const tx = {
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    expertEarnings: { findMany: vi.fn(async () => []) },
-    organizationEarnings: { findMany: vi.fn(async () => []) },
+    expertEarnings: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
+    organizationEarnings: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
     payment: {
       findMany: vi.fn(async () =>
         opts.seats.map((s) => ({

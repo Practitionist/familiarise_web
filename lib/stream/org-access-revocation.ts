@@ -6,6 +6,7 @@ import {
   isExpectedStreamError,
   isStreamConfigured,
 } from "@/lib/stream-client";
+import { hasNoTokenToRevoke } from "@/lib/stream/account-gone";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
 import { streamLogger } from "@/lib/stream-logger";
@@ -493,16 +494,16 @@ export async function revokeMemberStreamAccess(input: {
       complete: false,
       failures: ["revokeUserToken:lease-lost"],
     };
+  const cut = input.revokeTokensIssuedBefore ?? new Date();
   try {
-    await chat.revokeUserToken(
-      userId,
-      input.revokeTokensIssuedBefore ?? new Date(),
-    );
+    await chat.revokeUserToken(userId, cut);
     tokenRevoked = true;
   } catch (err) {
-    failures.push(
-      `revokeUserToken:${err instanceof Error ? err.message : String(err)}`,
-    );
+    if (!hasNoTokenToRevoke(err, cut)) {
+      failures.push(
+        `revokeUserToken:${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   if (input.signal?.aborted) {

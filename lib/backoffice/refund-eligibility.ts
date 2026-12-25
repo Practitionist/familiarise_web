@@ -191,11 +191,19 @@ export async function assertRefundDoorOpen(
   return null;
 }
 
-/** Refuses a held top-up named on another payment's refund: the writer records it only on its own payment. */
+/** Refuses a held top-up named on another payment's refund, which the writer records only on its own payment, or beside a session: one refund pays one of them. */
 export function assertTopUpOfPayment(body: {
   paymentId: string;
+  occurrenceId?: string;
   paysTopUp?: string;
 }): void {
+  if (body.paysTopUp && body.occurrenceId) {
+    throw new OpsRefusal(
+      "INVALID_BODY",
+      "One refund pays a session or a held top-up, not both. Open the refund again from one of them.",
+      400,
+    );
+  }
   if (body.paysTopUp && topUpDoorKey(body.paysTopUp, body.paymentId) === null) {
     throw new OpsRefusal(
       "INVALID_BODY",
