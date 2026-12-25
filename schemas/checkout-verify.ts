@@ -18,6 +18,9 @@ export const verifyResponseSchema = z.object({
   /** What is being refunded, in paise, once a refund row records it; absent until then. */
   refundAmount: z.number().optional(),
   currency: z.string().optional(),
+  /** The plan booked and its next session, sent with the calendar links. */
+  title: z.string().optional(),
+  startsAt: z.string().optional(),
   /** Add-to-calendar links, sent only for a confirmed booking with a session ahead. */
   calendar: z
     .object({ googleUrl: z.string().url(), icsUrl: z.string().url() })
