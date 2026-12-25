@@ -16,7 +16,7 @@ import {
 } from "@/components/dashboard/studio/StudioPanels";
 import { Button } from "@/components/ui/button";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
-import prisma from "@/lib/prisma";
+import { readExpertOwnerUserId } from "@/lib/data/expert-owner";
 import { getPersonalViewerZone } from "@/lib/time/viewer-zone-server";
 
 /** The profile owner's user id: the session's own, or the one an operator is viewing. */
@@ -25,12 +25,7 @@ async function ownerId(
   access: { userId: string; isInspecting: boolean },
 ) {
   if (!access.isInspecting) return access.userId;
-  const profile = await prisma.expertProfile.findUnique({
-    where: { id: expertId },
-    select: { userId: true },
-  });
-  if (!profile) notFound();
-  return profile.userId;
+  return (await readExpertOwnerUserId(expertId)) ?? notFound();
 }
 
 /** Studio overview: what changed lately across files, recordings, products and articles. */
