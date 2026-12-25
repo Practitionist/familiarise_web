@@ -40,7 +40,7 @@ const SYNONYMS: Record<string, string[]> = {
   recordings: ["recordings", "videos", "replays"],
   library: [
     "purchases",
-    "products",
+    "digital products",
     "recordings",
     "documents",
     "downloads",

@@ -263,7 +263,7 @@ export function ownProductNotice(free: boolean): string {
   return `This is your own product — buyers will see ${free ? "a Get for free" : "a Buy"} button here.`;
 }
 
-/** The buyer's Library › Purchases; null when they have no personal dashboard yet. */
+/** The buyer's Library › Digital products; null when they have no personal dashboard yet. */
 export function digitalProductLibraryHref(user: {
   learnerProfileId?: string | null;
   expertProfileId?: string | null;
