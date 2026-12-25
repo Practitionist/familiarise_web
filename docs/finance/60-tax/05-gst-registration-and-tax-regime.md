@@ -58,7 +58,7 @@ The regime is read from the environment on every pricing call, so a change takes
 | Organisation rails              | `WALLET`, `INVOICE` and `LICENSE` checkout and wallet top-ups refuse with `GST_REGISTRATION_REQUIRED` (403); `createOrgInvoice` refuses; the invoice rollup and subscription invoices skip | Available                                                                                |
 | Personal (member-paid) checkout | Available                                                                                                                                                                                  | Available                                                                                |
 
-The checkout pages show tax and the total only once that context has loaded (`taxContextStatus` from `useCheckoutTaxContext`); a failed load shows a retry instead of a guessed 18 %.
+The checkout pages show tax and the total only once that context has loaded (`taxContextStatus` from `useCheckoutTaxContext`); a failed load shows a retry instead of a guessed 18 %, the pay button is off until it loads, and no tax row is printed while GST is not charged.
 
 ### Where the regime is stamped
 
