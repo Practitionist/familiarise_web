@@ -115,7 +115,7 @@ const PLAN_PATH: Record<OrgProgramKind, string> = {
 };
 
 const many = (count: number, one: string) =>
-  `${count} ${count === 1 ? one : `${one}s`}`;
+  `${count} ${one}${count === 1 ? "" : "s"}`;
 
 function program(
   kind: OrgProgramKind,

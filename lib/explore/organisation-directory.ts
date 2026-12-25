@@ -1,5 +1,6 @@
 import type { OrgDirectoryType } from "@prisma/client";
 
+import { ORG_DIRECTORY_TYPES } from "@/lib/explore/organisation-filters";
 import {
   ORG_BOOKABLE,
   type IOrganisationFilters,
@@ -193,10 +194,8 @@ export function arrangeDirectory(
     total: matching.length,
     totalPages: Math.max(1, Math.ceil(matching.length / perPage)),
     directoryTotal: directory.length,
-    types: [
-      ...new Set(
-        directory.flatMap((e) => (e.directoryType ? [e.directoryType] : [])),
-      ),
-    ].sort(),
+    types: ORG_DIRECTORY_TYPES.filter((type) =>
+      directory.some((e) => e.directoryType === type),
+    ),
   };
 }

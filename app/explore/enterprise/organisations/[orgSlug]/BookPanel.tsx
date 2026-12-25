@@ -112,9 +112,8 @@ export function BookPanel({
       {invited && !askToSignIn && (
         <div className="mt-5 border-t-[1.5px] border-page-line pt-4">
           <p>
-            <b className="block">Study or work here?</b>
-            Sign in with the account they invited to see what they offer
-            members.
+            <b className="block">Study or work here?</b> Sign in with the
+            account they invited to see what they offer members.
           </p>
           <Link href={SIGN_IN} className={cn(TEXT_LINK, "flex w-fit")}>
             Sign in

@@ -197,7 +197,7 @@ export default async function ExpertsByFieldPage({
           <h2 className={subheading}>
             Top {domain.name.toLowerCase()} experts
           </h2>
-          {experts.length > 0 ? (
+          {experts.length > 0 && (
             <div className="mt-5 grid gap-5 sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]">
               {experts.map((expert) => (
                 <ExpertMiniCard
@@ -207,7 +207,8 @@ export default async function ExpertsByFieldPage({
                 />
               ))}
             </div>
-          ) : total === 0 ? (
+          )}
+          {experts.length === 0 && total === 0 && (
             <div className="mt-5">
               <OpeningSoon
                 level="h3"
@@ -221,7 +222,8 @@ export default async function ExpertsByFieldPage({
                 </Link>
               </OpeningSoon>
             </div>
-          ) : (
+          )}
+          {experts.length === 0 && total > 0 && (
             <p className="mt-4 text-zinc-600">
               No listed experts in this field yet.
             </p>
