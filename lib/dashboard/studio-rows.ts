@@ -20,13 +20,17 @@ export interface ReviewRow {
   lastNote: string | null;
 }
 
-/** `count` covers the page's bookings; `more` says further bookings were not counted. */
+/** Only files this expert can still review. `count` covers the page's bookings; `more` says further bookings were not counted. */
 export function filesToReview(
   page: LibraryPage<LibraryDocument>,
   limit: number,
 ): { rows: ReviewRow[]; count: number; more: boolean } {
   const all = page.groups
-    .flatMap(({ session, files }) => files.map((file) => ({ session, file })))
+    .flatMap(({ session, files }) =>
+      files
+        .filter((file) => file.action === "review")
+        .map((file) => ({ session, file })),
+    )
     .sort((a, b) => compareLibraryThreads(a.file, b.file));
   return {
     rows: all.slice(0, limit).map(({ session, file }) => ({

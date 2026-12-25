@@ -44,6 +44,8 @@ const thread = (id: string, day: number): LibraryDocument => ({
   status: "WAITING_FOR_EXPERT",
   needsYou: true,
   chip: { label: "Your turn", tone: "caution" },
+  action: "review",
+  noteBy: "Your note",
   removalRequested: false,
   latest: {
     id: `${id}-v3`,
@@ -102,6 +104,16 @@ describe("filesToReview", () => {
     expect(rows).toHaveLength(2);
     expect(count).toBe(3);
     expect(more).toBe(true);
+  });
+
+  it("leaves out a file on a booking that no longer takes a review", () => {
+    const closed = { ...thread("t1", 9), action: null };
+    const { rows, count } = filesToReview(
+      page([{ session: session("a1"), files: [closed, thread("t2", 8)] }]),
+      5,
+    );
+    expect(rows.map((r) => r.threadId)).toEqual(["t2"]);
+    expect(count).toBe(1);
   });
 });
 
