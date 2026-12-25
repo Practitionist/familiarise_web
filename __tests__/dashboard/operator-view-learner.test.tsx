@@ -176,11 +176,13 @@ describe("HomePageClient in operator view", () => {
 describe("Learner settings for a non-owner", () => {
   function renderSettings(user: User & UserProfileIds) {
     render(
-      <UserProvider userDetails={user} learner={learner}>
-        <LearnerSettingsLayout>
-          <p>form</p>
-        </LearnerSettingsLayout>
-      </UserProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <UserProvider userDetails={user} learner={learner}>
+          <LearnerSettingsLayout>
+            <p>form</p>
+          </LearnerSettingsLayout>
+        </UserProvider>
+      </QueryClientProvider>,
     );
   }
 

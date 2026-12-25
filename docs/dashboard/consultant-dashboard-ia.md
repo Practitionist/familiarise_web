@@ -88,7 +88,9 @@ The expert hub passes `wide`: full-width panels, a status on Verification, Booki
 
 Saving works one way. A switch saves by itself, says "Saved", and flips back if refused. A form with fields has one `SettingsSaveBar`, shown while it differs from what is saved, and `guardLeave` asks before the tab closes or an in-app link leaves it (Back and Forward cannot be held). Payout and tax forms keep their own confirm buttons.
 
-The learner (Learner) Settings hub also uses `SettingsLayout`: its sections are Account, Notifications and Learning profile (`LEARNER_SETTINGS_SECTIONS` in the learner tree's own `settings.ts`), following the same one-URL-per-section pattern.
+The learner (Learner) Settings hub also uses `SettingsLayout`: its sections are Account, Notifications and Learning profile (`LEARNER_SETTINGS_SECTIONS` in the learner tree's own `settings.ts`), following the same one-URL-per-section pattern. It passes `wide` too. Its only status is "Not filled in yet" on Learning profile, shown to the learner while every field and both lists are empty (`isLearningProfileEmpty`); the profile is optional, so nothing is listed under "Needs you" and nothing is scored. Learning profile is one form in panels with the one save bar: it saves the profile fields with `PATCH /api/user/learners/<id>` and then education and work history with `PATCH /api/user/<userId>`.
+
+An entry dialog (work experience, education, certification, achievement) sits inside the page's form in React's tree, so it stops its own submit; without that, saving an entry saves the page before the list holds it.
 
 ## Where things are
 

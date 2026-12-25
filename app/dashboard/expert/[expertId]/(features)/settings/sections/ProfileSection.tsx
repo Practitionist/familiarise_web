@@ -13,14 +13,12 @@ import {
 } from "components/ui/select";
 import { SHORT_FORM_TEXT_MAX } from "@/schemas/user";
 import { Textarea } from "components/ui/textarea";
-import {
-  useState,
-  useEffect,
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-} from "react";
+import { type Dispatch, type SetStateAction } from "react";
 import { Panel } from "@/components/dashboard/Panel";
+import {
+  CommaListInput,
+  SettingsField,
+} from "@/components/dashboard/SettingsFields";
 import {
   ProfileMediaSection,
   type ProfileMediaChange,
@@ -50,47 +48,11 @@ interface ProfileSectionProps {
   onMediaChange: (change: ProfileMediaChange) => void;
 }
 
-/** A comma-separated field as the list it is saved as. */
-const toList = (raw: string) =>
-  raw
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-
 const FORMAT_LABEL: Record<OfferingFormat, string> = {
   ONE_ON_ONE: "1:1 sessions",
   GROUP: "Group sessions",
   ASYNC_REVIEW: "Async review (code or document)",
 };
-
-function Field({
-  id,
-  label,
-  hint,
-  wide,
-  children,
-}: Readonly<{
-  /** The control's id; left out for a control that names itself. */
-  id?: string;
-  label: string;
-  hint?: ReactNode;
-  wide?: boolean;
-  children: ReactNode;
-}>) {
-  return (
-    <div className={wide ? "space-y-1.5 lg:col-span-2" : "space-y-1.5"}>
-      <Label htmlFor={id} className="block">
-        {label}
-      </Label>
-      {children}
-      {hint && (
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
 
 /**
  * The Profile page's panels: photos and video, about you, what you help with
@@ -110,27 +72,6 @@ export function ProfileSection({
   media,
   onMediaChange,
 }: ProfileSectionProps) {
-  // The typed text is kept apart from the list so that a comma can be typed.
-  const [languagesInput, setLanguagesInput] = useState(() =>
-    (formData.languages || []).join(", "),
-  );
-  const [toolsInput, setToolsInput] = useState(() =>
-    (formData.toolsAndTechnologies || []).join(", "),
-  );
-  // A reset or a reload replaces the list; the text follows only when it differs.
-  useEffect(() => {
-    const next = (formData.languages || []).join(", ");
-    setLanguagesInput((typed) =>
-      toList(typed).join(", ") === next ? typed : next,
-    );
-  }, [formData.languages]);
-  useEffect(() => {
-    const next = (formData.toolsAndTechnologies || []).join(", ");
-    setToolsInput((typed) =>
-      toList(typed).join(", ") === next ? typed : next,
-    );
-  }, [formData.toolsAndTechnologies]);
-
   const grid = "grid gap-5 lg:grid-cols-2";
 
   return (
@@ -141,7 +82,7 @@ export function ProfileSection({
 
       <Panel title="About you" padded>
         <div className={grid}>
-          <Field
+          <SettingsField
             id="professionalHeadline"
             label="Professional headline"
             hint={`${formData.headline?.length || 0}/120 characters`}
@@ -155,8 +96,12 @@ export function ProfileSection({
               placeholder="e.g., Senior Software Engineer | 10+ Years in AI/ML"
               maxLength={120}
             />
-          </Field>
-          <Field id="professionalSummary" label="Professional summary" wide>
+          </SettingsField>
+          <SettingsField
+            id="professionalSummary"
+            label="Professional summary"
+            wide
+          >
             <Textarea
               id="professionalSummary"
               name="description"
@@ -165,8 +110,8 @@ export function ProfileSection({
               placeholder="Share your professional journey, achievements, and what learners can expect when working with you..."
               className="min-h-32"
             />
-          </Field>
-          <Field id="experience" label="Years of experience">
+          </SettingsField>
+          <SettingsField id="experience" label="Years of experience">
             <Input
               id="experience"
               name="experience"
@@ -178,8 +123,8 @@ export function ProfileSection({
               onChange={onInputChange}
               placeholder="Years of experience (e.g. 5.5)"
             />
-          </Field>
-          <Field
+          </SettingsField>
+          <SettingsField
             id="mentoringStyle"
             label="Mentoring style"
             hint={`${formData.mentoringStyle?.length || 0}/${SHORT_FORM_TEXT_MAX} characters`}
@@ -193,13 +138,13 @@ export function ProfileSection({
               className="h-24"
               maxLength={SHORT_FORM_TEXT_MAX}
             />
-          </Field>
+          </SettingsField>
         </div>
       </Panel>
 
       <Panel title="What you help with" padded>
         <div className={grid}>
-          <Field id="domain" label="Field of expertise">
+          <SettingsField id="domain" label="Field of expertise">
             <Select
               value={formData.domainId || ""}
               onValueChange={onDomainChange}
@@ -217,8 +162,8 @@ export function ProfileSection({
                   ))}
               </SelectContent>
             </Select>
-          </Field>
-          <Field label="Specialties">
+          </SettingsField>
+          <SettingsField label="Specialties">
             <MultiSelect
               label="Specialties"
               options={subDomainOptions}
@@ -226,8 +171,8 @@ export function ProfileSection({
               onChange={onSubDomainChange}
               placeholder="Select your specialties"
             />
-          </Field>
-          <Field label="Skills">
+          </SettingsField>
+          <SettingsField label="Skills">
             <MultiSelect
               label="Skills"
               options={tagOptions}
@@ -235,31 +180,27 @@ export function ProfileSection({
               onChange={onTagChange}
               placeholder="Add your skills"
             />
-          </Field>
-          <Field id="tools" label="Tools and technologies">
-            <Input
+          </SettingsField>
+          <SettingsField id="tools" label="Tools and technologies">
+            <CommaListInput
               id="tools"
-              value={toolsInput}
-              onChange={(e) => {
-                setToolsInput(e.target.value);
-                const toolsAndTechnologies = toList(e.target.value);
-                setFormData((prev) => ({ ...prev, toolsAndTechnologies }));
-              }}
+              value={formData.toolsAndTechnologies ?? []}
+              onChange={(toolsAndTechnologies) =>
+                setFormData((prev) => ({ ...prev, toolsAndTechnologies }))
+              }
               placeholder="React, Python, AWS (comma-separated)"
             />
-          </Field>
-          <Field id="languages" label="Languages spoken">
-            <Input
+          </SettingsField>
+          <SettingsField id="languages" label="Languages spoken">
+            <CommaListInput
               id="languages"
-              value={languagesInput}
-              onChange={(e) => {
-                setLanguagesInput(e.target.value);
-                const languages = toList(e.target.value);
-                setFormData((prev) => ({ ...prev, languages }));
-              }}
+              value={formData.languages ?? []}
+              onChange={(languages) =>
+                setFormData((prev) => ({ ...prev, languages }))
+              }
               placeholder="English, Hindi, Spanish (comma-separated)"
             />
-          </Field>
+          </SettingsField>
           <fieldset>
             <legend className="text-sm font-medium">Session types</legend>
             <p className="text-xs text-muted-foreground">
@@ -297,7 +238,7 @@ export function ProfileSection({
 
       <Panel title="Links" padded>
         <div className={grid}>
-          <Field
+          <SettingsField
             id="videoIntroUrl"
             label="Video introduction URL"
             hint={
@@ -316,7 +257,7 @@ export function ProfileSection({
               type="url"
               aria-describedby="videoIntroUrl-hint"
             />
-          </Field>
+          </SettingsField>
           {(
             [
               ["websiteUrl", "Website", "https://your-portfolio.com"],
@@ -325,7 +266,7 @@ export function ProfileSection({
               ["twitterUrl", "Twitter/X", "https://twitter.com/username"],
             ] as const
           ).map(([name, label, placeholder]) => (
-            <Field key={name} id={name} label={label}>
+            <SettingsField key={name} id={name} label={label}>
               <Input
                 id={name}
                 name={name}
@@ -334,7 +275,7 @@ export function ProfileSection({
                 placeholder={placeholder}
                 type="url"
               />
-            </Field>
+            </SettingsField>
           ))}
         </div>
       </Panel>

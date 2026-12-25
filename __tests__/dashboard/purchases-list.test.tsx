@@ -108,6 +108,47 @@ it("says a taken-down product is unavailable without unfolding it, and keeps the
   );
   expect(screen.getByText("Unavailable")).toBeTruthy();
   expect(screen.getByText(/Contact support about a refund/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Old kit" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "You rated it 4 of 5" }));
   expect(screen.getByLabelText("4 stars")).toBeTruthy();
+});
+
+it("says what each row is: bought or free, an organisation's, and what is left to download", () => {
+  const gone = { lineageId: "l1", name: "old.pdf", removedAt: new Date() };
+  render(
+    <DigitalProductLibrary
+      products={[
+        product("free", "Free pack", "Acme Institute", "ARCHIVE", 4, {
+          free: true,
+          updated: true,
+        }),
+        product("pulled", "Pulled pack", "Leela", "DOCUMENT", 3, {
+          files: [],
+          removed: [gone],
+        }),
+        product("bare", "Bare pack", "Asha", "DOCUMENT", 2, { files: [] }),
+        product("hidden", "Hidden pack", "Asha", "DOCUMENT", 1, {
+          takenDown: true,
+          free: true,
+          files: [],
+          review: { rating: 1, body: null, removed: true },
+        }),
+      ]}
+      lapsedReviews={[]}
+    />,
+  );
+  const row = (name: string) => within(screen.getByRole("listitem", { name }));
+  expect(
+    row("Free pack").getByText(/by Acme Institute · Free, added/),
+  ).toBeTruthy();
+  expect(row("Free pack").getByText("Updated")).toBeTruthy();
+  expect(
+    row("Free pack").getByRole("link", { name: "Free pack" }),
+  ).toBeTruthy();
+  expect(
+    row("Pulled pack").getByRole("button", { name: "Removed files" }),
+  ).toBeTruthy();
+  expect(row("Bare pack").getByText(/no files to download/)).toBeTruthy();
+  expect(row("Hidden pack").getByText(/review was removed/)).toBeTruthy();
+  expect(row("Hidden pack").queryByText(/refund/)).toBeNull();
 });
