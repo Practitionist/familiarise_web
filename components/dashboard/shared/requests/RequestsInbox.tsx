@@ -856,7 +856,7 @@ export function RequestsInbox({
           ? query.error.message
           : "Something went wrong.";
       return (
-        <div className="rounded-lg border border-border p-6">
+        <div className="rounded-xl border border-border bg-card p-6 shadow-elevation-1">
           <p className="font-medium text-foreground">
             Couldn&apos;t load requests
           </p>
@@ -874,7 +874,7 @@ export function RequestsInbox({
         <div role="status" aria-live="polite" className="space-y-3">
           <span className="sr-only">Loading requests</span>
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-lg" />
+            <Skeleton key={i} className="h-24 w-full rounded-xl" />
           ))}
         </div>
       );
@@ -946,6 +946,7 @@ export function RequestsInbox({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
+          className="max-w-full overflow-x-auto"
           value={params.type}
           onValueChange={(next) => {
             setSelected(new Set());

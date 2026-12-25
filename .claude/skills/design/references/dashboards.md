@@ -11,9 +11,10 @@ For the expert, learner, organisation and back-office dashboards. The look of th
 5. **A switch must change something people need.** By appointment or By type was removed because recordings and files always belong to a booking, and the type chips already filter.
 6. **People can narrow every long list:** type chips, search, sort, dates and pages, applied by the server across all pages.
 7. **Say what tells two similar rows apart.** Two batches of one class show their dates, their size and Not started, Running or Finished. A recording used by a second batch says which batch it came from.
-8. **What needs the person comes first,** in one "Needs you" list, and it is absent when nothing does.
-9. **One way of saving:** switches save themselves; forms use the one save bar, which warns before unsaved work is left.
-10. **Plain words.** Sentence case, no invented numbers, and an empty list says what will appear there.
+8. **Different people, different cards.** Requests to answer are one white card per person on a tinted tray for each deadline, amber for today. White cards sit on the grey page or a tray, never border only.
+9. **What needs the person comes first,** in one "Needs you" list, and it is absent when nothing does.
+10. **One way of saving:** switches save themselves; forms use the one save bar, which warns before unsaved work is left.
+11. **Plain words.** Sentence case, no invented numbers, and an empty list says what will appear there.
 
 ## Sizes
 

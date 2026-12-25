@@ -520,8 +520,8 @@ export function InboxRow({
   return (
     <li
       className={cn(
-        "flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4",
-        selected && "bg-muted/40",
+        "flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-3 shadow-elevation-1 sm:px-4 lg:flex-row lg:items-center lg:gap-4",
+        selected && "border-foreground",
         focused && "ring-2 ring-inset ring-primary/40",
       )}
       id={`request-${row.id}`}
@@ -561,7 +561,7 @@ export function InboxRow({
             <span className="text-xs text-muted-foreground">
               {KIND_LABEL[row.kind]} · {row.planTitle}
             </span>
-            <span className="sm:hidden">
+            <span className="lg:hidden">
               <StatusBadge {...badge} size="sm" />
             </span>
           </div>
@@ -606,9 +606,9 @@ export function InboxRow({
           )}
         </div>
       </div>
-      <div className="flex items-center justify-between gap-3 pl-7 sm:pl-0">
+      <div className="flex items-center justify-between gap-3 pl-7 lg:pl-0">
         <div className="flex items-center gap-3">
-          <span className="hidden sm:inline-flex">
+          <span className="hidden lg:inline-flex">
             <StatusBadge {...badge} size="sm" />
           </span>
           {showCountdown && deadline && <Countdown deadline={deadline} />}
