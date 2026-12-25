@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import {
   CalendarClock,
   CalendarPlus,
@@ -6,8 +7,10 @@ import {
   CreditCard,
   FileText,
   Handshake,
+  BellRing,
   Inbox,
   Landmark,
+  RefreshCw,
   Star,
   type LucideIcon,
 } from "lucide-react";
@@ -29,20 +32,36 @@ const ICONS: Record<string, LucideIcon> = {
   "reviews-reply": Star,
   rate: Star,
   "payout-setup": Landmark,
-  "pending-payments": CreditCard,
+  pay: CreditCard,
+  alert: BellRing,
+  "renew-subscription": RefreshCw,
 };
+
+/** A longer button may drop under the text rather than squeeze it. */
+const LONG_LABEL = 12;
+
+/** A row whose buttons are its own: a payment link, or an alert to act on. */
+export interface NeedsRow {
+  key: string;
+  title: ReactNode;
+  body: ReactNode;
+  actions: ReactNode;
+}
 
 /** Everything blocked on the viewer, one row and one button each. */
 export function NeedsList({
   items,
   emptyText,
   incomplete = false,
+  footer,
 }: Readonly<{
-  items: ActionItem[];
+  items: (ActionItem | NeedsRow)[];
   /** Said when nothing is waiting. */
   emptyText: string;
   /** Part of the list could not be read, so an empty list proves nothing. */
   incomplete?: boolean;
+  /** One line under the rows, e.g. where the rows can be managed. */
+  footer?: ReactNode;
 }>) {
   return (
     <Panel title="Needs you" count={items.length || undefined}>
@@ -50,11 +69,16 @@ export function NeedsList({
         <PanelRows>
           {items.map((item) => {
             const Icon = ICONS[item.key.split(":")[0]] ?? CircleAlert;
+            const custom = "actions" in item;
             return (
               <PanelRow
                 key={item.key}
-                // The button stays on the title's line at phone width.
-                className="flex-nowrap"
+                // A short button stays on the title's line at phone width.
+                className={
+                  custom || item.ctaLabel.length > LONG_LABEL
+                    ? undefined
+                    : "flex-nowrap"
+                }
                 leading={
                   <Icon
                     className="h-[18px] w-[18px] text-muted-foreground"
@@ -64,14 +88,18 @@ export function NeedsList({
                 title={item.title}
                 detail={item.body}
                 actions={
-                  <Button asChild variant="outline" className="min-h-10">
-                    <Link
-                      href={item.ctaHref}
-                      aria-label={`${item.ctaLabel}: ${item.title}`}
-                    >
-                      {item.ctaLabel}
-                    </Link>
-                  </Button>
+                  custom ? (
+                    item.actions
+                  ) : (
+                    <Button asChild variant="outline" className="min-h-10">
+                      <Link
+                        href={item.ctaHref}
+                        aria-label={`${item.ctaLabel}: ${item.title}`}
+                      >
+                        {item.ctaLabel}
+                      </Link>
+                    </Button>
+                  )
                 }
               />
             );
@@ -88,6 +116,7 @@ export function NeedsList({
           {emptyText}
         </p>
       )}
+      {footer}
     </Panel>
   );
 }

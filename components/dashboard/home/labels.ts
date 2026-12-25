@@ -1,4 +1,7 @@
-import { calendarDaysUntil } from "@/lib/appointments/occurrences";
+import {
+  calendarDaysUntil,
+  getProximityLabel,
+} from "@/lib/appointments/occurrences";
 import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
 
 /** "Today", "Tomorrow, Wed 13 Jan" or "Thu 14 Jan", counted on the viewer's calendar. */
@@ -32,4 +35,37 @@ export function dayAndTime(at: Date, viewer: ViewerZone, now: Date): string {
   if (days === 0) day = "Today";
   if (days === 1) day = "Tomorrow";
   return `${day}, ${clockTime(at, viewer)}`;
+}
+
+/** How long until a session starts, in words. */
+export function awayLabel(
+  session: { startsAt: Date; endsAt: Date },
+  zone: string,
+  now: Date,
+): string {
+  const minutes = Math.ceil(
+    (session.startsAt.getTime() - now.getTime()) / 60_000,
+  );
+  if (minutes <= 0) {
+    return session.endsAt > now ? "in progress" : "room still open";
+  }
+  if (minutes < 60) return `in ${minutes} min`;
+  const proximity =
+    getProximityLabel(session.startsAt, zone, now) ?? "coming up";
+  if (proximity !== "Today") return proximity.replace("Tomorrow", "tomorrow");
+  const rest = minutes % 60;
+  return `in ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
+}
+
+/** Said in place of Join while the window of `joinWindowMs` is still shut. */
+export function joinOpensNote(
+  startsAt: Date,
+  joinWindowMs: number,
+  viewer: ViewerZone,
+  now: Date,
+): string {
+  const opensAt = new Date(startsAt.getTime() - joinWindowMs);
+  return calendarDaysUntil(opensAt, viewer.zone, now) === 0
+    ? `Join opens at ${clockTime(opensAt, viewer)}`
+    : `Join opens ${joinWindowMs / 60_000} minutes before`;
 }

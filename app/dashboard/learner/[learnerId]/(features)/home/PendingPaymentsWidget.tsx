@@ -39,7 +39,7 @@ import {
   paymentIdFromPayPath,
 } from "@/lib/payments/pay-link-href";
 
-interface PendingPayment {
+export interface PendingPayment {
   id: string;
   /** `trial` was missing here while the API had been emitting it since #1046. */
   type: "consultation" | "mentorship" | "webinar" | "class" | "trial";
@@ -145,56 +145,46 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
   );
 }
 
-/** The row's pay action: the trial checkout, our pay page, the gateway link, or a disabled button. */
+/** Where a row is paid: the trial checkout, our pay page, or the gateway link; null when there is none. */
+export function payTarget(
+  payment: Pick<PendingPayment, "id" | "type" | "paymentUrl">,
+): { href: string; external: boolean } | null {
+  if (payment.type === "trial") {
+    return { href: `/checkout/plans/trial/${payment.id}`, external: false };
+  }
+  if (!payment.paymentUrl) return null;
+  return {
+    href: payment.paymentUrl,
+    external: isExternalPayHref(payment.paymentUrl),
+  };
+}
+
+/** The row's pay action, or a disabled button when there is nowhere to pay. */
 function PayNowButton({
   payment,
   payLabel,
 }: Readonly<{ payment: PendingPayment; payLabel: string }>) {
-  if (payment.type === "trial") {
+  const target = payTarget(payment);
+  const look =
+    "h-7 px-3 text-xs bg-amber-700 hover:bg-amber-800 text-white font-semibold";
+  if (!target) {
     return (
-      <Button
-        asChild
-        size="sm"
-        className="h-7 px-3 text-xs bg-amber-700 hover:bg-amber-800 text-white font-semibold"
-      >
-        <Link href={`/checkout/plans/trial/${payment.id}`}>{payLabel}</Link>
-      </Button>
-    );
-  }
-  if (payment.paymentUrl && !isExternalPayHref(payment.paymentUrl)) {
-    // #1775 P-1 — our pay page opens the existing order.
-    return (
-      <Button
-        asChild
-        size="sm"
-        className="h-7 px-3 text-xs bg-amber-700 hover:bg-amber-800 text-white font-semibold"
-      >
-        <Link href={payment.paymentUrl}>{payLabel}</Link>
-      </Button>
-    );
-  }
-  if (isExternalPayHref(payment.paymentUrl ?? "")) {
-    return (
-      <Button
-        asChild
-        size="sm"
-        className="h-7 px-3 text-xs bg-amber-700 hover:bg-amber-800 text-white font-semibold"
-      >
-        <a href={payment.paymentUrl} target="_blank" rel="noopener noreferrer">
-          {payLabel}
-          <ExternalLink className="ml-1 h-3 w-3" />
-        </a>
+      <Button size="sm" disabled className={look}>
+        {payLabel}
+        <ExternalLink className="ml-1 h-3 w-3" />
       </Button>
     );
   }
   return (
-    <Button
-      size="sm"
-      disabled
-      className="h-7 px-3 text-xs bg-amber-700 text-white font-semibold"
-    >
-      {payLabel}
-      <ExternalLink className="ml-1 h-3 w-3" />
+    <Button asChild size="sm" className={look}>
+      {target.external ? (
+        <a href={target.href} target="_blank" rel="noopener noreferrer">
+          {payLabel}
+          <ExternalLink className="ml-1 h-3 w-3" />
+        </a>
+      ) : (
+        <Link href={target.href}>{payLabel}</Link>
+      )}
     </Button>
   );
 }

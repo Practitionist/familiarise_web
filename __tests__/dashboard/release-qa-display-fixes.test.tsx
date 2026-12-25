@@ -2,7 +2,7 @@
  * Display rules found in release QA: an unverified expert's Home offers no
  * share link that would 404, the organisation catalog's "Delivered by" picker
  * labels and blocks unverified experts, and a learner's Home in operator view
- * never claims "All caught up" for items the operator cannot read.
+ * never claims nothing is waiting for items the operator cannot read.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -278,19 +278,20 @@ describe("learner Home empty state", () => {
       </QueryClientProvider>,
     );
 
-  it("tells the learner they are caught up", async () => {
+  it("tells the learner nothing is waiting", async () => {
     mockFetch("VERIFIED");
     renderHome(true);
-    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Nothing is waiting on you right now."),
+    ).toBeInTheDocument();
   });
 
-  it("never says the learner is caught up in operator view", async () => {
+  it("never says nothing is waiting in operator view", async () => {
     mockFetch("VERIFIED");
     renderHome(false);
     expect(
       await screen.findByText(/Items only Daniel Brown can see/),
     ).toBeInTheDocument();
-    expect(screen.queryByText("All caught up")).toBeNull();
     expect(screen.queryByText(/waiting on you/)).toBeNull();
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
   });

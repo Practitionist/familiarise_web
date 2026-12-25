@@ -20,9 +20,11 @@ import {
   REJOIN_GRACE_MS,
   getCurrentOrNextOccurrence,
   getOccurrenceJoinState,
+  isDeadOccurrence,
   liveOccurrencesOf,
 } from "@/lib/appointments/occurrences";
 import { deriveBucket } from "@/lib/appointments/bucket";
+import { planProgressOf } from "@/lib/appointments/mentorship-progress";
 import type { OpenRescheduleInput } from "@/lib/appointments/booking-status";
 import {
   holdOpenFrom,
@@ -82,6 +84,10 @@ export interface ProcessedEvent {
   reschedule?: OpenRescheduleInput | null;
   slots: ProcessedEventSlot[];
   appointmentId?: string;
+  /** The viewer's payments on the booking, so a pay link finds its booking. */
+  paymentIds: string[];
+  /** Held of total sessions, on a mentorship only. */
+  progress?: { completed: number; total: number } | null;
   /** Same derivation the Appointments page uses (lib/appointments/bucket), so
    * a slot-less request shows the same state on both surfaces. #1703 */
   needsActionReason: NeedsActionReason | null;
@@ -123,6 +129,26 @@ function paidByOrg(
       p.paymentStatus !== "EXPIRED" &&
       isOrgFundedLegs(p.legs),
   );
+}
+
+const paymentIdsOf = (
+  appointment:
+    { payments?: ReadonlyArray<{ id: string }> | null } | null | undefined,
+) => (appointment?.payments ?? []).map((p) => p.id);
+
+/** Held of sold sessions on a mentorship; voided and parked sessions are still owed. */
+export function mentorshipProgress(mentorship: TMentorshipWithPlan): {
+  completed: number;
+  total: number;
+} {
+  return planProgressOf({
+    mentorship,
+    status: mentorship.status.toUpperCase(),
+    appointments: [mentorship.appointment],
+    live: (mentorship.appointment?.occurrences ?? []).filter(
+      (o) => !isDeadOccurrence(o),
+    ),
+  });
 }
 
 /**
@@ -374,6 +400,7 @@ function processConsultation(
     reschedule: holdFacts.reschedule,
     slots: slotContexts.map(toEventSlot),
     appointmentId,
+    paymentIds: paymentIdsOf(consultation.appointment),
     needsActionReason,
     // #1775 P-1 — the Pay target: our pay page for an order id, else the link.
     pendingPaymentUrl: payLinkHref({
@@ -457,6 +484,8 @@ function processMentorship(
     reschedule: planFacts.reschedule,
     slots: allSlots.map(toEventSlot),
     appointmentId: nextAppointment?.id,
+    paymentIds: paymentIdsOf(nextAppointment),
+    progress: mentorshipProgress(mentorship),
     needsActionReason,
     pendingPaymentUrl: payLinkHref({
       paymentId: payablePaymentId(nextAppointment?.payments),
@@ -579,6 +608,7 @@ function processWebinar(
     status: webinar.status ?? "APPROVED",
     slots: allSlots.map(toEventSlot),
     appointmentId,
+    paymentIds: paymentIdsOf(webinar.appointment),
     needsActionReason: gate.unpaid ? "PAY_NOW" : null,
     pendingPaymentUrl: gate.unpaid ? gate.payUrl : null,
     seatStatus: gate.seat.seatStatus,
@@ -661,6 +691,7 @@ function processClass(
     status: classEvent.status ?? "APPROVED",
     slots: allSlots.map(toEventSlot),
     appointmentId: nextSlot.appointmentId,
+    paymentIds: paymentIdsOf(nextAppointment),
     needsActionReason: gate.unpaid ? "PAY_NOW" : null,
     pendingPaymentUrl: gate.unpaid ? gate.payUrl : null,
     seatStatus: gate.seat.seatStatus,
@@ -722,6 +753,9 @@ function processTrial(
     status: trial.status ?? "PENDING",
     slots: slotContexts.map(toEventSlot),
     appointmentId: appointmentId || undefined,
+    paymentIds: paymentIdsOf(
+      trial.appointment as { payments?: { id: string }[] } | null,
+    ),
     needsActionReason,
     ...hold,
     // Only while the window is open: the checkout refuses a lapsed trial.

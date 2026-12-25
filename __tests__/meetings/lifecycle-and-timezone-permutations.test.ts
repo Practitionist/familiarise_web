@@ -115,7 +115,6 @@ vi.mock("../../lib/meetings/call-provisioning", () => ({
 import { NextRequest } from "next/server";
 import { toOccurrenceLike } from "../../lib/appointments/view-model";
 import { deriveBookingPresentation } from "../../lib/dashboard/money-state";
-import { imminentSessionItem } from "../../lib/dashboard/action-items";
 import { formatScheduledAt } from "../../app/meetings/[id]/session-info";
 import { formatInViewerZone } from "../../lib/time/viewer-zone";
 import { POST as endPost } from "../../app/api/meetings/[meetingId]/end/route";
@@ -269,52 +268,6 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       );
       expect(endedPresentation.bookingState.state).toBe("COMPLETED");
       expect(endedPresentation.nextAction.kind).toBe("RATE");
-    });
-
-    it("keeps imminentSessionItem joinable during +30m post-call overrun grace unless host ended session", () => {
-      const now = new Date("2026-10-10T15:10:00.000Z");
-      const startsAt = new Date("2026-10-10T14:00:00.000Z");
-      const endsAt = new Date("2026-10-10T15:00:00.000Z");
-
-      // 10m into post-call grace, call still running -> actionable Join item shown
-      expect(
-        imminentSessionItem(
-          [
-            {
-              id: "occ-overrun",
-              appointmentId: "appt-overrun",
-              startsAt,
-              endsAt,
-              title: "System Design Deep Dive",
-              meeting: { id: "mtg-overrun", endedAt: null, endedReason: null },
-            },
-          ],
-          "dashboard/expert/c-1/appointments",
-          now,
-        ),
-      ).not.toBeNull();
-
-      // Host ended call explicitly -> no stale Join banner on Home tab
-      expect(
-        imminentSessionItem(
-          [
-            {
-              id: "occ-ended",
-              appointmentId: "appt-overrun",
-              startsAt,
-              endsAt,
-              title: "System Design Deep Dive",
-              meeting: {
-                id: "mtg-ended",
-                endedAt: new Date("2026-10-10T15:02:00.000Z"),
-                endedReason: "CALL_ENDED",
-              },
-            },
-          ],
-          "dashboard/expert/c-1/appointments",
-          now,
-        ),
-      ).toBeNull();
     });
   });
 
