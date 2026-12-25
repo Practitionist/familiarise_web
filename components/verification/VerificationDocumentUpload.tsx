@@ -254,8 +254,17 @@ export function VerificationDocumentUpload({
         onDragOver={handleDrag}
         onDrop={handleDrop}
         onClick={() => canAddMore && fileInputRef.current?.click()}
+        role="button"
+        tabIndex={canAddMore ? 0 : -1}
+        aria-disabled={!canAddMore}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          if (canAddMore) fileInputRef.current?.click();
+        }}
         className={cn(
           "border-2 border-dashed rounded-lg p-6 text-center transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           canAddMore ? "cursor-pointer" : "cursor-not-allowed",
           dragActive
             ? "border-primary bg-primary/5"
@@ -280,7 +289,7 @@ export function VerificationDocumentUpload({
             <p className="text-sm text-muted-foreground">
               Drag & drop files here, or click to select
             </p>
-            <p className="text-xs text-muted-foreground/80 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               PDF, PNG, JPG up to {formatFileSize(maxSize)} each (max {maxFiles}{" "}
               files)
             </p>

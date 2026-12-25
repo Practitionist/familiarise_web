@@ -28,6 +28,7 @@ import {
   AREA,
   Chips,
   FIELD,
+  LABEL,
   MUTED,
   Panel,
   PRIMARY_BUTTON,
@@ -271,7 +272,9 @@ const ExpertProfileForm: React.FC<Props> = ({
         <Panel title="What you can help with">
           <div className="grid gap-5 md:grid-cols-2 md:gap-x-6">
             <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="description">About your work</Label>
+              <Label htmlFor="description" className={LABEL}>
+                About your work
+              </Label>
               <Textarea
                 id="description"
                 {...register("description")}
@@ -286,7 +289,9 @@ const ExpertProfileForm: React.FC<Props> = ({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="headline">Headline (optional)</Label>
+              <Label htmlFor="headline" className={LABEL}>
+                Headline (optional)
+              </Label>
               <Input
                 id="headline"
                 {...register("headline")}
@@ -300,7 +305,9 @@ const ExpertProfileForm: React.FC<Props> = ({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="experience">Years of experience</Label>
+              <Label htmlFor="experience" className={LABEL}>
+                Years of experience
+              </Label>
               <Input
                 id="experience"
                 type="number"
@@ -319,7 +326,9 @@ const ExpertProfileForm: React.FC<Props> = ({
         <Panel title="Your field and skills">
           <div className="space-y-6">
             <div className="max-w-xl space-y-2">
-              <Label htmlFor="field">Field</Label>
+              <Label htmlFor="field" className={LABEL}>
+                Field
+              </Label>
               <Controller
                 name="domain"
                 control={control}
@@ -400,7 +409,7 @@ const ExpertProfileForm: React.FC<Props> = ({
                           onChange={tagsField.onChange}
                         />
                         <div className="mt-4 max-w-xl space-y-2">
-                          <Label htmlFor="custom-skill">
+                          <Label htmlFor="custom-skill" className={LABEL}>
                             Add a skill that isn’t here
                           </Label>
                           <div className="flex gap-2">

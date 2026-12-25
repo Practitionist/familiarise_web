@@ -9,6 +9,7 @@ import { LegalLink } from "@/components/compliance/LegalLink";
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
 import {
   FIELD,
+  LABEL,
   MUTED,
   Panel,
   STEP_BUTTON,
@@ -77,7 +78,9 @@ export function OnboardingGateForm({
 
       <Panel>
         <div className="max-w-md space-y-2">
-          <Label htmlFor="gate-dob">Date of birth</Label>
+          <Label htmlFor="gate-dob" className={LABEL}>
+            Date of birth
+          </Label>
           <Input
             id="gate-dob"
             type="date"

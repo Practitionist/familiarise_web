@@ -11,6 +11,7 @@ export const FIELD =
   "h-12 rounded-xl border-zinc-300 bg-white text-base shadow-none md:text-base";
 export const AREA =
   "rounded-xl border-zinc-300 bg-white text-base shadow-none md:text-base";
+export const LABEL = "text-base font-bold";
 export const MUTED = "text-zinc-600";
 export const INLINE_LINK =
   "font-semibold text-zinc-950 underline underline-offset-4";

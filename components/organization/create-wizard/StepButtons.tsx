@@ -7,6 +7,7 @@ import {
   StepActions,
 } from "@/components/onboarding/parts";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/utils/tailwind";
 
 /** A step's Back and main button, drawn as onboarding or as the dashboard draws them. */
 export function StepButtons({
@@ -32,7 +33,11 @@ export function StepButtons({
     return (
       <StepActions onBack={onBack} backDisabled={backDisabled}>
         {skip && (
-          <button type="button" onClick={skip} className={SECONDARY_BUTTON}>
+          <button
+            type="button"
+            onClick={skip}
+            className={cn(SECONDARY_BUTTON, "whitespace-nowrap px-4")}
+          >
             Skip for now
           </button>
         )}

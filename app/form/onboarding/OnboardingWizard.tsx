@@ -886,6 +886,8 @@ export function OnboardingWizard({
         }
       }
       setFormData(merged);
+      // Agreed again, so the request for it goes.
+      if (merged.termsAccepted) setAskTermsAgain(false);
       trackOnboardingEvent("step_advance", {
         fromStep: step,
         path: merged.path ?? null,
@@ -1007,11 +1009,6 @@ export function OnboardingWizard({
         certificationsList: validated.certificationsList,
         achievements: validated.achievements,
       };
-
-      toast({
-        title: "Saving your profile",
-        description: "Please wait while we set up your account...",
-      });
 
       const result = addIdentity
         ? await addExpertIdentityAction(id, requestBody)

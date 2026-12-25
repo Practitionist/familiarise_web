@@ -15,6 +15,7 @@ import { Loader2 } from "lucide-react";
 import {
   AREA,
   FIELD,
+  LABEL,
   MUTED,
   Panel,
   STEP_BUTTON,
@@ -187,7 +188,9 @@ export default function ExpertAgreementAndVerificationStep({
       >
         <div className="space-y-6">
           <div className="max-w-2xl space-y-2">
-            <Label htmlFor="linkedinUrl">LinkedIn profile</Label>
+            <Label htmlFor="linkedinUrl" className={LABEL}>
+              LinkedIn profile
+            </Label>
             <Input
               id="linkedinUrl"
               type="url"
@@ -219,7 +222,7 @@ export default function ExpertAgreementAndVerificationStep({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="notes">
+            <Label htmlFor="notes" className={LABEL}>
               Anything else we should know? (optional)
             </Label>
             <Textarea

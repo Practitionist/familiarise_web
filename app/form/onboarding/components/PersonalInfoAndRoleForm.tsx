@@ -22,6 +22,7 @@ import { ChevronDown, Loader2 } from "lucide-react";
 import {
   AREA,
   FIELD,
+  LABEL,
   MUTED,
   Panel,
   PRIMARY_BUTTON,
@@ -334,7 +335,9 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
     placeholder?: string,
   ) => (
     <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className={LABEL}>
+        {label}
+      </Label>
       <Input
         id={id}
         {...register(id)}
@@ -411,7 +414,9 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
       <Panel title="Your details">
         <div className="grid gap-5 md:grid-cols-2 md:gap-x-6">
           <div className="space-y-2">
-            <Label htmlFor="name">Full name</Label>
+            <Label htmlFor="name" className={LABEL}>
+              Full name
+            </Label>
             <Input
               id="name"
               autoComplete="name"
@@ -422,7 +427,9 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
+            <Label htmlFor="email" className={LABEL}>
+              Email
+            </Label>
             <Input
               id="email"
               type="email"
@@ -440,7 +447,9 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           {/* Familiarise is 18+ only. The one neutral age ask: outside the
               optional fold, which would hide the input and its error. */}
           <div className="space-y-2">
-            <Label htmlFor="dateOfBirth">Date of birth</Label>
+            <Label htmlFor="dateOfBirth" className={LABEL}>
+              Date of birth
+            </Label>
             <Controller
               name="dateOfBirth"
               control={control}
@@ -506,7 +515,9 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
             <div className="grid gap-5 md:grid-cols-2 md:gap-x-6">
               {field("phone", "Phone number", "+91 98765 43210")}
               <div className="space-y-2">
-                <Label htmlFor="gender">Gender</Label>
+                <Label htmlFor="gender" className={LABEL}>
+                  Gender
+                </Label>
                 <Controller
                   name="gender"
                   control={control}
@@ -538,7 +549,9 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
                 "https://linkedin.com/in/yourname",
               )}
               <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="bio">Short bio</Label>
+                <Label htmlFor="bio" className={LABEL}>
+                  Short bio
+                </Label>
                 <Textarea
                   id="bio"
                   {...register("bio")}
