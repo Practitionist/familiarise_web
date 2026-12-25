@@ -22,6 +22,7 @@ A page folder holds `page.tsx` (layout), `data.ts` (words) and `_components/` (t
 
 ## Rules that are easy to miss
 
+- **An empty catalogue says "Opening soon"** with `components/explore/OpeningSoon.tsx` and a next step. It is only for a whole catalogue with nothing in it: filters that match nothing offer to clear them, and a failed read uses `LoadFailed`.
 - **Vary the bands.** Two sections with the same background in a row need `flush` on the second. Do not end white text on a white footer edge.
 - **Shared card, shared cost.** `components/explore/ExpertMiniCard.tsx` is also used on the homepage and the explore pages. Check those pages after changing it.
 - **A changed shape of cached data needs a new cache key** in `lib/data/`, or the old shape is served after the release.
