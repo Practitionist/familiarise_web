@@ -20,6 +20,8 @@ export interface NextSessionProps {
   openHref: string;
   /** Present only while the viewer may join. */
   onJoin?: () => void;
+  /** The room is being opened after a press of Join. */
+  joining?: boolean;
   /** Said instead of the Join button, e.g. when joining opens. */
   joinNote?: string;
   /** Extra buttons after the two standard ones. */
@@ -36,6 +38,7 @@ export function NextSession({
   badges,
   openHref,
   onJoin,
+  joining,
   joinNote,
   extraActions,
 }: Readonly<NextSessionProps>) {
@@ -73,10 +76,11 @@ export function NextSession({
           <Button
             type="button"
             onClick={onJoin}
+            disabled={joining}
             className={`min-h-10 gap-2 bg-background px-6 text-foreground hover:bg-background/90 ${ring}`}
           >
             <Video className="h-4 w-4" aria-hidden />
-            Join
+            {joining ? "Joining…" : "Join"}
           </Button>
         )}
         {!onJoin && joinNote && (
