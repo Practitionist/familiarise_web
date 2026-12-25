@@ -25,9 +25,8 @@ import {
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { formatDateTimeLabel } from "@/lib/time/display";
-import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
 import { cn } from "@/utils/tailwind";
-import { DIALOG_FOOTER } from "./dialog-theme";
+import { DIALOG_FOOTER, DIALOG_OUTLINE, DIALOG_PRIMARY } from "./dialog-theme";
 
 const profileAnswerSchema = z.object({
   data: z.object({ id: z.string() }).nullish(),
@@ -233,11 +232,11 @@ export function MentorshipTrialStep({
           className="mx-auto h-12 w-12 text-page-deep"
         />
         <h3 className="font-headline text-2xl font-extrabold">Trial booked</h3>
-        <p className="text-zinc-600">
+        <p className="text-zinc-400">
           Your trial with {expertName} is confirmed. Find it in your
           appointments.
         </p>
-        <button type="button" onClick={onDone} className={PRIMARY}>
+        <button type="button" onClick={onDone} className={DIALOG_PRIMARY}>
           Done
         </button>
       </div>
@@ -265,7 +264,7 @@ export function MentorshipTrialStep({
               expertId={expertProfileId}
               sessionMinutes={trialDurationMinutes}
               zone={zone}
-              theme="light"
+              theme="dark"
               audience="buyer"
               purpose="request"
               settled={!isPaidTrial}
@@ -294,7 +293,7 @@ export function MentorshipTrialStep({
         ) : (
           <div className="space-y-4 py-6 text-center">
             <p>Sign in to pick a time for a trial with {expertName}.</p>
-            <Link href={signInHref} prefetch className={PRIMARY}>
+            <Link href={signInHref} prefetch className={DIALOG_PRIMARY}>
               Sign in to continue
             </Link>
           </div>
@@ -305,7 +304,7 @@ export function MentorshipTrialStep({
           type="button"
           onClick={onBack}
           disabled={isSubmitting}
-          className={OUTLINE}
+          className={DIALOG_OUTLINE}
         >
           Back
         </button>
@@ -314,7 +313,7 @@ export function MentorshipTrialStep({
             type="button"
             onClick={() => void handleSubmit()}
             disabled={isSubmitting || !pick}
-            className={PRIMARY}
+            className={DIALOG_PRIMARY}
           >
             {isSubmitting ? (
               <>

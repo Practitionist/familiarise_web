@@ -4,8 +4,9 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import type { PlanLevel } from "@prisma/client";
 import { DetailsSection } from "@/components/explore/details/DetailsSection";
-import { Fold, RuledList } from "@/components/explore/details/lists";
+import { Fold, MarkedList } from "@/components/explore/details/lists";
 import {
+  LIST_HEADING,
   PRIMARY,
   SUBTITLE,
   TEXT_LINK,
@@ -130,17 +131,19 @@ function MoreLink({
 function BulletBlock({
   heading,
   items,
+  mark,
   detailHref,
 }: Readonly<{
   heading: string;
+  mark: "arrow" | "tick";
   items: readonly string[];
   detailHref: string;
 }>) {
   if (items.length === 0) return null;
   return (
     <div>
-      <h4 className="mb-2 font-bold">{heading}</h4>
-      <RuledList items={items.slice(0, PREVIEW_COUNT)} />
+      <h4 className={`${LIST_HEADING} mb-3`}>{heading}</h4>
+      <MarkedList items={items.slice(0, PREVIEW_COUNT)} mark={mark} />
       <MoreLink remaining={items.length - PREVIEW_COUNT} href={detailHref} />
     </div>
   );
@@ -261,16 +264,19 @@ export function ChosenPlan({
           )}
           <BulletBlock
             heading="Who it’s for"
+            mark="arrow"
             items={filled(plan.targetAudience)}
             detailHref={detailHref}
           />
           <BulletBlock
             heading="What you’ll get out of it"
+            mark="tick"
             items={filled(plan.learningOutcomes)}
             detailHref={detailHref}
           />
           <BulletBlock
             heading="What’s included"
+            mark="tick"
             items={filled(plan.whatsIncluded)}
             detailHref={detailHref}
           />

@@ -13,6 +13,9 @@ export const DISPLAY =
 /** A heading inside a section. */
 export const SUBTITLE =
   "font-headline text-[clamp(1.375rem,1.6vw,2rem)] font-extrabold leading-tight tracking-[-0.03em]";
+/** The heading of a list inside a block, in the page's colour so it never reads as one of the points. */
+export const LIST_HEADING =
+  "font-headline text-[1.375rem] font-extrabold leading-tight tracking-[-0.025em] text-page-deep [@media(min-width:1700px)]:text-[1.625rem]";
 /** The silver words of a heading on black. */
 export const SILVER =
   "bg-gradient-to-br from-zinc-400 via-white to-zinc-400 bg-clip-text text-transparent";

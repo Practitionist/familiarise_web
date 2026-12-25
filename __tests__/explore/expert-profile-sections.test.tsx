@@ -46,9 +46,8 @@ vi.mock("@/app/explore/experts/[expertId]/use-next-available", () => ({
 vi.mock("@/components/reviews/ProfileReviewComposer", () => ({
   ProfileReviewComposer: () => null,
 }));
-vi.mock("@/app/explore/programs/components/ProgramCard", () => ({
-  __esModule: true,
-  default: ({ program }: { program: { title: string } }) => (
+vi.mock("@/app/explore/experts/[expertId]/components/ProgramTicket", () => ({
+  ProgramTicket: ({ program }: { program: { title: string } }) => (
     <p>{program.title}</p>
   ),
 }));

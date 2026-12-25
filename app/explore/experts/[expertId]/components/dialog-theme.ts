@@ -1,27 +1,34 @@
 import type { CSSProperties } from "react";
 
-import { SHEET_THEME } from "@/app/explore/experts/components/sheet-theme";
+import { BUTTON, FOCUS_LIGHT } from "@/components/explore/details/styles";
+import { hanken } from "@/components/marketing/font";
 
 /**
- * The booking dialogs are portalled outside the page's Shell, so they carry its
- * colours themselves, and keep the light tokens in the shared pickers.
+ * The booking dialogs are black. They are portalled outside the page's Shell,
+ * so they carry their colours and headline font themselves, and the tokens the
+ * shared steps, summary and pickers read.
  */
 export const DIALOG_THEME = {
-  className: SHEET_THEME.className,
+  className: `${hanken.variable} dark bg-[#111113] text-white ring-1 ring-white/15`,
   style: {
-    ...SHEET_THEME.style,
-    "--background": "0 0% 100%",
-    "--foreground": "0 0% 9%",
-    "--card": "0 0% 100%",
-    "--primary": "339 74% 24%",
-    "--primary-foreground": "0 0% 100%",
-    "--muted": "0 0% 96%",
-    "--muted-foreground": "0 0% 36%",
-    "--border": "0 0% 86%",
-    "--input": "0 0% 55%",
-    "--ring": "339 74% 24%",
+    "--page-deep": "#d4d4d8",
+    "--page-soft": "#1f1f23",
+    "--page-line": "#34343b",
+    "--background": "240 6% 7%",
+    "--foreground": "0 0% 98%",
+    "--card": "240 5% 11%",
+    "--primary": "0 0% 100%",
+    "--primary-foreground": "240 6% 7%",
+    "--muted": "240 5% 16%",
+    "--muted-foreground": "240 5% 72%",
+    "--border": "240 5% 22%",
+    "--input": "240 4% 46%",
+    "--ring": "0 0% 100%",
   } as CSSProperties,
 };
+
+export const DIALOG_PRIMARY = `${BUTTON} ${FOCUS_LIGHT} border-white bg-white text-zinc-950 hover:bg-zinc-200`;
+export const DIALOG_OUTLINE = `${BUTTON} ${FOCUS_LIGHT} border-zinc-500 bg-transparent text-white hover:bg-white/10`;
 
 /** The dialog's box: centred, inside a gutter, only its middle scrolling. */
 export const DIALOG_BOX =

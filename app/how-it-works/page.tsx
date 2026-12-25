@@ -117,9 +117,9 @@ export default function HowItWorksPage() {
       >
         <Screen
           src="/images/marketing/session-prices.webp"
-          alt="A booking panel listing three session lengths with their prices and a Book Now button"
+          alt="A booking panel listing three session lengths with their prices and a Book now button"
           width={1000}
-          height={1200}
+          height={1558}
           priority
           className="max-w-[460px]"
         />

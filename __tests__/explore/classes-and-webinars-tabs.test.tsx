@@ -4,19 +4,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-vi.mock("@/app/explore/programs/components/ProgramCard", async () => {
-  const { programScore } = await vi.importActual<
-    typeof import("@/lib/explore/programs")
-  >("@/lib/explore/programs");
-  return {
-    __esModule: true,
-    default: ({ program }: { program: Program }) => {
-      const star = programScore(program);
-      const label = star?.instructor ? ` · Instructor ${star.score}` : "";
-      return <p>{`${program.title}${label}`}</p>;
-    },
-  };
-});
+vi.mock(
+  "@/app/explore/experts/[expertId]/components/ProgramTicket",
+  async () => {
+    const { programScore } = await vi.importActual<
+      typeof import("@/lib/explore/programs")
+    >("@/lib/explore/programs");
+    return {
+      ProgramTicket: ({ program }: { program: Program }) => {
+        const star = programScore(program);
+        const label = star?.instructor ? ` · Instructor ${star.score}` : "";
+        return <p>{`${program.title}${label}`}</p>;
+      },
+    };
+  },
+);
 
 import type { Program } from "@/lib/explore/programs";
 import { ClassesAndWebinars } from "@/app/explore/experts/[expertId]/components/ClassesAndWebinars";

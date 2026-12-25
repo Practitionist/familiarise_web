@@ -40,6 +40,8 @@ import { cn } from "@/utils/tailwind";
 import {
   DIALOG_BOX,
   DIALOG_FOOTER,
+  DIALOG_OUTLINE,
+  DIALOG_PRIMARY,
   DIALOG_THEME,
   DIALOG_TITLE,
 } from "./dialog-theme";
@@ -193,7 +195,7 @@ function MentorshipReviewStep({
         <button
           type="button"
           onClick={onBack}
-          className={cn(OUTLINE, "w-full sm:w-auto")}
+          className={cn(DIALOG_OUTLINE, "w-full sm:w-auto")}
         >
           Back
         </button>
@@ -201,7 +203,7 @@ function MentorshipReviewStep({
           type="button"
           onClick={onCheckout}
           disabled={checkoutDisabled}
-          className={cn(PRIMARY, "w-full sm:w-auto")}
+          className={cn(DIALOG_PRIMARY, "w-full sm:w-auto")}
         >
           Continue to Checkout
         </button>
@@ -529,7 +531,7 @@ export default function MentorshipPricingToggle({
         >
           <DialogHeader className="shrink-0 border-b-[1.5px] border-page-line p-4 pr-16 text-left sm:p-6 sm:pr-16">
             <DialogTitle className={DIALOG_TITLE}>{dialogTitle}</DialogTitle>
-            <DialogDescription className="text-base text-zinc-600">
+            <DialogDescription className="text-base text-zinc-400">
               {step === "trial"
                 ? `Pick a time for a ${selectedPlanDetails?.trialDurationMinutes ?? 0}-minute trial. It doesn’t start the mentorship.`
                 : "Your expert schedules one cycle at a time; the first cycle starts on the date you pick."}
@@ -596,14 +598,14 @@ export default function MentorshipPricingToggle({
                       ).slice(0, 7) > todayKey.slice(0, 7)
                     }
                     canGoForward
-                    theme="light"
+                    theme="dark"
                   />
                 </div>
 
                 {/* First-cycle summary */}
                 {schedulingStartDate && firstCycle && selectedOption && (
                   <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3">
-                    <p className="text-sm text-zinc-600">First cycle:</p>
+                    <p className="text-sm text-zinc-400">First cycle:</p>
                     <p className="text-lg font-bold">
                       {formatInViewerZone(
                         firstCycle.start,
@@ -617,7 +619,7 @@ export default function MentorshipPricingToggle({
                         "MMM dd, yyyy",
                       )}
                     </p>
-                    <p className="text-sm text-zinc-600">
+                    <p className="text-sm text-zinc-400">
                       {selectedOption.sessionsPerWeek ?? 1} session
                       {(selectedOption.sessionsPerWeek ?? 1) === 1
                         ? ""
@@ -629,12 +631,12 @@ export default function MentorshipPricingToggle({
                 )}
 
                 {!validation.valid && validation.message && (
-                  <p role="alert" className="font-semibold text-red-700">
+                  <p role="alert" className="font-semibold text-red-400">
                     {validation.message}
                   </p>
                 )}
 
-                <p className="text-sm text-zinc-600">
+                <p className="text-sm text-zinc-400">
                   Times shown in {zoneDisplayLabel(new Date(), timezone)}
                 </p>
               </DialogBody>
@@ -644,7 +646,7 @@ export default function MentorshipPricingToggle({
                   <button
                     type="button"
                     onClick={() => setStep("trial")}
-                    className={cn(OUTLINE, "w-full sm:w-auto")}
+                    className={cn(DIALOG_OUTLINE, "w-full sm:w-auto")}
                   >
                     Book trial ({trialCtaPrice})
                   </button>
@@ -653,7 +655,7 @@ export default function MentorshipPricingToggle({
                   type="button"
                   onClick={() => setStep("review")}
                   disabled={!validation.valid || buyBlocked}
-                  className={cn(PRIMARY, "w-full sm:w-auto")}
+                  className={cn(DIALOG_PRIMARY, "w-full sm:w-auto")}
                 >
                   Next
                 </button>

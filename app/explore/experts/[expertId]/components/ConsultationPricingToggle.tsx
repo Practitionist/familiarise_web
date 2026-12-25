@@ -57,11 +57,13 @@ import {
   EXPERT_PAUSED_HINT,
   consultationCtaFor,
 } from "@/lib/booking/booking-mode";
-import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
+import { PRIMARY } from "@/components/explore/details/styles";
 import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
 import {
   DIALOG_BOX,
   DIALOG_FOOTER,
+  DIALOG_OUTLINE,
+  DIALOG_PRIMARY,
   DIALOG_THEME,
   DIALOG_TITLE,
 } from "./dialog-theme";
@@ -164,7 +166,7 @@ function ConsultationReview({
   );
 }
 
-const STEP_BUTTON_CLASS = cn(PRIMARY, "w-full sm:w-auto sm:px-8");
+const STEP_BUTTON_CLASS = cn(DIALOG_PRIMARY, "w-full sm:w-auto sm:px-8");
 
 /** A request the server accepted, shown in its plan's dialog until it closes. */
 type SentRequest = { planId: string; startsAt: string; endsAt: string };
@@ -190,7 +192,7 @@ function RequestSent({
             {formatDayLabel(startsAt, { zone })},{" "}
             {timeRange(startsAt, endsAt, zone, { clock: "grid" })}
           </p>
-          <p className="text-zinc-600">
+          <p className="text-zinc-400">
             The expert will confirm or decline soon. You pay only once they
             confirm.
           </p>
@@ -268,12 +270,12 @@ function ConsultationDialogFooter({
 }>) {
   return (
     <div className="flex shrink-0 flex-col items-stretch gap-2 border-t-[1.5px] border-page-line px-4 py-4 sm:items-end sm:px-6">
-      {hint && <p className="text-right text-sm text-zinc-600">{hint}</p>}
+      {hint && <p className="text-right text-sm text-zinc-400">{hint}</p>}
       <div className="flex w-full flex-col-reverse gap-2.5 sm:w-auto sm:flex-row">
         {step > DATE_STEP && (
           <button
             type="button"
-            className={cn(OUTLINE, "w-full sm:w-auto")}
+            className={cn(DIALOG_OUTLINE, "w-full sm:w-auto")}
             onClick={() => onStep(step - 1)}
           >
             Back
@@ -745,7 +747,7 @@ export default function ConsultationPricingToggle({
                     <DialogTitle className={DIALOG_TITLE}>
                       Book {option.title}
                     </DialogTitle>
-                    <DialogDescription className="text-base text-zinc-600">
+                    <DialogDescription className="text-base text-zinc-400">
                       {sentHere
                         ? "Your request is with the expert."
                         : `Select a date and time for your ${option.duration} consultation`}
@@ -756,7 +758,7 @@ export default function ConsultationPricingToggle({
                       canSwitch={displayZone.canSwitch}
                       onToggle={displayZone.toggle}
                       times={pick ? [new Date(pick.startsAt)] : undefined}
-                      className="pt-1 text-zinc-600 [&_button]:text-page-deep"
+                      className="pt-1 text-zinc-400 [&_button]:text-zinc-100"
                     />
                   </DialogHeader>
                   {sentHere ? (
@@ -787,7 +789,7 @@ export default function ConsultationPricingToggle({
                               (option.durationInHours ?? 1) * 60,
                             )}
                             zone={displayZone.zone}
-                            theme="light"
+                            theme="dark"
                             audience="buyer"
                             purpose={requestMode ? "request" : "book"}
                             settled={Number(option.pricePaise ?? 0) <= 0}

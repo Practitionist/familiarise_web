@@ -5,7 +5,7 @@ import {
   DetailsPanel,
 } from "@/components/explore/details/DetailsFrame";
 import { DetailsSection } from "@/components/explore/details/DetailsSection";
-import { RuledList } from "@/components/explore/details/lists";
+import { MarkedList } from "@/components/explore/details/lists";
 import { PhoneBar } from "@/components/explore/details/PhoneBar";
 import { PRIMARY } from "@/components/explore/details/styles";
 import { PALETTES } from "@/components/marketing/palettes";
@@ -156,7 +156,7 @@ export function ConsultationDetails({
               </li>
             ))}
           </ul>
-          <RuledList
+          <MarkedList
             items={[
               `If ${who} cancels, you get ${EXPERT_INITIATED_PCT}% back.`,
               `If ${who} doesn’t show up, you get a full refund once it’s confirmed, usually after a ${OUTCOME_REPORT_WINDOW_HOURS}-hour check.`,

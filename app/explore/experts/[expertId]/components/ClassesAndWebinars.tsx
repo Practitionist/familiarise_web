@@ -3,7 +3,6 @@
 import { ClassPlan, WebinarPlan } from "@prisma/client";
 import React, { useId, useMemo, useState } from "react";
 
-import ProgramCard from "@/app/explore/programs/components/ProgramCard";
 import { DetailsSection } from "@/components/explore/details/DetailsSection";
 import { FOCUS } from "@/components/explore/details/styles";
 import {
@@ -14,6 +13,8 @@ import {
   type WebinarPlanProgram,
 } from "@/lib/explore/programs";
 import { cn } from "@/utils/tailwind";
+
+import { ProgramTicket } from "./ProgramTicket";
 
 // pricePaise is number at runtime via the extended client
 type ClassPlanRow = Omit<ClassPlan, "pricePaise"> & {
@@ -50,9 +51,8 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
   const tabId = (key: "classes" | "webinars") => `${idBase}-tab-${key}`;
   const panelId = (key: "classes" | "webinars") => `${idBase}-panel-${key}`;
 
-  // Adapt the profile page's plan rows to the `Program` shape ProgramCard
-  // consumes, so the card, its badges, price formatting and deep links stay
-  // identical to /explore/programs instead of being re-implemented here.
+  // The profile's plan rows in the `Program` shape, so facts, scores and links
+  // come from the same readers as /explore/programs.
   const classPrograms = useMemo<ClassPlanProgram[]>(
     () =>
       classPlans.map((plan) => ({
@@ -171,10 +171,10 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
         })}
         className="duration-300 animate-in fade-in slide-in-from-right-4 motion-reduce:animate-none"
       >
-        <ul className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]">
+        <ul className="grid gap-4">
           {shown.map((program) => (
             <li key={program.id} className="min-w-0">
-              <ProgramCard program={program} variant="grid" />
+              <ProgramTicket program={program} />
             </li>
           ))}
         </ul>

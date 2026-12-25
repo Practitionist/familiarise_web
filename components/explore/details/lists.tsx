@@ -1,3 +1,4 @@
+import { ArrowRight, Check } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/utils/tailwind";
@@ -6,24 +7,26 @@ import { DISPLAY } from "./styles";
 
 const RULE = "border-t-[1.5px] border-page-line last:border-b-[1.5px]";
 
-/** Short lines between rules. */
-export function RuledList({
+const MARKS = { arrow: ArrowRight, tick: Check };
+
+/** Short points, each with a mark: an arrow, or a tick for what a learner gets. */
+export function MarkedList({
   items,
-  large = false,
-}: Readonly<{ items: readonly string[]; large?: boolean }>) {
+  mark = "arrow",
+}: Readonly<{ items: readonly string[]; mark?: keyof typeof MARKS }>) {
+  const Mark = MARKS[mark];
   return (
-    <ul>
+    <ul className="space-y-2.5">
       {items.map((item) => (
         <li
           key={item}
-          className={cn(
-            RULE,
-            "break-words py-4",
-            large
-              ? "text-balance font-headline text-[clamp(1.4375rem,1.8vw,2.125rem)] font-extrabold leading-tight tracking-[-0.03em]"
-              : "text-lg [@media(min-width:1700px)]:text-xl",
-          )}
+          className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 break-words text-lg leading-snug [@media(min-width:1700px)]:text-xl/snug"
         >
+          <Mark
+            aria-hidden="true"
+            strokeWidth={2.75}
+            className="mt-[0.15em] h-[1.1em] w-[1.1em] text-page-deep"
+          />
           {item}
         </li>
       ))}

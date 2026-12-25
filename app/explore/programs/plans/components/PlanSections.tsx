@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { DetailsSection } from "@/components/explore/details/DetailsSection";
 import {
   Fold,
+  MarkedList,
   NumberedList,
-  RuledList,
 } from "@/components/explore/details/lists";
 import type { MenuItem } from "@/components/explore/details/SectionMenu";
 import { SUBTITLE } from "@/components/explore/details/styles";
@@ -103,7 +103,7 @@ export function PlanAudience({
   if (!items?.length) return null;
   return (
     <DetailsSection id="audience" title="Who it’s for">
-      <RuledList items={items} />
+      <MarkedList items={items} />
     </DetailsSection>
   );
 }
@@ -114,7 +114,7 @@ export function PlanIncluded({
   if (!items?.length) return null;
   return (
     <DetailsSection id="included" title="What’s included">
-      <RuledList items={items} />
+      <MarkedList items={items} mark="tick" />
     </DetailsSection>
   );
 }

@@ -62,14 +62,14 @@ const PICTURES: ReactNode[] = [
     src="/images/marketing/session-prices.webp"
     alt="The booking box on an expert’s profile, with session lengths and prices"
     width={1000}
-    height={1200}
+    height={1558}
   />,
   <Screenshot
     key="dialog"
     src="/images/marketing/booking-dialog.webp"
     alt="Choosing a date and a time slot while booking"
     width={1680}
-    height={1178}
+    height={1130}
   />,
   <div
     key="room"
