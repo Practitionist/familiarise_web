@@ -104,3 +104,15 @@ it("does not scroll on a wide screen too short for the whole list", () => {
   expect(shown()).toEqual([PLATFORM_FEATURES[4].id]);
   expect(into).not.toHaveBeenCalled();
 });
+
+it("hides every other feature from a wide screen's keyboard and readers, not just from sight", () => {
+  screenIs({ wide: true, tall: true });
+  const { container } = render(<PlatformFeaturesSection />);
+  fireEvent.click(feature(4));
+  const seen = Array.from(
+    container.querySelectorAll("section[id^='panel-']"),
+  ).filter((panel) => !panel.classList.contains("lg:invisible"));
+  expect(seen.map((panel) => panel.id)).toEqual([
+    `panel-${PLATFORM_FEATURES[4].id}`,
+  ]);
+});

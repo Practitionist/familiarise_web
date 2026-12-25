@@ -100,6 +100,11 @@ export function PlatformFeaturesSection() {
             "lg:grid lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.7fr)] lg:grid-rows-[repeat(12,auto)] lg:gap-x-[4vw] [@media(min-width:1024px)_and_(min-height:660px)]:sticky [@media(min-width:1024px)_and_(min-height:660px)]:top-[100px] [@media(min-width:1024px)_and_(min-height:660px)]:h-[calc(100vh-7.5rem)] [@media(min-width:1024px)_and_(min-height:660px)]:grid-rows-[repeat(12,minmax(0,1fr))]",
           )}
         >
+          {/* One box for every feature on a wide screen; only what is in it changes. */}
+          <div
+            aria-hidden="true"
+            className="hidden rounded-[32px] bg-[#0a0a0b] lg:col-start-2 lg:block lg:[grid-row:1/-1]"
+          />
           {PLATFORM_FEATURES.map((feature, i) => {
             const chosen = i === selected;
             const expanded = chosen && !folded;
@@ -118,7 +123,7 @@ export function PlatformFeaturesSection() {
                   style={{ "--row": i + 1 } as CSSProperties}
                   className={cn(
                     FOCUS,
-                    "flex min-h-[58px] w-full scroll-mt-20 items-center justify-between gap-3.5 border-t-[1.5px] border-page-line py-2 pr-4 text-left font-headline text-[clamp(1.3125rem,1.6vw,2.5rem)] font-extrabold leading-tight tracking-[-0.025em] transition-[padding,background-color] lg:col-start-1 lg:min-h-[clamp(58px,4.2vw,104px)] lg:[grid-row:var(--row)] [@media(min-width:1024px)_and_(min-height:660px)]:min-h-0 [@media(min-width:1024px)_and_(min-height:660px)]:py-0 [@media(min-width:1024px)_and_(min-height:660px)]:text-[clamp(1.125rem,min(1.6vw,2.7vh),2.5rem)]",
+                    "flex min-h-[58px] w-full scroll-mt-20 items-center justify-between gap-3.5 border-t-[1.5px] border-page-line py-2 pr-4 text-left font-headline text-[clamp(1.3125rem,1.6vw,2.5rem)] font-extrabold leading-tight tracking-[-0.025em] transition-[padding,background-color,color] duration-500 motion-reduce:transition-none lg:col-start-1 lg:min-h-[clamp(58px,4.2vw,104px)] lg:[grid-row:var(--row)] [@media(min-width:1024px)_and_(min-height:660px)]:min-h-0 [@media(min-width:1024px)_and_(min-height:660px)]:py-0 [@media(min-width:1024px)_and_(min-height:660px)]:text-[clamp(1.125rem,min(1.6vw,2.7vh),2.5rem)]",
                     i === PLATFORM_FEATURES.length - 1 && "border-b-[1.5px]",
                     chosen
                       ? "lg:rounded-xl lg:border-transparent lg:bg-[#0a0a0b] lg:px-[18px] lg:text-white"
@@ -142,11 +147,9 @@ export function PlatformFeaturesSection() {
                   id={`panel-${feature.id}`}
                   aria-labelledby={`feature-${feature.id}`}
                   className={cn(
-                    "mb-3 flex-col items-center justify-center gap-4 rounded-b-[22px] bg-[#0a0a0b] px-3 pb-3.5 pt-1.5 text-white lg:col-start-2 lg:mb-0 lg:gap-[26px] lg:rounded-[32px] lg:p-[clamp(1.25rem,3.4vw,3rem)] lg:[grid-row:1/-1]",
-                    !chosen && "hidden",
-                    chosen &&
-                      "duration-300 lg:animate-in lg:fade-in motion-reduce:animate-none",
-                    chosen && (folded ? "hidden lg:flex" : "flex"),
+                    "mb-3 flex-col items-center justify-center gap-4 rounded-b-[22px] bg-[#0a0a0b] px-3 pb-3.5 pt-1.5 text-white lg:col-start-2 lg:mb-0 lg:flex lg:gap-[26px] lg:rounded-none lg:bg-transparent lg:transition-[opacity,transform,visibility] lg:duration-500 lg:motion-reduce:transition-none lg:p-[clamp(1.25rem,3.4vw,3rem)] lg:[grid-row:1/-1]",
+                    expanded ? "flex" : "hidden",
+                    !chosen && "lg:invisible lg:translate-y-8 lg:opacity-0",
                   )}
                 >
                   <p className="max-w-[34em] text-[clamp(1.125rem,1.4vw,2rem)] lg:text-center">
