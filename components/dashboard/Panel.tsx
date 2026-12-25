@@ -64,7 +64,7 @@ export function PanelLink({
   return (
     <Link
       href={href}
-      className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-sm text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-sm text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {children}
       <ChevronRight className="h-4 w-4" aria-hidden />
