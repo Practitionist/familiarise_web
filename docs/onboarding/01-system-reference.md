@@ -3,7 +3,7 @@ title: Onboarding, from a proven email to an onboarded account
 type: explanation
 audience: engineers changing the wizard, the gate, the completion transaction or profile media
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Onboarding: from a proven email to an onboarded account
@@ -84,22 +84,26 @@ Accepting an invitation never onboards. A person who is not onboarded gets `403 
 
 ## 3. The wizard's paths
 
-The first step is the same for everyone: name, date of birth (18+) and the path are required, and phone, gender, city, country, address, bio (160 characters) and LinkedIn are not. The email is the session's and cannot be changed.
+The page is white, with one numbered list of steps beside the step (bars over it on a phone); a finished step in the list can be pressed to go back. The first step is the same for everyone and opens with the path choice: name, date of birth (18+) and the path are required, and phone, gender, city, country, address, bio (160 characters) and LinkedIn are not. The email is the session's and cannot be changed.
 
 | Path         | Steps after the first                                                  | What commits it                             |
 | ------------ | ---------------------------------------------------------------------- | ------------------------------------------- |
 | Expert       | Professional profile, availability, agreement and verification, review | `updateOnboardingInformationAction`         |
 | Learner      | Agreement, then submit                                                 | The same action                             |
-| Organisation | Agreement, then the organisation wizard with its own screens           | `POST /api/organizations` with `onboarding` |
+| Organisation | Agreement, then the organisation screens, listed as their own steps    | `POST /api/organizations` with `onboarding` |
 | Add mode     | The expert steps, path fixed, first step filled from the account       | `addExpertIdentityAction`                   |
 
 **Expert steps.**
 
-- **Professional profile.** A field of expertise and a description are required; specialties, skills, headline and years of experience are not. The second tab holds work experience, education, certifications and achievements, is optional and offers "Skip for now". A certificate file is attached later, from Settings.
-- **Availability.** Weekly hours or custom dates, at least one window, in the editor of [the availability contract](./03-availability-contract.md#the-hours-editor).
-- **Agreement and verification.** LinkedIn and up to five documents are optional; terms and privacy are required.
+- **Your work.** A field of expertise and a description are required; specialties, skills, headline and years of experience are not. Work experience, education, certifications and achievements sit below on the same step and are optional. A certificate file is attached later, from Settings.
+- **Your hours.** Weekly hours or custom dates, at least one window, in the editor of [the availability contract](./03-availability-contract.md#the-hours-editor).
+- **Identity check and terms.** LinkedIn and up to five documents are optional; terms and privacy are required.
 
 **Limits in the wizard.** Headline 120 characters; experience 0 to 100 years, in half steps on screen; education years 1900 to 2100; verification notes 500 characters. A LinkedIn link has one format on the wizard's verification step and in Settings, `linkedin.com/in/<name>`, and is stored in one canonical form.
+
+**The finish page.** A new expert with no `callbackUrl` and no waiting invitation ends on "You’re all set", which says whether the identity check was sent, is still to do or could not be filed, and links to selling, payouts and the profile. Everyone else is redirected straight on.
+
+**The privacy notice** above the consent boxes keeps its paragraphs on chat review, error reports and rights in a fold labelled "Chats, error reports and your rights"; the words are all on the page.
 
 **Skills and specialties** come from a curated list per field of expertise, seeded in `prisma/seedFiles/1a-create-users.ts`, and an expert may type a skill the list lacks. A typed name is 2 to 60 characters of letters, digits, spaces and `. + # - & / @ ( )`, and must pass a gibberish check and a profanity check (`validateTagName()` in `utils/contentValidation.ts`, on the screen and on the server). A name is stored once per field. A real word in the wrong field is not caught; that was accepted because founding experts are vetted. A moderation queue for typed skills is the later option **(planned)**.
 
@@ -130,7 +134,7 @@ A learner should reach the marketplace after one form and consent; career stage 
 
 **Enforced by** `POST /api/organizations`.
 
-The organisation, its billing account, the owner's membership, the workspace profile, the platform role `ORG_OPERATOR`, the date of birth and consent commit together. Saving the role at the first step and the flag after launch was rejected: it left a half-onboarded account and allowed a second organisation. A lost claim answers `409 ALREADY_ONBOARDED` and creates nothing. Backing out of the organisation wizard returns to the first step, and nothing was written.
+The organisation, its billing account, the owner's membership, the workspace profile, the platform role `ORG_OPERATOR`, the date of birth and consent commit together. Saving the role at the first step and the flag after launch was rejected: it left a half-onboarded account and allowed a second organisation. A lost claim answers `409 ALREADY_ONBOARDED` and creates nothing. Back from the first organisation screen returns to the terms step, and nothing was written.
 
 ## 4. The submit
 
@@ -218,11 +222,14 @@ stateDiagram-v2
 
 - **Versioned write.** `saveOnboardingDraftAction` updates only where `version` equals the version the tab last saw, then adds one. A stale tab gets `DRAFT_CONFLICT` and the choice to reload or to overwrite.
 - **Load before save.** A failed load leaves autosave off, so it cannot overwrite answers it never saw.
-- **When it saves.** 800 ms after a step change, and 2 s after an edit on the professional and agreement steps; hiding or closing the page flushes. Saves are limited to 30 a minute and refused once onboarding is complete, except in add mode.
-- **Before a delete**, pending saves are drained, so a late save cannot recreate the row.
+- **Where the answers live.** `OnboardingDraft.payload`, a JSON column in Postgres, with `path` and `currentStep` beside it. The keys are the form's own, plus `organisation`: the organisation sub-step and its answers, including typed invitee addresses (`OrganisationDraftSchema`). The dashboard's create-organisation pages use no draft.
+- **Consent is never stored.** The three boxes are asked and recorded at submit, so a restored draft opens the terms step before anything after it.
+- **When it saves.** 800 ms after a step change and 2 s after an edit on any step; hiding or closing the page and signing out send what is waiting. Saves are limited to 30 a minute and refused once onboarding is complete, except in add mode.
+- **Unsubmitted answers** survive Back and a jump in the step list as unchecked values: only a step's Continue, or the final submit, counts them.
+- **Before a delete**, pending saves are drained, so a late save cannot recreate the row. "Start over" asks first, then deletes.
 - **Size and shape.** The payload is JSON of at most 64 KiB (the database has `onboarding_draft_payload_size` too). Past the limit, saving stops and a banner names the largest field. A payload from an older wizard shape is not merged; the person starts at the first step and is told.
-- **Restoring.** Answers already submitted in this tab win over the stored ones. The wizard opens the saved step when the draft arrives, even if the person has already started typing on the first step. The row is deleted with the user on erasure.
-- **Expiry.** The weekly `expire-onboarding-drafts` job deletes drafts idle for 90 days and repeats the age condition on delete ([housekeeping bounds](../jobs/housekeeping-bounds.md)).
+- **Restoring.** Anything already typed or submitted in this tab wins over the stored answers, which win over the account details add mode fills in. The wizard opens the saved step when the draft arrives; someone already typing is offered it instead. The row is deleted with the user on erasure.
+- **Expiry.** A draft is kept for 90 days after its last save; the weekly `expire-onboarding-drafts` job then deletes it, repeating the age condition on delete ([housekeeping bounds](../jobs/housekeeping-bounds.md)).
 
 ### Why a draft row, not browser storage or real tables
 
@@ -309,7 +316,7 @@ The expert Home checklist (`deriveExpertChecklist`) stores nothing and has five 
 
 - Claim, consent, gate eligibility: `utils/onboarding-completion.ts`; predicates and refusals: `utils/onboarding-shared.ts`
 - Schemas and transforms: `utils/onboarding.ts`; server pipeline: `utils/onboarding-server.ts`; actions: `actions/forms/onboarding.action.ts`, `actions/onboarding-gate.action.ts`, `actions/onboarding-draft.action.ts`
-- Screens: `app/form/onboarding/`, `app/onboarding/gate/`; guards: `lib/auth-guard.ts`; organisation create: `app/api/organizations/route.ts`
+- Screens: `app/form/onboarding/`, `app/onboarding/gate/`, `components/onboarding/`; guards: `lib/auth-guard.ts`; organisation create: `app/api/organizations/route.ts`
 - Draft contract: `utils/onboarding-draft.ts`; expiry: `scripts/cleanup/expire-onboarding-drafts.ts`
 - Files: `lib/profiles/certificate-file.ts`, `lib/profiles/intro-video.ts`, `lib/storage/image-upload.ts`
 
