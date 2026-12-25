@@ -12,6 +12,7 @@ import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
 import { PAY_WORDS } from "./words";
 import {
+  ORG_DIRECTORY_TYPE_LABEL,
   memberRoleLabel,
   narrowFundingSource,
   narrowSelfServiceRole,
@@ -166,6 +167,7 @@ export function ReviewStep({
             description: initialData.description || undefined,
             industry: initialData.industry || undefined,
             sizeBucket: initialData.sizeBucket || undefined,
+            directoryType: initialData.directoryType,
             website: initialData.website || undefined,
             ...(canSponsor
               ? {
@@ -293,6 +295,11 @@ export function ReviewStep({
 
   const optional: [string, string | undefined][] = [
     ["What it does", initialData.description],
+    [
+      "Type of place",
+      initialData.directoryType &&
+        ORG_DIRECTORY_TYPE_LABEL[initialData.directoryType],
+    ],
     ["Industry", initialData.industry],
     [
       "Size",

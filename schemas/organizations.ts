@@ -11,6 +11,7 @@
 // shape) lives at the top of the consuming file under
 // `components/organization/create-wizard/schemas.ts`.
 
+import { OrgDirectoryType } from "@prisma/client";
 import { z } from "zod";
 import { idSchema } from "@/schemas/common/id";
 import { REGISTERED_ADDRESS_PATCH_FIELDS } from "@/schemas/registered-address";
@@ -58,6 +59,7 @@ export const CreateOrganizationPayloadSchema = z.object({
   description: z.string().max(5000).optional(),
   industry: z.string().max(120).optional(),
   sizeBucket: z.string().optional(),
+  directoryType: z.nativeEnum(OrgDirectoryType).optional(),
   website: webUrlSchema().optional(),
   // TODO(#714): PERSONAL on a sponsor org is reimbursement-only today —
   // member pays from their own card, the org gets a tag for reporting,

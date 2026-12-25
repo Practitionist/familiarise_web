@@ -65,6 +65,7 @@ it("launches a host organisation and sends its invitations", async () => {
         billingEmail: "billing@host.test",
         canSponsor: false,
         canHost: true,
+        directoryType: "CONSULTING_AGENCY",
         platformBps: 1000,
         orgBps: 500,
         expertBps: 8500,
@@ -76,6 +77,7 @@ it("launches a host organisation and sends its invitations", async () => {
   expect(
     screen.getByText(/once a platform admin approves your organisation/),
   ).toBeInTheDocument();
+  expect(screen.getByText("Coaching academy")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Create organisation" }));
 
@@ -84,6 +86,9 @@ it("launches a host organisation and sends its invitations", async () => {
     "/api/organizations",
     "/api/organizations/org-1/invitations",
   ]);
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+    directoryType: "CONSULTING_AGENCY",
+  });
   expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({
     role: "MEMBER",
     persona: "EXPERT",

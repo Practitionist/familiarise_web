@@ -86,7 +86,7 @@ The price is that two columns can both be false, which an enum could not express
 
 ## Directory type is a different thing
 
-The public organisation pages show `OrgBrandingProfile.directoryType` (`EXPERT_NETWORK`, `CONSULTING_AGENCY`, `LEARNING_INSTITUTION` and so on) when it is stored, and no label when it is empty. Only the seed writes it today. `Organization.kind` (`OrgKind`: `AGENCY`, `ENTERPRISE`, `SOLO_PRACTICE`) is a second, nullable classification that no route or seed writes. Neither one grants or gates anything.
+The public organisation pages show `OrgBrandingProfile.directoryType` (`EXPERT_NETWORK`, `CONSULTING_AGENCY`, `LEARNING_INSTITUTION` and so on) when it is stored, and no label when it is empty. An owner or maintainer picks it when creating the organisation or in Settings, General: college or institute, coaching academy, company, or group of experts. `Organization.kind` (`OrgKind`: `AGENCY`, `ENTERPRISE`, `SOLO_PRACTICE`) is a second, nullable classification that no route or seed writes. Neither one grants or gates anything.
 
 ## Where in code
 

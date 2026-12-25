@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OnboardingPath } from "@prisma/client";
+import { OnboardingPath, OrgDirectoryType } from "@prisma/client";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { OnboardingFormDataSchema } from "@/utils/onboarding";
 import {
@@ -174,6 +174,7 @@ export const OrganisationDraftSchema = z.object({
       description: draftText,
       industry: draftText,
       sizeBucket: draftText,
+      directoryType: z.nativeEnum(OrgDirectoryType).optional().catch(undefined),
       website: draftText,
       billingEmail: draftText,
       fundingSource: z

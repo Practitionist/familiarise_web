@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
-import { SelfServiceFundingSourceSchema } from "@/lib/labels/org-labels";
+import {
+  ORG_DIRECTORY_TYPE_CHOICES,
+  SelfServiceFundingSourceSchema,
+} from "@/lib/labels/org-labels";
 import {
   RegisteredAddressFormSchema,
   registeredAddressBody,
@@ -13,6 +16,7 @@ export const orgInfoSchema = z.object({
   description: z.string().max(2000),
   industry: z.string(),
   sizeBucket: z.string(),
+  directoryType: z.enum(ORG_DIRECTORY_TYPE_CHOICES).optional(),
   website: z.string(),
   // Capability booleans replace the old `kind` enum. Submit validates
   // that at least one is true — an org that neither sponsors nor hosts
