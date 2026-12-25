@@ -28,6 +28,7 @@ import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 import { DigitalProductLibrary } from "./DigitalProductLibrary";
+import { LibrarySkeleton } from "./LibrarySkeleton";
 import { LibraryTabNav } from "./LibraryTabNav";
 import { OrgLibrary } from "./OrgLibrary";
 import { PersonalLibrary } from "./PersonalLibrary";
@@ -194,7 +195,12 @@ export function LibraryPage({
 }>) {
   const active = resolveLibraryTab(searchParams.tab, tabs);
   const panel = (
-    <Suspense key={active} fallback={<PanelSkeleton />}>
+    <Suspense
+      key={active}
+      fallback={
+        active === "purchases" ? <PanelSkeleton /> : <LibrarySkeleton />
+      }
+    >
       <LibraryPanel owner={owner} tab={active} searchParams={searchParams} />
     </Suspense>
   );

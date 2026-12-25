@@ -1,28 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ChevronRight, Info, Play } from "lucide-react";
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { KindChip } from "@/components/dashboard/KindChip";
+import { Panel, PanelLink } from "@/components/dashboard/Panel";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type {
-  LibraryRecording,
-  LibraryRecordingPart,
-  LibraryRetention,
-  LibraryTimeline,
+import {
+  scheduleWeekDays,
+  scheduleWeekOf,
+  weekRangeLabel,
+} from "@/lib/appointments/session-schedule";
+import {
+  LIBRARY_KINDS,
+  type LibraryRecording,
+  type LibraryRecordingPart,
+  type LibraryRetention,
+  type LibraryTimeline,
 } from "@/lib/library/library-query";
 import {
   catchUpExplainer,
@@ -39,17 +40,15 @@ import { cn } from "@/utils/tailwind";
 /**
  * One layout for a booking's recordings in the Library and on the booking's
  * Recordings page: a header that says when and how long once, then one row
- * per session of the viewer's own booking, with parts under the same columns.
+ * per session of the viewer's own booking, with its parts behind a toggle.
  */
-
-const MUTED = new Set(["upcoming", "before_you_joined", "cancelled"]);
 
 function useDates() {
   const format = useZonedFormat();
   return {
     day: (iso: string) => format(iso, "d MMM yyyy"),
-    shortDay: (iso: string) => format(iso, "EEE d MMM"),
     dateTime: (iso: string) => format(iso, "EEE d MMM yyyy, h:mm a"),
+    localDay: (iso: string) => format(iso, "yyyy-MM-dd"),
   };
 }
 
@@ -59,329 +58,337 @@ function PlayButton({
   onPlay,
 }: Readonly<{ label: ReactNode; srLabel: string; onPlay: () => void }>) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
       onClick={onPlay}
       aria-label={srLabel}
-      className="inline-flex items-center gap-1.5 rounded-md text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="h-10 gap-2 whitespace-nowrap"
     >
-      <Play
-        className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-        aria-hidden
-      />
+      <Play className="h-4 w-4 shrink-0" aria-hidden />
       {label}
-    </button>
+    </Button>
   );
 }
 
-export interface TimelineTableProps {
-  caption: string;
+export interface TimelineRowsProps {
   rows: LibraryRecording[];
-  /** The card's retention; rows repeat theirs only when it differs or ends soon. */
-  retention: LibraryRetention | null;
   onPlay: (part: LibraryRecordingPart, row: LibraryRecording) => void;
   /** Extra controls in a row's action cell (the host's Manage). */
   manage?: (row: LibraryRecording) => ReactNode;
   /** The same for each part of a multi-part session. */
   managePart?: (part: LibraryRecordingPart, row: LibraryRecording) => ReactNode;
-  /** A host's upload control, in a full-width row under its session. */
+  /** A host's upload control, under its session. */
   upload?: (row: LibraryRecording) => ReactNode;
   /** Rows carry `slot-<n>` ids so a `?slot=` link can scroll to them. */
   anchorRows?: boolean;
-  /** The flat view's leading booking cell. */
-  booking?: { header: string; cell: (row: LibraryRecording) => ReactNode };
-  moreUpcoming?: { count: number; href: string } | null;
 }
 
-export function RecordingTimelineTable({
-  caption,
-  rows,
+function SessionItem({
+  row,
   retention,
   onPlay,
   manage,
   managePart,
   upload,
-  anchorRows = false,
-  booking,
-  moreUpcoming,
-}: Readonly<TimelineTableProps>) {
-  const base = useId();
-  const { day, shortDay } = useDates();
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
-  const now = new Date();
-  const columnCount = booking ? 5 : 4;
-  const toggle = (id: string) =>
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  anchorRows,
+}: Readonly<
+  Omit<TimelineRowsProps, "rows"> & {
+    row: LibraryRecording;
+    retention: LibraryRetention | null;
+  }
+>) {
+  const partsId = useId();
+  const { day, dateTime } = useDates();
+  const [open, setOpen] = useState(false);
+  const total = row.parts.length + row.removedParts.length;
+  const multi = total > 1;
+  const first = row.parts[0];
+  const playable = first && row.state !== "before_you_joined";
+  const badge = rowBadge(row, day);
+  const kept = rowRetention(row, retention, new Date());
+  const name = row.slotNumber ? `Session ${row.slotNumber}` : row.title;
+  const facts = [
+    row.title === name ? null : row.title,
+    dateTime(row.sessionAt),
+    row.parts.length > 0 && row.state !== "upcoming"
+      ? `${row.durationInMinutes} min`
+      : null,
+    multi
+      ? row.removedParts.length > 0
+        ? `${row.parts.length} of ${total} parts available`
+        : `${total} parts`
+      : null,
+  ].filter(Boolean);
+  const uploadControl = upload?.(row);
 
   return (
-    <div className="overflow-x-auto">
-      <TooltipProvider delayDuration={150}>
-        <Table className="table-fixed">
-          <caption className="sr-only">{caption}</caption>
-          <TableHeader>
-            <TableRow>
-              {booking && (
-                <TableHead className="w-48">{booking.header}</TableHead>
+    <li
+      id={
+        anchorRows && row.slotOrdinal !== null
+          ? `slot-${row.slotOrdinal}`
+          : undefined
+      }
+      className="px-4 py-2.5 sm:px-5"
+    >
+      <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1">
+        <p className="w-24 shrink-0 text-sm font-medium text-foreground">
+          {name}
+        </p>
+        <div className="min-w-0 flex-1 basis-44 break-words text-sm text-muted-foreground">
+          {facts.join(" · ")}
+          {playable && badge && (
+            <span className="flex items-center gap-1 text-[13px]">
+              {badge}
+              {row.catchUp && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="-my-2.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Why a catch-up"
+                    >
+                      <Info className="h-4 w-4" aria-hidden />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs text-xs">
+                    {catchUpExplainer(row.catchUp.from)}
+                  </TooltipContent>
+                </Tooltip>
               )}
-              <TableHead className="w-36">Session</TableHead>
-              <TableHead>Recording</TableHead>
-              <TableHead className="w-24">Length</TableHead>
-              <TableHead className="w-40 text-right">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row, index) => {
-              const muted = MUTED.has(row.state);
-              const multi = row.parts.length + row.removedParts.length > 1;
-              const expanded = multi && open.has(row.id);
-              const partIds = [
-                ...row.parts.map((_, i) => `${base}-${index}-part-${i}`),
-                ...row.removedParts.map(
-                  (_, i) => `${base}-${index}-removed-${i}`,
-                ),
-              ];
-              const badge = rowBadge(row, day);
-              const kept = rowRetention(row, retention, now);
-              const first = row.parts[0];
-              const playable = first && row.state !== "before_you_joined";
-              const uploadControl = upload?.(row);
-              return (
-                <Fragment key={row.id}>
-                  <TableRow
-                    id={
-                      anchorRows && row.slotOrdinal !== null
-                        ? `slot-${row.slotOrdinal}`
-                        : undefined
-                    }
-                    className={cn(
-                      muted && "text-muted-foreground",
-                      expanded && "border-b-0",
-                    )}
-                  >
-                    {booking && (
-                      <TableCell className="align-top">
-                        {booking.cell(row)}
-                      </TableCell>
-                    )}
-                    <TableCell className="align-top">
-                      <span className="whitespace-nowrap">
-                        {row.slotNumber
-                          ? `${row.slotNumber} · ${shortDay(row.sessionAt)}`
-                          : day(row.sessionAt)}
-                      </span>
-                      {multi && (
-                        <button
-                          type="button"
-                          aria-expanded={expanded}
-                          aria-controls={partIds.join(" ")}
-                          onClick={() => toggle(row.id)}
-                          className="mt-1 flex items-center gap-1 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <ChevronRight
-                            className={cn(
-                              "h-3.5 w-3.5 transition-transform",
-                              expanded && "rotate-90",
-                            )}
-                            aria-hidden
-                          />
-                          {row.removedParts.length > 0
-                            ? `${row.parts.length} of ${row.parts.length + row.removedParts.length} parts available`
-                            : `${row.parts.length} parts`}
-                        </button>
-                      )}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <span
-                        className={cn(
-                          "block truncate",
-                          !muted && "font-medium text-foreground",
-                        )}
-                      >
-                        {row.title}
-                      </span>
-                      {badge && (
-                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                          {badge}
-                          {row.catchUp && (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  aria-label="Why a catch-up"
-                                >
-                                  <Info className="h-3.5 w-3.5" aria-hidden />
-                                </button>
-                              </TooltipTrigger>
-                              <TooltipContent className="max-w-xs text-xs">
-                                {catchUpExplainer(row.catchUp.from)}
-                              </TooltipContent>
-                            </Tooltip>
-                          )}
-                        </span>
-                      )}
-                      {kept && (
-                        <span
-                          className={cn(
-                            "mt-1 inline-block rounded px-1.5 py-0.5 text-[11px]",
-                            kept.warning
-                              ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                              : "bg-muted text-muted-foreground",
-                          )}
-                        >
-                          {keptUntilText(kept.label, day)}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="align-top whitespace-nowrap">
-                      {row.parts.length > 0 && row.state !== "upcoming"
-                        ? `${row.durationInMinutes} min`
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="align-top text-right">
-                      <span className="inline-flex items-center justify-end gap-2">
-                        {playable && (
-                          <PlayButton
-                            label={
-                              multi && first.partLabel
-                                ? `Play ${first.partLabel.split(" of ")[0]!.toLowerCase()}`
-                                : "Play"
-                            }
-                            srLabel={
-                              multi && first.partLabel
-                                ? `Play ${row.title}, ${first.partLabel}`
-                                : `Play ${row.title}`
-                            }
-                            onPlay={() => onPlay(first, row)}
-                          />
-                        )}
-                        {manage?.(row)}
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                  {multi &&
-                    row.parts.map((part, i) => (
-                      <TableRow
-                        key={part.id}
-                        id={partIds[i]}
-                        hidden={!expanded}
-                        className="border-b-0 bg-muted/30 hover:bg-muted/30"
-                      >
-                        {booking && <TableCell />}
-                        <TableCell />
-                        <TableCell className="py-1.5">
-                          <PlayButton
-                            label={part.partLabel ?? part.title}
-                            srLabel={`Play ${row.title}, ${part.partLabel ?? part.title}`}
-                            onPlay={() => onPlay(part, row)}
-                          />
-                        </TableCell>
-                        <TableCell className="py-1.5 whitespace-nowrap text-muted-foreground">
-                          {part.durationInMinutes} min
-                        </TableCell>
-                        <TableCell className="py-1.5 text-right">
-                          {managePart?.(part, row)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  {uploadControl && (
-                    <TableRow className="border-b-0 hover:bg-transparent">
-                      <TableCell colSpan={columnCount} className="pt-0">
-                        {uploadControl}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  {multi &&
-                    row.removedParts.map((removed, i) => (
-                      <TableRow
-                        key={`removed-${removed.partNo}`}
-                        id={partIds[row.parts.length + i]}
-                        hidden={!expanded}
-                        className="border-b-0 bg-muted/30 text-muted-foreground hover:bg-muted/30"
-                      >
-                        {booking && <TableCell />}
-                        <TableCell />
-                        <TableCell className="py-1.5 text-xs" colSpan={3}>
-                          {removedPartBadge(removed, day)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                </Fragment>
-              );
-            })}
-            {moreUpcoming && moreUpcoming.count > 0 && (
-              <TableRow className="text-muted-foreground hover:bg-transparent">
-                <TableCell colSpan={columnCount} className="text-xs">
-                  <Link
-                    href={moreUpcoming.href}
-                    className="underline-offset-4 hover:underline"
-                  >
-                    {moreUpcoming.count} more upcoming session
-                    {moreUpcoming.count === 1 ? "" : "s"}
-                  </Link>
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </TooltipProvider>
-    </div>
+            </span>
+          )}
+          {kept && (
+            <span className="block">
+              <span
+                className={cn(
+                  "mt-1 inline-block rounded px-1.5 py-0.5 text-xs",
+                  kept.warning
+                    ? "bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                {keptUntilText(kept.label, day)}
+              </span>
+            </span>
+          )}
+        </div>
+        {!playable && badge && (
+          <p className="text-[13px] text-muted-foreground">{badge}</p>
+        )}
+        <div className="flex flex-wrap items-center gap-1">
+          {multi && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-10 text-muted-foreground"
+              aria-expanded={open}
+              aria-controls={partsId}
+              aria-label={`${open ? "Hide" : "Show"} parts of ${row.title}`}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? "Hide parts" : "Show parts"}
+            </Button>
+          )}
+          {playable && (
+            <PlayButton
+              label={
+                multi && first.partLabel
+                  ? `Play ${first.partLabel.split(" of ")[0]!.toLowerCase()}`
+                  : "Play"
+              }
+              srLabel={
+                multi && first.partLabel
+                  ? `Play ${first.partLabel.toLowerCase()}, ${row.title}`
+                  : `Play ${row.title}`
+              }
+              onPlay={() => onPlay(first, row)}
+            />
+          )}
+          {manage?.(row)}
+        </div>
+      </div>
+      {multi && (
+        <ul id={partsId} hidden={!open} className="mt-2 sm:ml-28">
+          {row.parts.map((part) => (
+            <li
+              key={part.id}
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1.5 text-sm"
+            >
+              <span>
+                {part.partLabel ?? part.title}{" "}
+                <span className="text-muted-foreground">
+                  · {part.durationInMinutes} min
+                </span>
+              </span>
+              <span className="flex items-center gap-1">
+                <PlayButton
+                  label="Play"
+                  srLabel={`Play ${row.title}, ${part.partLabel ?? part.title}`}
+                  onPlay={() => onPlay(part, row)}
+                />
+                {managePart?.(part, row)}
+              </span>
+            </li>
+          ))}
+          {row.removedParts.map((removed) => (
+            <li
+              key={`removed-${removed.partNo}`}
+              className="border-t border-border py-2 text-[13px] text-muted-foreground"
+            >
+              {removedPartBadge(removed, day)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {uploadControl}
+    </li>
   );
 }
 
-/** A booking's recordings card: title and expert, when, how long once, then the timeline. */
+/** Rows under their schedule week, in the order the weeks are first met. */
+function byWeek(
+  rows: LibraryRecording[],
+  firstDay: string,
+  localDay: (iso: string) => string,
+) {
+  const weeks = new Map<number, LibraryRecording[]>();
+  for (const row of rows) {
+    const week = scheduleWeekOf(firstDay, localDay(row.sessionAt));
+    weeks.set(week, [...(weeks.get(week) ?? []), row]);
+  }
+  return [...weeks].map(([week, sessions]) => {
+    const days = scheduleWeekDays(firstDay, week);
+    return {
+      week,
+      range: weekRangeLabel(days.firstDay, days.lastDay),
+      sessions,
+    };
+  });
+}
+
+/** A booking's recordings: title, type and person, the sessions, then how long they are kept. */
 export function RecordingTimelineCard({
   title,
-  expertName,
+  who,
   kind,
   timeline,
   bookingHref,
   moreHref,
-  ...table
+  weekly = false,
+  latestFirst = false,
+  headingLevel = 2,
+  rows,
+  ...item
 }: Readonly<
-  Omit<TimelineTableProps, "retention" | "moreUpcoming" | "caption"> & {
+  TimelineRowsProps & {
     title: string;
-    expertName: string | null;
+    /** The other person or the audience, from the viewer's side. */
+    who: string | null;
     kind: string;
     timeline: LibraryTimeline;
     /** "Open booking" in the header; null where the page already links back. */
     bookingHref: string | null;
     /** Where "<n> more upcoming sessions" leads; defaults to the booking. */
     moreHref?: string;
+    /** Sub-headings by schedule week, for a mentorship's or class's own sessions. */
+    weekly?: boolean;
+    latestFirst?: boolean;
+    headingLevel?: 2 | 3;
   }
 >) {
-  const { day, dateTime } = useDates();
-  const subline = timelineSubline(kind, timeline, day, dateTime);
+  const bodyId = useId();
+  const { day, dateTime, localDay } = useDates();
+  const [open, setOpen] = useState(true);
+  const Heading = headingLevel === 3 ? "h3" : "h2";
+  const WeekHeading = headingLevel === 3 ? "h4" : "h3";
+  const chip = LIBRARY_KINDS.find((k) => k === kind);
+  const subline = [who, timelineSubline(kind, timeline, day, dateTime)]
+    .filter(Boolean)
+    .join(" · ");
+  const ordered = latestFirst ? [...rows].reverse() : rows;
+  const weeks =
+    weekly && timeline.firstSessionAt
+      ? byWeek(ordered, localDay(timeline.firstSessionAt), localDay)
+      : [{ week: null, range: "", sessions: ordered }];
+  const more = moreHref ?? bookingHref;
+
   return (
-    <section
-      aria-label={title}
-      className="rounded-xl border border-border bg-card"
-    >
-      <div className="space-y-0.5 px-4 py-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="min-w-0 truncate text-sm font-medium text-foreground">
-            {title}
-            {expertName ? ` · ${expertName}` : ""}
-          </h3>
-          {bookingHref && (
-            <Link
-              href={bookingHref}
-              className="shrink-0 text-xs font-medium text-primary underline-offset-4 hover:underline"
-            >
-              Open booking <span aria-hidden>&rarr;</span>
-            </Link>
-          )}
+    <Panel>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-1 basis-60 items-start gap-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            aria-label={`${open ? "Hide" : "Show"} the recordings of ${title}`}
+            onClick={() => setOpen(!open)}
+            className="-ml-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRight
+              className={cn(
+                "h-4 w-4 transition-transform",
+                open && "rotate-90",
+              )}
+              aria-hidden
+            />
+          </button>
+          <div className="min-w-0 py-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Heading className="min-w-0 break-words font-semibold text-foreground">
+                {title}
+              </Heading>
+              {chip && <KindChip kind={chip} />}
+            </div>
+            {subline && (
+              <p className="text-[13px] text-muted-foreground">{subline}</p>
+            )}
+          </div>
         </div>
-        {subline && <p className="text-xs text-muted-foreground">{subline}</p>}
+        {bookingHref && <PanelLink href={bookingHref}>Open booking</PanelLink>}
+      </div>
+      <div
+        id={bodyId}
+        hidden={!open}
+        className="divide-y divide-border border-t border-border"
+      >
+        <TooltipProvider delayDuration={150}>
+          {weeks.map(({ week, range, sessions }) => (
+            <div key={week ?? "all"}>
+              {week !== null && (
+                <WeekHeading className="flex flex-wrap gap-x-2 border-b border-border bg-muted/50 px-4 py-1.5 text-[13px] font-normal sm:px-5">
+                  <span className="font-medium text-foreground">
+                    Week {week}
+                  </span>
+                  <span className="text-muted-foreground">{range}</span>
+                </WeekHeading>
+              )}
+              <ul className="divide-y divide-border">
+                {sessions.map((row) => (
+                  <SessionItem
+                    key={row.id}
+                    {...item}
+                    row={row}
+                    retention={timeline.retention}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </TooltipProvider>
+        {more && timeline.moreUpcoming > 0 && (
+          <p className="px-4 sm:px-5">
+            <Link
+              href={more}
+              className="inline-flex min-h-10 items-center rounded-sm text-[13px] text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {timeline.moreUpcoming} more upcoming session
+              {timeline.moreUpcoming === 1 ? "" : "s"}
+            </Link>
+          </p>
+        )}
         {timeline.retention && (
-          <p className="text-xs text-muted-foreground">
+          <p className="px-4 py-2.5 text-[13px] text-muted-foreground sm:px-5">
             {retentionText(
               timeline.retention,
               day,
@@ -390,21 +397,6 @@ export function RecordingTimelineCard({
           </p>
         )}
       </div>
-      <div className="border-t border-border px-2 pb-2">
-        <RecordingTimelineTable
-          {...table}
-          caption={`Recordings of ${title}`}
-          retention={timeline.retention}
-          moreUpcoming={
-            (moreHref ?? bookingHref) && timeline.moreUpcoming > 0
-              ? {
-                  count: timeline.moreUpcoming,
-                  href: moreHref ?? bookingHref ?? "",
-                }
-              : null
-          }
-        />
-      </div>
-    </section>
+    </Panel>
   );
 }

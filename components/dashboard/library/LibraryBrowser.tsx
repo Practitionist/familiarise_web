@@ -1,11 +1,10 @@
 "use client";
 
 /**
- * The Library list: one page of bookings, grouped per booking or flat, with
- * search, kind, person, status, date and source filters. Every value lives in
- * the URL (`useListParams`); the server pages by booking. Document rows are
- * threads that expand into their versions; recording rows are sessions that
- * expand into their parts. All other work happens on the booking's page.
+ * The Library list: one page of bookings, each a panel, with search, type,
+ * person, status, date and source filters, a sort and By appointment or By
+ * type. Every value lives in the URL (`useListParams`) and is applied by the
+ * server across all pages. All other work happens on the booking's page.
  */
 
 import Link from "next/link";
@@ -15,24 +14,22 @@ import {
   useQuery,
   type QueryKey,
 } from "@tanstack/react-query";
-import { ChevronDown, FolderOpen } from "lucide-react";
+import { FolderOpen } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { EmptyState } from "@/components/dashboard/EmptyState";
-import { ErrorState } from "@/components/dashboard/ErrorState";
 import { DateRangeMenu } from "@/components/dashboard/DateRangeMenu";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
+import { FilterChips } from "@/components/dashboard/FilterChips";
+import { Panel } from "@/components/dashboard/Panel";
+import { Segmented } from "@/components/dashboard/Segmented";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
   RecordingPlayerModal,
   type RecordingPlayerItem,
 } from "@/components/recordings/RecordingPlayerModal";
+import { RecordingTimelineCard } from "@/components/recordings/RecordingTimeline";
+import { Button } from "@/components/ui/button";
 import { useListParams } from "@/hooks/useListParams";
 import {
   libraryStatusLabel,
@@ -40,49 +37,37 @@ import {
 } from "@/lib/documents/thread-copy";
 import {
   LIBRARY_DOC_STATUSES,
-  LIBRARY_KIND_LABEL,
+  LIBRARY_KIND_PLURAL,
   LIBRARY_KINDS,
-  compareLibraryThreads,
-  flattenLibrary,
+  LIBRARY_ORGANISE,
+  LIBRARY_SORTS,
   libraryQueryString,
   type DocumentSource,
   type LibraryDocument,
   type LibraryGroup,
-  type LibraryMaterial,
   type LibraryPage,
   type LibraryRecording,
   type LibraryRecordingPart,
   type LibrarySession,
+  type LibrarySort,
 } from "@/lib/library/library-query";
-import { cn } from "@/utils/tailwind";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { MaterialsTable, ThreadTable } from "./DocumentTables";
-import { useLibraryDay, type LibraryColumn } from "./LibraryTable";
-import {
-  RecordingTimelineCard,
-  RecordingTimelineTable,
-} from "@/components/recordings/RecordingTimeline";
+import { DocumentBookingCard } from "./DocumentBookingCard";
+import { LibrarySkeleton } from "./LibrarySkeleton";
 
 type Artifact = "documents" | "recordings";
 type LibraryFile = LibraryDocument | LibraryRecording;
-type Tagged<T> = T & { session: LibrarySession };
 
-const FILTER_KEYS = [
-  "kind",
-  "from",
-  "to",
-  "source",
-  "person",
-  "status",
-  "view",
-] as const;
+/** The filters; `sort` and `organise` are settings, so they never count as filtering. */
+const FILTERS = ["kind", "from", "to", "source", "person", "status"] as const;
+const PARAM_KEYS = [...FILTERS, "sort", "organise"] as const;
 
 const DOCUMENT_KINDS: ReadonlySet<string> = new Set([
   "CONSULTATION",
   "MENTORSHIP",
   "TRIAL",
 ]);
-const ALL_KINDS = "all";
+const ALL = "all";
 
 export interface LibraryBrowserProps {
   artifact: Artifact;
@@ -124,128 +109,25 @@ export function toPlayerItem(
   };
 }
 
-/** "Mentorship · Started 7 Sept 2026 · 6 sessions". */
-function sessionLine(
-  session: LibrarySession,
-  day: (iso: string | null) => string,
-): string {
-  const kind = LIBRARY_KIND_LABEL[session.kind] ?? session.kind;
-  const date =
-    session.kind === "MENTORSHIP" && session.startsAt
-      ? `Started ${day(session.startsAt)}`
-      : day(session.startsAt);
-  const count =
-    session.sessionCount && session.sessionCount > 1
-      ? `${session.sessionCount} sessions`
-      : null;
-  return [kind, date, count].filter(Boolean).join(" · ");
-}
-
-function summaryText(group: LibraryGroup<LibraryFile>): string | null {
-  const s = group.summary;
-  if (s?.documents) {
-    return `${s.documents.threads} documents · ${s.documents.open} open · ${s.documents.done} done`;
-  }
-  if (s?.recordings) {
-    const noun = s.recordings.count === 1 ? "recording" : "recordings";
-    return `${s.recordings.count} ${noun} · ${s.recordings.minutes} min`;
-  }
-  return null;
-}
-
-/** A documents booking, or an Everyone view's counts-only booking. */
-function SessionGroup({
-  group,
-  artifact,
-  href,
-}: Readonly<{
-  group: LibraryGroup<LibraryFile>;
-  artifact: Artifact;
-  href: string;
-}>) {
-  const [open, setOpen] = useState(true);
-  const day = useLibraryDay();
-  const { session } = group;
-  const materials = group.materials ?? [];
-  const hasRows = group.files.length > 0 || materials.length > 0;
-  const summary = summaryText(group);
-  return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className="rounded-xl border border-border bg-card"
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-        <CollapsibleTrigger asChild>
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-            disabled={!hasRows}
-          >
-            {hasRows && (
-              <ChevronDown
-                className={cn(
-                  "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
-                  !open && "-rotate-90",
-                )}
-                aria-hidden
-              />
-            )}
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium text-foreground">
-                {session.title}
-                {session.counterpartName && ` · ${session.counterpartName}`}
-              </span>
-              <span className="block text-xs text-muted-foreground">
-                {sessionLine(session, day)}
-                {summary ? ` · ${summary}` : ""}
-              </span>
-            </span>
-          </button>
-        </CollapsibleTrigger>
-        {hasRows && (
-          <Link
-            href={href}
-            className="shrink-0 text-xs font-medium text-primary underline-offset-4 hover:underline"
-          >
-            {artifact === "documents" ? "Open documents" : "Open recordings"}{" "}
-            <span aria-hidden>&rarr;</span>
-          </Link>
-        )}
-      </div>
-      {hasRows && (
-        <CollapsibleContent className="space-y-3 border-t border-border px-2 pb-3 pt-2">
-          {artifact === "documents" && (
-            <>
-              {group.files.length > 0 && (
-                <section aria-label="Documents">
-                  <h3 className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Documents
-                  </h3>
-                  <ThreadTable threads={group.files as LibraryDocument[]} />
-                </section>
-              )}
-              {materials.length > 0 && (
-                <section aria-label="Plan materials">
-                  <h3 className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Plan materials
-                  </h3>
-                  <MaterialsTable materials={materials} />
-                </section>
-              )}
-            </>
-          )}
-        </CollapsibleContent>
-      )}
-    </Collapsible>
-  );
-}
-
 /** True when `key` is `base` plus a query string, i.e. the same list. */
 function sameList(key: QueryKey, base: QueryKey) {
   return (
     key.length === base.length + 1 && base.every((part, i) => key[i] === part)
   );
+}
+
+/** The unfolded document: the newest one on the page that waits on the viewer. */
+function firstToOpen(groups: LibraryGroup<LibraryDocument>[]): string | null {
+  const waiting = groups
+    .flatMap((g) => g.files)
+    .filter((thread) => thread.needsYou)
+    .sort((a, b) => b.latest.uploadedAt.localeCompare(a.latest.uploadedAt));
+  return waiting[0]?.id ?? null;
+}
+
+function sortLabel(sort: LibrarySort, personLabel: string): string {
+  if (sort === "newest") return "Newest first";
+  return sort === "oldest" ? "Oldest first" : `${personLabel} name`;
 }
 
 export function LibraryBrowser({
@@ -264,11 +146,13 @@ export function LibraryBrowser({
 }: Readonly<LibraryBrowserProps>) {
   const [activeRecording, setActiveRecording] =
     useState<RecordingPlayerItem | null>(null);
-  const list = useListParams({ filterKeys: FILTER_KEYS });
+  const list = useListParams({ filterKeys: PARAM_KEYS });
   const { q, page, filters } = list;
   const { zone } = useViewerZone();
-  const flat = filters.view === "flat";
   const docs = artifact === "documents";
+  const organise =
+    LIBRARY_ORGANISE.find((o) => o === filters.organise) ?? "appointment";
+  const byType = organise === "type";
 
   const qs = libraryQueryString(fixedParams, { q, page, filters });
 
@@ -291,72 +175,98 @@ export function LibraryBrowser({
   const everyone = fixedParams?.scope === "everyone";
   const filtered =
     (!everyone && !!q) ||
-    FILTER_KEYS.some(
+    FILTERS.some(
       (k) =>
-        k !== "view" &&
         !(everyone && (k === "source" || k === "person")) &&
         filters[k] !== null,
     );
   const noun = docs ? "documents" : "recordings";
+  const clear = () =>
+    list.setParams({
+      q: "",
+      filters: {
+        kind: null,
+        from: null,
+        to: null,
+        source: null,
+        person: null,
+        status: null,
+      },
+    });
 
-  function bookingColumn<T>(): LibraryColumn<Tagged<T>> {
-    return {
-      key: "booking",
-      header: "Booking",
-      cell: (row) => (
-        <Link
-          href={sessionHref(row.session.appointmentId)}
-          className="text-foreground underline-offset-4 hover:underline"
-        >
-          {row.session.title}
-          {row.session.counterpartName
-            ? ` · ${row.session.counterpartName}`
-            : ""}
-        </Link>
-      ),
-    };
-  }
-
-  const manageLink =
-    (sessionOf: ReadonlyMap<string, LibrarySession>) =>
-    (row: LibraryRecording) => {
-      const session = sessionOf.get(row.id);
-      if (!session || row.parts.length === 0) return null;
-      return (
+  const manageLink = (session: LibrarySession) => (row: LibraryRecording) => {
+    if (row.parts.length === 0) return null;
+    return (
+      <Button asChild variant="ghost" className="h-10">
         <Link
           href={`${sessionHref(session.appointmentId)}?slot=${row.slotOrdinal ?? ""}`}
-          className="text-xs font-medium text-primary underline-offset-4 hover:underline"
           aria-label={`Manage ${row.title}`}
         >
           Manage
         </Link>
-      );
-    };
+      </Button>
+    );
+  };
 
   const play = (
     part: LibraryRecordingPart,
-    session: LibrarySession | null,
+    session: LibrarySession,
     slot: number | null,
   ) =>
     setActiveRecording(
       toPlayerItem(
         part,
         session,
-        session
-          ? `${sessionHref(session.appointmentId)}${slot ? `?slot=${slot}` : ""}`
-          : null,
+        `${sessionHref(session.appointmentId)}${slot ? `?slot=${slot}` : ""}`,
       ),
     );
 
-  const empty = (
-    <EmptyState
-      icon={FolderOpen}
-      title={filtered ? `No ${noun} match` : `No ${noun} yet`}
-      description={filtered ? "Try another filter." : emptyDescription}
-    />
-  );
-
   const groups = data?.groups ?? [];
+  const openThreadId = docs
+    ? firstToOpen(groups as LibraryGroup<LibraryDocument>[])
+    : null;
+  const headingLevel = byType ? 3 : 2;
+
+  const card = (group: LibraryGroup<LibraryFile>) => {
+    const { session, timeline } = group;
+    if (!docs && timeline) {
+      const own =
+        (session.bookingId ?? session.appointmentId) === session.appointmentId;
+      return (
+        <RecordingTimelineCard
+          key={session.appointmentId}
+          title={session.title}
+          who={session.counterpartName}
+          kind={session.kind}
+          timeline={timeline}
+          headingLevel={headingLevel}
+          weekly={
+            own && (session.kind === "CLASS" || session.kind === "MENTORSHIP")
+          }
+          latestFirst
+          bookingHref={bookingHref(session.bookingId ?? session.appointmentId)}
+          rows={group.files as LibraryRecording[]}
+          manage={hostActions ? manageLink(session) : undefined}
+          onPlay={(part, row) => play(part, session, row.slotOrdinal)}
+        />
+      );
+    }
+    return (
+      <DocumentBookingCard
+        key={session.appointmentId}
+        // A recordings booking without a timeline is counts only: header, no rows.
+        group={
+          docs
+            ? (group as LibraryGroup<LibraryDocument>)
+            : { ...group, files: [] }
+        }
+        href={sessionHref(session.appointmentId)}
+        openThreadId={openThreadId}
+        headingLevel={headingLevel}
+      />
+    );
+  };
+
   let body: ReactNode;
   if (error && !data) {
     body = (
@@ -367,120 +277,38 @@ export function LibraryBrowser({
       />
     );
   } else if (isLoading && !data) {
-    body = (
-      <output aria-busy="true" className="block space-y-3">
-        <span className="sr-only">Loading…</span>
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-20 rounded-xl" />
-        ))}
-      </output>
-    );
-  } else if (flat && docs) {
-    const threads = flattenLibrary(
-      groups as LibraryGroup<LibraryDocument>[],
-    ).sort(compareLibraryThreads);
-    const materials: Tagged<LibraryMaterial>[] =
-      filters.source === "materials"
-        ? groups.flatMap((g) =>
-            (g.materials ?? []).map((m) => ({ ...m, session: g.session })),
-          )
-        : [];
-    body =
-      threads.length === 0 && materials.length === 0 ? (
-        empty
-      ) : (
-        <div className="space-y-4 rounded-xl border border-border bg-card p-2">
-          {threads.length > 0 && (
-            <ThreadTable
-              threads={threads}
-              bookingColumn={bookingColumn<LibraryDocument>()}
-            />
-          )}
-          {materials.length > 0 && (
-            <MaterialsTable
-              materials={materials}
-              bookingColumn={bookingColumn<LibraryMaterial>()}
-            />
-          )}
-        </div>
-      );
-  } else if (flat) {
-    const rows = flattenLibrary(groups as LibraryGroup<LibraryRecording>[]);
-    const sessionOf = new Map(rows.map((r) => [r.id, r.session]));
-    body =
-      rows.length === 0 ? (
-        empty
-      ) : (
-        <div className="rounded-xl border border-border bg-card p-2">
-          <RecordingTimelineTable
-            caption="Recordings"
-            rows={rows}
-            retention={null}
-            booking={{
-              header: "Booking",
-              cell: (row) => {
-                const session = sessionOf.get(row.id);
-                return session
-                  ? bookingColumn<LibraryRecording>().cell({
-                      ...row,
-                      session,
-                    })
-                  : null;
-              },
-            }}
-            manage={hostActions ? manageLink(sessionOf) : undefined}
-            onPlay={(part, row) =>
-              play(part, sessionOf.get(row.id) ?? null, row.slotOrdinal)
-            }
-          />
-        </div>
-      );
+    body = <LibrarySkeleton toolbar={false} />;
   } else if (groups.length === 0) {
-    body = empty;
-  } else {
-    const sectionTitle = docs ? "Documents by session" : "Recordings";
     body = (
-      <section className="space-y-3" aria-label={sectionTitle}>
-        <h2 className="text-sm font-semibold text-foreground">
-          {sectionTitle}
-        </h2>
-        {groups.map((group) =>
-          !docs && group.timeline ? (
-            <RecordingTimelineCard
-              key={group.session.appointmentId}
-              title={group.session.title}
-              expertName={group.session.expertName}
-              kind={group.session.kind}
-              timeline={group.timeline}
-              bookingHref={bookingHref(
-                group.session.bookingId ?? group.session.appointmentId,
-              )}
-              rows={group.files as LibraryRecording[]}
-              manage={
-                hostActions
-                  ? manageLink(
-                      new Map(
-                        (group.files as LibraryRecording[]).map((f) => [
-                          f.id,
-                          group.session,
-                        ]),
-                      ),
-                    )
-                  : undefined
-              }
-              onPlay={(part, row) => play(part, group.session, row.slotOrdinal)}
-            />
-          ) : (
-            <SessionGroup
-              key={group.session.appointmentId}
-              group={group}
-              artifact={artifact}
-              href={sessionHref(group.session.appointmentId)}
-            />
-          ),
+      <Panel>
+        {filtered ? (
+          <NoResults title={`No ${noun} match`} onClear={clear} />
+        ) : (
+          <EmptyState
+            icon={FolderOpen}
+            title={`No ${noun} yet`}
+            description={emptyDescription}
+          />
         )}
-      </section>
+      </Panel>
     );
+  } else if (byType) {
+    body = LIBRARY_KINDS.map((kind) => {
+      const ofKind = groups.filter((g) => g.session.kind === kind);
+      return ofKind.length === 0 ? null : (
+        <section key={kind} className="space-y-3">
+          <h2 className="text-sm font-semibold text-foreground">
+            {LIBRARY_KIND_PLURAL[kind]}
+            <span className="ml-2 font-normal tabular-nums text-muted-foreground">
+              {data?.typeCounts?.[kind] ?? ofKind.length}
+            </span>
+          </h2>
+          {ofKind.map(card)}
+        </section>
+      );
+    });
+  } else {
+    body = groups.map(card);
   }
 
   const people = data?.facets?.people ?? [];
@@ -490,37 +318,21 @@ export function LibraryBrowser({
     if (source === "mine") return "Started by you";
     return `Started by ${chosenPerson ?? `the ${source}`}`;
   };
+  // The Everyone view names nobody, so it has no person order.
+  const sorts = LIBRARY_SORTS.filter((s) => !(everyone && s === "person"));
   const selects = [
     ...(people.length > 0
       ? [
           {
             key: "person",
             label: personLabel,
-            value: filters.person ?? "all",
+            value: filters.person ?? ALL,
             options: [
-              { value: "all", label: `Every ${personLabel.toLowerCase()}` },
+              { value: ALL, label: `Every ${personLabel.toLowerCase()}` },
               ...people.map((p) => ({ value: p.id, label: p.name })),
             ],
             onChange: (v: string) =>
-              list.setFilter("person", v === "all" ? null : v),
-          },
-        ]
-      : []),
-    ...(docs
-      ? [
-          {
-            key: "status",
-            label: "Status",
-            value: filters.status ?? "all",
-            options: [
-              { value: "all", label: "Any status" },
-              ...LIBRARY_DOC_STATUSES.map((s) => ({
-                value: s,
-                label: libraryStatusLabel(s, side),
-              })),
-            ],
-            onChange: (v: string) =>
-              list.setFilter("status", v === "all" ? null : v),
+              list.setFilter("person", v === ALL ? null : v),
           },
         ]
       : []),
@@ -529,57 +341,88 @@ export function LibraryBrowser({
           {
             key: "source",
             label: "Started by",
-            value: filters.source ?? "all",
+            value: filters.source ?? ALL,
             options: [
-              { value: "all", label: "Started by anyone" },
+              { value: ALL, label: "Started by anyone" },
               ...sources.map((s) => ({ value: s, label: sourceLabel(s) })),
             ],
             onChange: (v: string) =>
-              list.setFilter("source", v === "all" ? null : v),
+              list.setFilter("source", v === ALL ? null : v),
           },
         ]
       : []),
+    {
+      key: "sort",
+      label: "Sort",
+      value: sorts.find((s) => s === filters.sort) ?? "newest",
+      options: sorts.map((s) => ({
+        value: s,
+        label: sortLabel(s, personLabel),
+      })),
+      onChange: (v: string) =>
+        list.setFilter("sort", v === "newest" ? null : v),
+    },
   ];
 
   return (
     <div className="space-y-4">
+      {docs && (
+        <Segmented
+          label="Status"
+          value={LIBRARY_DOC_STATUSES.find((s) => s === filters.status) ?? ALL}
+          options={[
+            { value: ALL, label: "All" },
+            ...LIBRARY_DOC_STATUSES.map((s) => ({
+              value: s,
+              label: libraryStatusLabel(s, side),
+            })),
+          ]}
+          onChange={(v) => list.setFilter("status", v === ALL ? null : v)}
+        />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <FilterChips
+          label="Booking type"
+          value={filters.kind ?? ALL}
+          options={[
+            { value: ALL, label: "All types" },
+            ...LIBRARY_KINDS.filter((k) => !docs || DOCUMENT_KINDS.has(k)).map(
+              (k) => ({ value: k, label: LIBRARY_KIND_PLURAL[k] }),
+            ),
+          ]}
+          onChange={(v) => list.setFilter("kind", v === ALL ? null : v)}
+          className="max-w-full"
+        />
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground" aria-hidden>
+            Organise
+          </span>
+          <Segmented
+            label="Organise"
+            value={organise}
+            options={[
+              { value: "appointment", label: "By appointment" },
+              { value: "type", label: "By type" },
+            ]}
+            onChange={(v) =>
+              list.setFilter("organise", v === "appointment" ? null : v)
+            }
+          />
+        </div>
+      </div>
       <FilterBar
         search={
           everyone
             ? undefined
             : {
                 label: `Search ${noun}`,
-                placeholder: "Booking, plan or file name",
+                placeholder: "Name, plan or file",
                 value: q,
                 onChange: list.setQ,
               }
         }
-        chips={{
-          label: "Booking kind",
-          options: [
-            { value: ALL_KINDS, label: "All" },
-            ...LIBRARY_KINDS.filter((k) => !docs || DOCUMENT_KINDS.has(k)).map(
-              (k) => ({ value: k, label: LIBRARY_KIND_LABEL[k] }),
-            ),
-          ],
-          value: filters.kind ?? ALL_KINDS,
-          onChange: (v) =>
-            list.setFilter("kind", v === null || v === ALL_KINDS ? null : v),
-        }}
         selects={selects}
-        onClear={() =>
-          list.setParams({
-            q: "",
-            filters: {
-              kind: null,
-              from: null,
-              to: null,
-              source: null,
-              person: null,
-              status: null,
-            },
-          })
-        }
+        onClear={clear}
         canClear={filtered}
       >
         <DateRangeMenu
@@ -592,43 +435,15 @@ export function LibraryBrowser({
             })
           }
         />
-        <div
-          role="group"
-          aria-label="Layout"
-          className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
-        >
-          {(
-            [
-              [null, "Group by booking"],
-              ["flat", "Flat list"],
-            ] as const
-          ).map(([value, label]) => {
-            const pressed = (filters.view ?? null) === value;
-            return (
-              <Button
-                key={label}
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-pressed={pressed}
-                // The layout is not a filter: keep the page.
-                onClick={() =>
-                  list.setParams({ filters: { view: value }, page })
-                }
-                className={cn(
-                  "h-7 px-3 text-sm",
-                  pressed
-                    ? "bg-background shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-              </Button>
-            );
-          })}
-        </div>
         {actions}
       </FilterBar>
+
+      {data?.cappedAt && (
+        <p className="text-[13px] text-muted-foreground">
+          This list reads your {data.cappedAt} most recently created bookings.
+          Search or filter to reach older ones.
+        </p>
+      )}
 
       {body}
 
