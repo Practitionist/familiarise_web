@@ -457,15 +457,7 @@ export function narrowSelfServiceRole(
 
 // ───────────────────────── Public directory taxonomy ─────────────────────────
 
-/**
- * What kind of organisation a visitor is looking at, for the public directory.
- * Distinct from CapabilityKind above: "Hybrid" is billing vocabulary that means
- * nothing to a marketplace visitor, whereas these are the categories the
- * marketing copy has always promised.
- *
- * No badge-class map — directory type is a neutral taxonomy, so it renders
- * monochrome (filled vs muted) like every other non-status categorical here.
- */
+/** The stored directory type, as a visitor reads it. Distinct from CapabilityKind, which is billing vocabulary. */
 export const ORG_DIRECTORY_TYPE_LABEL: Record<OrgDirectoryType, string> = {
   EXPERT_NETWORK: "Expert network",
   CONSULTING_AGENCY: "Consulting agency",
@@ -486,22 +478,6 @@ export const ORG_DIRECTORY_TYPE_DESCRIPTION: Record<OrgDirectoryType, string> =
       "A company's internal learning arm, open to external learners.",
     OTHER: "An organisation on Familiarise.",
   };
-
-/**
- * Visitor-facing phrasing for the capability pair, for the public directory.
- * Distinct from CAPABILITY_LABEL above, which is the dashboard's internal
- * vocabulary ("Host" / "Hybrid") and means nothing to a marketplace visitor.
- * `inert` renders nothing rather than the internal "Inactive".
- */
-export const ORG_PUBLIC_CAPABILITY_LABEL: Record<
-  "host" | "sponsor" | "hybrid" | "inert",
-  string
-> = {
-  host: "Hosts experts",
-  sponsor: "Sponsors members",
-  hybrid: "Hosts & sponsors",
-  inert: "",
-};
 
 export const ORG_SIZE_BUCKET_LABEL: Record<OrgSizeBucket, string> = {
   SMALL_1_50: "1–50 people",

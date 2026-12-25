@@ -80,9 +80,9 @@ const EXPLORE_COLUMNS: NavColumn[] = [
         icon: FileText,
       },
       {
-        label: "Partner organisations",
+        label: "Colleges and academies",
         href: "/explore/enterprise/organisations",
-        description: "Expert networks and institutions",
+        description: "Their experts, classes and products",
         icon: Building2,
       },
     ],

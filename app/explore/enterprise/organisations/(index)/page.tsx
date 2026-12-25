@@ -1,103 +1,93 @@
-import { Sparkles } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
-import {
-  DEFAULT_ORGANISATION_FILTERS,
-  getOrganisationsMetadata,
-  getOrganisationsPage,
-} from "@/lib/data/explore-organisations";
+import { OUTLINE } from "@/components/explore/details/styles";
+import { PALETTES } from "@/components/marketing/palettes";
+import { WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { hostOrgsOpen } from "@/lib/enterprise/availability";
+import { getOrganisationsPage } from "@/lib/data/explore-organisations";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
+import { DEFAULT_ORGANISATION_FILTERS } from "@/lib/explore/organisation-types";
+import { cn } from "@/utils/tailwind";
 
-import OrganisationsInteractiveContent, {
-  OrganisationsGridSkeleton,
-} from "../OrganisationsInteractiveContent";
+import { MemberStrip } from "../MemberStrip";
+import {
+  OrganisationRows,
+  OrganisationsOpeningSoon,
+} from "../OrganisationRows";
+import { OrganisationsList } from "../OrganisationsList";
 
-// ISR, not force-dynamic. The directory reads no session and no searchParams
-// (filtering is client-side in OrganisationsInteractiveContent), and it lists
-// only `isPublic` ACTIVE orgs, so every visitor is entitled to the same HTML.
-//
-// force-dynamic made this uncacheable at the CDN (Next sends dynamic pages
-// `private, no-store`), so every visit paid a cross-region DB round trip for a
-// list that turns over on the order of days.
-//
-// This route IS prerendered during `next build` (#932): the reads run in the
-// build environment and no longer degrade at all (#1119), so a transient pooler
-// failure fails the build instead of baking an empty directory.
-//
-// 5 minutes: unlike the expert reads this one has no unstable_cache layer, so
-// the interval is the only thing between visitors and the DB. Orgs going public
-// purge this path on demand at the write sites.
+// Cached for everyone: the read is public and takes no session or query. Writes
+// that change the directory purge this path; it is prerendered at build, so a
+// failed read fails the build or the request and is never cached as empty.
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: "Explore Organisations | Familiarise",
+  title: "Colleges and academies | Familiarise",
   description:
-    "Discover expert networks, consulting agencies, and learning institutions on Familiarise. Browse their curated experts and programs.",
+    "See the people at each college and academy on Familiarise, what you can book with them and what a call costs.",
+  alternates: { canonical: "/explore/enterprise/organisations" },
 };
 
-async function OrganisationsDirectory() {
-  // Both reads throw on a transient pooler timeout (cross-region cold connect,
-  // #932). They used to degrade, which was safe while this route was dynamic and
-  // is not now that it is ISR — a degraded directory would be cached and replayed
-  // to everyone (#1119).
-  const [meta, firstPage] = await Promise.all([
-    withBuildTimeRetry(getOrganisationsMetadata),
-    withBuildTimeRetry(() =>
-      getOrganisationsPage(DEFAULT_ORGANISATION_FILTERS),
-    ),
-  ]);
-
-  return (
-    <OrganisationsInteractiveContent
-      metadata={meta}
-      initialItems={firstPage.items}
-      initialTotal={firstPage.total}
-    />
+export default async function ExploreOrganisationsPage() {
+  const initial = await withBuildTimeRetry(() =>
+    getOrganisationsPage(DEFAULT_ORGANISATION_FILTERS),
   );
-}
+  const empty = initial.meta.directoryTotal === 0;
 
-export default function ExploreOrganisationsPage() {
   return (
-    <main className="min-h-screen bg-background">
-      {/* Hero */}
-      <section className="relative overflow-hidden bg-zinc-950 pt-32 pb-16">
-        <div className="absolute inset-0">
-          <div className="animate-blob absolute left-1/4 top-1/4 h-[500px] w-[500px] rounded-full bg-zinc-800/30 blur-[120px]" />
-          <div className="animate-blob animation-delay-2000 absolute bottom-1/4 right-1/4 h-[400px] w-[400px] rounded-full bg-zinc-700/20 blur-[100px]" />
-        </div>
-        <div className="grid-pattern absolute inset-0 opacity-20" />
+    <Shell palette={PALETTES.pine}>
+      <MemberStrip />
+      <header className={cn(WRAP, "pb-7 pt-8")}>
+        <h1 className="max-w-[15em] text-balance font-headline text-[clamp(2.375rem,4.2vw,5.5rem)] font-extrabold leading-none tracking-[-0.045em]">
+          {empty ? "Colleges and academies" : "Pick a place, then a person"}
+        </h1>
+        <p className="mt-3 max-w-[40em] text-fluid-lg">
+          {empty
+            ? "One page for each place, with its people and what you can book."
+            : "See who you can talk to at each college and academy, and what it costs."}
+        </p>
+      </header>
 
-        <div className="relative z-10 mx-auto max-w-[1400px] px-4 md:px-8">
-          <div className="mx-auto max-w-3xl text-center">
-            <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-zinc-700/50 bg-zinc-800/50 px-4 py-2 backdrop-blur-sm">
-              <Sparkles className="h-4 w-4 text-white" />
-              <span className="text-sm font-medium text-zinc-300">
-                Expert Networks &amp; Agencies
-              </span>
-            </div>
-            <h1 className="text-fluid-4xl mb-6 font-bold tracking-tight text-white">
-              Explore <span className="silver-text">Organisations</span>
-            </h1>
-            <p className="mx-auto max-w-xl text-lg text-zinc-300">
-              Discover expert networks, consulting agencies, and learning
-              institutions on Familiarise. Book their curated experts directly.
-            </p>
-          </div>
-        </div>
+      <section aria-label="Organisations" className={cn(WRAP, "pb-10")}>
+        {/* The list reads its filters from the address, so this is what the server sends. */}
+        <Suspense
+          fallback={
+            empty ? (
+              <OrganisationsOpeningSoon />
+            ) : (
+              <OrganisationRows items={initial.data} />
+            )
+          }
+        >
+          <OrganisationsList initial={initial} />
+        </Suspense>
       </section>
 
-      <Suspense
-        fallback={
-          <section className="py-10 md:py-16">
-            <div className="mx-auto max-w-[1400px] px-4 md:px-8">
-              <OrganisationsGridSkeleton />
-            </div>
-          </section>
-        }
-      >
-        <OrganisationsDirectory />
-      </Suspense>
-    </main>
+      <section className="border-t-[1.5px] border-page-line">
+        <div
+          className={cn(
+            WRAP,
+            "grid items-center gap-x-10 gap-y-4 py-10 md:grid-cols-[minmax(0,1fr)_auto] md:py-14",
+          )}
+        >
+          <div>
+            <h2 className="font-headline text-[clamp(1.625rem,2.2vw,2.5rem)] font-extrabold leading-tight tracking-[-0.03em]">
+              Do you run a college, an academy or a team?
+            </h2>
+            <p className="mt-1.5 max-w-[42em] text-zinc-600">
+              {hostOrgsOpen
+                ? "Create your organisation, invite your experts and list them here. You choose when your page can be seen."
+                : "You can create your organisation and invite people today. Listing your own experts opens soon."}
+            </p>
+          </div>
+          <Link href="/enterprise" className={OUTLINE}>
+            See how it works
+          </Link>
+        </div>
+      </section>
+    </Shell>
   );
 }

@@ -24,10 +24,6 @@ export function parseIntegerParam(raw: string | null): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
-export function parseBooleanParam(raw: string | null): boolean {
-  return raw === "true" || raw === "1";
-}
-
 /** Narrow a raw param to a known option, falling back when unrecognised. */
 export function parseEnumParam<T extends string>(
   raw: string | null,

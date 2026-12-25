@@ -29,12 +29,12 @@ export default function FilterChips({
           key={filter.key}
           type="button"
           onClick={() => onRemove(filter.key)}
-          aria-label={`Remove ${filter.label} filter`}
           className={`inline-flex min-h-11 items-center gap-1.5 rounded-full bg-page-soft px-4 text-sm font-semibold text-zinc-950 hover:opacity-80 ${FOCUS}`}
         >
           <span className="font-normal">{filter.label}:</span>
           {filter.value}
           <span aria-hidden="true">×</span>
+          <span className="sr-only">, remove filter</span>
         </button>
       ))}
       <button
