@@ -383,12 +383,12 @@ describe("the free extra sessions of a mentorship", () => {
 });
 
 describe("the next-session card at 390 px", () => {
-  it("gives the time column a base width, so the countdown and Join wrap below it instead of squeezing it", () => {
+  it("gives the time column a base width, so the countdown wraps below it instead of squeezing it", () => {
     viewerId = "u-rachel";
     currentDetail = confirmedOneOfFour();
     const html = render("learner");
     const card = html.match(
-      /<div class="mt-5 flex flex-wrap items-center gap-4 rounded-xl[^"]*">.*?<div class="([^"]*)"><p class="text-xs font-medium text-muted-foreground">/,
+      /<div class="flex flex-wrap items-end justify-between gap-3"><div class="([^"]*)"><p class="text-xs font-medium text-muted-foreground">/,
     );
     expect(card?.[1]).toContain("basis-44");
   });
@@ -565,7 +565,7 @@ function endedConsultationDetail(): TAppointmentDetail {
 }
 
 describe("learner · a consultation whose one session has ended", () => {
-  it("offers that session's report in the header, with no Sessions card to carry it", () => {
+  it("offers that session's report under Help, with no Sessions card to carry it", () => {
     viewerId = "u-rachel";
     currentDetail = endedConsultationDetail();
     const html = render("learner");
@@ -581,5 +581,44 @@ describe("learner · a cancelled plan that never had a session", () => {
     const html = render("learner");
     expect(html).toContain("This booking has ended, so it has no sessions.");
     expect(html).not.toContain("No sessions scheduled yet.");
+  });
+});
+
+describe("the learner's note on the booking page", () => {
+  const withNote = () => {
+    const detail = endedConsultationDetail();
+    Object.assign(detail.appointment.consultation as object, {
+      requestNotes: "Compare my two offers.",
+    });
+    return detail;
+  };
+
+  it("reads as the learner's own to them and by name to their expert", () => {
+    viewerId = "u-rachel";
+    currentDetail = withNote();
+    expect(render("learner")).toContain("Your note");
+    viewerId = "u-ethan";
+    expect(render("expert")).toContain("Rachel&#x27;s note");
+    expect(render("expert")).toContain("Compare my two offers.");
+  });
+
+  it("stays from anyone who is not a party to the booking", () => {
+    viewerId = "u-someone";
+    currentDetail = withNote();
+    expect(render("expert")).not.toContain("Compare my two offers.");
+  });
+
+  it("never shows on a webinar", () => {
+    viewerId = "u-ethan";
+    const detail = hostedWebinarDetail();
+    Object.assign(detail.appointment, {
+      consultation: null,
+      mentorship: null,
+    });
+    Object.assign(detail.appointment.webinar as object, {
+      requestNotes: "Compare my two offers.",
+    });
+    currentDetail = detail;
+    expect(render("expert")).not.toContain("Compare my two offers.");
   });
 });

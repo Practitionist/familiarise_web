@@ -3,23 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  CalendarPlus,
-  MessageSquare,
-  Pencil,
-  RotateCcw,
-} from "lucide-react";
+import { ArrowRight, MessageSquare, Pencil, RotateCcw } from "lucide-react";
 import { AppointmentDetailClient } from "@/components/appointments/detail/AppointmentDetailClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import {
-  LEARNER_JOIN_WINDOW_MS,
-  isDeadOccurrence,
-  isOccurrenceOver,
-} from "@/lib/appointments/occurrences";
-import { buildIcs } from "@/lib/appointments/ics";
+import { LEARNER_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import type { AppointmentChatTarget } from "@/lib/appointments/adapter";
 import {
@@ -31,39 +20,6 @@ import { isGroupKind } from "@/lib/appointments/kind-capabilities";
 import { IncidentRemedyBanner } from "@/components/appointments/learner/IncidentRemedyBanner";
 import { RequestAgainButton } from "@/components/booking/RequestAgainButton";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
-
-/** Sessions worth putting in a calendar: booked (not held), live, not over. */
-function calendarSessions(vm: AppointmentVM) {
-  return vm.occurrences.filter(
-    (o) => !o.isTentative && !isDeadOccurrence(o) && !isOccurrenceOver(o),
-  );
-}
-
-/** An .ics of the booking's upcoming sessions, built in the browser. */
-function downloadIcs(vm: AppointmentVM) {
-  const sessions = calendarSessions(vm).map((o) => ({
-    id: o.occurrenceId,
-    startsAt: o.startsAt,
-    endsAt: o.endsAt,
-  }));
-  const ics = buildIcs({
-    title: vm.title,
-    description: `With ${vm.counterpart.name}`,
-    url: window.location.href,
-    sessions,
-    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  });
-  const url = URL.createObjectURL(
-    new Blob([ics], { type: "text/calendar;charset=utf-8" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${vm.title.replaceAll(/[^\w-]+/g, "-").slice(0, 60) || "session"}.ics`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
 
 function hasLiveRenewal(
   renewal:
@@ -175,7 +131,7 @@ export function UnpaidRequestedBookingControls({
             type="button"
             variant="outline"
             size="sm"
-            className="h-7 text-xs"
+            className="h-7 text-xs max-sm:h-10"
             onClick={() => setEditingNotes((prev) => !prev)}
           >
             <Pencil className="mr-1 h-3 w-3" />
@@ -205,13 +161,6 @@ export function UnpaidRequestedBookingControls({
           </Button>
         </div>
       )}
-
-      {!editingNotes && notes && (
-        <p className="text-muted-foreground">
-          <span className="font-medium text-foreground">Your note:</span>{" "}
-          {notes}
-        </p>
-      )}
     </div>
   );
 }
@@ -223,7 +172,6 @@ function deriveLearnerActionMeta(vm: AppointmentVM) {
   const canRebook =
     profileLinkable && (vm.bucket === "past" || vm.bucket === "cancelled");
   const seatGone = seatLapsedOrReleased(vm);
-  const canAddToCalendar = !seatGone && calendarSessions(vm).length > 0;
   const expertName = vm.counterpart.name || "Expert";
 
   const rawAppt = vm.raw.appointment;
@@ -276,7 +224,6 @@ function deriveLearnerActionMeta(vm: AppointmentVM) {
 
   return {
     canRebook,
-    canAddToCalendar,
     expertName,
     expertUserId,
     mentorshipPlanId,
@@ -306,7 +253,6 @@ export function LearnerExtraActions({
 }>) {
   const {
     canRebook,
-    canAddToCalendar,
     expertName,
     expertUserId,
     mentorshipPlanId,
@@ -319,12 +265,6 @@ export function LearnerExtraActions({
 
   return (
     <>
-      {canAddToCalendar && (
-        <Button variant="outline" size="sm" onClick={() => downloadIcs(vm)}>
-          <CalendarPlus className="mr-1.5 h-4 w-4" />
-          Add to calendar
-        </Button>
-      )}
       {expertUserId && !hasOverflowMessageAction && (
         <Button
           variant="outline"
@@ -353,7 +293,7 @@ export function LearnerExtraActions({
           </Link>
         </Button>
       )}
-      {isCompletedOneOnOne && (
+      {isCompletedOneOnOne && !canRebook && (
         <Button variant="default" size="sm" asChild>
           <Link href={`/explore/experts/${vm.expertProfileId}`}>
             <ArrowRight className="mr-1.5 h-4 w-4" />
