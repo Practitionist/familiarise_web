@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { HydrationBoundary } from "@tanstack/react-query";
 
 import {
@@ -184,6 +184,7 @@ export function LibraryPage({
   tabs,
   owner,
   searchParams,
+  note,
 }: Readonly<{
   title: string;
   /** The Library route, e.g. `/dashboard/learner/<id>/library`. */
@@ -191,6 +192,8 @@ export function LibraryPage({
   tabs: readonly [LibraryTab, ...LibraryTab[]];
   owner: LibraryHolder;
   searchParams: SearchParams;
+  /** A line above the list. */
+  note?: ReactNode;
 }>) {
   const active = resolveLibraryTab(searchParams.tab, tabs);
   const panel = (
@@ -205,6 +208,7 @@ export function LibraryPage({
         description={DESCRIPTION[owner.kind][active]}
       />
       <DashboardContent>
+        {note}
         {tabs.length > 1 ? (
           <LibraryTabNav
             title={title}

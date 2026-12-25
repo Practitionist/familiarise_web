@@ -20,3 +20,20 @@ export function resolveLibraryTab<T extends LibraryTab>(
     available[0]
   );
 }
+
+/**
+ * Where My purchases sends a `?tab=` for attended sessions: that tab of the
+ * learner Library, filters kept. Null keeps the viewer on purchases.
+ */
+export function attendedTabRedirect(
+  searchParams: Record<string, string | string[] | undefined>,
+  learnerId: string | null,
+): string | null {
+  const tab = LibraryTabSchema.safeParse(searchParams.tab);
+  if (!learnerId || !tab.success || tab.data === "purchases") return null;
+  const query = new URLSearchParams({ tab: tab.data });
+  for (const [key, value] of Object.entries(searchParams)) {
+    if (key !== "tab" && typeof value === "string") query.set(key, value);
+  }
+  return `/dashboard/learner/${learnerId}/library?${query}`;
+}
