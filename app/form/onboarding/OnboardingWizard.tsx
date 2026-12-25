@@ -494,27 +494,31 @@ export function OnboardingWizard({
       }
       return null;
     }
-    async function hydrate() {
-      if (addIdentity) {
-        // Pre-fill step 0 from the account; a draft (below) may still layer
-        // over it when the user left mid-way.
-        try {
-          const seeded = await loadIdentitySeedAction();
-          if (!cancelled && seeded.success) {
-            const seed = {
-              ...seeded.seed,
-              path: "EXPERT",
-            } as Partial<OnboardingFormData>;
-            formDataRef.current = { ...seed, ...formDataRef.current };
-            setFormData((prev) => ({ ...seed, ...prev }));
-          }
-        } catch {
-          // The form still renders; the user retypes what did not load.
+    // Add mode pre-fills step 0 from the account. A saved draft and anything
+    // typed in this visit both outrank it.
+    async function loadSeed(): Promise<Partial<OnboardingFormData>> {
+      if (!addIdentity) return {};
+      try {
+        const seeded = await loadIdentitySeedAction();
+        if (seeded.success) {
+          return {
+            ...seeded.seed,
+            path: "EXPERT",
+          } as Partial<OnboardingFormData>;
         }
+      } catch {
+        // The form still renders; the user retypes what did not load.
       }
+      return {};
+    }
+    async function hydrate() {
+      const seed = await loadSeed();
+      if (cancelled) return;
+      const useSeed = () => setFormData((prev) => ({ ...seed, ...prev }));
       const result = await loadDraft();
       if (cancelled) return;
       if (!result) {
+        useSeed();
         // Autosave stays off: saving now would overwrite a draft we never saw.
         setDraftUnavailable(true);
         trackOnboardingEvent("draft_load_failed", { reason: "unavailable" });
@@ -522,22 +526,30 @@ export function OnboardingWizard({
       }
       draftVersionRef.current = result.draft?.version ?? 0;
       draftReadyRef.current = true;
-      if (!result.draft) return;
+      if (!result.draft) {
+        useSeed();
+        return;
+      }
       const { payload, currentStep, path, quarantined } = result.draft;
       // A quarantined draft is the one case where "nothing restored" is not
       // the same as "nothing was ever saved". Say so: the user typed those
       // answers and is entitled to know they are not coming back.
       if (quarantined) {
+        useSeed();
         setDraftQuarantined(true);
         trackOnboardingEvent("draft_quarantined", { currentStep, path });
         return;
       }
       const hasPayload = Object.keys(payload).length > 0;
-      if (!hasPayload && !(path && currentStep > 0)) return;
+      if (!hasPayload && !(path && currentStep > 0)) {
+        useSeed();
+        return;
+      }
       // Whatever the user already committed (a step-0 submit that beat this
       // load) outranks the stored draft; the ref holds the latest committed
       // state, and the effective path is needed now to clamp the step.
       const merged = {
+        ...seed,
         ...payload,
         ...formDataRef.current,
       } as Partial<OnboardingFormData>;
@@ -557,10 +569,11 @@ export function OnboardingWizard({
         const target = Math.max(0, Math.min(currentStep, last));
         // Someone already typing on step 0 keeps their place; the banner
         // offers the stored step instead of yanking the form away.
-        if (interactedRef.current) setResumeStep(target);
-        // The draft can only move the wizard forward from step 0, which is
-        // where this effect runs, so the direction is always forward.
-        if (target > 0) {
+        if (interactedRef.current) {
+          setResumeStep(target);
+        } else if (target > 0) {
+          // The draft can only move the wizard forward from step 0, which is
+          // where this effect runs, so the direction is always forward.
           setDirection(1);
           setStep(target);
         }

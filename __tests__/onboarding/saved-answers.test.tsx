@@ -172,6 +172,33 @@ describe("Back keeps what was typed", () => {
   }, 15_000);
 });
 
+describe("a draft that loads late", () => {
+  it("leaves someone who is already typing where they are", async () => {
+    let land!: (value: unknown) => void;
+    h.load.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    open();
+    const field = await nameField();
+    fireEvent.keyDown(field, { key: "A" });
+    type(field, "Aman");
+    land(draft({ ...PERSON, ...EXPERTISE }, 3));
+    await screen.findByRole("button", { name: /step 4/i }, SAVE_WAIT);
+    expect((screen.getByLabelText(/full name/i) as HTMLInputElement).value).toBe(
+      "Aman",
+    );
+  }, 15_000);
+
+  it("is not overridden by the account details in add mode", async () => {
+    h.seed.mockResolvedValue({
+      success: true,
+      seed: { name: "Account Name", email: "riya@example.com" },
+    });
+    h.load.mockResolvedValue(draft({ ...PERSON, name: "Typed Name" }, 0));
+    open(true);
+    const field = (await nameField()) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe("Typed Name"), SAVE_WAIT);
+  }, 15_000);
+});
+
 describe("consent", () => {
   it("is never written to the draft", async () => {
     h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 3));
