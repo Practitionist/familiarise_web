@@ -1,14 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { useToast } from "@/hooks/use-toast";
-import { signIn } from "@/lib/auth-client";
-import { AUTH_PROVIDERS, type AuthProviderId } from "@/lib/auth-providers";
-import { humanizeAuthError } from "@/lib/labels/auth-errors";
+
+import { AUTH_OUTLINE } from "@/components/auth/auth-styles";
 import { PROVIDER_ICONS } from "@/components/auth/auth-icons";
 import { useConfiguredSocialProviders } from "@/components/auth/social-providers-context";
-import { Building2 } from "lucide-react";
+import { signIn } from "@/lib/auth-client";
+import { AUTH_PROVIDERS, type AuthProviderId } from "@/lib/auth-providers";
+import {
+  humanizeAuthError,
+  type AuthErrorCopy,
+} from "@/lib/labels/auth-errors";
+import { cn } from "@/utils/tailwind";
 
 interface SocialLoginButtonsProps {
   callbackURL: string;
@@ -16,9 +19,8 @@ interface SocialLoginButtonsProps {
   /** Where a refused OAuth callback lands with `?error=<code>`. */
   errorCallbackURL?: string;
   isLoading: boolean;
-  ssoEnforced?: boolean;
-  onSSOClick?: () => void;
-  ssoChecking?: boolean;
+  /** The page shows the failure; null clears it when a new attempt starts. */
+  onFailure: (failure: AuthErrorCopy | null) => void;
 }
 
 export function SocialLoginButtons({
@@ -26,24 +28,20 @@ export function SocialLoginButtons({
   newUserCallbackURL,
   errorCallbackURL = "/auth/signin",
   isLoading,
-  ssoEnforced,
-  onSSOClick,
-  ssoChecking,
-}: SocialLoginButtonsProps) {
-  const { toast } = useToast();
+  onFailure,
+}: Readonly<SocialLoginButtonsProps>) {
   const configured = useConfiguredSocialProviders();
   // Success navigates the browser away, so only a failure clears this.
   const [pendingProvider, setPendingProvider] = useState<AuthProviderId | null>(
     null,
   );
 
-  if (ssoEnforced) return null;
-
   const providers = AUTH_PROVIDERS.filter(({ id }) => configured.includes(id));
-  if (providers.length === 0 && !onSSOClick) return null;
+  if (providers.length === 0) return null;
 
   const startSocialSignIn = async (id: AuthProviderId) => {
     setPendingProvider(id);
+    onFailure(null);
     let failure: unknown = null;
     try {
       const { error } = await signIn.social({
@@ -58,45 +56,46 @@ export function SocialLoginButtons({
     }
     if (!failure) return;
     setPendingProvider(null);
-    const copy = humanizeAuthError("signin", failure);
-    toast({
-      title: copy.title,
-      description: copy.description,
-      variant: "destructive",
-    });
+    onFailure(humanizeAuthError("signin", failure));
   };
 
   return (
-    <div className="space-y-4">
+    <div className={cn("grid gap-3", providers.length > 1 && "grid-cols-2")}>
       {providers.map((provider) => {
         const Icon = PROVIDER_ICONS[provider.id];
+        const pending = pendingProvider === provider.id;
         return (
-          <Button
+          <button
             key={provider.id}
             type="button"
-            className={`w-full flex items-center justify-center ${provider.className}`}
+            className={cn(AUTH_OUTLINE, "px-3")}
             disabled={isLoading || pendingProvider !== null}
-            aria-busy={pendingProvider === provider.id || undefined}
+            aria-busy={pending || undefined}
             onClick={() => void startSocialSignIn(provider.id)}
           >
-            {Icon && <Icon className="w-6 h-6 text-white mr-2" />}
-            {pendingProvider === provider.id
-              ? `Redirecting to ${provider.label}…`
-              : provider.label}
-          </Button>
+            {Icon && <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />}
+            {pending ? (
+              `Opening ${provider.label}…`
+            ) : (
+              <span>
+                <span className="sr-only">Continue with </span>
+                {provider.label}
+              </span>
+            )}
+          </button>
         );
       })}
-      {onSSOClick && (
-        <Button
-          type="button"
-          className="w-full flex items-center justify-center bg-zinc-700 hover:bg-zinc-600"
-          disabled={isLoading || ssoChecking || pendingProvider !== null}
-          onClick={onSSOClick}
-        >
-          <Building2 className="w-5 h-5 text-white mr-2" />
-          {ssoChecking ? "Checking…" : "Sign in with Corporate SSO"}
-        </Button>
-      )}
+    </div>
+  );
+}
+
+/** Separates the provider buttons from the email form below them. */
+export function EmailDivider() {
+  return (
+    <div className="flex items-center gap-4">
+      <span className="h-px flex-1 bg-zinc-300" />
+      <span className="text-zinc-600">or use your email</span>
+      <span className="h-px flex-1 bg-zinc-300" />
     </div>
   );
 }

@@ -1,11 +1,9 @@
 "use client";
 
 import { SUPPORT_EMAIL } from "@/lib/company";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError, invalidProps } from "@/components/ui/field-error";
-import { useToast } from "@/hooks/use-toast";
 import {
   humanizeAuthError,
   type AuthErrorAction,
@@ -23,6 +21,17 @@ import {
   captchaHeaders,
   useTurnstile,
 } from "@/components/auth/Turnstile";
+import { AuthNotice, failureSentence } from "@/components/auth/AuthNotice";
+import { AuthTaskPage } from "@/components/auth/AuthPage";
+import {
+  AUTH_CODE_FIELD,
+  AUTH_FIELD,
+  AUTH_FIELD_ERROR,
+  AUTH_LABEL,
+  AUTH_LINK,
+  AUTH_OUTLINE,
+  AUTH_PRIMARY,
+} from "@/components/auth/auth-styles";
 import { emailOtp, useSession } from "@/lib/auth-client";
 import {
   clearPendingVerificationEmail,
@@ -34,6 +43,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { z } from "zod";
 import { AuthCardSkeleton } from "../AuthCardSkeleton";
+import { cn } from "@/utils/tailwind";
 
 const CODE_LENGTH = 6;
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -50,7 +60,6 @@ export default function VerifyEmail() {
 }
 
 function VerifyEmailContent() {
-  const { toast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data: session, isPending } = useSession();
@@ -69,6 +78,7 @@ function VerifyEmailContent() {
   const [verified, setVerified] = useState(false);
   const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [errorCopy, setErrorCopy] = useState<AuthErrorCopy | null>(null);
   const verifyRetryAfter = useRetryAfterCapture();
   const resendRetryAfter = useRetryAfterCapture();
@@ -115,6 +125,7 @@ function VerifyEmailContent() {
     }
     setResending(true);
     setErrorCopy(null);
+    setSentTo(null);
     resendRetryAfter.clear();
     try {
       const { error } = await emailOtp.sendVerificationOtp({
@@ -135,12 +146,7 @@ function VerifyEmailContent() {
       }
       setCode("");
       setCooldown(RESEND_COOLDOWN_SECONDS);
-      toast({
-        title: "Code sent",
-        // Always shown: the cap is enforced after the response, and naming
-        // it only when hit would reveal that the address has an account.
-        description: `If ${target} can receive mail and is waiting to be verified, a new code is on its way. It expires in 10 minutes. You can request at most ${RECIPIENT_DAILY_CAP} codes a day.`,
-      });
+      setSentTo(target);
     } catch {
       setErrorCopy(humanizeAuthError("verify", { status: 0 }));
     } finally {
@@ -156,6 +162,7 @@ function VerifyEmailContent() {
     if (!target) return;
     setVerifying(true);
     setErrorCopy(null);
+    setSentTo(null);
     verifyRetryAfter.clear();
     try {
       const { data, error } = await emailOtp.verifyEmail({
@@ -193,10 +200,10 @@ function VerifyEmailContent() {
     ? actionTargets[errorCopy.action]
     : undefined;
   const codeError =
-    errorCopy?.field === "code" ? errorCopy.description : undefined;
+    errorCopy?.field === "code" ? failureSentence(errorCopy) : undefined;
   const emailError =
     !presetEmail && errorCopy?.field === "email"
-      ? errorCopy.description
+      ? failureSentence(errorCopy)
       : undefined;
   const formError = errorCopy && !codeError && !emailError ? errorCopy : null;
 
@@ -204,117 +211,143 @@ function VerifyEmailContent() {
     return <AuthCardSkeleton />;
   }
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-neutral-950 p-6">
-      <div className="w-full max-w-md text-white">
-        <h1 className="mb-3 text-fluid-3xl font-semibold tracking-tight">
-          Verify your email
-        </h1>
-        <p className="text-sm md:text-base text-zinc-400 mb-6">
-          {presetEmail ? (
-            <>
-              We emailed a 6-digit code to{" "}
-              <span className="font-medium text-white">{presetEmail}</span>. It
-              expires in 10 minutes.
-            </>
-          ) : (
-            "Enter your email and the 6-digit code we sent you. Codes expire in 10 minutes."
-          )}
-        </p>
+  const affordance = (
+    <AuthErrorAffordance action={errorCopy?.action} target={errorTarget} />
+  );
+  let resendLabel = "Send a new code";
+  if (resending) resendLabel = "Sending…";
+  else if (cooldown > 0) resendLabel = `Send a new code in ${cooldown}s`;
 
-        <form onSubmit={handleVerify} className="grid gap-4">
-          {!presetEmail && (
-            <div className="grid gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                name="email"
-                placeholder="name@example.com"
-                autoCapitalize="none"
-                autoComplete="email"
-                autoCorrect="off"
-                autoFocus
-                required
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setErrorCopy(null);
-                }}
-                disabled={verifying}
-                {...invalidProps(emailError, "email-error")}
-              />
-              <FieldError id="email-error" message={emailError} />
-            </div>
-          )}
-          <div className="grid gap-2">
-            <Label htmlFor="code">Verification code</Label>
+  return (
+    <AuthTaskPage
+      title="Check your email"
+      lead={
+        presetEmail ? (
+          <>
+            We emailed a 6-digit code to{" "}
+            <span className="font-bold">{presetEmail}</span>. It expires in 10
+            minutes.
+          </>
+        ) : (
+          "Enter your email and the 6-digit code we sent you. Codes expire in 10 minutes."
+        )
+      }
+      know={[
+        ["The code lasts 10 minutes", "After that, send a new one."],
+        [
+          "Can’t see it?",
+          "Look in your spam or promotions folder. It can take a minute.",
+        ],
+        [
+          `You can ask for ${RECIPIENT_DAILY_CAP} codes a day`,
+          "Wait 60 seconds between them.",
+        ],
+      ]}
+    >
+      {sentTo && (
+        <AuthNotice tone="good" title="Code sent">
+          {/* Always shown: the cap is enforced after the response, and naming
+              it only when hit would reveal that the address has an account. */}
+          If {sentTo} can receive mail and is waiting to be verified, a new code
+          is on its way. It expires in 10 minutes. You can request at most{" "}
+          {RECIPIENT_DAILY_CAP} codes a day.
+        </AuthNotice>
+      )}
+      {formError && (
+        <AuthNotice title={formError.title} action={affordance}>
+          {formError.description}
+        </AuthNotice>
+      )}
+
+      <form onSubmit={handleVerify} className="grid gap-5">
+        {!presetEmail && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="email" className={AUTH_LABEL}>
+              Email
+            </Label>
             <Input
-              id="code"
-              name="code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]*"
-              maxLength={CODE_LENGTH}
-              autoFocus={!!presetEmail}
+              id="email"
+              type="email"
+              name="email"
+              placeholder="name@example.com"
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect="off"
+              autoFocus
               required
-              placeholder="123456"
-              className="tracking-[0.5em] text-lg"
-              value={code}
+              value={email}
               onChange={(e) => {
-                setCode(
-                  e.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH),
-                );
+                setEmail(e.target.value);
                 setErrorCopy(null);
               }}
               disabled={verifying}
-              {...invalidProps(codeError, "code-error")}
+              className={AUTH_FIELD}
+              {...invalidProps(emailError, "email-error")}
             />
-            <FieldError id="code-error" message={codeError} />
+            <FieldError
+              id="email-error"
+              message={emailError}
+              className={AUTH_FIELD_ERROR}
+            />
           </div>
-          {formError && (
-            <div role="alert" className="text-sm text-red-400">
-              <p className="font-medium">{formError.title}</p>
-              <p>{formError.description}</p>
-            </div>
-          )}
-          <Button
-            type="submit"
-            className="w-full bg-white text-black hover:bg-white/90"
-            disabled={verifying || code.length !== CODE_LENGTH}
-          >
-            {verifying ? "Verifying…" : "Verify email"}
-          </Button>
-        </form>
-
-        <Button
-          type="button"
-          className="w-full mt-4 bg-zinc-800 hover:bg-zinc-700"
-          onClick={() => void handleResend()}
-          disabled={resending || cooldown > 0}
+        )}
+        <div className="grid gap-1.5">
+          <Label htmlFor="code" className={AUTH_LABEL}>
+            6-digit code
+          </Label>
+          <Input
+            id="code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]*"
+            maxLength={CODE_LENGTH}
+            autoFocus={!!presetEmail}
+            required
+            placeholder="000000"
+            className={cn(AUTH_FIELD, AUTH_CODE_FIELD)}
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH));
+              setErrorCopy(null);
+            }}
+            disabled={verifying}
+            {...invalidProps(codeError, "code-error")}
+          />
+          <FieldError
+            id="code-error"
+            message={codeError}
+            className={AUTH_FIELD_ERROR}
+          />
+          {codeError ? affordance : null}
+        </div>
+        <button
+          type="submit"
+          className={AUTH_PRIMARY}
+          disabled={verifying || code.length !== CODE_LENGTH}
         >
-          {resending
-            ? "Sending…"
-            : cooldown > 0
-              ? `Resend code in ${cooldown}s`
-              : "Resend code"}
-        </Button>
+          {verifying ? "Verifying…" : "Verify email"}
+        </button>
+      </form>
 
-        <TurnstileWidget handle={captcha} />
+      <TurnstileWidget handle={captcha} />
 
-        <AuthErrorAffordance action={errorCopy?.action} target={errorTarget} />
+      <button
+        type="button"
+        className={AUTH_OUTLINE}
+        onClick={() => void handleResend()}
+        disabled={resending || cooldown > 0}
+      >
+        {resendLabel}
+      </button>
 
-        <p className="mt-6 text-xs text-zinc-400">
-          Already verified?{" "}
-          <Link
-            href={signInUrl}
-            className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
-          >
-            Sign in
-          </Link>
-        </p>
-      </div>
-    </div>
+      <p>
+        Already verified?{" "}
+        <Link href={signInUrl} className={AUTH_LINK}>
+          Sign in
+        </Link>
+      </p>
+    </AuthTaskPage>
   );
 }

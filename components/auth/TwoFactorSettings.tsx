@@ -23,6 +23,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 
+import { AUTH_LINK } from "@/components/auth/auth-styles";
 import { PasskeyList } from "@/components/auth/PasskeyList";
 import { invalidProps } from "@/components/ui/field-error";
 import { toast } from "@/components/ui/use-toast";
@@ -30,6 +31,7 @@ import { authClient } from "@/lib/auth-client";
 import { withReauth } from "@/lib/auth/reauth-client";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
 import { AUTH_ERROR_COPY, humanizeAuthError } from "@/lib/labels/auth-errors";
+import { cn } from "@/utils/tailwind";
 
 type Phase = "loading" | "idle" | "enrolling";
 
@@ -43,11 +45,71 @@ const ERROR_ID = "tfa-error";
 const QR_LABEL = "QR code to scan with your authenticator app";
 
 const inputClass =
-  "w-full max-w-sm rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-white";
-const primaryButton =
-  "rounded-md bg-white px-4 py-2 text-sm font-medium text-neutral-950 disabled:opacity-50";
-const secondaryButton =
-  "rounded-md border border-neutral-700 px-4 py-2 text-sm text-white hover:bg-neutral-800 disabled:opacity-50";
+  "h-12 w-full max-w-sm rounded-xl border border-zinc-300 bg-white px-3 text-base text-zinc-950 aria-[invalid=true]:border-red-600";
+const buttonClass =
+  "inline-flex min-h-11 items-center justify-center rounded-xl border-2 px-4 py-2 font-bold focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-zinc-950 disabled:cursor-not-allowed disabled:opacity-60";
+const primaryButton = `${buttonClass} border-zinc-950 bg-zinc-950 text-white`;
+const secondaryButton = `${buttonClass} border-zinc-300 bg-white text-zinc-950 hover:bg-zinc-50`;
+
+/** The setup page shows all three, so a person sees how much is left. */
+const STEPS = [
+  "Confirm your password",
+  "Scan this with your app",
+  "Save your backup codes",
+] as const;
+
+/** One block of this component: a numbered step on the setup page, a section in Settings. */
+function Block({
+  step,
+  title,
+  children,
+}: Readonly<{ step?: number; title: string; children: React.ReactNode }>) {
+  if (!step) {
+    return (
+      <section className="rounded-2xl border border-zinc-200 bg-white p-5 text-zinc-950 md:p-6">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {children}
+      </section>
+    );
+  }
+  return (
+    <ol className="min-w-0 space-y-4">
+      {STEPS.map((name, index) => {
+        const number = index + 1;
+        const current = number === step;
+        return (
+          <li
+            key={name}
+            aria-current={current ? "step" : undefined}
+            className={cn(
+              "rounded-2xl border border-zinc-200 p-5 md:p-6",
+              !current && "bg-zinc-50",
+            )}
+          >
+            <div className="flex items-center gap-3.5">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-zinc-950 font-bold",
+                  current && "bg-zinc-950 text-white",
+                )}
+              >
+                {number}
+              </span>
+              <h2 className="text-lg font-semibold">
+                {name}
+                {number < step && (
+                  <span className="font-normal text-zinc-600"> Done</span>
+                )}
+              </h2>
+            </div>
+            {current ? <div className="mt-4">{children}</div> : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 /** The base32 secret inside the otpauth:// URI, for manual entry. */
 function secretOf(totpURI: string): string {
@@ -84,7 +146,7 @@ export function SetupSignOutButton() {
         setSigningOut(true);
         void signOutEverywhere();
       }}
-      className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
+      className={AUTH_LINK}
     >
       {signingOut ? "Signing out…" : "Sign out"}
     </button>
@@ -124,16 +186,16 @@ function BackupCodes({
   }
 
   return (
-    <div className="mt-4 space-y-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-4">
-      <p className="text-sm font-medium text-amber-200">
+    <div className="mt-4 space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+      <p className="font-bold">
         Save these backup codes now — they are shown once. Each one signs you in
         once if you lose your authenticator.
       </p>
-      <p className="text-xs text-neutral-300">
+      <p className="text-sm">
         Leaving or reloading this page loses these codes. You can generate new
         ones later from Settings using your password.
       </p>
-      <ul className="grid grid-cols-2 gap-1 font-mono text-xs text-neutral-200">
+      <ul className="grid grid-cols-2 gap-x-6 gap-y-1 break-all font-mono text-base">
         {codes.map((c) => (
           <li key={c}>{c}</li>
         ))}
@@ -154,12 +216,12 @@ function BackupCodes({
           Download .txt
         </button>
       </div>
-      <label className="flex items-center gap-2 text-sm text-neutral-200">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
         <input
           type="checkbox"
           checked={acknowledged}
           onChange={(e) => setAcknowledged(e.target.checked)}
-          className="h-4 w-4 rounded border-neutral-600 bg-neutral-900"
+          className="h-5 w-5 shrink-0 accent-zinc-950"
         />
         <span>I have saved my backup codes</span>
       </label>
@@ -297,34 +359,40 @@ export function TwoFactorSettings({
   }
 
   const errorLine = error ? (
-    <p id={ERROR_ID} role="alert" className="mt-3 text-sm text-red-400">
+    <p
+      id={ERROR_ID}
+      role="alert"
+      className="mt-3 text-sm font-medium text-red-700"
+    >
       {error}
     </p>
   ) : null;
   const describedByError = invalidProps(error, ERROR_ID);
 
+  const stepped = continueHref !== undefined;
+
   if (phase === "loading") {
     return (
       <section
         aria-busy="true"
-        className="rounded-lg border border-neutral-800 p-6"
+        className="rounded-2xl border border-zinc-200 p-6"
       >
-        <p className="text-sm text-neutral-400">Loading security settings…</p>
+        <p className="text-zinc-600">Loading security settings…</p>
       </section>
     );
   }
 
   if (setup) {
     return (
-      <section className="rounded-lg border border-neutral-800 p-6">
-        <h2 className="text-lg font-semibold text-white">
-          Scan this, then enter the code
-        </h2>
-        <p className="mt-2 text-sm text-neutral-300">
+      <Block
+        step={stepped ? 2 : undefined}
+        title="Scan this, then enter the code"
+      >
+        <p className="mt-2">
           Scan the code with an authenticator app (1Password, Google
           Authenticator, Authy…), then type the six-digit code it shows.
         </p>
-        <div className="mt-4 inline-block rounded-md bg-white p-3">
+        <div className="mt-4 inline-block rounded-xl border border-zinc-200 bg-white p-3">
           <QRCodeSVG
             value={setup.totpURI}
             size={176}
@@ -334,60 +402,65 @@ export function TwoFactorSettings({
           />
         </div>
         {setup.secret ? (
-          <p className="mt-3 text-sm text-neutral-400">
+          <p className="mt-3">
             Can&apos;t scan? Enter this key manually:{" "}
-            <code className="break-all font-mono text-neutral-200">
+            <code className="break-all font-mono font-bold">
               {chunkSecret(setup.secret)}
             </code>
           </p>
         ) : null}
         <form
-          className="mt-4 flex flex-wrap gap-2"
+          className="mt-4 space-y-3"
           onSubmit={(event) => void confirmEnrolment(event)}
         >
+          <label className="block font-bold" htmlFor="tfa-code">
+            6-digit code from the app
+          </label>
           <input
-            aria-label="Six digit code"
+            id="tfa-code"
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-            className="w-32 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-white"
+            className={cn(inputClass, "text-center tracking-[0.3em]")}
             {...describedByError}
           />
-          <button
-            type="submit"
-            disabled={busy || code.length !== 6}
-            className={primaryButton}
-          >
-            {busy ? "Verifying…" : "Verify"}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setSetup(null);
-              setCode("");
-              setError(null);
-              setPhase("idle");
-            }}
-            className={secondaryButton}
-          >
-            Cancel
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="submit"
+              disabled={busy || code.length !== 6}
+              className={primaryButton}
+            >
+              {busy ? "Verifying…" : "Verify"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSetup(null);
+                setCode("");
+                setError(null);
+                setPhase("idle");
+              }}
+              className={secondaryButton}
+            >
+              Cancel
+            </button>
+          </div>
         </form>
         {errorLine}
-      </section>
+      </Block>
     );
   }
 
   if (!enabled) {
     return (
-      <section className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-6">
-        <h2 className="text-lg font-semibold text-white">
-          Set up two-factor authentication
-        </h2>
-        <p className="mt-2 text-sm text-neutral-300">
+      <Block
+        step={stepped ? 1 : undefined}
+        title="Set up two-factor authentication"
+      >
+        <p className="mt-2">
           Staff accounts need an authenticator app. Until it is set up, the back
           office stays closed to you.
         </p>
@@ -395,10 +468,7 @@ export function TwoFactorSettings({
           className="mt-4 space-y-3"
           onSubmit={(event) => void beginEnrolment(event)}
         >
-          <label
-            className="block text-sm text-neutral-300"
-            htmlFor="tfa-enable-password"
-          >
+          <label className="block font-bold" htmlFor="tfa-enable-password">
             Confirm your password to continue
           </label>
           <input
@@ -407,7 +477,7 @@ export function TwoFactorSettings({
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
+            className={cn(inputClass, "block")}
             {...describedByError}
           />
           <button type="submit" disabled={busy} className={primaryButton}>
@@ -415,19 +485,16 @@ export function TwoFactorSettings({
           </button>
         </form>
         {errorLine}
-      </section>
+      </Block>
     );
   }
 
   return (
-    <section className="rounded-lg border border-neutral-800 p-6">
-      <h2 className="text-lg font-semibold text-white">
-        Two-factor authentication
-      </h2>
-      <p className="mt-1 text-sm text-emerald-400">
+    <Block step={stepped ? 3 : undefined} title="Two-factor authentication">
+      <p className="mt-1 font-medium text-emerald-800">
         On — every sign-in asks for a code from your authenticator app.
       </p>
-      <p className="mt-2 text-sm text-neutral-300">
+      <p className="mt-2">
         Lost your authenticator? Use a backup code, or ask an admin to reset
         your two-factor authentication from the Team page.
       </p>
@@ -441,10 +508,7 @@ export function TwoFactorSettings({
           className="mt-4 space-y-3"
           onSubmit={(event) => void regenerateBackupCodes(event)}
         >
-          <label
-            className="block text-sm text-neutral-300"
-            htmlFor="tfa-password"
-          >
+          <label className="block" htmlFor="tfa-password">
             Confirm your password to replace your backup codes
           </label>
           <input
@@ -453,7 +517,7 @@ export function TwoFactorSettings({
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
+            className={cn(inputClass, "block")}
             {...describedByError}
           />
           <button
@@ -467,6 +531,6 @@ export function TwoFactorSettings({
       )}
       {errorLine}
       {continueHref ? null : <PasskeyList />}
-    </section>
+    </Block>
   );
 }

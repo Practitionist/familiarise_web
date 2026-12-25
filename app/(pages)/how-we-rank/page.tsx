@@ -60,8 +60,7 @@ export default function HowWeRankPage() {
               <ul>
                 <li>
                   <strong>Experts:</strong> only experts our founder has
-                  personally interviewed and whose employer we have confirmed,
-                  and whose profile has not been removed.
+                  personally interviewed and whose profile has not been removed.
                 </li>
                 <li>
                   <strong>Programs:</strong> only classes and webinars that are

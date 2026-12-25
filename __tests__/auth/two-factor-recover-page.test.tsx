@@ -54,6 +54,8 @@ async function press(label: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // jsdom has no scrollIntoView.
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -87,10 +89,15 @@ describe("the recovery link page", () => {
       token: "tok_abc-123",
     });
     expect(window.location.search).toBe("");
+    expect(container.querySelector("h1")?.textContent).toBe(
+      "Two-factor is reset",
+    );
     expect(container.textContent).toContain(
-      "Two-factor is reset. Sign in with your password to set up a new authenticator.",
+      "Sign in with your password to set up a new authenticator.",
     );
     expect(container.querySelector('a[href="/auth/signin"]')).not.toBeNull();
+    expect(document.activeElement?.tagName).toBe("H1");
+    expect(document.activeElement?.textContent).toBe("Two-factor is reset");
   });
 
   it("explains a spent or expired link", async () => {
@@ -117,7 +124,7 @@ describe("the recovery link page", () => {
     authFetch.mockResolvedValueOnce({ data: { status: true }, error: null });
     await press("Reset my second factor");
 
-    expect(container.textContent).toContain("Two-factor is reset.");
+    expect(container.textContent).toContain("Two-factor is reset");
   });
 
   it("offers no button without a token", async () => {
