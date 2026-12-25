@@ -199,6 +199,19 @@ describe("a draft that loads late", () => {
   }, 15_000);
 });
 
+describe("leaving", () => {
+  it("saves the last keystrokes before signing out", async () => {
+    open();
+    const field = await nameField();
+    await waitFor(() => expect(h.load).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    type(field, "Aman Verma");
+    press(/sign out/i);
+    await waitFor(() => expect(h.signOut).toHaveBeenCalled(), SAVE_WAIT);
+    expect(lastSave().payload.name).toBe("Aman Verma");
+  }, 15_000);
+});
+
 describe("consent", () => {
   it("is never written to the draft", async () => {
     h.load.mockResolvedValue(draft({ ...PERSON, ...EXPERTISE }, 3));

@@ -322,6 +322,8 @@ function resolveRegistryPath(path: unknown): OnboardingPathKey {
 const DRAFT_SAVE_DEBOUNCE_MS = 800;
 /** Debounce for field-level saves on the long expert steps. */
 const FIELD_AUTOSAVE_DEBOUNCE_MS = 2000;
+/** How long sign out waits for the last save. */
+const SIGN_OUT_SAVE_WAIT_MS = 4000;
 /** One retry before giving up on loading the draft for this visit. */
 const DRAFT_LOAD_RETRY_MS = 1500;
 
@@ -689,31 +691,33 @@ export function OnboardingWizard({
     [scheduleDraftSave],
   );
 
-  // Flush a pending save when the page is hidden or torn down. `pagehide`
-  // (not `beforeunload`) because bfcache and iOS Safari only fire the former;
+  /** Sends a save that is still waiting for its debounce. */
+  const flushDraftSave = useCallback(() => {
+    if (!draftReadyRef.current || draftCompletedRef.current) return;
+    if (!draftSaveTimerRef.current) return; // nothing pending
+    clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = null;
+    dispatchDraftSave(stepRef.current, {
+      ...formDataRef.current,
+      ...stepOverlayRef.current,
+    });
+  }, [dispatchDraftSave]);
+
+  // Flush when the page is hidden or torn down. `pagehide` (not
+  // `beforeunload`) because bfcache and iOS Safari only fire the former;
   // `visibilitychange` catches tab switches and app backgrounding.
   useEffect(() => {
     if (!session?.user?.id) return;
-    const flush = () => {
-      if (!draftReadyRef.current || draftCompletedRef.current) return;
-      if (!draftSaveTimerRef.current) return; // nothing pending
-      clearTimeout(draftSaveTimerRef.current);
-      draftSaveTimerRef.current = null;
-      dispatchDraftSave(stepRef.current, {
-        ...formDataRef.current,
-        ...stepOverlayRef.current,
-      });
-    };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") flush();
+      if (document.visibilityState === "hidden") flushDraftSave();
     };
-    window.addEventListener("pagehide", flush);
+    window.addEventListener("pagehide", flushDraftSave);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", flushDraftSave);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [session?.user?.id, dispatchDraftSave]);
+  }, [session?.user?.id, flushDraftSave]);
 
   // Move focus to the new step's heading so screen readers announce it.
   useEffect(() => {
@@ -767,6 +771,13 @@ export function OnboardingWizard({
   };
 
   const handleSignOut = async () => {
+    // Send what is still waiting for its debounce, but never hold the person
+    // on a request that hangs.
+    flushDraftSave();
+    await Promise.race([
+      draftSaveQueueRef.current.drain(),
+      new Promise((resolve) => setTimeout(resolve, SIGN_OUT_SAVE_WAIT_MS)),
+    ]);
     await quiesceDraftSaves();
     void signOutEverywhere("/");
   };
