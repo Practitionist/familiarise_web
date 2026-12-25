@@ -38,7 +38,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "I forgot my password — how do I sign back in?",
     excerpt:
       "Reset a forgotten password, change a known one, and fix common sign-in errors.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "general",
     related: ["getting-started/how-to-sign-up", "getting-started/sso-sign-in"],
     sections: [
@@ -51,7 +51,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Change a known password",
         paragraphs: [
-          "Sign in, open Settings, and use Change password. You will need your current password to set a new one.",
+          "Sign in, open Settings, choose Account, and press Change next to Password. You will need your current password to set a new one.",
         ],
       },
       {
@@ -562,7 +562,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "Where are my session recordings?",
     excerpt:
       "Finding recordings in your dashboard and what “processing” means.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/recording-consent", "recordings/recording-expiry"],
     sections: [
@@ -576,7 +576,7 @@ export const generatedHelpArticles: SupportArticle[] = [
         heading: "If a recording never appears",
         paragraphs: [
           "First confirm recording was consented and enabled for that session (declined 1-on-1 sessions are never recorded). If an expected recording is still missing well after the session, contact support with the appointment date and expert name.",
-          "Experts can also press Sync from Stream on their Recordings page, which checks the video provider for recordings that have not been linked to their session yet.",
+          "Experts can also press Check for new ones on their Recordings page, which checks the video provider for recordings that have not been linked to their session yet.",
         ],
       },
     ],
