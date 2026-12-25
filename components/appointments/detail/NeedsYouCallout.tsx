@@ -362,7 +362,7 @@ function ApproveOrDecline({
           <Button
             size="sm"
             variant="outline"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="text-red-700 hover:bg-destructive/10 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
             disabled={approving || declining}
             onClick={() => setDeclineOpen(true)}
           >
@@ -555,7 +555,7 @@ function RemindOrWithdraw({
           <Button
             size="sm"
             variant="outline"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="text-red-700 hover:bg-destructive/10 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
             disabled={busy}
             onClick={() => setWithdrawOpen(true)}
           >
@@ -861,7 +861,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="text-red-700 hover:bg-destructive/10 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                   disabled={control.busy}
                   onClick={() => control.answer("decline")}
                 >

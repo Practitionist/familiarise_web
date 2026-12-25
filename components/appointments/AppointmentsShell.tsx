@@ -281,7 +281,10 @@ function ListPicker<T extends string>({
 }>) {
   return (
     <div className={cn("flex items-center gap-2", className)}>
-      <span className="text-sm text-muted-foreground" aria-hidden>
+      <span
+        className="hidden text-sm text-muted-foreground sm:inline"
+        aria-hidden
+      >
         {label}
       </span>
       <Select value={value} onValueChange={(next) => onChange(next as T)}>

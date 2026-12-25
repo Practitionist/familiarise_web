@@ -33,7 +33,7 @@ export function FilterChips<T extends string>({
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
           className={cn(
-            "inline-flex min-h-9 shrink-0 items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "inline-flex min-h-10 sm:min-h-9 shrink-0 items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             option.value === value
               ? "border-foreground bg-foreground text-background"
               : "border-border bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground",

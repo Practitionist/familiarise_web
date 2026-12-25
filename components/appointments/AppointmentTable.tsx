@@ -190,7 +190,7 @@ export function AppointmentTable({
                 <td className="px-3 text-muted-foreground">
                   {KIND_LABEL[vm.kind]}
                 </td>
-                <td className="px-3">
+                <td className="whitespace-nowrap px-3">
                   {vm.counterpart.audience ? "–" : vm.counterpart.name}
                 </td>
                 <td className="whitespace-nowrap px-3 tabular-nums text-muted-foreground">
