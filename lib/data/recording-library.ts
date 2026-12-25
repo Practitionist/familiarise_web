@@ -6,6 +6,8 @@ import prisma from "@/lib/prisma";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 import {
   LIBRARY_PAGE_SIZE,
+  arrangeLibrary,
+  countKinds,
   everyoneLibraryQuery,
   type LibraryKind,
   type LibraryPage,
@@ -32,16 +34,20 @@ import {
   truncateUpcoming,
 } from "@/lib/stream/recording-timeline";
 import type { LibraryOwner } from "./document-library";
+import { personNameArms, planTitleArms } from "./library-search";
 
 /**
  * The Recordings library read. Each booking is read with the same slot rule
  * as its Recording details page, so a row here always plays there: the
  * viewer's own sessions, parts and catch-up, never another run as a group.
- * The org Everyone view returns counts only.
+ * The org Everyone view returns counts only. Sort, organise and `total` cover
+ * every booking read, before the page is cut.
  */
 
 /** Whether a booking renders is decided in memory over at most this many newest candidates. */
 const CANDIDATE_CAP = 200;
+/** The counts-only view reads one light row per booking. */
+const EVERYONE_CAP = 500;
 const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });
 
 function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
@@ -120,10 +126,10 @@ function sessionsWhere(
   query: LibraryQuery,
 ): Prisma.AppointmentWhereInput {
   const learnerView = owner.kind === "personal" && owner.side === "learner";
-  const recording = query.q ? { title: contains(query.q) } : {};
   const hasMedia: Prisma.AppointmentWhereInput[] = [
-    { occurrences: { some: { meeting: { recordings: { some: recording } } } } },
+    { occurrences: { some: { meeting: { recordings: { some: {} } } } } },
   ];
+  const catchUp: Prisma.AppointmentWhereInput[] = [];
   // A learner's ended run may catch up when its plan shares and some run has something playable.
   if (learnerView || (owner.kind === "org" && !owner.everyone)) {
     const now = new Date();
@@ -144,7 +150,7 @@ function sessionsWhere(
         },
       },
     };
-    hasMedia.push({
+    catchUp.push({
       occurrences: { some: { deletedAt: null, endsAt: { lt: now } } },
       OR: [
         { class: { classPlan: { classes: { some: playableRun } } } },
@@ -161,8 +167,37 @@ function sessionsWhere(
   }
   const and: Prisma.AppointmentWhereInput[] = [
     scopeWhere(userId, owner),
-    { OR: hasMedia },
+    { OR: [...hasMedia, ...catchUp] },
   ];
+  if (query.q) {
+    const sides =
+      owner.kind === "personal"
+        ? [owner.side === "learner" ? "expert" : "learner"]
+        : ["expert", "learner"];
+    and.push({
+      OR: [
+        withExtraSessions({
+          OR: [
+            ...planTitleArms(query.q),
+            ...sides.flatMap((side) =>
+              personNameArms(query.q, side as "expert" | "learner"),
+            ),
+          ],
+        }),
+        {
+          occurrences: {
+            some: {
+              meeting: {
+                recordings: { some: { title: contains(query.q) } },
+              },
+            },
+          },
+        },
+        // A catch-up's files sit on another run; the rows are matched in memory.
+        ...catchUp,
+      ],
+    });
+  }
   if (query.kind) and.push(withExtraSessions({ appointmentType: query.kind }));
   if (query.person) {
     and.push(withExtraSessions(personWhere(query.person, owner)));
@@ -186,7 +221,6 @@ const soldSelect = {
   mentorship: {
     select: {
       schedulingPeriodStartsAt: true,
-      requestedBy: userName,
       mentorshipPlan: {
         select: { title: true, expertProfile: userName },
       },
@@ -205,7 +239,6 @@ const sessionSelect = {
   createdAt: true,
   consultation: {
     select: {
-      requestedBy: userName,
       consultationPlan: {
         select: { title: true, expertProfile: userName },
       },
@@ -213,7 +246,6 @@ const sessionSelect = {
   },
   trial: {
     select: {
-      learnerProfile: userName,
       expertProfile: userName,
       mentorshipPlan: { select: { title: true } },
     },
@@ -228,7 +260,6 @@ const sessionSelect = {
   occurrences: {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" as const },
-    take: 1,
     select: { startsAt: true },
   },
 } satisfies Prisma.AppointmentSelect;
@@ -237,7 +268,7 @@ type SessionRow = Prisma.AppointmentGetPayload<{
   select: typeof sessionSelect;
 }>;
 
-function toSession(stored: SessionRow, learnerSide: boolean): LibrarySession {
+function toSession(stored: SessionRow): LibrarySession {
   const row = withParentPlan(stored);
   const plan =
     row.consultation?.consultationPlan ??
@@ -249,11 +280,6 @@ function toSession(stored: SessionRow, learnerSide: boolean): LibrarySession {
   const expertName =
     plan?.expertProfile?.user.name ??
     row.trial?.expertProfile.user.name ??
-    null;
-  const learnerName =
-    row.consultation?.requestedBy.user.name ??
-    row.mentorship?.requestedBy.user.name ??
-    row.trial?.learnerProfile.user.name ??
     null;
   return {
     appointmentId: row.id,
@@ -269,7 +295,7 @@ function toSession(stored: SessionRow, learnerSide: boolean): LibrarySession {
       )?.toISOString() ?? null,
     sessionCount: null,
     expertName,
-    counterpartName: learnerSide ? expertName : learnerName,
+    counterpartName: null,
   };
 }
 
@@ -298,9 +324,14 @@ async function everyoneSummaries(
   return summaries;
 }
 
+/** The other person on the booking from the viewer's side; null for a hosted group. */
+function counterpartOf(view: RecordingBookingView): string | null {
+  return view.viewerRole === "host" ? view.learnerName : view.expertName;
+}
+
 /**
  * Bookings with something recorded, removed or declined, as full timelines;
- * under `q`, a booking whose title misses keeps only the sessions that match.
+ * under `q`, a booking whose title and person miss keeps only the sessions that match.
  */
 export function renderedGroups(
   candidateIds: string[],
@@ -318,7 +349,9 @@ export function renderedGroups(
     const all = timelineRows(view);
     const header = timelineOf(view, all);
     const matching =
-      !needle || view.title.toLowerCase().includes(needle)
+      !needle ||
+      view.title.toLowerCase().includes(needle) ||
+      counterpartOf(view)?.toLowerCase().includes(needle)
         ? all
         : all.filter(
             (f) =>
@@ -331,18 +364,14 @@ export function renderedGroups(
       { appointmentId, files: rows, timeline: { ...header, moreUpcoming } },
     ];
   });
-  // Cards read in schedule order: the booking whose sessions run latest first.
-  return groups.sort((a, b) =>
-    (b.timeline.lastSessionAt ?? "").localeCompare(
-      a.timeline.lastSessionAt ?? "",
-    ),
-  );
+  return groups;
 }
 
-function librarySession(
-  { view, booking, firstStartsAt }: LoadedRecordingView,
-  learnerSide: boolean,
-): LibrarySession {
+function librarySession({
+  view,
+  booking,
+  firstStartsAt,
+}: LoadedRecordingView): LibrarySession {
   return {
     appointmentId: booking.id,
     bookingId: view.pageAppointmentId,
@@ -354,7 +383,84 @@ function librarySession(
       )?.toISOString() ?? null,
     sessionCount: view.slots.length,
     expertName: view.expertName,
-    counterpartName: learnerSide ? view.expertName : view.learnerName,
+    counterpartName: counterpartOf(view),
+  };
+}
+
+/** Names a hosted webinar's or class's audience by its size; a group has no one person. */
+async function withAudiences(
+  sessions: LibrarySession[],
+): Promise<LibrarySession[]> {
+  const groupIds = sessions
+    .filter((s) => s.counterpartName === null)
+    .map((s) => s.bookingId ?? s.appointmentId);
+  if (groupIds.length === 0) return sessions;
+  const seats = await prisma.appointmentParticipant.groupBy({
+    by: ["appointmentId"],
+    where: {
+      appointmentId: { in: groupIds },
+      role: "LEARNER",
+      ...paidParticipant(),
+    },
+    _count: { _all: true },
+  });
+  const sizes = new Map(seats.map((r) => [r.appointmentId, r._count._all]));
+  return sessions.map((session) => {
+    const size = sizes.get(session.bookingId ?? session.appointmentId);
+    return session.counterpartName === null && size
+      ? {
+          ...session,
+          counterpartName: `${size} learner${size === 1 ? "" : "s"}`,
+        }
+      : session;
+  });
+}
+
+/** The counts-only view: one light read, ordered in memory by each booking's latest session. */
+async function readEveryoneRecordings(
+  where: Prisma.AppointmentWhereInput,
+  query: LibraryQuery,
+): Promise<LibraryPage<LibraryRecording>> {
+  const rows = await prisma.appointment.findMany({
+    relationLoadStrategy: "join",
+    where,
+    select: sessionSelect,
+    orderBy: { createdAt: "desc" },
+    take: EVERYONE_CAP,
+  });
+  const sessions = arrangeLibrary(
+    rows.map((row) => ({
+      session: { ...toSession(row), counterpartName: null },
+      lastStartsAt: row.occurrences.at(-1)?.startsAt.toISOString() ?? null,
+    })),
+    (r) => ({
+      kind: r.session.kind,
+      activity: r.lastStartsAt ?? r.session.startsAt,
+      person: null,
+    }),
+    query,
+  );
+  const skip = (query.page - 1) * LIBRARY_PAGE_SIZE;
+  const page = sessions.slice(skip, skip + LIBRARY_PAGE_SIZE);
+  const summaries = await everyoneSummaries(
+    page.map((r) => r.session.appointmentId),
+  );
+  return {
+    groups: page.map(({ session }) => ({
+      session,
+      files: [],
+      summary: {
+        recordings: summaries.get(session.appointmentId) ?? {
+          count: 0,
+          minutes: 0,
+        },
+      },
+    })),
+    total: sessions.length,
+    typeCounts: countKinds(sessions.map((r) => r.session.kind)),
+    ...(rows.length === EVERYONE_CAP ? { cappedAt: EVERYONE_CAP } : {}),
+    page: query.page,
+    pageSize: LIBRARY_PAGE_SIZE,
   };
 }
 
@@ -368,35 +474,9 @@ export async function readRecordingLibrary(args: {
     owner.kind === "org" && owner.everyone
       ? everyoneLibraryQuery(args.query)
       : args.query;
-  const learnerSide = owner.kind === "personal" && owner.side === "learner";
   const where = sessionsWhere(userId, owner, query);
-  const skip = (query.page - 1) * LIBRARY_PAGE_SIZE;
-
   if (owner.kind === "org" && owner.everyone) {
-    const [total, rows] = await Promise.all([
-      prisma.appointment.count({ where }),
-      prisma.appointment.findMany({
-        relationLoadStrategy: "join",
-        where,
-        select: sessionSelect,
-        orderBy: { createdAt: "desc" },
-        take: LIBRARY_PAGE_SIZE,
-        skip,
-      }),
-    ]);
-    const summaries = await everyoneSummaries(rows.map((row) => row.id));
-    return {
-      groups: rows.map((row) => ({
-        session: { ...toSession(row, false), counterpartName: null },
-        files: [],
-        summary: {
-          recordings: summaries.get(row.id) ?? { count: 0, minutes: 0 },
-        },
-      })),
-      total,
-      page: query.page,
-      pageSize: LIBRARY_PAGE_SIZE,
-    };
+    return readEveryoneRecordings(where, query);
   }
 
   const candidates = await prisma.appointment.findMany({
@@ -413,21 +493,35 @@ export async function readRecordingLibrary(args: {
     new Set(candidates.map((c) => c.appointmentType)),
   );
   const views = new Map([...loaded].map(([id, l]) => [id, l.view]));
-  const rendered = renderedGroups(ids, views, query.q);
-  const page = rendered
-    .slice(skip, skip + LIBRARY_PAGE_SIZE)
-    .flatMap(({ appointmentId, files, timeline }) => {
-      const hit = loaded.get(appointmentId);
-      return hit ? [{ loaded: hit, files, timeline }] : [];
-    });
+  const rendered = arrangeLibrary(
+    renderedGroups(ids, views, query.q).flatMap((group) => {
+      const hit = loaded.get(group.appointmentId);
+      return hit ? [{ ...group, loaded: hit }] : [];
+    }),
+    (g) => ({
+      kind: g.loaded.view.kind as LibraryKind,
+      activity: g.timeline.lastSessionAt,
+      person: counterpartOf(g.loaded.view),
+    }),
+    query,
+  );
+  const skip = (query.page - 1) * LIBRARY_PAGE_SIZE;
+  const page = rendered.slice(skip, skip + LIBRARY_PAGE_SIZE);
+  const sessions = await withAudiences(
+    page.map((g) => librarySession(g.loaded)),
+  );
 
   return {
-    groups: page.map((g) => ({
-      session: librarySession(g.loaded, learnerSide),
+    groups: page.map((g, i) => ({
+      session: sessions[i]!,
       files: g.files,
       timeline: g.timeline,
     })),
     total: rendered.length,
+    typeCounts: countKinds(
+      rendered.map((g) => g.loaded.view.kind as LibraryKind),
+    ),
+    ...(candidates.length === CANDIDATE_CAP ? { cappedAt: CANDIDATE_CAP } : {}),
     page: query.page,
     pageSize: LIBRARY_PAGE_SIZE,
   };

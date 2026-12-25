@@ -1,5 +1,5 @@
-import { TableSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { LibrarySkeleton } from "@/components/dashboard/library/LibrarySkeleton";
 
 export default function Loading() {
-  return <TableSkeleton />;
+  return <LibrarySkeleton />;
 }

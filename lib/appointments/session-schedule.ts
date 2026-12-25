@@ -68,6 +68,19 @@ function addDays(day: string, days: number): string {
     .slice(0, 10);
 }
 
+/** The 1-based week of `day`, counted from `firstDay`; both local `yyyy-MM-dd`. */
+export function scheduleWeekOf(firstDay: string, day: string): number {
+  return Math.floor(dayDiff(firstDay, day) / 7) + 1;
+}
+
+/** The first and last local day of a schedule's `week`. */
+export function scheduleWeekDays(firstDay: string, week: number) {
+  return {
+    firstDay: addDays(firstDay, (week - 1) * 7),
+    lastDay: addDays(firstDay, (week - 1) * 7 + 6),
+  };
+}
+
 export function buildScheduleModel<T extends ScheduleSessionInput>(
   input: readonly T[],
   zone: string,
@@ -99,20 +112,18 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
   const weeks: ScheduleWeek<T>[] = [];
   if (sessions.length > 0) {
     const first = sessions[0].localDay;
-    const lastWeek =
-      Math.floor(dayDiff(first, sessions.at(-1)!.localDay) / 7) + 1;
+    const lastWeek = scheduleWeekOf(first, sessions.at(-1)!.localDay);
     for (let w = 1; w <= lastWeek; w++) {
       weeks.push({
         week: w,
-        firstDay: addDays(first, (w - 1) * 7),
-        lastDay: addDays(first, (w - 1) * 7 + 6),
+        ...scheduleWeekDays(first, w),
         sessions: [],
         counted: 0,
         short: false,
       });
     }
     for (const s of sessions) {
-      const week = weeks[Math.floor(dayDiff(first, s.localDay) / 7)];
+      const week = weeks[scheduleWeekOf(first, s.localDay) - 1];
       week.sessions.push(s);
       if (!opts.counts || opts.counts(s.session)) week.counted += 1;
     }
