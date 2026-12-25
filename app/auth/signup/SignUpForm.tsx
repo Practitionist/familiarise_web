@@ -2,10 +2,9 @@
 
 import { SUPPORT_EMAIL } from "@/lib/company";
 import * as Sentry from "@sentry/nextjs";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { pendingToast, useToast } from "@/hooks/use-toast";
+import { useToast } from "@/hooks/use-toast";
 import { signIn, signUp, useSession } from "@/lib/auth-client";
 import { authHref, pickedTimeReturn } from "@/lib/navigation/auth-return";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
@@ -27,9 +26,23 @@ import { AuthEmailField } from "../AuthEmailField";
 import {
   humanizeAuthError,
   type AuthErrorAction,
-  type AuthErrorField,
+  type AuthErrorCopy,
 } from "@/lib/labels/auth-errors";
-import { SocialLoginButtons } from "@/components/auth/social-login-buttons";
+import {
+  EmailDivider,
+  SocialLoginButtons,
+} from "@/components/auth/social-login-buttons";
+import { AuthNotice, failureSentence } from "@/components/auth/AuthNotice";
+import {
+  AUTH_FIELD,
+  AUTH_FIELD_ERROR,
+  AUTH_H1,
+  AUTH_HINT,
+  AUTH_INLINE_LINK,
+  AUTH_LABEL,
+  AUTH_LINK,
+  AUTH_PRIMARY,
+} from "@/components/auth/auth-styles";
 import { useConfiguredSocialProviders } from "@/components/auth/social-providers-context";
 import {
   AuthErrorAffordance,
@@ -113,12 +126,8 @@ function SignUpContent() {
     };
   } | null>(null);
   const [ssoChecking, setSsoChecking] = useState(false);
-  // The sentence under the input that was refused, cleared on retype.
-  const [fieldError, setFieldError] = useState<
-    Partial<Record<AuthErrorField, string>>
-  >({});
-  // The catalog's "what to do next" for the last failure.
-  const [errorAction, setErrorAction] = useState<AuthErrorAction | null>(null);
+  // The last refusal, shown under its field or in a box until the next try.
+  const [failure, setFailure] = useState<AuthErrorCopy | null>(null);
   const retryAfter = useRetryAfterCapture();
   const captcha = useTurnstile();
   const refParamCheck = useReferralCodeCheck(
@@ -159,13 +168,8 @@ function SignUpContent() {
   useEffect(() => {
     if (!callbackError) return;
     const copy = humanizeAuthError("signup", { code: callbackError });
-    setErrorAction(copy.action ?? null);
-    toast({
-      title: copy.title,
-      description: copy.description,
-      variant: "destructive",
-    });
-  }, [callbackError, toast]);
+    setFailure({ ...copy, field: undefined });
+  }, [callbackError]);
 
   if (isPending) {
     return <AuthFormColumnSkeleton />;
@@ -173,9 +177,10 @@ function SignUpContent() {
 
   if (session?.user) {
     return (
-      <div className="flex flex-1 items-center justify-center bg-neutral-950 md:w-1/2">
-        <p className="text-white">Redirecting…</p>
-      </div>
+      <>
+        <h1 className={AUTH_H1}>You’re signed in</h1>
+        <p role="status">Redirecting…</p>
+      </>
     );
   }
 
@@ -207,59 +212,40 @@ function SignUpContent() {
 
   const handleSSOSignIn = async () => {
     if (!ssoCheck) return;
+    setFailure(null);
     try {
       const res = await signIn.sso(ssoCheck.ssoBody);
       if (res?.error) {
         const copy = humanizeAuthError("signup", res.error);
-        setErrorAction(copy.action ?? null);
-        toast({
-          title: copy.title,
-          description: copy.description,
-          variant: "destructive",
-        });
+        setFailure({ ...copy, field: undefined });
       }
     } catch {
-      const copy = humanizeAuthError("signup", { status: 0 });
-      setErrorAction(copy.action ?? null);
-      toast({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure(humanizeAuthError("signup", { status: 0 }));
     }
   };
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFieldError({});
-    setErrorAction(null);
+    setFailure(null);
     retryAfter.clear();
     const parsedName = DisplayNameSchema.safeParse(name);
     if (!parsedName.success) {
-      setFieldError({
-        name: parsedName.error.issues[0]?.message ?? "Enter your name.",
+      setFailure({
+        title: "",
+        description: parsedName.error.issues[0]?.message ?? "Enter your name.",
+        field: "name",
       });
       return;
     }
     if (passwordTooLong(password)) {
-      setFieldError({
-        password: humanizeAuthError("signup", { code: "PASSWORD_TOO_LONG" })
-          .description,
-      });
+      setFailure(humanizeAuthError("signup", { code: "PASSWORD_TOO_LONG" }));
       return;
     }
     if (awaitingCaptcha(captcha)) {
-      const copy = humanizeAuthError("signup", { code: "MISSING_RESPONSE" });
-      setErrorAction(copy.action ?? null);
-      toast({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure(humanizeAuthError("signup", { code: "MISSING_RESPONSE" }));
       return;
     }
     setIsLoading(true);
-    const settle = pendingToast({ title: "Creating account..." });
 
     /** Everything that depends on the *result* of `signUp.email`. */
     const applyResult = (error: unknown) => {
@@ -267,18 +253,12 @@ function SignUpContent() {
         const copy = humanizeAuthError("signup", error, {
           retryAfterSeconds: retryAfter.take(),
         });
-        setErrorAction(copy.action ?? null);
-        if (copy.field) setFieldError({ [copy.field]: copy.description });
-        settle({
-          title: copy.title,
-          description: copy.description,
-          variant: "destructive",
-        });
+        setFailure(copy);
         return;
       }
       // New and existing emails answer identically; the code entry page is
       // the next step either way.
-      settle({ title: "Check your email for a 6-digit code" });
+      toast({ title: "Check your email for a 6-digit code" });
       stashPendingVerificationEmail(email);
       router.push(
         callbackQuery
@@ -317,13 +297,7 @@ function SignUpContent() {
         { ...thrown, status: thrown.status ?? 0 },
         { retryAfterSeconds: retryAfter.take() },
       );
-      setErrorAction(copy.action ?? null);
-      if (copy.field) setFieldError({ [copy.field]: copy.description });
-      settle({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure(copy);
     } finally {
       captcha.reset();
       setIsLoading(false);
@@ -340,176 +314,182 @@ function SignUpContent() {
     "contact-support": { kind: "link", href: `mailto:${SUPPORT_EMAIL}` },
   };
 
-  const errorTarget = errorAction ? actionTargets[errorAction] : undefined;
+  const enforced = ssoCheck?.enforceSSO === true;
   // An unrecognised `?ref=` falls back to the editable field.
   const showReferralField = !referralCode || refParamCheck.state === "invalid";
+  const fieldShown =
+    failure?.field === "name" ||
+    failure?.field === "email" ||
+    (!enforced && failure?.field === "password")
+      ? failure.field
+      : null;
+  const errorFor = (field: "name" | "email" | "password") =>
+    failure && fieldShown === field ? failureSentence(failure) : undefined;
+  const nameError = errorFor("name");
+  const passwordError = errorFor("password");
+  const affordance = failure?.action ? (
+    <AuthErrorAffordance
+      action={failure.action}
+      target={actionTargets[failure.action]}
+    />
+  ) : null;
+  const clearField = (field: "name" | "email" | "password") =>
+    setFailure((f) => (f?.field === field ? null : f));
 
   return (
-    <div className="flex flex-1 flex-col justify-center bg-neutral-950 p-6 text-white md:w-1/2 md:p-12">
-      <div className="mx-auto flex w-full max-w-md flex-col">
-        <h1 className="mb-2 text-fluid-3xl font-semibold tracking-tight">
-          Create your account
-        </h1>
-        {picked && <PickedTimeNotice picked={picked} />}
-        <p className="mb-6 text-sm text-zinc-400 md:text-base">
-          Enter your details below to get started.
-        </p>
-        <form onSubmit={handleSignUp}>
-          <div className="grid gap-2">
-            <Label htmlFor="name">Name</Label>
-            <Input
-              id="name"
-              name="name"
-              autoComplete="name"
-              placeholder="Your Name"
-              type="text"
-              value={name}
+    <>
+      <h1 className={AUTH_H1}>Create your account</h1>
+      {picked && <PickedTimeNotice picked={picked} />}
+      {failure && !fieldShown && (
+        <AuthNotice title={failure.title} action={affordance}>
+          {failure.description}
+        </AuthNotice>
+      )}
+      {!enforced && socialProviders.length > 0 && (
+        <>
+          <SocialLoginButtons
+            callbackURL={safeCallbackUrl || "/dashboard"}
+            newUserCallbackURL={onboardingUrl}
+            errorCallbackURL={signUpUrl}
+            isLoading={isLoading}
+            onFailure={setFailure}
+          />
+          <EmailDivider />
+        </>
+      )}
+      <form onSubmit={handleSignUp} className="flex flex-col gap-5">
+        <div className="grid gap-1.5">
+          <Label htmlFor="name" className={AUTH_LABEL}>
+            Your name
+          </Label>
+          <Input
+            id="name"
+            name="name"
+            autoComplete="name"
+            type="text"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              clearField("name");
+            }}
+            required
+            disabled={isLoading}
+            className={AUTH_FIELD}
+            {...invalidProps(nameError, "name-error")}
+          />
+          <FieldError
+            id="name-error"
+            message={nameError}
+            className={AUTH_FIELD_ERROR}
+          />
+        </div>
+        <AuthEmailField
+          value={email}
+          onChange={(v) => {
+            setEmail(v);
+            clearField("email");
+          }}
+          onBlur={handleEmailBlur}
+          disabled={isLoading || ssoChecking}
+          error={errorFor("email")}
+          action={fieldShown === "email" ? affordance : null}
+        />
+        {!enforced && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="password" className={AUTH_LABEL}>
+              Password
+            </Label>
+            <PasswordInput
+              id="password"
+              name="password"
+              autoComplete="new-password"
+              value={password}
               onChange={(e) => {
-                setName(e.target.value);
-                setFieldError((f) => ({ ...f, name: undefined }));
+                setPassword(e.target.value);
+                clearField("password");
               }}
               required
+              minLength={PASSWORD_MIN_LENGTH}
               disabled={isLoading}
-              {...invalidProps(fieldError.name, "name-error")}
+              aria-invalid={passwordError ? true : undefined}
+              aria-describedby={
+                passwordError ? "password-error password-hint" : "password-hint"
+              }
             />
-            <FieldError id="name-error" message={fieldError.name} />
-          </div>
-          <AuthEmailField
-            value={email}
-            onChange={(v) => {
-              setEmail(v);
-              setFieldError((f) => ({ ...f, email: undefined }));
-            }}
-            onBlur={handleEmailBlur}
-            disabled={isLoading || ssoChecking}
-            error={fieldError.email}
-            className="grid gap-2 mt-4"
-          />
-          {!ssoCheck?.enforceSSO && (
-            <>
-              <div className="grid gap-2 mt-4">
-                <Label htmlFor="password">Password</Label>
-                <PasswordInput
-                  id="password"
-                  name="password"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setFieldError((f) => ({ ...f, password: undefined }));
-                  }}
-                  required
-                  minLength={PASSWORD_MIN_LENGTH}
-                  disabled={isLoading}
-                  aria-invalid={fieldError.password ? true : undefined}
-                  aria-describedby={
-                    fieldError.password
-                      ? "password-error password-hint"
-                      : "password-hint"
-                  }
-                />
-                <FieldError id="password-error" message={fieldError.password} />
-                <p id="password-hint" className="text-xs text-zinc-400">
-                  {PASSWORD_LENGTH_HINT}
-                </p>
-              </div>
-            </>
-          )}
-          {showReferralField && !ssoCheck?.enforceSSO && (
-            <ReferralCodeField
-              value={refCode}
-              onChange={setRefCode}
-              disabled={isLoading}
+            <FieldError
+              id="password-error"
+              message={passwordError}
+              className={AUTH_FIELD_ERROR}
             />
-          )}
-          {!showReferralField && !ssoCheck?.enforceSSO && (
-            <output
-              className={cn(
-                "mt-4 block rounded-md border p-3 text-sm",
-                refParamCheck.state === "valid"
-                  ? "border-green-700 bg-green-900/30 text-green-400"
-                  : "border-white/15 bg-white/5 text-zinc-400",
-              )}
-            >
-              Referral code{" "}
-              <span className="font-semibold">{referralCode}</span>
-              {refParamCheck.state === "idle"
-                ? " will be checked when your account is set up."
-                : `: ${referralCheckText(refParamCheck)}`}
-            </output>
-          )}
-          {!ssoCheck?.enforceSSO && <TurnstileWidget handle={captcha} />}
-          {!ssoCheck?.enforceSSO && (
-            <Button
-              type="submit"
-              className="mt-4 w-full bg-white text-black hover:bg-white/90"
-              disabled={isLoading}
-            >
-              {isLoading ? "Creating Account..." : "Create Account"}
-            </Button>
-          )}
-          {/* The toast carried the copy; this is only the next step. */}
-          <AuthErrorAffordance
-            action={errorAction ?? undefined}
-            target={errorTarget}
-          />
-        </form>
-
-        {ssoCheck?.enforceSSO && (
-          <div className="mt-4 rounded-md border border-white/15 bg-white/5 p-4">
-            <p className="mb-3 text-sm text-zinc-400">
-              Your organization requires SSO sign-in. Use the button below to
-              authenticate.
+            <p id="password-hint" className={AUTH_HINT}>
+              {PASSWORD_LENGTH_HINT}
             </p>
-            <Button
-              type="button"
-              className="w-full bg-white text-black hover:bg-white/90"
-              onClick={handleSSOSignIn}
-            >
-              Sign in with {ssoCheck.organizationName} SSO &rarr;
-            </Button>
+            {fieldShown === "password" ? affordance : null}
           </div>
         )}
-
-        {!ssoCheck?.enforceSSO && socialProviders.length > 0 && (
-          <>
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-white/15" />
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="bg-neutral-950 px-2 text-zinc-400">
-                  OR CONTINUE WITH
-                </span>
-              </div>
-            </div>
-
-            <SocialLoginButtons
-              callbackURL={safeCallbackUrl || "/dashboard"}
-              newUserCallbackURL={onboardingUrl}
-              errorCallbackURL={signUpUrl}
-              isLoading={isLoading}
-              ssoEnforced={false}
-            />
-          </>
+        {showReferralField && !enforced && (
+          <ReferralCodeField
+            value={refCode}
+            onChange={setRefCode}
+            disabled={isLoading}
+          />
         )}
-
-        <p className="mt-6 text-xs text-zinc-400">
-          Already have an account?{" "}
-          <Link
-            href={signInUrl}
-            className="font-medium text-white underline-offset-4 hover:underline"
+        {!showReferralField && !enforced && (
+          <output
+            className={cn(
+              "block rounded-2xl border p-4 text-[0.9375rem]",
+              refParamCheck.state === "valid"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+                : "border-zinc-300 bg-zinc-50",
+            )}
           >
+            Referral code <span className="font-bold">{referralCode}</span>
+            {refParamCheck.state === "idle"
+              ? " will be checked when your account is set up."
+              : `: ${referralCheckText(refParamCheck)}`}
+          </output>
+        )}
+        {!enforced && <TurnstileWidget handle={captcha} />}
+        {!enforced && (
+          <button type="submit" className={AUTH_PRIMARY} disabled={isLoading}>
+            {isLoading ? "Creating your account…" : "Create account"}
+          </button>
+        )}
+      </form>
+
+      {ssoCheck?.enforceSSO && (
+        <>
+          <AuthNotice
+            tone="info"
+            title={`${ssoCheck.organizationName} uses its own sign-in`}
+          >
+            Use the button below. Password, Google and GitHub sign-in are turned
+            off for this email.
+          </AuthNotice>
+          <button
+            type="button"
+            className={AUTH_PRIMARY}
+            onClick={handleSSOSignIn}
+          >
+            Sign in with {ssoCheck.organizationName}
+          </button>
+        </>
+      )}
+
+      <div className="space-y-2 border-t border-zinc-200 pt-3">
+        <p>
+          Already have an account?{" "}
+          <Link href={signInUrl} className={AUTH_LINK}>
             Sign in
           </Link>
         </p>
-        <p className="mt-2 text-xs text-zinc-400">
-          By clicking Create Account, you agree to our{" "}
+        <p className="text-[0.9375rem] text-zinc-600">
+          By creating an account, you agree to our{" "}
           <Link
             href="/terms"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
+            className={AUTH_INLINE_LINK}
           >
             Terms of Service
           </Link>{" "}
@@ -518,14 +498,13 @@ function SignUpContent() {
             href="/privacy"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
+            className={AUTH_INLINE_LINK}
           >
             Privacy Policy
           </Link>
           .
         </p>
       </div>
-      <div />
-    </div>
+    </>
   );
 }

@@ -225,7 +225,7 @@ export const AUTH_ERROR_COPY = {
   ),
   SSO_REQUIRED: entry(
     "Use your organisation's sign-in",
-    "Your organisation requires its own sign-in for this email, so password and Google sign-in are turned off. Use the SSO button below.",
+    "Your organisation requires its own sign-in for this email, so password and Google sign-in are turned off. Use the button with your organisation's name.",
     "email",
     "switch-to-sso",
   ),

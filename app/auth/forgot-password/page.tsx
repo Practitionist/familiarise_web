@@ -2,13 +2,12 @@
 
 import { SUPPORT_EMAIL } from "@/lib/company";
 import * as Sentry from "@sentry/nextjs";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { pendingToast } from "@/hooks/use-toast";
 import {
   humanizeAuthError,
   type AuthErrorAction,
+  type AuthErrorCopy,
 } from "@/lib/labels/auth-errors";
 import {
   AuthErrorAffordance,
@@ -22,23 +21,28 @@ import {
   captchaHeaders,
   useTurnstile,
 } from "@/components/auth/Turnstile";
+import { AuthNotice } from "@/components/auth/AuthNotice";
+import { AuthTaskPage } from "@/components/auth/AuthPage";
+import {
+  AUTH_FIELD,
+  AUTH_LABEL,
+  AUTH_LINK,
+  AUTH_PRIMARY,
+} from "@/components/auth/auth-styles";
 import { authClient, useSession } from "@/lib/auth-client";
-import { GlobeIcon } from "@/components/auth/auth-icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
+import { cn } from "@/utils/tailwind";
 
 export default function ForgotPassword() {
   const router = useRouter();
   const { data: session, isPending } = useSession();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [message, setMessage] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
-  // The catalog's "what to do next" for the last failure.
-  const [errorAction, setErrorAction] = useState<AuthErrorAction | null>(null);
+  // The address a link was asked for; the answer never says if it has an account.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [failure, setFailure] = useState<AuthErrorCopy | null>(null);
   const retryAfter = useRetryAfterCapture();
   const captcha = useTurnstile();
 
@@ -56,17 +60,13 @@ export default function ForgotPassword() {
 
   const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMessage(null); // Clear previous messages
-    setErrorAction(null);
+    setFailure(null);
     if (awaitingCaptcha(captcha)) {
-      const copy = humanizeAuthError("forgot", { code: "MISSING_RESPONSE" });
-      setErrorAction(copy.action ?? null);
-      setMessage({ kind: "error", text: copy.description });
+      setFailure(humanizeAuthError("forgot", { code: "MISSING_RESPONSE" }));
       return;
     }
     setIsLoading(true);
     retryAfter.clear();
-    const settle = pendingToast({ title: "Sending reset link..." });
 
     try {
       const { error } = await authClient.requestPasswordReset({
@@ -79,21 +79,14 @@ export default function ForgotPassword() {
         },
       });
       if (error) {
-        const copy = humanizeAuthError("forgot", error, {
-          retryAfterSeconds: retryAfter.take(),
-        });
-        setErrorAction(copy.action ?? null);
-        setMessage({ kind: "error", text: copy.description });
-        settle({
-          title: copy.title,
-          description: copy.description,
-          variant: "destructive",
-        });
+        setFailure(
+          humanizeAuthError("forgot", error, {
+            retryAfterSeconds: retryAfter.take(),
+          }),
+        );
       } else {
         // The server answers the same way whether or not the address exists.
-        const successMessage = `If an account exists for ${email}, we've sent a reset link. It works once and expires in 30 minutes. You can request at most ${RECIPIENT_DAILY_CAP} links a day.`;
-        setMessage({ kind: "success", text: successMessage });
-        settle({ title: "Request Sent", description: successMessage });
+        setSentTo(email);
       }
     } catch (error: unknown) {
       Sentry.captureException(
@@ -101,14 +94,7 @@ export default function ForgotPassword() {
         { tags: { subsystem: "auth" } },
       );
       console.error("Forgot password error:", error);
-      const copy = humanizeAuthError("forgot", { status: 0 });
-      setErrorAction(copy.action ?? null);
-      setMessage({ kind: "error", text: copy.description });
-      settle({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure(humanizeAuthError("forgot", { status: 0 }));
     } finally {
       captcha.reset();
       setIsLoading(false);
@@ -128,73 +114,97 @@ export default function ForgotPassword() {
     "contact-support": { kind: "link", href: `mailto:${SUPPORT_EMAIL}` },
   };
 
-  const errorTarget = errorAction ? actionTargets[errorAction] : undefined;
+  const know = [
+    ["The link lasts 30 minutes", "It works once."],
+    [
+      `You can ask for ${RECIPIENT_DAILY_CAP} links a day`,
+      "Look in your spam folder before you ask again.",
+    ],
+    [
+      "Signed up with Google or GitHub?",
+      "You may not have a password. Use that button on the sign-in page.",
+    ],
+  ] as const;
+
+  if (sentTo !== null) {
+    return (
+      <AuthTaskPage
+        title="Check your email"
+        lead={
+          <>
+            If an account exists for <span className="font-bold">{sentTo}</span>
+            , we’ve sent a reset link to choose a new password.
+          </>
+        }
+        know={know}
+      >
+        <Link href="/auth/signin" className={cn(AUTH_PRIMARY, "sm:w-auto")}>
+          Back to sign in
+        </Link>
+        <p>
+          Wrong email?{" "}
+          <button
+            type="button"
+            onClick={() => setSentTo(null)}
+            className={AUTH_LINK}
+          >
+            Try another one
+          </button>
+        </p>
+      </AuthTaskPage>
+    );
+  }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-950 p-6 text-white">
-      <div className="mx-auto flex w-full max-w-md flex-col">
-        <div className="text-center">
-          <GlobeIcon className="mx-auto h-10 w-auto text-white" />
-          <h2 className="mt-6 text-fluid-3xl font-semibold tracking-tight">
-            Forgot your password?
-          </h2>
-          <p className="mt-2 text-sm text-zinc-400 md:text-base">
-            Enter your email address and we&apos;ll send you a link to reset it.
-          </p>
-        </div>
-        <form className="mt-8 space-y-6" onSubmit={handleRequestReset}>
-          <div className="grid gap-2">
-            <Label htmlFor="email" className="sr-only">
-              Email address
-            </Label>
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              required
-              placeholder="Email address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={isLoading}
+    <AuthTaskPage
+      title="Forgot your password?"
+      lead="Enter your email and we’ll send you a link to choose a new one."
+      know={know}
+    >
+      {failure && (
+        <AuthNotice
+          title={failure.title}
+          action={
+            <AuthErrorAffordance
+              action={failure.action}
+              target={failure.action && actionTargets[failure.action]}
             />
-          </div>
-
-          <TurnstileWidget handle={captcha} />
-
-          {message && (
-            <p
-              className={`text-sm ${message.kind === "error" ? "text-red-400" : "text-green-400"}`}
-            >
-              {message.text}
-            </p>
-          )}
-
-          {/* The catalog's next step for the last failure, if this page can
-              service it. One line, no repeated sentence — the toast already
-              carried the title and description. */}
-          <AuthErrorAffordance
-            action={errorAction ?? undefined}
-            target={errorTarget}
-          />
-
-          <Button
-            type="submit"
-            className="w-full bg-white text-black hover:bg-white/90"
+          }
+        >
+          {failure.description}
+        </AuthNotice>
+      )}
+      <form className="grid gap-5" onSubmit={handleRequestReset}>
+        <div className="grid gap-1.5">
+          <Label htmlFor="email" className={AUTH_LABEL}>
+            Email
+          </Label>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            placeholder="name@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             disabled={isLoading}
-          >
-            {isLoading ? "Sending..." : "Send Reset Link"}
-          </Button>
-        </form>
-        <div className="mt-6 text-center text-sm">
-          <Link
-            href="/auth/signin"
-            className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
-          >
-            Remembered your password? Sign in
-          </Link>
+            className={AUTH_FIELD}
+          />
         </div>
-      </div>
-    </div>
+
+        <TurnstileWidget handle={captcha} />
+
+        <button type="submit" className={AUTH_PRIMARY} disabled={isLoading}>
+          {isLoading ? "Sending…" : "Send the link"}
+        </button>
+      </form>
+      <p>
+        Remembered it?{" "}
+        <Link href="/auth/signin" className={AUTH_LINK}>
+          Sign in
+        </Link>
+      </p>
+    </AuthTaskPage>
   );
 }
