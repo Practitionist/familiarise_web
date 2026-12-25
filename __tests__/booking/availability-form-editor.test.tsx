@@ -97,7 +97,7 @@ beforeEach(() => {
 async function renderPage(profile: TExpertProfile) {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
-      <AvailabilityForm expert={profile} />
+      <AvailabilityForm expert={profile} bookings={[]} />
     </QueryClientProvider>,
   );
   // The schedule-switch check answers.
@@ -131,18 +131,27 @@ describe("weekly hours on the Availability page", () => {
     const stops = tabStops(container);
     expect(stops).not.toContain("");
     expect(stops).toEqual([
-      "Schedule type",
-      "Add Slot for Monday",
-      "Add Slot for Tuesday",
+      "Same hours every week",
+      "Only on chosen dates",
+      "Show calendar",
+      "Open on Monday",
+      "Add hours for Monday",
+      "Open on Tuesday",
       "Tuesday start, slot 1",
       "Tuesday end, slot 1",
-      "Delete slot 1 for Tuesday",
-      "Copy these hours to other days (Tuesday)",
-      "Add Slot for Wednesday",
-      "Add Slot for Thursday",
-      "Add Slot for Friday",
-      "Add Slot for Saturday",
-      "Add Slot for Sunday",
+      "Remove slot 1 for Tuesday",
+      "Add hours for Tuesday",
+      "Copy Tuesday's hours to other days",
+      "Open on Wednesday",
+      "Add hours for Wednesday",
+      "Open on Thursday",
+      "Add hours for Thursday",
+      "Open on Friday",
+      "Add hours for Friday",
+      "Open on Saturday",
+      "Add hours for Saturday",
+      "Open on Sunday",
+      "Add hours for Sunday",
       "Reset",
       "Save changes",
     ]);
@@ -187,23 +196,21 @@ describe("switching schedule type on the Availability page", () => {
   afterEach(() => vi.useRealTimers());
 
   const NOT_SAVED =
-    "Only the selected schedule type is saved. The 1 slot typed here is kept while you edit and discarded once your hours are saved.";
+    'Only the chosen type is saved. The 1 time range under "Same hours every week" is kept while you edit and discarded once your hours are saved.';
 
   it("keeps the hours of the type being left, and says they will not be saved", async () => {
     await renderPage(weeklyProfile);
-    chooseScheduleType("Custom Schedule");
+    chooseScheduleType("Only on chosen dates");
     expect(screen.getByText(NOT_SAVED)).toBeTruthy();
 
-    chooseScheduleType("Weekly Recurring");
+    chooseScheduleType("Same hours every week");
     expect(shownTimes("Tuesday")).toEqual(["10:00-12:00"]);
-    expect(
-      screen.getByText("Only the selected schedule type is saved."),
-    ).toBeTruthy();
+    expect(screen.getByText("Only the chosen type is saved.")).toBeTruthy();
   });
 
   it("saves only the selected type; after the reload the other type's typed hours are gone", async () => {
     await renderPage(weeklyProfile);
-    chooseScheduleType("Custom Schedule");
+    chooseScheduleType("Only on chosen dates");
     fireEvent.click(
       screen.getByRole("button", { name: "Tuesday, January 6, 2026" }),
     );
@@ -223,7 +230,7 @@ describe("switching schedule type on the Availability page", () => {
 
     expect(shownTimes("Tuesday, January 6")).toEqual(["10:00-12:00"]);
     expect(screen.queryByText(NOT_SAVED)).toBeNull();
-    chooseScheduleType("Weekly Recurring");
+    chooseScheduleType("Same hours every week");
     expect(shownTimes("Tuesday")).toEqual([]);
   });
 });
@@ -341,7 +348,7 @@ describe("dates typed while the weekly hours are kept in an older zone", () => {
 
   it("the custom line names both zones before the save; after it the same instants show at the account zone's clock times", async () => {
     await renderPage(keptInNewYork);
-    chooseScheduleType("Custom Schedule");
+    chooseScheduleType("Only on chosen dates");
     expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
       "Dates and times are in America/New_York.",
     );

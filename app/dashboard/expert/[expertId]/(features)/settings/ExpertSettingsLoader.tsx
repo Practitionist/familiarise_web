@@ -20,9 +20,12 @@ import { expertSettingsQueryKey } from "./settings";
 export function ExpertSettingsLoader({
   expertId,
   children,
+  skeleton = <SettingsBodySkeleton />,
 }: {
   expertId: string;
   children: (expert: TExpertProfile) => ReactNode;
+  /** Shown while loading, in the shape of the section's body. */
+  skeleton?: ReactNode;
 }) {
   const {
     data: expert,
@@ -38,7 +41,7 @@ export function ExpertSettingsLoader({
     retry: 2,
   });
 
-  if (isLoading) return <SettingsBodySkeleton />;
+  if (isLoading) return skeleton;
 
   if (error) {
     return (
