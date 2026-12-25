@@ -96,9 +96,7 @@ const EXPERTISE = {
 };
 
 const open = (addIdentity = false) =>
-  render(
-    <OnboardingWizard addIdentity={addIdentity} missingProfile={false} />,
-  );
+  render(<OnboardingWizard addIdentity={addIdentity} missingProfile={false} />);
 
 const nameField = () => screen.findByLabelText(/full name/i, {}, SAVE_WAIT);
 const type = (field: HTMLElement, value: string) =>
@@ -182,9 +180,9 @@ describe("a draft that loads late", () => {
     type(field, "Aman");
     land(draft({ ...PERSON, ...EXPERTISE }, 3));
     await screen.findByRole("button", { name: /step 4/i }, SAVE_WAIT);
-    expect((screen.getByLabelText(/full name/i) as HTMLInputElement).value).toBe(
-      "Aman",
-    );
+    expect(
+      (screen.getByLabelText(/full name/i) as HTMLInputElement).value,
+    ).toBe("Aman");
   }, 15_000);
 
   it("is not overridden by the account details in add mode", async () => {
@@ -260,5 +258,86 @@ describe("consent", () => {
       { name: /terms and conditions/i },
       SAVE_WAIT,
     );
+  }, 15_000);
+});
+
+describe("the organisation steps", () => {
+  const org = { ...PERSON };
+  const consentAndContinue = async () => {
+    fireEvent.click(
+      await screen.findByRole(
+        "checkbox",
+        { name: /terms and conditions/i },
+        SAVE_WAIT,
+      ),
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: /privacy policy/i }));
+    press(/complete registration|continue/i);
+  };
+
+  it("saves what is typed and the sub-step reached", async () => {
+    h.load.mockResolvedValue(draft(org, 1, "ORGANISATION"));
+    open();
+    await consentAndContinue();
+    const name = await screen.findByLabelText(
+      /organi[sz]ation name/i,
+      {},
+      SAVE_WAIT,
+    );
+    type(name, "Sample Company");
+    await saved((d) =>
+      expect(d.payload.organisation).toMatchObject({
+        answers: { name: "Sample Company" },
+      }),
+    );
+    type(screen.getByLabelText(/billing email/i), "accounts@sample.example");
+    press(/^(next|continue)$/i);
+    await saved((d) =>
+      expect(d.payload.organisation).toMatchObject({ stepKey: "billing" }),
+    );
+  }, 15_000);
+
+  it("brings them back after a reload, once the terms are agreed again", async () => {
+    h.load.mockResolvedValue(
+      draft(
+        {
+          ...org,
+          organisation: {
+            stepKey: "invite-team",
+            answers: {
+              name: "Sample Company",
+              inviteEmails: ["neha@sample.example"],
+            },
+          },
+        },
+        2,
+        "ORGANISATION",
+      ),
+    );
+    open();
+    await consentAndContinue();
+    await screen.findByText("neha@sample.example", {}, SAVE_WAIT);
+  }, 15_000);
+  it("keeps them through Back to the step before", async () => {
+    h.load.mockResolvedValue(draft(org, 1, "ORGANISATION"));
+    open();
+    await consentAndContinue();
+    type(
+      await screen.findByLabelText(/organi[sz]ation name/i, {}, SAVE_WAIT),
+      "Sample Company",
+    );
+    press(/^back$/i);
+    await screen.findByRole(
+      "checkbox",
+      { name: /terms and conditions/i },
+      SAVE_WAIT,
+    );
+    press(/complete registration|continue/i);
+    const name = await screen.findByLabelText(
+      /organi[sz]ation name/i,
+      {},
+      SAVE_WAIT,
+    );
+    expect((name as HTMLInputElement).value).toBe("Sample Company");
   }, 15_000);
 });

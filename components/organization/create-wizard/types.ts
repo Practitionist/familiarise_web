@@ -24,6 +24,8 @@ export interface OrgWizardData {
 
   // Step 1: Billing (only when canSponsor = true)
   fundingSource?: SelfServiceFundingSource;
+  /** Kept with a saved draft only: the Personal rail was confirmed. */
+  personalAcknowledged?: boolean;
   paymentTermsDays: number; // meaningful when fundingSource = INVOICE
   gstStateCode?: string;
   registeredAddress?: RegisteredAddressForm;
@@ -35,6 +37,8 @@ export interface OrgWizardData {
   expertBps: number;
 
   // Step 2: Invite Team
+  /** Kept with a saved draft only: typed and not yet added. */
+  inviteInput?: string;
   inviteEmails: string[];
   inviteRole: SelfServiceMemberRole;
 }
@@ -42,6 +46,8 @@ export interface OrgWizardData {
 export interface StepProps {
   onNext: (data: Partial<OrgWizardData>) => void;
   onBack: () => void;
+  /** Answers as they are typed; set only where they are saved as a draft. */
+  onDraftChange?: (partial: Partial<OrgWizardData>) => void;
   onGoToStep?: (step: number) => void;
   initialData: Partial<OrgWizardData>;
   isSubmitting?: boolean;
@@ -73,7 +79,7 @@ export interface StepProps {
   finalRedirectPath?: (orgId: string) => string;
 }
 
-type StepKey =
+export type StepKey =
   "org-info" | "billing" | "revenue-rates" | "invite-team" | "review";
 
 export interface WizardStep {

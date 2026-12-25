@@ -2,6 +2,11 @@ import { z } from "zod";
 import { OnboardingPath } from "@prisma/client";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { OnboardingFormDataSchema } from "@/utils/onboarding";
+import {
+  SELF_SERVICE_FUNDING_SOURCES,
+  SELF_SERVICE_MEMBER_ROLES,
+} from "@/lib/labels/org-labels";
+import { RegisteredAddressFormSchema } from "@/schemas/registered-address";
 
 /**
  * Shared contract for the resumable-onboarding draft row.
@@ -149,6 +154,50 @@ function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
   return current;
 }
 
+// The create-organisation steps. A mistyped answer is dropped on its own,
+// because the step forms use what comes back as their starting values.
+const draftText = z.string().optional().catch(undefined);
+const draftFlag = z.boolean().optional().catch(undefined);
+const draftNumber = z.number().optional().catch(undefined);
+
+export const OrganisationDraftSchema = z.object({
+  /** The sub-step reached (`getSteps` keys). */
+  stepKey: z
+    .enum(["org-info", "billing", "revenue-rates", "invite-team", "review"])
+    .optional()
+    .catch(undefined),
+  answers: z
+    .object({
+      name: draftText,
+      canSponsor: draftFlag,
+      canHost: draftFlag,
+      description: draftText,
+      industry: draftText,
+      sizeBucket: draftText,
+      website: draftText,
+      billingEmail: draftText,
+      fundingSource: z
+        .enum(SELF_SERVICE_FUNDING_SOURCES)
+        .optional()
+        .catch(undefined),
+      personalAcknowledged: draftFlag,
+      paymentTermsDays: draftNumber,
+      gstStateCode: draftText,
+      registeredAddress:
+        RegisteredAddressFormSchema.optional().catch(undefined),
+      platformBps: draftNumber,
+      orgBps: draftNumber,
+      expertBps: draftNumber,
+      inviteEmails: z.array(z.string()).optional().catch(undefined),
+      inviteInput: draftText,
+      inviteRole: z.enum(SELF_SERVICE_MEMBER_ROLES).optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+});
+
+export type OrganisationDraft = z.infer<typeof OrganisationDraftSchema>;
+
 function buildDraftPayloadShape(): Record<string, z.ZodTypeAny> {
   // Per key: how many path branches declare it, and how many of those type it
   // as an array. A key only gets the array guard when EVERY branch declaring
@@ -177,6 +226,7 @@ function buildDraftPayloadShape(): Record<string, z.ZodTypeAny> {
         ? z.array(z.unknown()).optional()
         : z.unknown().optional();
   }
+  built.organisation = OrganisationDraftSchema.optional().catch(undefined);
   return built;
 }
 

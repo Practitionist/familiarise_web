@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,12 @@ function clampBps(bps: number): number {
   return Math.min(TOTAL_BPS, Math.max(0, bps));
 }
 
-export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
+export function RevenueRatesStep({
+  onNext,
+  onBack,
+  initialData,
+  onDraftChange,
+}: StepProps) {
   // Form state is bps integers (matches `revenueRatesSchema`); each
   // Controller owns the percent ↔ bps translation so the schema stays
   // the canonical contract. `mode: "onChange"` so the sum-refine error
@@ -50,6 +56,12 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
       expertBps: initialData.expertBps ?? DEFAULT_EXPERT_BPS,
     },
   });
+
+  useEffect(() => {
+    if (!onDraftChange) return;
+    const subscription = watch((values) => onDraftChange(values));
+    return () => subscription.unsubscribe();
+  }, [watch, onDraftChange]);
 
   const platformBps = watch("platformBps");
   const orgBps = watch("orgBps");

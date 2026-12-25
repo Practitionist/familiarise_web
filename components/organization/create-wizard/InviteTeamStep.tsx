@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -22,8 +22,13 @@ import {
   type SelfServiceMemberRole,
 } from "@/lib/labels/org-labels";
 
-export function InviteTeamStep({ onNext, onBack, initialData }: StepProps) {
-  const [rawInput, setRawInput] = useState("");
+export function InviteTeamStep({
+  onNext,
+  onBack,
+  initialData,
+  onDraftChange,
+}: StepProps) {
+  const [rawInput, setRawInput] = useState(initialData.inviteInput ?? "");
   const [emails, setEmails] = useState<string[]>(
     initialData.inviteEmails ?? [],
   );
@@ -31,6 +36,14 @@ export function InviteTeamStep({ onNext, onBack, initialData }: StepProps) {
     narrowSelfServiceRole(initialData.inviteRole),
   );
   const [invalidEmails, setInvalidEmails] = useState<string[]>([]);
+
+  useEffect(() => {
+    onDraftChange?.({
+      inviteEmails: emails,
+      inviteRole: role,
+      inviteInput: rawInput,
+    });
+  }, [emails, role, rawInput, onDraftChange]);
 
   const addEmails = () => {
     setInvalidEmails([]);

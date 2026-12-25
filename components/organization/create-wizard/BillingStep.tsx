@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,10 @@ import {
 } from "@/components/organization/MotivationBanner";
 import { AdvancedPermutationGate } from "@/components/organization/AdvancedPermutationGate";
 import { RegisteredAddressFields } from "@/components/organization/RegisteredAddressFields";
-import { BLANK_INDIAN_ADDRESS } from "@/schemas/registered-address";
+import {
+  BLANK_INDIAN_ADDRESS,
+  RegisteredAddressFormSchema,
+} from "@/schemas/registered-address";
 import { billingSchema, type BillingFormData } from "./schemas";
 import type { StepProps } from "./types";
 import {
@@ -30,7 +33,12 @@ import {
   narrowFundingSource,
 } from "@/lib/labels/org-labels";
 
-export function BillingStep({ onNext, onBack, initialData }: StepProps) {
+export function BillingStep({
+  onNext,
+  onBack,
+  initialData,
+  onDraftChange,
+}: StepProps) {
   const {
     handleSubmit,
     setValue,
@@ -47,9 +55,27 @@ export function BillingStep({ onNext, onBack, initialData }: StepProps) {
   });
 
   const fundingSource = watch("fundingSource");
+  // A committed Personal choice was confirmed; a saved draft says whether it was.
   const [personalAcknowledged, setPersonalAcknowledged] = useState(
-    initialData.fundingSource === "PERSONAL",
+    initialData.personalAcknowledged ??
+      initialData.fundingSource === "PERSONAL",
   );
+
+  useEffect(() => {
+    if (!onDraftChange) return;
+    const subscription = watch((values) => {
+      const { registeredAddress, ...rest } = values;
+      const address = RegisteredAddressFormSchema.safeParse(registeredAddress);
+      onDraftChange({
+        ...rest,
+        ...(address.success ? { registeredAddress: address.data } : {}),
+      });
+    });
+    return () => subscription.unsubscribe();
+  }, [watch, onDraftChange]);
+  useEffect(() => {
+    onDraftChange?.({ personalAcknowledged });
+  }, [personalAcknowledged, onDraftChange]);
   const motivation = resolveFundingRailMotivation(fundingSource);
   const selfServiceFallback = SelfServiceFundingSourceSchema.safeParse(
     motivation.recommendedFallback,

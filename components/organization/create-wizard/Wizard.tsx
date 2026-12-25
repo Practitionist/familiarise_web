@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, {
+  useCallback,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import Link from "next/link";
 import { Check, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +13,7 @@ import { cn } from "@/utils/tailwind";
 
 import { getSteps } from "./types";
 import type { OrgWizardData } from "./types";
+import type { OrganisationDraft } from "@/utils/onboarding-draft";
 import { OrgInfoStep } from "./OrgInfoStep";
 import { BillingStep } from "./BillingStep";
 import { RevenueRatesStep } from "./RevenueRatesStep";
@@ -44,6 +50,11 @@ export interface CreateOrganizationWizardProps {
    * box the POST would only reject with 400 HOST_ORGS_GATED.
    */
   hostOrgsEnabled?: boolean;
+  /**
+   * Where the sub-step and the answers live when the caller saves them (the
+   * onboarding wizard). Without it the wizard keeps them itself.
+   */
+  draft?: [OrganisationDraft, Dispatch<SetStateAction<OrganisationDraft>>];
 }
 
 export function CreateOrganizationWizard({
@@ -53,9 +64,11 @@ export function CreateOrganizationWizard({
   afterLaunch,
   finalRedirectPath,
   hostOrgsEnabled = true,
+  draft,
 }: CreateOrganizationWizardProps = {}) {
-  const [step, setStep] = useState(0);
-  const [wizardData, setWizardData] = useState<Partial<OrgWizardData>>({});
+  const local = useState<OrganisationDraft>({});
+  const [state, setState] = draft ?? local;
+  const wizardData: Partial<OrgWizardData> = state.answers ?? {};
   // Retained for backwards compatibility with `stepProps.isSubmitting`; the
   // final POST now happens in ReviewStep, so no mid-flight submits here.
   const [isSubmitting] = useState(false);
@@ -70,6 +83,22 @@ export function CreateOrganizationWizard({
     canHost: wizardData.canHost ?? false,
   });
 
+  const step = Math.max(
+    0,
+    steps.findIndex((s) => s.key === state.stepKey),
+  );
+  const goTo = (target: number) =>
+    setState((prev) => ({ ...prev, stepKey: steps[target]?.key }));
+
+  const keep = useCallback(
+    (partial: Partial<OrgWizardData>) =>
+      setState((prev) => ({
+        ...prev,
+        answers: { ...prev.answers, ...partial },
+      })),
+    [setState],
+  );
+
   // Org creation is deferred to the Review step. Earlier steps are pure
   // state mutations on `wizardData` — that avoids orphan Organization rows
   // if a user drops out mid-wizard and makes the "Create Organization"
@@ -77,26 +106,35 @@ export function CreateOrganizationWizard({
   // step 1. See docs/onboarding/01-system-reference.md.
   const handleNext = (stepData: Partial<OrgWizardData>) => {
     setCreateError(null);
-    setWizardData((prev) => ({ ...prev, ...stepData }));
-    setStep((s) => Math.min(s + 1, steps.length - 1));
+    // The next step list may differ: Next can switch a capability on or off.
+    const next = getSteps({
+      canSponsor: stepData.canSponsor ?? wizardData.canSponsor ?? true,
+      canHost: stepData.canHost ?? wizardData.canHost ?? false,
+    });
+    const at = next.findIndex((s) => s.key === steps[step].key);
+    keep(stepData);
+    setState((prev) => ({
+      ...prev,
+      stepKey: next[Math.min(at + 1, next.length - 1)].key,
+    }));
   };
 
-  // On step 0, "Back" exits the wizard via `onCancel` (onboarding caller
-  // uses this to return to the role picker). Subsequent steps just
-  // decrement within the wizard.
+  // On step 0, "Back" exits the wizard via `onCancel` (the onboarding caller
+  // returns to the step before it). Subsequent steps just decrement.
   const handleBack = () => {
     if (step === 0) {
       onCancel?.();
       return;
     }
-    setStep((s) => Math.max(s - 1, 0));
+    goTo(step - 1);
   };
-  const handleGoToStep = (target: number) => setStep(target);
+  const handleGoToStep = (target: number) => goTo(target);
 
   const stepProps = {
     onNext: handleNext,
     onBack: handleBack,
     onGoToStep: handleGoToStep,
+    onDraftChange: draft ? keep : undefined,
     initialData: wizardData,
     isSubmitting,
     onboarding,

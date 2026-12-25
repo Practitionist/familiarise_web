@@ -14,6 +14,8 @@ import {
   createDraftSaveQueue,
   encodeDraftForSaveDetailed,
   type DraftSaveQueue,
+  type OrganisationDraft,
+  OrganisationDraftSchema,
 } from "@/utils/onboarding-draft";
 import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import {
@@ -126,6 +128,11 @@ interface OnboardingStepContext {
   onDraftChange: (partial: Record<string, unknown>) => void;
   /** A final submit is in flight. */
   isSubmitting: boolean;
+  /** The create-organisation steps' sub-step and answers. */
+  organisationDraft: [
+    OrganisationDraft,
+    React.Dispatch<React.SetStateAction<OrganisationDraft>>,
+  ];
 }
 
 interface OnboardingStep {
@@ -283,6 +290,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
         // ENABLE_HOST_ORGS is off; this client wizard has no server flag read.
         <CreateOrganizationWizard
           onCancel={ctx.onExitOrgWizard}
+          draft={ctx.organisationDraft}
           // Org, platform role, onboarding and consent commit in one tx.
           onboarding={transformOrgOnboardingForm(ctx.formData)}
           afterLaunch={async () => {
@@ -341,6 +349,7 @@ const DRAFT_FIELD_LABELS: Record<string, string> = {
   description: "expertise summary",
   educationHistory: "education entries",
   mentoringStyle: "mentoring style",
+  organisation: "organisation details",
   qualifications: "qualifications",
   specialization: "specialization",
   verificationDocuments: "verification documents",
@@ -424,6 +433,7 @@ export function OnboardingWizard({
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Remounts the step forms after "Start over", which hold their own values.
   const [formRun, setFormRun] = useState(0);
+  const [organisation, setOrganisation] = useState<OrganisationDraft>({});
   const router = useRouter();
   const { toast } = useToast();
 
@@ -444,6 +454,7 @@ export function OnboardingWizard({
   // the effect below, which is declared before every effect that reads them.
   const stepRef = useRef(0);
   const formDataRef = useRef<Partial<OnboardingFormData>>({});
+  const organisationRef = useRef<OrganisationDraft>({});
   // Serialized saves: each reads the version the previous one returned, and
   // the row is never deleted while a save is still unsettled.
   const draftSaveQueueRef = useRef<DraftSaveQueue>(createDraftSaveQueue());
@@ -459,7 +470,8 @@ export function OnboardingWizard({
   useEffect(() => {
     stepRef.current = step;
     formDataRef.current = formData;
-  }, [step, formData]);
+    organisationRef.current = organisation;
+  }, [step, formData, organisation]);
 
   // Apply a referral code captured at first touch (signup / r/[code]) now that
   // the user is authenticated. Idempotent server-side; the code is kept until
@@ -552,9 +564,12 @@ export function OnboardingWizard({
       // Whatever the user already committed (a step-0 submit that beat this
       // load) outranks the stored draft; the ref holds the latest committed
       // state, and the effective path is needed now to clamp the step.
+      const { organisation: storedOrganisation, ...answers } = payload;
+      const restored = OrganisationDraftSchema.safeParse(storedOrganisation);
+      if (restored.success) setOrganisation(restored.data);
       const merged = {
         ...seed,
-        ...payload,
+        ...answers,
         ...formDataRef.current,
       } as Partial<OnboardingFormData>;
       setFormData(merged);
@@ -652,19 +667,28 @@ export function OnboardingWizard({
     [],
   );
 
+  /** Everything on screen: committed answers, this step's edits, the org steps. */
+  const draftSnapshot = useCallback(
+    (): Record<string, unknown> => ({
+      ...formDataRef.current,
+      ...stepOverlayRef.current,
+      ...(Object.keys(organisationRef.current).length > 0
+        ? { organisation: organisationRef.current }
+        : {}),
+    }),
+    [],
+  );
+
   const scheduleDraftSave = useCallback(
     (delayMs: number) => {
       if (!draftReadyRef.current || draftCompletedRef.current) return;
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       draftSaveTimerRef.current = setTimeout(() => {
         draftSaveTimerRef.current = null;
-        dispatchDraftSave(stepRef.current, {
-          ...formDataRef.current,
-          ...stepOverlayRef.current,
-        });
+        dispatchDraftSave(stepRef.current, draftSnapshot());
       }, delayMs);
     },
-    [dispatchDraftSave],
+    [dispatchDraftSave, draftSnapshot],
   );
 
   // A step change commits that step's edits into formData; the overlay only
@@ -678,6 +702,12 @@ export function OnboardingWizard({
     if (!session?.user?.id) return;
     scheduleDraftSave(DRAFT_SAVE_DEBOUNCE_MS);
   }, [step, formData, session?.user?.id, scheduleDraftSave]);
+
+  // The organisation steps change on every keystroke, like a long step.
+  useEffect(() => {
+    if (Object.keys(organisation).length === 0) return;
+    scheduleDraftSave(FIELD_AUTOSAVE_DEBOUNCE_MS);
+  }, [organisation, scheduleDraftSave]);
 
   useEffect(() => {
     return () => {
@@ -699,11 +729,8 @@ export function OnboardingWizard({
     if (!draftSaveTimerRef.current) return; // nothing pending
     clearTimeout(draftSaveTimerRef.current);
     draftSaveTimerRef.current = null;
-    dispatchDraftSave(stepRef.current, {
-      ...formDataRef.current,
-      ...stepOverlayRef.current,
-    });
-  }, [dispatchDraftSave]);
+    dispatchDraftSave(stepRef.current, draftSnapshot());
+  }, [dispatchDraftSave, draftSnapshot]);
 
   // Flush when the page is hidden or torn down. `pagehide` (not
   // `beforeunload`) because bfcache and iOS Safari only fire the former;
@@ -753,6 +780,7 @@ export function OnboardingWizard({
     setDraftQuarantined(false);
     setDraftOverBudget(false);
     setFormData({});
+    setOrganisation({});
     stepOverlayRef.current = {};
     setFormRun((run) => run + 1);
     // Always a backward jump to step 0, so the card must animate backwards.
@@ -768,10 +796,7 @@ export function OnboardingWizard({
   const keepThisTabsDraft = () => {
     draftConflictRef.current = false;
     setDraftConflict(false);
-    dispatchDraftSave(stepRef.current, {
-      ...formDataRef.current,
-      ...stepOverlayRef.current,
-    });
+    dispatchDraftSave(stepRef.current, draftSnapshot());
   };
 
   const handleSignOut = async () => {
@@ -862,14 +887,14 @@ export function OnboardingWizard({
     return true;
   };
 
-  // Backing out of the create-org wizard returns to step 0. Nothing was
+  // Backing out of the create-org wizard returns to the step before it. Nothing was
   // committed server-side: the org path completes only inside the org POST.
   const handleExitOrgWizard = () => {
     // The org step is `fullBleed`, so the shell (and the AnimatePresence that
     // would call onExitComplete) is unmounted; release the guard explicitly.
     transitioningRef.current = false;
     setDirection(-1);
-    setStep(0);
+    setStep((prevStep) => prevStep - 1);
   };
 
   const handleSubmit = async (data: Partial<OnboardingFormData>) => {
@@ -1111,6 +1136,7 @@ export function OnboardingWizard({
     onQuiesceDraftSaves: quiesceDraftSaves,
     onDraftChange: handleDraftChange,
     isSubmitting,
+    organisationDraft: [organisation, setOrganisation],
   };
 
   if (activeStep?.fullBleed) {

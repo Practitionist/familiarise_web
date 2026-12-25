@@ -847,3 +847,54 @@ describe("free-text caps on the pasteable fields", () => {
     ).toBe(true);
   });
 });
+
+describe("the organisation steps in the payload", () => {
+  const save = (organisation: unknown) =>
+    prepareDraftForPersist({
+      path: "ORGANISATION",
+      currentStep: 2,
+      payload: { name: "Riya", organisation },
+      baseVersion: 0,
+    });
+
+  it("keeps the sub-step and its answers, and reads them back", () => {
+    const organisation = {
+      stepKey: "billing",
+      answers: {
+        name: "Sample Company",
+        canSponsor: true,
+        inviteEmails: ["neha@sample.example"],
+        registeredAddress: {
+          line1: "1 MG Road",
+          line2: "",
+          city: "Pune",
+          region: "",
+          postalCode: "411001",
+          countryCode: "IN",
+        },
+      },
+    };
+    const stored = save(organisation)!.payload;
+    expect(stored.organisation).toEqual(organisation);
+    expect(readStoredDraftPayload(stored).payload.organisation).toEqual(
+      organisation,
+    );
+  });
+
+  it("drops unknown and mistyped answers rather than the whole draft", () => {
+    const stored = save({
+      stepKey: "nowhere",
+      answers: { name: 4, inviteEmails: "a@b.co", password: "x" },
+    })!.payload;
+    expect(stored.name).toBe("Riya");
+    expect(stored.organisation).toEqual({ answers: {} });
+  });
+
+  it("reads a draft saved without them", () => {
+    const old = {
+      name: "Riya",
+      [ONBOARDING_DRAFT_VERSION_KEY]: ONBOARDING_DRAFT_PAYLOAD_VERSION,
+    };
+    expect(readStoredDraftPayload(old).reason).toBeNull();
+  });
+});

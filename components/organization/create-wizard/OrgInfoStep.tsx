@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,7 @@ export function OrgInfoStep({
   initialData,
   isSubmitting,
   hostOrgsEnabled = true,
+  onDraftChange,
 }: StepProps) {
   const {
     register,
@@ -72,6 +73,12 @@ export function OrgInfoStep({
       canHost: initialData.canHost ?? false,
     },
   });
+
+  useEffect(() => {
+    if (!onDraftChange) return;
+    const subscription = watch((values) => onDraftChange(values));
+    return () => subscription.unsubscribe();
+  }, [watch, onDraftChange]);
 
   const canSponsor = watch("canSponsor");
   const canHost = watch("canHost");

@@ -120,7 +120,7 @@ describe("onboarding step transition cannot be double-driven", () => {
     expect(at).toBeGreaterThan(-1);
     const fn = src.slice(at, at + 600);
     expect(fn).toMatch(
-      /transitioningRef\.current = false;[\s\S]{0,120}setStep\(0\)/,
+      /transitioningRef\.current = false;[\s\S]{0,120}setStep\(\(prevStep\) => prevStep - 1\)/,
     );
   });
 
