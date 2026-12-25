@@ -368,15 +368,15 @@ export function SettingsSaveBar({
   return (
     <div
       className={cn(
-        "flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-end",
+        "flex flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end",
         (tracked || pinned) &&
-          "sticky bottom-0 z-10 rounded-lg border border-border bg-background/95 p-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/80",
+          "sticky bottom-0 z-10 rounded-lg border border-border bg-background/95 px-3 py-2 shadow-sm sm:py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80",
       )}
     >
       {guardLeave && (tracked || unsaved) && <LeaveGuard />}
       {(tracked || (pinned && unsaved)) && !saveBlockedReason && (
         <p
-          className="text-sm text-muted-foreground sm:mr-auto"
+          className="basis-full text-sm text-muted-foreground sm:mr-auto sm:basis-auto"
           aria-live="polite"
         >
           You have unsaved changes
@@ -385,7 +385,7 @@ export function SettingsSaveBar({
       {saveBlockedReason && (
         <p
           id={blockedId}
-          className="text-sm text-muted-foreground sm:mr-auto"
+          className="basis-full text-sm text-muted-foreground sm:mr-auto sm:basis-auto"
           aria-live="polite"
         >
           {saveBlockedReason}
@@ -394,7 +394,7 @@ export function SettingsSaveBar({
       <Button
         type="button"
         variant="outline"
-        className="w-full sm:w-auto"
+        className="min-h-11 sm:min-h-10"
         onClick={onReset}
         disabled={isSaving}
       >
@@ -402,7 +402,7 @@ export function SettingsSaveBar({
       </Button>
       <Button
         type="submit"
-        className="w-full sm:w-auto sm:min-w-[160px]"
+        className="min-h-11 flex-1 sm:min-h-10 sm:min-w-[160px] sm:flex-none"
         disabled={isSaving || Boolean(saveBlockedReason)}
         aria-describedby={saveBlockedReason ? blockedId : undefined}
       >
