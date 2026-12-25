@@ -158,7 +158,7 @@ export function BookingLimitsSection({
 }: Readonly<BookingLimitsSectionProps>) {
   return (
     <Panel title="Limits" padded>
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="max-open-requests">Limit open requests to</Label>
           <Input

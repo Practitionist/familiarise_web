@@ -232,7 +232,7 @@ function QuietHoursForm({
         if (!refusal && isDirty) onSave(change, () => setDraft({}));
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-3">
         {(
           [
             ["quietHoursStart", "quiet-hours-start", "Start time"],

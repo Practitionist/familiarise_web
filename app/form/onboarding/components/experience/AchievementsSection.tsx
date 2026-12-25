@@ -121,7 +121,7 @@ export default function AchievementsSection({
         }}
         className={
           rows
-            ? "h-11 w-full rounded-none rounded-b-xl border-0 border-t"
+            ? "h-11 w-full rounded-none rounded-b-xl border-0 border-t text-sm"
             : "w-full"
         }
       >

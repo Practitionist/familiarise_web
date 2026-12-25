@@ -78,7 +78,7 @@ function Field({
   children: ReactNode;
 }>) {
   return (
-    <div className={wide ? "space-y-1.5 md:col-span-2" : "space-y-1.5"}>
+    <div className={wide ? "space-y-1.5 lg:col-span-2" : "space-y-1.5"}>
       <Label htmlFor={id} className="block">
         {label}
       </Label>
@@ -131,7 +131,7 @@ export function ProfileSection({
     );
   }, [formData.toolsAndTechnologies]);
 
-  const grid = "grid gap-5 md:grid-cols-2";
+  const grid = "grid gap-5 lg:grid-cols-2";
 
   return (
     <>
