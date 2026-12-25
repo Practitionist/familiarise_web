@@ -300,6 +300,8 @@ describe("several batches of one class", () => {
       title: "Product practice",
       bookings: 35,
       earningsPaise: 100,
+      archived: false,
+      waitingCount: 0,
       orgGoverned: false,
       canDelete: false,
     };
