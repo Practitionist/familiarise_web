@@ -22,6 +22,7 @@ import prisma from "../../../lib/prisma";
 import { seedLearner, seedHost } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { seedLicensedMember } from "./harness-overage";
+import { sendGate } from "./harness-payout-mocks";
 
 let mockUserId = vi.hoisted(() => "");
 vi.mock("../../../lib/auth-helpers", async () => ({
@@ -60,30 +61,13 @@ vi.mock("../../../lib/db/serializable-retry", async () => {
     },
   };
 });
-/** Runs once, right after the `left`-th send-gate read from now returns: the pause before the write that read authorises. */
-let mockAfterGate: { left: number; run: () => Promise<void> } | null =
-  vi.hoisted(() => null);
-let gateReads = vi.hoisted(() => 0);
-vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../../lib/payments/payouts/shared-lifecycle")
-  >("../../../lib/payments/payouts/shared-lifecycle");
-  return {
-    ...actual,
-    decidePayoutSend: async (
-      ...a: Parameters<typeof actual.decidePayoutSend>
-    ) => {
-      const verdict = await actual.decidePayoutSend(...a);
-      gateReads += 1;
-      const hook = mockAfterGate;
-      if (hook && --hook.left === 0) {
-        mockAfterGate = null;
-        await hook.run();
-      }
-      return verdict;
-    },
-  };
-});
+vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
+    )
+  ).sendGateMock(),
+);
 vi.mock("../../../lib/redis", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/redis")>(
     "../../../lib/redis",
@@ -172,8 +156,8 @@ afterAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   mockAfterClaim = null;
-  mockAfterGate = null;
-  gateReads = 0;
+  sendGate.after = null;
+  sendGate.reads = 0;
   mine = new Set();
   listPayouts.mockImplementation(async (q: { referenceId: string }) => {
     if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
@@ -326,13 +310,13 @@ async function loseFirstSendThenRetryInPlace(
     if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
     if (q.referenceId === payoutId && armed) {
       armed = false;
-      mockAfterGate = { left: 1, run };
+      sendGate.after = { left: 1, run };
     }
     return { entity: "collection", items: [] };
   });
   await handleStuckPayouts({ limit: 500 });
   expect(armed).toBe(false);
-  expect(mockAfterGate).toBeNull();
+  expect(sendGate.after).toBeNull();
 }
 
 describe("the expert rail", () => {
@@ -440,14 +424,14 @@ describe("the expert rail", () => {
   it("a retry that commits between the staging's gate read and its write stops the send; once paid, the same payout goes once", async () => {
     const s = await seedBatched();
     // The second gate read is the staging transaction's, after the claim's.
-    mockAfterGate = {
+    sendGate.after = {
       left: 2,
       run: () => memberRetries(s.overage, s.buyer.userId),
     };
 
     await processPayoutById(s.payoutId);
 
-    expect(mockAfterGate).toBeNull();
+    expect(sendGate.after).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
     expect(
       await prisma.expertPayout.findUniqueOrThrow({
@@ -623,14 +607,14 @@ describe("the organisation rail", () => {
   it("a retry that commits between the send's gate read and its first-send date stops the send; once paid, the same payout goes once", async () => {
     const s = await seedBatched();
     // The second gate read is the send's, after the claim's.
-    mockAfterGate = {
+    sendGate.after = {
       left: 2,
       run: () => memberRetries(s.overage, s.buyer.userId),
     };
 
     const out = await processOrgPayout(s.payoutId);
 
-    expect(mockAfterGate).toBeNull();
+    expect(sendGate.after).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
     expect(out).toMatchObject({
       status: "PROCESSING",
@@ -697,7 +681,7 @@ describe("the organisation rail", () => {
   it("a send whose transaction loses a conflict is read again from the start and goes out once", async () => {
     const s = await seedBatched();
     // A write on the overage the send reads, committed while the send's transaction is open.
-    mockAfterGate = {
+    sendGate.after = {
       left: 2,
       run: async () => {
         await prisma.overageEvent.update({
@@ -711,7 +695,7 @@ describe("the organisation rail", () => {
     const out = await processOrgPayout(s.payoutId);
 
     expect(out).toMatchObject({ submittedToGateway: true, claimed: true });
-    expect(gateReads).toBe(3);
+    expect(sendGate.reads).toBe(3);
     expect(createPayout).toHaveBeenCalledTimes(1);
     expect(
       (

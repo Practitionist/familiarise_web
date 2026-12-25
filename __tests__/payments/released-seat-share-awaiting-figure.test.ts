@@ -277,9 +277,13 @@ const mockDb = vi.hoisted(() => ({
   appointmentOccurrence: { findUnique: async () => null },
   $queryRaw: async () => [],
   expertEarnings: {
+    updateMany: async () => ({ count: 0 }),
     findMany: async () => [{ id: "ce-1", paymentId: "pay-1" }],
   },
-  organizationEarnings: { findMany: async () => [] },
+  organizationEarnings: {
+    updateMany: async () => ({ count: 0 }),
+    findMany: async () => [],
+  },
 }));
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,

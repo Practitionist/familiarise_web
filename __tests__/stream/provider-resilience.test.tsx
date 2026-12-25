@@ -197,10 +197,7 @@ describe("a consent refusal on a chat-only mount", () => {
       (await import("../../actions/stream/chat/user.action")) as unknown as {
         upsertUserToStream: Mock;
       };
-    const refusal = Object.assign(new Error("consent required"), {
-      name: "ConsentRequiredError",
-    });
-    upsertUserToStream.mockRejectedValueOnce(refusal);
+    upsertUserToStream.mockResolvedValueOnce({ refused: "consent" });
     mockUserData.current = { userDetails: { ...USER, id: "u-consent" } };
 
     render(<Provider userId="u-consent" enableChat enableVideo={false} />);

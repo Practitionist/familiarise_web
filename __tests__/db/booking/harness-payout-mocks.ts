@@ -16,6 +16,34 @@ export const razorpayX = {
   }),
 };
 
+/** The send gate's reads so far, and what runs once right after the `left`-th read from now: the pause before the write it authorises. */
+export const sendGate = {
+  reads: 0,
+  after: null as { left: number; run: () => Promise<void> } | null,
+};
+
+/** `lib/payments/payouts/shared-lifecycle` with its real gate counted and paused by {@link sendGate}. */
+export async function sendGateMock(): Promise<object> {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/shared-lifecycle")
+  >("../../../lib/payments/payouts/shared-lifecycle");
+  return {
+    ...actual,
+    decidePayoutSend: async (
+      ...a: Parameters<typeof actual.decidePayoutSend>
+    ) => {
+      const verdict = await actual.decidePayoutSend(...a);
+      sendGate.reads += 1;
+      const hook = sendGate.after;
+      if (hook && --hook.left === 0) {
+        sendGate.after = null;
+        await hook.run();
+      }
+      return verdict;
+    },
+  };
+}
+
 export async function redisOpenMock(): Promise<object> {
   return {
     ...(await vi.importActual<typeof import("../../../lib/redis")>(

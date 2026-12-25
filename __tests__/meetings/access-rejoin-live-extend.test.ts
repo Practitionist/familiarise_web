@@ -105,8 +105,11 @@ vi.mock("../../lib/prisma", () => {
     },
     appointmentParticipant: {
       findFirst: (...a: unknown[]) => mockParticipantFindFirst(...a),
+      findMany: async () => [],
       updateMany: (...a: unknown[]) => mockParticipantUpdateMany(...a),
     },
+    // No refund on any class seat.
+    payment: { findMany: async () => [] },
     appointmentOccurrence: {
       findFirst: (...a: unknown[]) => mockOccurrenceFindFirst(...a),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),

@@ -175,6 +175,28 @@ describe("User Actions", () => {
       expect(mockUserCache.markUserSynced).not.toHaveBeenCalled();
     });
 
+    it("returns a consent refusal instead of throwing, so the page can offer to grant it", async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: "user-no-consent",
+        name: "No Consent",
+        image: null,
+        role: "EXPERT",
+      });
+      const dpdp = await import("../../lib/compliance/dpdp");
+      const consent = vi.spyOn(dpdp, "checkConsent").mockResolvedValue(false);
+      const Sentry = await import("@sentry/nextjs");
+      const { upsertUserToStream } =
+        await import("../../actions/stream/chat/user.action");
+
+      await expect(upsertUserToStream("user-no-consent")).resolves.toEqual({
+        refused: "consent",
+      });
+      expect(mockStreamClient.upsertUser).not.toHaveBeenCalled();
+      expect(mockUserCache.markUserSynced).not.toHaveBeenCalled();
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+      consent.mockRestore();
+    });
+
     it("should use user ID as name fallback", async () => {
       const mockUser = {
         id: "user-456",

@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import type { ConsultationPlan } from "@/schemas/plans";
+import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { ConsultationPlanEvent } from "@/types/planner-events";
 import {
   positioningPayload,
@@ -139,15 +140,13 @@ export class ConsultationService {
         body: JSON.stringify(requestBody),
       });
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.error ||
-            `Failed to ${isUpdate ? "update" : "create"} consultation plan`,
-        );
-      }
-
-      const saved = SavedPlanSchema.parse(await response.json());
+      // A refusal keeps its status, code and body so the editor can show its reasons.
+      const saved = SavedPlanSchema.parse(
+        await requireJsonResponse(
+          response,
+          `Failed to ${isUpdate ? "update" : "create"} consultation plan`,
+        ),
+      );
       const consultationPlan = saved.data;
 
       // API returns topics as strings, no transformation needed

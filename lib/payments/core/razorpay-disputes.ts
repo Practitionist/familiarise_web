@@ -18,7 +18,7 @@ import {
   razorpayListedDisputePageSchema,
   type RazorpayListedDispute,
 } from "@/schemas/webhooks/razorpay";
-import { getRazorpayClient, withRazorpaySdkTimeout } from "./razorpay";
+import { getRazorpayClient, readRazorpayList } from "./razorpay";
 import type { DisputeResult } from "./types";
 
 const RAZORPAY_API_BASE = "https://api.razorpay.com/v1";
@@ -322,7 +322,7 @@ export async function listRazorpayDisputes(
     );
   }
   try {
-    const page = await withRazorpaySdkTimeout("disputes.all", () =>
+    const page = await readRazorpayList("disputes.all", () =>
       client.disputes.all({ count, skip }),
     );
     return razorpayListedDisputePageSchema.parse(page).items;
