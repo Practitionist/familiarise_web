@@ -1,7 +1,7 @@
 /**
- * The schedule type that is not selected shows one note in place of its
- * editor: only the selected type is saved, and hours typed under the other
- * are kept while the expert edits and discarded once the hours are saved.
+ * The line under the schedule-type choice: only the chosen type is saved, and
+ * hours typed under the other are kept while the expert edits and discarded
+ * once the hours are saved.
  */
 import { describe, expect, it } from "vitest";
 import * as React from "react";
@@ -10,16 +10,12 @@ import { render, screen } from "@testing-library/react";
 import { AvailabilityEditor } from "@/components/schedule/AvailabilityEditor";
 import { editorProps, validRow } from "../fixtures/availability-editor";
 
-const ONLY_SELECTED = "Only the selected schedule type is saved.";
+const ONLY_CHOSEN = "Only the chosen type is saved.";
+const note = () =>
+  screen.getByText(/^Only the chosen type is saved/).textContent;
 
-/** The unselected type's note, title then body. */
-const note = (title: string) =>
-  Array.from(screen.getByText(title).parentElement?.children ?? []).map(
-    (line) => line.textContent,
-  );
-
-describe("the note under the schedule type that is not selected", () => {
-  it("says the weekly slots typed there will not be saved", () => {
+describe("the note about the schedule type that is not chosen", () => {
+  it("says the weekly time ranges typed there will not be saved", () => {
     render(
       <AvailabilityEditor
         {...editorProps({
@@ -31,13 +27,12 @@ describe("the note under the schedule type that is not selected", () => {
         })}
       />,
     );
-    expect(note("Weekly Recurring is not selected")).toEqual([
-      "Weekly Recurring is not selected",
-      `${ONLY_SELECTED} The 3 slots typed here are kept while you edit and discarded once your hours are saved.`,
-    ]);
+    expect(note()).toBe(
+      `${ONLY_CHOSEN} The 3 time ranges under "Same hours every week" are kept while you edit and discarded once your hours are saved.`,
+    );
   });
 
-  it("says the custom dates typed there will not be saved", () => {
+  it("says the chosen dates typed there will not be saved", () => {
     render(
       <AvailabilityEditor
         {...editorProps({
@@ -49,13 +44,12 @@ describe("the note under the schedule type that is not selected", () => {
         })}
       />,
     );
-    expect(note("Custom Schedule is not selected")).toEqual([
-      "Custom Schedule is not selected",
-      `${ONLY_SELECTED} The 2 dates typed here are kept while you edit and discarded once your hours are saved.`,
-    ]);
+    expect(note()).toBe(
+      `${ONLY_CHOSEN} The 2 dates under "Only on chosen dates" are kept while you edit and discarded once your hours are saved.`,
+    );
   });
 
-  it("uses the singular for one slot and for one date", () => {
+  it("uses the singular for one time range and for one date", () => {
     const { rerender } = render(
       <AvailabilityEditor
         {...editorProps({
@@ -64,8 +58,8 @@ describe("the note under the schedule type that is not selected", () => {
         })}
       />,
     );
-    expect(note("Weekly Recurring is not selected")[1]).toBe(
-      `${ONLY_SELECTED} The 1 slot typed here is kept while you edit and discarded once your hours are saved.`,
+    expect(note()).toBe(
+      `${ONLY_CHOSEN} The 1 time range under "Same hours every week" is kept while you edit and discarded once your hours are saved.`,
     );
     rerender(
       <AvailabilityEditor
@@ -75,17 +69,14 @@ describe("the note under the schedule type that is not selected", () => {
         })}
       />,
     );
-    expect(note("Custom Schedule is not selected")[1]).toBe(
-      `${ONLY_SELECTED} The 1 date typed here is kept while you edit and discarded once your hours are saved.`,
+    expect(note()).toBe(
+      `${ONLY_CHOSEN} The 1 date under "Only on chosen dates" is kept while you edit and discarded once your hours are saved.`,
     );
   });
 
-  it("says only that the selected type is saved when nothing is typed there", () => {
+  it("says only that the chosen type is saved when nothing is typed there", () => {
     render(<AvailabilityEditor {...editorProps({ scheduleType: "WEEKLY" })} />);
-    expect(note("Custom Schedule is not selected")).toEqual([
-      "Custom Schedule is not selected",
-      ONLY_SELECTED,
-    ]);
+    expect(note()).toBe(ONLY_CHOSEN);
   });
 
   it("the summary under the editor counts the selected type's hours only", () => {

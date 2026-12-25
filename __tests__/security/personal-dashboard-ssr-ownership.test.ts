@@ -46,6 +46,8 @@ const GUARDED_PAGES: Array<[string, "learner" | "expert", string]> = [
   // page owned, which means it has to hold the ownership check too.
   [`${CA}/earnings/page.tsx`, "expert", "expertId"],
   [`${CA}/appointments/[appointmentId]/page.tsx`, "expert", "expertId"],
+  // The booked times its calendar marks are read by the URL id.
+  [`${CA}/availability/page.tsx`, "expert", "expertId"],
 ];
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
@@ -76,6 +78,7 @@ describe("server pages verify profile ownership before reading", () => {
       "prefetchQuery",
       "readAppointmentDetail(",
       "readLearnerPaymentDetail(",
+      "readBookedTimes(",
     ]
       .map((call) => src.indexOf(call))
       .filter((at) => at > -1);

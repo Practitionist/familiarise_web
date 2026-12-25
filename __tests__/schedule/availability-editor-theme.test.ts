@@ -14,6 +14,7 @@ const SHARED_EDITOR_FILES = [
   "components/schedule/AvailabilityGrid.tsx",
   "components/schedule/CopyDayHours.tsx",
   "components/schedule/SlotValidationFeedback.tsx",
+  "components/schedule/WeekCalendar.tsx",
 ];
 
 /** A colour utility on a fixed neutral, with any variants in front of it. */
