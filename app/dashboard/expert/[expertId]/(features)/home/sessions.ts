@@ -11,7 +11,7 @@ import {
 } from "../../utils/appointmentHelpers";
 
 export interface HomeSession {
-  /** The booking's group key, which `?highlight=` on Appointments reads. */
+  /** The booking's group key: one entry per key. */
   key: string;
   appointment: TAppointment;
   occurrence: TAppointment["occurrences"][number];

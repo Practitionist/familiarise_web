@@ -127,10 +127,7 @@ describe("each booking shows once", () => {
     ).toHaveAttribute("href", "/dashboard/expert/cp_me/appointments/a1");
     expect(
       screen.getByRole("link", { name: "Meera Nair chat" }),
-    ).toHaveAttribute(
-      "href",
-      "/dashboard/expert/cp_me/appointments?highlight=single-a2",
-    );
+    ).toHaveAttribute("href", "/dashboard/expert/cp_me/appointments/a2");
   });
 
   it("shows a session in progress once, with Join", () => {

@@ -190,15 +190,16 @@ export function ShareProfilePrompt({
   };
   return (
     <Panel title="Share your page" padded>
-      <p className="text-sm text-muted-foreground">
-        A buyer who first finds and buys from you through your shared link{" "}
-        <span className="whitespace-nowrap">(?via=)</span> books you at the
-        personal-link platform fee rate, not the Marketplace rate. Add it to
-        your bio, emails and posts.
-      </p>
       {listed === false && (
-        <p className="mt-2 text-sm font-medium">
+        <p className="text-sm text-muted-foreground">
           Your page goes live for learners once you are verified.
+        </p>
+      )}
+      {listed === true && (
+        <p className="text-sm text-muted-foreground">
+          If someone&apos;s first paid booking with you comes through this link,
+          you pay your personal-link fee rate on their bookings, not the
+          marketplace rate.
         </p>
       )}
       {listed === true && (

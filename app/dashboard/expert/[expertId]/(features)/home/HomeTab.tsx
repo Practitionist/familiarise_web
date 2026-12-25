@@ -46,7 +46,7 @@ import {
   getRoleBadgeStyle,
   homeRowLabels,
 } from "../../utils/appointmentHelpers";
-import { DemandBanner } from "../requests/DemandBanner";
+import { DemandPanel } from "./DemandPanel";
 import { OtherSessions } from "./OtherSessions";
 import { homeSessions, type HomeSession } from "./sessions";
 import { ShareProfilePrompt, ThisMonthCard } from "./ThisMonthCard";
@@ -236,7 +236,7 @@ export function HomeTab({
       startsAt: entry.startsAt,
       endsAt: entry.endsAt,
       title: row.title,
-      href: `${base}/appointments?highlight=${encodeURIComponent(entry.key)}`,
+      href: `${base}/appointments/${entry.appointment.id}`,
       person: row.avatar,
       detail: [row.kind, row.person, row.progress, row.sponsor]
         .filter(Boolean)
@@ -316,7 +316,7 @@ export function HomeTab({
             rating={performanceSnapshot}
             responseRate={responseRate}
           />
-          <DemandBanner expertId={expertId} />
+          <DemandPanel expertId={expertId} />
           <ShareProfilePrompt expertId={expertId} />
           <OtherSessions
             orgSessions={orgSessions}
