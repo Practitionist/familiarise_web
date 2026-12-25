@@ -1110,74 +1110,77 @@ export function AppointmentDetailClient({
     </Panel>
   );
 
-  const participantsCard = role === "expert" && rosterVisible && (
-    <Panel
-      padded
-      title={
-        participants.length > 0
-          ? `Participants · ${participants.length}`
-          : "Participants"
-      }
-      action={
-        manageHref ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-my-1.5 h-8 min-h-9 sm:min-h-0"
-            asChild
-          >
-            <Link href={manageHref}>
-              <Users className="mr-1.5 h-3.5 w-3.5" />
-              Manage
-            </Link>
-          </Button>
-        ) : null
-      }
-    >
-      {participants.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No participants on this session yet.
-        </p>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          {previewParticipants.map((u) => {
-            const seat = isGroup ? seatPayments.get(u.id) : undefined;
-            const seatStatus = seat ? paymentDisplayStatus(seat) : null;
-            const seatBadge = seat ? seatPaymentBadge(seat) : null;
-            return (
-              <span
-                key={u.id}
-                title={seatBadge?.label}
-                className="flex items-center gap-1.5 rounded-full border border-border bg-muted py-0.5 pl-1 pr-2.5 text-xs text-foreground"
-              >
-                <Avatar className="h-5 w-5">
-                  <AvatarImage src={u.image ?? undefined} alt={u.name} />
-                  <AvatarFallback className="text-[9px]">
-                    {initials(u.name) || "?"}
-                  </AvatarFallback>
-                </Avatar>
-                {u.name}
-                {seat && seatBadge && (
-                  <>
-                    <span
-                      aria-hidden
-                      className={`ml-0.5 inline-block h-1.5 w-1.5 rounded-full ${paymentStatusDot(seatStatus)}`}
-                    />
-                    <span className="sr-only">{seatBadge.label}</span>
-                  </>
-                )}
+  // A 1:1 names its one learner in the header.
+  const participantsCard = role === "expert" &&
+    rosterVisible &&
+    (isGroup || manageHref) && (
+      <Panel
+        padded
+        title={
+          participants.length > 0
+            ? `Participants · ${participants.length}`
+            : "Participants"
+        }
+        action={
+          manageHref ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-my-1.5 h-8 min-h-9 sm:min-h-0"
+              asChild
+            >
+              <Link href={manageHref}>
+                <Users className="mr-1.5 h-3.5 w-3.5" />
+                Manage
+              </Link>
+            </Button>
+          ) : null
+        }
+      >
+        {participants.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No participants on this session yet.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {previewParticipants.map((u) => {
+              const seat = isGroup ? seatPayments.get(u.id) : undefined;
+              const seatStatus = seat ? paymentDisplayStatus(seat) : null;
+              const seatBadge = seat ? seatPaymentBadge(seat) : null;
+              return (
+                <span
+                  key={u.id}
+                  title={seatBadge?.label}
+                  className="flex items-center gap-1.5 rounded-full border border-border bg-muted py-0.5 pl-1 pr-2.5 text-xs text-foreground"
+                >
+                  <Avatar className="h-5 w-5">
+                    <AvatarImage src={u.image ?? undefined} alt={u.name} />
+                    <AvatarFallback className="text-[9px]">
+                      {initials(u.name) || "?"}
+                    </AvatarFallback>
+                  </Avatar>
+                  {u.name}
+                  {seat && seatBadge && (
+                    <>
+                      <span
+                        aria-hidden
+                        className={`ml-0.5 inline-block h-1.5 w-1.5 rounded-full ${paymentStatusDot(seatStatus)}`}
+                      />
+                      <span className="sr-only">{seatBadge.label}</span>
+                    </>
+                  )}
+                </span>
+              );
+            })}
+            {hiddenParticipantCount > 0 && (
+              <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
+                +{hiddenParticipantCount} more
               </span>
-            );
-          })}
-          {hiddenParticipantCount > 0 && (
-            <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-              +{hiddenParticipantCount} more
-            </span>
-          )}
-        </div>
-      )}
-    </Panel>
-  );
+            )}
+          </div>
+        )}
+      </Panel>
+    );
 
   // A paid seat that cost nothing (a free event, a full discount) is why a
   // host can read "1 of 2 seats paid" beside nothing collected; name it.
@@ -1449,7 +1452,9 @@ export function AppointmentDetailClient({
 
   // The callout prints the reason line itself where its action answers it.
   const calloutSaysWhy =
-    (nextAction.kind === "ALLOCATE" && !!decision) ||
+    ((nextAction.kind === "ALLOCATE" ||
+      nextAction.kind === "APPROVE_OR_DECLINE") &&
+      !!decision) ||
     (nextAction.kind === "RESPOND_TO_MOVE" && moveAnswers.length > 0);
   const expertFacts =
     role === "learner" && !vm.counterpart.audience ? detail.expertFacts : null;
@@ -1534,43 +1539,40 @@ export function AppointmentDetailClient({
           </div>
 
           {vm.nextAt && (
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              {/* A base width: on a phone the countdown wraps below, not beside it. */}
-              <div className="min-w-0 flex-1 basis-44">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {heroCaption}
-                </p>
-                <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl">
-                  {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
-                  {nextHours && (
-                    <span className="font-normal text-muted-foreground">
-                      {" – "}
-                      {nextHours.to}
-                    </span>
-                  )}
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {format(vm.nextAt, "EEEE, d MMMM yyyy")}
-                </p>
-                {theirTime && (
-                  <p className="mt-0.5 text-sm text-muted-foreground">
-                    {theirTime}
-                  </p>
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                {heroCaption}
+              </p>
+              <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl">
+                {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
+                {nextHours && (
+                  <span className="font-normal text-muted-foreground">
+                    {" – "}
+                    {nextHours.to}
+                  </span>
+                )}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <p>{format(vm.nextAt, "EEEE, d MMMM yyyy")}</p>
+                {vm.bucket !== "past" && vm.bucket !== "cancelled" && (
+                  <CountdownBadge
+                    targetDate={vm.nextAt}
+                    sessionEndDate={anchorSession?.endsAt ?? undefined}
+                    meetingEnded={
+                      anchorSession
+                        ? isDeliberateEnd({
+                            endedAt: anchorSession.meetingEndedAt,
+                            endedReason: anchorSession.meetingEndedReason,
+                          })
+                        : false
+                    }
+                  />
                 )}
               </div>
-              {vm.bucket !== "past" && vm.bucket !== "cancelled" && (
-                <CountdownBadge
-                  targetDate={vm.nextAt}
-                  sessionEndDate={anchorSession?.endsAt ?? undefined}
-                  meetingEnded={
-                    anchorSession
-                      ? isDeliberateEnd({
-                          endedAt: anchorSession.meetingEndedAt,
-                          endedReason: anchorSession.meetingEndedReason,
-                        })
-                      : false
-                  }
-                />
+              {theirTime && (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {theirTime}
+                </p>
               )}
             </div>
           )}

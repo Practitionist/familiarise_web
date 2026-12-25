@@ -382,15 +382,13 @@ describe("the free extra sessions of a mentorship", () => {
   });
 });
 
-describe("the next-session card at 390 px", () => {
-  it("gives the time column a base width, so the countdown wraps below it instead of squeezing it", () => {
+describe("the next session's date at 390 px", () => {
+  it("shares a line with the countdown that wraps instead of squeezing", () => {
     viewerId = "u-rachel";
     currentDetail = confirmedOneOfFour();
     const html = render("learner");
-    const card = html.match(
-      /<div class="flex flex-wrap items-end justify-between gap-3"><div class="([^"]*)"><p class="text-xs font-medium text-muted-foreground">/,
-    );
-    expect(card?.[1]).toContain("basis-44");
+    const line = /<div class="([^"]*)"><p>\w+day, \d/.exec(html);
+    expect(line?.[1]).toContain("flex-wrap");
   });
 });
 

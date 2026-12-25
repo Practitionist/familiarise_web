@@ -538,14 +538,7 @@ export function AppointmentsShell({
                 <TabsTrigger
                   key={value}
                   value={value}
-                  className={cn(
-                    "gap-1.5 max-sm:min-h-10",
-                    // The calendar already dims the whole list.
-                    view !== "calendar" &&
-                      count === 0 &&
-                      value !== tab &&
-                      "opacity-60",
-                  )}
+                  className="gap-1.5 max-sm:min-h-10"
                 >
                   {label}
                   <span

@@ -39,7 +39,7 @@ export function RowPrimaryAction({
     size === "sm" ? "h-8 px-3 text-xs" : "h-9 px-4 text-sm",
     "max-sm:h-10",
     action.kind === "join" &&
-      "bg-green-600 hover:bg-green-700 text-white dark:bg-green-600 dark:hover:bg-green-500",
+      "bg-green-700 hover:bg-green-800 text-white dark:bg-green-700 dark:hover:bg-green-600",
     action.kind === "pay" &&
       "bg-amber-500 hover:bg-amber-600 text-white dark:bg-amber-600 dark:hover:bg-amber-500",
   );
