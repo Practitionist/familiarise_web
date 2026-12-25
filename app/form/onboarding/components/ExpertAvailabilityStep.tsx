@@ -2,7 +2,7 @@ import { ScheduleType } from "@prisma/client";
 import React, { useEffect, useId } from "react";
 import { z } from "zod";
 import { AvailabilityEditor } from "@/components/schedule/AvailabilityEditor";
-import { Button } from "@/components/ui/button";
+import { MUTED, STEP_BUTTON, StepActions } from "@/components/onboarding/parts";
 import { useAvailabilityEditor } from "@/hooks/scheduling/use-availability-editor";
 import { scrollToFirstErrorSoon } from "@/lib/forms/scroll-to-first-error";
 import {
@@ -85,26 +85,14 @@ const ExpertAvailabilityStep: React.FC<Props> = ({
 
   if (timezoneLoading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="text-center">
-          <div className="w-8 h-8 border-4 border-t-primary border-r-primary border-b-muted border-l-muted rounded-full animate-spin mb-4"></div>
-          <p className="text-muted-foreground">Detecting timezone...</p>
-        </div>
-      </div>
+      <p role="status" className="min-h-[400px] py-8 text-lg">
+        Detecting timezone...
+      </p>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
-          Availability Schedule
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          Choose how you&apos;d like to schedule your appointments.
-        </p>
-      </div>
-
+    <form onSubmit={handleSubmit} className="space-y-5">
       <AvailabilityEditor
         scheduleType={editor.scheduleType}
         onScheduleTypeChange={(value) => {
@@ -130,29 +118,21 @@ const ExpertAvailabilityStep: React.FC<Props> = ({
       />
 
       {!hasRows && (
-        <p id={emptyHintId} className="text-sm text-muted-foreground">
+        <p id={emptyHintId} className={MUTED}>
           Add at least one window of 30 minutes to 12 hours to continue.
         </p>
       )}
 
-      <div className="flex gap-4 pt-4">
-        <Button
-          type="button"
-          onClick={onBack}
-          variant="outline"
-          className="flex-1"
-        >
-          Back
-        </Button>
-        <Button
+      <StepActions onBack={onBack}>
+        <button
           type="submit"
           disabled={blocked}
           aria-describedby={hasRows ? undefined : emptyHintId}
-          className="flex-1"
+          className={STEP_BUTTON}
         >
           Continue
-        </Button>
-      </div>
+        </button>
+      </StepActions>
     </form>
   );
 };

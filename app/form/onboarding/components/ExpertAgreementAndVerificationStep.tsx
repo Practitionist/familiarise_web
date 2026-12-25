@@ -8,18 +8,26 @@ import {
   LINKEDIN_PROFILE_URL_HINT,
 } from "@/schemas/user";
 import React, { useState, useCallback, useEffect } from "react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ChevronLeft, Loader2, Shield, Info } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import {
+  AREA,
+  FIELD,
+  MUTED,
+  Panel,
+  STEP_BUTTON,
+  StepActions,
+} from "@/components/onboarding/parts";
+import { cn } from "@/utils/tailwind";
 import {
   VerificationDocumentUpload,
   isPersistedDocument,
   type UploadedDocument,
 } from "@/components/verification/VerificationDocumentUpload";
 import { uploadVerificationDocument } from "@/lib/verification/upload-client";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import TermsAndPrivacyAgreement from "./TermsAndPrivacyAgreement";
 import {
   MAX_VERIFICATION_DOCUMENTS,
@@ -162,154 +170,102 @@ export default function ExpertAgreementAndVerificationStep({
 
   const hasInProgressUploads = documents.some((d) => d.status === "uploading");
 
+  const listedNeed = "Needed before we can list you.";
+  const linkedinError = linkedinUrl && !validateLinkedIn(linkedinUrl);
+  const uploading = isUploading || hasInProgressUploads;
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-8">
+    <form onSubmit={handleSubmit} className="space-y-5">
       {/* Payout eligibility comes before verification deliberately: a
           expert who cannot receive INR into an Indian account should learn
           that here, not after building a profile and earning money. */}
       <IndiaOnlyPayoutNotice />
 
-      {/* Verification Section */}
-      <div className="space-y-6">
-        <Alert className="border-border bg-muted">
-          <Shield className="h-4 w-4 text-muted-foreground" />
-          <AlertTitle className="text-foreground">
-            Profile Verification
-          </AlertTitle>
-          <AlertDescription className="text-muted-foreground">
-            We verify all expert profiles before they appear in the directory.
-            You can add your LinkedIn URL and documents now, or finish this
-            later from your dashboard — your profile is saved either way.
-          </AlertDescription>
-        </Alert>
+      <Panel
+        title="Show us who you are"
+        sub="Our team checks every expert before the profile is listed. You can do this now, or later in Settings."
+      >
+        <div className="space-y-6">
+          <div className="max-w-2xl space-y-2">
+            <Label htmlFor="linkedinUrl">LinkedIn profile</Label>
+            <Input
+              id="linkedinUrl"
+              type="url"
+              placeholder="https://linkedin.com/in/yourname"
+              value={linkedinUrl}
+              onChange={(e) => setLinkedinUrl(e.target.value)}
+              className={cn(FIELD, linkedinError && "border-red-600")}
+            />
+            <p className={cn("text-[0.9375rem]", MUTED)}>{listedNeed}</p>
+            {linkedinError && (
+              <FieldError message={LINKEDIN_PROFILE_URL_HINT} />
+            )}
+          </div>
 
-        {/* LinkedIn URL */}
-        <div className="space-y-2">
-          <Label htmlFor="linkedinUrl" className="flex items-center gap-1">
-            LinkedIn Profile URL{" "}
-            <span className="text-muted-foreground/70 text-xs font-normal">
-              (needed to get listed)
-            </span>
-          </Label>
-          <Input
-            id="linkedinUrl"
-            type="url"
-            placeholder="https://linkedin.com/in/yourprofile"
-            value={linkedinUrl}
-            onChange={(e) => setLinkedinUrl(e.target.value)}
-            className={
-              linkedinUrl && !validateLinkedIn(linkedinUrl)
-                ? "border-red-500"
-                : ""
-            }
+          <div>
+            <h3 className="font-bold">Documents</h3>
+            <p className={cn("mb-3", MUTED)}>
+              At least one is needed before we can list you: a certificate, a
+              degree, a licence or a government ID.
+            </p>
+            <VerificationDocumentUpload
+              documents={documents}
+              onDocumentsChange={setDocuments}
+              onUpload={handleUpload}
+              onRemove={handleRemove}
+              maxFiles={MAX_VERIFICATION_DOCUMENTS}
+              disabled={isUploading}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="notes">
+              Anything else we should know? (optional)
+            </Label>
+            <Textarea
+              id="notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={3}
+              maxLength={500}
+              className={AREA}
+            />
+            <p className={cn("text-[0.9375rem]", MUTED)}>
+              {notes.length} of 500 letters.
+            </p>
+          </div>
+        </div>
+      </Panel>
+
+      <Panel title="What happens next">
+        <ol className="list-decimal space-y-1 pl-5">
+          <li>Our team looks at your LinkedIn profile and documents.</li>
+          <li>We’ll email you when the check is done.</li>
+          <li>Your profile is then listed, and learners can book you.</li>
+        </ol>
+        <p className={cn("mt-3", MUTED)}>
+          If you skip this now, your profile stays unlisted until you finish
+          from Settings → Verification.
+        </p>
+      </Panel>
+
+      <Panel title="Your information and our terms">
+        <div className="space-y-5">
+          <TermsAndPrivacyAgreement
+            onTermsChange={setTermsChecked}
+            onPrivacyChange={setPrivacyChecked}
+            onMarketingChange={setMarketingChecked}
+            termsChecked={termsChecked}
+            privacyChecked={privacyChecked}
+            marketingChecked={marketingChecked}
           />
-          <p className="text-xs text-muted-foreground">
-            We use your LinkedIn profile to verify your professional background.
-          </p>
-          {linkedinUrl && !validateLinkedIn(linkedinUrl) && (
-            <FieldError message={LINKEDIN_PROFILE_URL_HINT} />
+          {(!termsChecked || !privacyChecked) && (
+            <p className={MUTED}>
+              You must accept both agreements to continue.
+            </p>
           )}
         </div>
-
-        {/* Document Upload */}
-        <div className="space-y-2">
-          <Label className="flex items-center gap-1">
-            Supporting Documents{" "}
-            <span className="text-muted-foreground/70 text-xs font-normal">
-              (needed to get listed)
-            </span>
-          </Label>
-          <div className="bg-muted p-1 rounded-lg border border-border mb-2">
-            <div className="flex items-start gap-2 p-2 text-xs text-muted-foreground">
-              <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <p>
-                Upload at least one document that verifies your expertise:
-                professional certifications, degrees, licenses, or government
-                ID. You can also add these after signing up.
-              </p>
-            </div>
-          </div>
-          <VerificationDocumentUpload
-            documents={documents}
-            onDocumentsChange={setDocuments}
-            onUpload={handleUpload}
-            onRemove={handleRemove}
-            maxFiles={MAX_VERIFICATION_DOCUMENTS}
-            disabled={isUploading}
-          />
-          <p className="text-xs text-muted-foreground">
-            Accepted formats: PDF, PNG, JPG/JPEG, WEBP (max 10MB per file)
-          </p>
-        </div>
-
-        {/* Additional Notes */}
-        <div className="space-y-2">
-          <Label htmlFor="notes" className="flex items-center gap-1">
-            Additional Notes{" "}
-            <span className="text-muted-foreground/70 text-xs font-normal">
-              (Optional)
-            </span>
-          </Label>
-          <Textarea
-            id="notes"
-            placeholder="Any additional information about your professional background..."
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={3}
-            maxLength={500}
-          />
-          <p className="text-xs text-muted-foreground text-right">
-            {notes.length}/500 characters
-          </p>
-        </div>
-      </div>
-
-      {/* Divider */}
-      <div className="border-t border-border" />
-
-      {/* Agreement Section */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
-          Terms and Conditions
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          Please review and accept our terms to complete your profile setup
-        </p>
-        <TermsAndPrivacyAgreement
-          onTermsChange={setTermsChecked}
-          onPrivacyChange={setPrivacyChecked}
-          onMarketingChange={setMarketingChecked}
-          termsChecked={termsChecked}
-          privacyChecked={privacyChecked}
-          marketingChecked={marketingChecked}
-        />
-        {(!termsChecked || !privacyChecked) && (
-          <p className="text-sm text-muted-foreground">
-            You must accept both agreements to continue.
-          </p>
-        )}
-      </div>
-
-      {/* Verification Timeline Info */}
-      <div className="bg-muted rounded-lg p-4 border border-border">
-        <h4 className="font-medium text-sm text-foreground mb-2">
-          What happens next?
-        </h4>
-        <ol className="text-sm text-muted-foreground space-y-1 list-decimal list-inside">
-          <li>Our team will review your LinkedIn profile and documents</li>
-          <li>
-            You&apos;ll receive an email notification once the review is
-            complete
-          </li>
-          <li>
-            Once verified, your profile will be visible in the expert directory
-          </li>
-        </ol>
-        <p className="text-xs text-muted-foreground mt-2">
-          Verification typically takes 1-2 business days. Skipping it now keeps
-          your profile unlisted until you finish from Settings → Verification.
-        </p>
-      </div>
+      </Panel>
 
       {/* Error Display */}
       {error && (
@@ -318,31 +274,22 @@ export default function ExpertAgreementAndVerificationStep({
         </Alert>
       )}
 
-      {/* Navigation Buttons */}
-      <div className="flex justify-between pt-4 border-t border-border">
-        <Button type="button" variant="outline" onClick={onBack}>
-          <ChevronLeft className="mr-2 h-4 w-4" />
-          Back
-        </Button>
-        <Button
+      <StepActions onBack={onBack}>
+        <button
           type="submit"
-          disabled={
-            isUploading ||
-            hasInProgressUploads ||
-            !termsChecked ||
-            !privacyChecked
-          }
+          className={STEP_BUTTON}
+          disabled={uploading || !termsChecked || !privacyChecked}
         >
-          {isUploading || hasInProgressUploads ? (
+          {uploading ? (
             <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
               Uploading...
             </>
           ) : (
-            "Continue to Review"
+            "Continue"
           )}
-        </Button>
-      </div>
+        </button>
+      </StepActions>
     </form>
   );
 }

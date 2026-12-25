@@ -181,7 +181,7 @@ export function resolveFundingRailMotivation(
         message:
           "Employees pay with their own card or UPI and claim the money back afterwards. Their personal receipts can't be used by your organisation to claim GST input tax credit, and having to pay first usually means fewer people take part.",
         recommendation:
-          "Switch to Prepaid Wallet or Monthly Invoice so your organization pays directly at checkout and receives compliant B2B GST invoices.",
+          "Switch to Prepaid Wallet or Monthly Invoice so your organisation pays directly at checkout and receives compliant B2B GST invoices.",
         recommendedFallback: "WALLET",
       };
     default:

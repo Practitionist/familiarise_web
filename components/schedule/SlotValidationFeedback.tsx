@@ -72,7 +72,7 @@ export function SlotValidationFeedback({
         </TooltipProvider>
         {feedback.isValid ? (
           readyText && (
-            <span className="text-sm text-green-600 dark:text-green-400">
+            <span className="text-sm text-green-800 dark:text-green-400">
               {readyText}
             </span>
           )

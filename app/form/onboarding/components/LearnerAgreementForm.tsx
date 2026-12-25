@@ -1,5 +1,4 @@
 import React from "react";
-import { Button } from "@/components/ui/button";
 import {
   LearnerProfile,
   LearnerPreferences,
@@ -7,6 +6,12 @@ import {
 } from "@/schemas/user";
 import { DataProtectionNotice } from "@/components/compliance/DataProtectionNotice";
 import { SignupConsentCheckboxes } from "@/components/compliance/SignupConsentCheckboxes";
+import {
+  MUTED,
+  Panel,
+  STEP_BUTTON,
+  StepActions,
+} from "@/components/onboarding/parts";
 
 type LearnerFormData = Partial<PersonalInfoAndRole> &
   Partial<LearnerProfile> &
@@ -24,6 +29,8 @@ interface Props {
   formData: LearnerFormData;
   /** A final submit is in flight (learner path). */
   isSubmitting?: boolean;
+  /** More steps follow, so the button continues rather than finishes. */
+  continues?: boolean;
 }
 
 const LearnerAgreementForm: React.FC<Props> = ({
@@ -31,6 +38,7 @@ const LearnerAgreementForm: React.FC<Props> = ({
   onBack,
   formData,
   isSubmitting = false,
+  continues = false,
 }) => {
   const [termsAccepted, setTermsAccepted] = React.useState(
     formData.termsAccepted || false,
@@ -53,56 +61,39 @@ const LearnerAgreementForm: React.FC<Props> = ({
     });
   };
 
+  const label = continues ? "Continue" : "Finish";
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="space-y-2">
-        <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
-          Terms and privacy
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          Please review how we use your information and accept our terms to
-          complete your registration
-        </p>
-      </div>
+    <div className="space-y-5">
+      <Panel title="Your information and our terms">
+        <div className="space-y-5">
+          <DataProtectionNotice audience="learner" />
+          <SignupConsentCheckboxes
+            termsChecked={termsAccepted}
+            privacyChecked={privacyAccepted}
+            marketingChecked={marketingAccepted}
+            onTermsChange={setTermsAccepted}
+            onPrivacyChange={setPrivacyAccepted}
+            onMarketingChange={setMarketingAccepted}
+          />
+          {(!termsAccepted || !privacyAccepted) && (
+            <p className={MUTED}>
+              Accept both required agreements to continue.
+            </p>
+          )}
+        </div>
+      </Panel>
 
-      <DataProtectionNotice audience="learner" />
-
-      <div className="space-y-4">
-        <SignupConsentCheckboxes
-          termsChecked={termsAccepted}
-          privacyChecked={privacyAccepted}
-          marketingChecked={marketingAccepted}
-          onTermsChange={setTermsAccepted}
-          onPrivacyChange={setPrivacyAccepted}
-          onMarketingChange={setMarketingAccepted}
-        />
-        {(!termsAccepted || !privacyAccepted) && (
-          <p className="text-sm text-muted-foreground">
-            Accept both required agreements to complete your registration.
-          </p>
-        )}
-      </div>
-
-      {/* Navigation */}
-      <div className="flex gap-4 pt-4">
-        <Button
-          type="button"
-          onClick={onBack}
-          variant="outline"
-          className="flex-1"
-        >
-          Back
-        </Button>
-        <Button
+      <StepActions onBack={onBack}>
+        <button
           type="button"
           onClick={handleSubmit}
           disabled={isSubmitting || !termsAccepted || !privacyAccepted}
-          className="flex-1"
+          className={STEP_BUTTON}
         >
-          {isSubmitting ? "Completing…" : "Complete Registration"}
-        </Button>
-      </div>
+          {isSubmitting ? "Saving your answers" : label}
+        </button>
+      </StepActions>
     </div>
   );
 };

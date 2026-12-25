@@ -107,9 +107,9 @@ export function getSteps(capabilities: {
   return [
     {
       key: "org-info",
-      label: "Org Info",
+      label: "Organisation",
       subtitle:
-        "Tell us about your organization. You can always update this later.",
+        "Tell us about your organisation. You can always update this later.",
     },
     ...(canSponsor
       ? [
@@ -117,7 +117,7 @@ export function getSteps(capabilities: {
             key: "billing" as const,
             label: "Billing",
             subtitle:
-              "Choose how your organization pays for its members' sessions.",
+              "Choose how your organisation pays for its members' sessions.",
           },
         ]
       : []),
@@ -127,7 +127,7 @@ export function getSteps(capabilities: {
             key: "revenue-rates" as const,
             label: "Revenue Rates",
             subtitle:
-              "Configure how earnings are split between the platform, your organization, and experts.",
+              "Configure how earnings are split between the platform, your organisation, and experts.",
           },
         ]
       : []),
@@ -139,7 +139,7 @@ export function getSteps(capabilities: {
     {
       key: "review",
       label: "Review",
-      subtitle: "Review everything and launch your organization.",
+      subtitle: "Review everything and launch your organisation.",
     },
   ];
 }

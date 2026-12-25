@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select";
 import { X, Plus } from "lucide-react";
 import { z } from "zod";
+import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
 import {
   MEMBER_ROLE_LABEL,
@@ -91,7 +92,7 @@ export function InviteTeamStep({
             value={rawInput}
             onChange={(e) => setRawInput(e.target.value)}
             className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm min-h-20 font-mono"
-            placeholder={"alice@acme.com\nbob@acme.com\ncharlie@acme.com"}
+            placeholder={"neha@yourcompany.in\narjun@yourcompany.in"}
           />
           <Button
             type="button"
@@ -140,6 +141,7 @@ export function InviteTeamStep({
                 <button
                   type="button"
                   onClick={() => removeEmail(email)}
+                  aria-label={`Remove ${email}`}
                   className="rounded-full hover:bg-zinc-300 p-0.5"
                 >
                   <X className="h-3 w-3" />
@@ -151,7 +153,7 @@ export function InviteTeamStep({
       )}
 
       <div className="space-y-2">
-        <Label>Default role for invitees</Label>
+        <Label htmlFor="inviteRole">Default role for invitees</Label>
         <Select
           value={role}
           // shadcn hands a raw string; narrowSelfServiceRole parses via
@@ -160,7 +162,7 @@ export function InviteTeamStep({
           // parse still protects us from future regressions.
           onValueChange={(v) => setRole(narrowSelfServiceRole(v))}
         >
-          <SelectTrigger className="w-48">
+          <SelectTrigger id="inviteRole" className="w-48">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -178,23 +180,13 @@ export function InviteTeamStep({
         </Select>
       </div>
 
-      <div className="flex justify-between pt-4">
-        <Button type="button" variant="outline" onClick={onBack}>
-          Back
-        </Button>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => onNext({ inviteEmails: [], inviteRole: role })}
-          >
-            Skip for now
-          </Button>
-          <Button type="button" onClick={handleSubmit}>
-            Next
-          </Button>
-        </div>
-      </div>
+      <StepButtons
+        embedded={!!onDraftChange}
+        onBack={onBack}
+        skip={() => onNext({ inviteEmails: [], inviteRole: role })}
+        onClick={handleSubmit}
+        label={onDraftChange ? "Continue" : "Next"}
+      />
     </div>
   );
 }

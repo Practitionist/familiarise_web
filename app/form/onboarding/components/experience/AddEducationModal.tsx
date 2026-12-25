@@ -149,7 +149,7 @@ export function AddEducationModal({
                       institutionDomain: domain ?? "",
                     });
                   }}
-                  placeholder="e.g., Stanford University"
+                  placeholder="e.g., University of Pune"
                   required
                 />
               </div>

@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Pencil, Check, X, Loader2 } from "lucide-react";
+import { ACTION_LINK, Panel } from "@/components/onboarding/parts";
 import { z } from "zod";
 import { getSteps } from "./types";
+import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
 import {
   deriveCapabilityKind,
@@ -102,7 +104,9 @@ export function ReviewStep({
   onboarding,
   afterLaunch,
   finalRedirectPath,
+  onDraftChange,
 }: StepProps) {
+  const embedded = !!onDraftChange;
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [inviteResults, setInviteResults] = useState<InviteResult[] | null>(
@@ -136,7 +140,7 @@ export function ReviewStep({
   const handleLaunch = async () => {
     if (!initialData.name || !initialData.billingEmail) {
       setError(
-        "Missing organization name or billing email. Please go back to step 1.",
+        "Missing organisation name or billing email. Please go back and add them.",
       );
       return;
     }
@@ -188,7 +192,7 @@ export function ReviewStep({
         const created = await parseJsonResponse(
           createRes,
           CreateOrganizationResponseSchema,
-          "Failed to create organization",
+          "Failed to create organisation",
         );
         orgId = created.organization.id;
         createdOrgIdRef.current = orgId;
@@ -268,25 +272,42 @@ export function ReviewStep({
     title: string;
     stepKey: string;
     children: React.ReactNode;
-  }) => (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between py-3 px-4">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => onGoToStep?.(idx(stepKey))}
-          disabled={isSubmitting}
-        >
-          <Pencil className="h-3 w-3 mr-1" /> Edit
-        </Button>
-      </CardHeader>
-      <CardContent className="px-4 pb-4 text-sm text-zinc-600 space-y-1">
-        {children}
-      </CardContent>
-    </Card>
-  );
+  }) =>
+    embedded ? (
+      <Panel
+        title={title}
+        aside={
+          <button
+            type="button"
+            onClick={() => onGoToStep?.(idx(stepKey))}
+            disabled={isSubmitting}
+            className={ACTION_LINK}
+          >
+            Change<span className="sr-only"> {title}</span>
+          </button>
+        }
+      >
+        <div className="space-y-1">{children}</div>
+      </Panel>
+    ) : (
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between py-3 px-4">
+          <CardTitle className="text-sm font-medium">{title}</CardTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onGoToStep?.(idx(stepKey))}
+            disabled={isSubmitting}
+          >
+            <Pencil className="h-3 w-3 mr-1" /> Edit
+          </Button>
+        </CardHeader>
+        <CardContent className="px-4 pb-4 text-sm text-zinc-600 space-y-1">
+          {children}
+        </CardContent>
+      </Card>
+    );
 
   // Narrow through the Zod enums — same path the edit steps use — so
   // the review screen matches what the server will accept verbatim.
@@ -295,7 +316,7 @@ export function ReviewStep({
 
   return (
     <div className="space-y-4">
-      <Section title="Organization Info" stepKey="org-info">
+      <Section title="Organisation info" stepKey="org-info">
         <p>
           <strong>Name:</strong> {initialData.name || "—"}
         </p>
@@ -374,7 +395,7 @@ export function ReviewStep({
             {((initialData.platformBps ?? 1000) / 100).toFixed(2)}%
           </p>
           <p>
-            <strong>Organization:</strong>{" "}
+            <strong>Organisation:</strong>{" "}
             {((initialData.orgBps ?? 1000) / 100).toFixed(2)}%
           </p>
           <p>
@@ -429,25 +450,22 @@ export function ReviewStep({
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <div className="flex justify-between pt-4">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onBack}
-          disabled={isSubmitting}
-        >
-          Back
-        </Button>
-        <Button type="button" onClick={handleLaunch} disabled={isSubmitting}>
-          {isSubmitting ? (
+      <StepButtons
+        embedded={embedded}
+        onBack={onBack}
+        backDisabled={isSubmitting}
+        onClick={handleLaunch}
+        disabled={isSubmitting}
+        label={
+          isSubmitting ? (
             <>
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" /> Launching…
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Creating…
             </>
           ) : (
-            "Launch Organization"
-          )}
-        </Button>
-      </div>
+            "Create organisation"
+          )
+        }
+      />
     </div>
   );
 }

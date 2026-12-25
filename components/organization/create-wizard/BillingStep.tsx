@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -24,6 +23,7 @@ import {
   RegisteredAddressFormSchema,
 } from "@/schemas/registered-address";
 import { billingSchema, type BillingFormData } from "./schemas";
+import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
 import {
   FUNDING_SOURCE_LABEL,
@@ -91,7 +91,7 @@ export function BillingStep({
       <div className="space-y-2">
         <Label>Funding source</Label>
         <p className="text-xs text-zinc-500">
-          How your organization pays when a member books a session.
+          How your organisation pays when a member books a session.
         </p>
         <div className="space-y-2">
           {goldenRails.map((fs) => (
@@ -194,14 +194,14 @@ export function BillingStep({
       </div>
 
       <div className="space-y-2">
-        <Label>GST state</Label>
+        <Label htmlFor="gstState">GST state</Label>
         <Select
           value={watch("gstStateCode")}
           onValueChange={(v) =>
             setValue("gstStateCode", v, { shouldValidate: true })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger id="gstState">
             <SelectValue placeholder="Select your state" />
           </SelectTrigger>
           <SelectContent>
@@ -244,17 +244,12 @@ export function BillingStep({
         )}
       </div>
 
-      <div className="flex justify-between pt-4">
-        <Button type="button" variant="outline" onClick={onBack}>
-          Back
-        </Button>
-        <Button
-          type="submit"
-          disabled={fundingSource === "PERSONAL" && !personalAcknowledged}
-        >
-          Next
-        </Button>
-      </div>
+      <StepButtons
+        embedded={!!onDraftChange}
+        onBack={onBack}
+        disabled={fundingSource === "PERSONAL" && !personalAcknowledged}
+        label={onDraftChange ? "Continue" : "Next"}
+      />
     </form>
   );
 }

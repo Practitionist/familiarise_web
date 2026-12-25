@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { orgInfoSchema, type OrgInfoFormData } from "./schemas";
+import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
 import { MotivationBanner } from "@/components/organization/MotivationBanner";
 
@@ -97,7 +97,7 @@ export function OrgInfoStep({
     // on a useless inert org.
     if (!data.canSponsor && !data.canHost) {
       setCapabilityError(
-        "Pick at least one capability. An organization that neither sponsors members nor hosts experts has nothing to do.",
+        "Pick at least one capability. An organisation that neither sponsors members nor hosts experts has nothing to do.",
       );
       return;
     }
@@ -111,7 +111,7 @@ export function OrgInfoStep({
           independent booleans keep HYBRID as a natural consequence of
           checking both rather than a distinct top-level type. */}
       <div className="space-y-2">
-        <Label>What does this organization do?</Label>
+        <Label>What does this organisation do?</Label>
         <div className="grid grid-cols-1 gap-2">
           <label className="flex items-start gap-3 rounded-lg border border-zinc-200 p-3 cursor-pointer hover:border-zinc-300">
             <Checkbox
@@ -122,7 +122,7 @@ export function OrgInfoStep({
             <div>
               <p className="text-sm font-medium">Sponsor members</p>
               <p className="text-xs text-zinc-500">
-                The organization pays for its members&apos; sessions. Creates a
+                The organisation pays for its members&apos; sessions. Creates a
                 billing account.
               </p>
             </div>
@@ -140,7 +140,7 @@ export function OrgInfoStep({
               <div>
                 <p className="text-sm font-medium">Host experts</p>
                 <p className="text-xs text-zinc-500">
-                  The organization hosts experts who deliver sessions. Enables
+                  The organisation hosts experts who deliver sessions. Enables
                   the payout account and rate cards. Admin verification required
                   before the first booking.
                 </p>
@@ -153,14 +153,14 @@ export function OrgInfoStep({
             tier={canSponsor ? "ADVANCED" : "RECOMMENDED"}
             title={
               canSponsor
-                ? "Hybrid Organization (Sponsor + Host Supply)"
-                : "Host Organization (Expert Supply & 3-Way Split)"
+                ? "Hybrid Organisation (Sponsor + Host Supply)"
+                : "Host Organisation (Expert Supply & 3-Way Split)"
             }
-            message="You will configure your default RateCard revenue split in the wizard. After creation, complete Payout Bank Verification and KYB/GSTIN verification to receive organization share payouts."
+            message="You will configure your default RateCard revenue split in the wizard. After creation, complete Payout Bank Verification and KYB/GSTIN verification to receive organisation share payouts."
             recommendation={
               canSponsor
                 ? "Internal bookings where your learners book your own hosted experts automatically respect your RateCard split while cross-org bookings track Buyer vs Host org attribution independently."
-                : "Invite verified experts with the EXPERT role and set their payout routing to Organization or Self."
+                : "Invite verified experts with the EXPERT role and set their payout routing to Organisation or Self."
             }
             compact
           />
@@ -173,8 +173,12 @@ export function OrgInfoStep({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="name">Organization name *</Label>
-        <Input id="name" {...register("name")} placeholder="Acme School" />
+        <Label htmlFor="name">Organisation name</Label>
+        <Input
+          id="name"
+          {...register("name")}
+          placeholder="For example, Sample School"
+        />
         {errors.name && (
           <p className="text-sm text-red-500">{errors.name.message}</p>
         )}
@@ -182,7 +186,7 @@ export function OrgInfoStep({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="billingEmail">Billing email *</Label>
+          <Label htmlFor="billingEmail">Billing email</Label>
           {profileEmail && (
             <button
               type="button"
@@ -203,7 +207,7 @@ export function OrgInfoStep({
           id="billingEmail"
           type="email"
           {...register("billingEmail")}
-          placeholder="billing@acme.edu"
+          placeholder="accounts@yourschool.ac.in"
         />
         {errors.billingEmail && (
           <p className="text-sm text-red-500">{errors.billingEmail.message}</p>
@@ -216,18 +220,18 @@ export function OrgInfoStep({
           id="description"
           {...register("description")}
           className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm min-h-20"
-          placeholder="A short description of your organization"
+          placeholder="A short description of your organisation"
         />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label>Industry</Label>
+          <Label htmlFor="industry">Industry</Label>
           <Select
             value={watch("industry")}
             onValueChange={(v) => setValue("industry", v)}
           >
-            <SelectTrigger>
+            <SelectTrigger id="industry">
               <SelectValue placeholder="Select industry" />
             </SelectTrigger>
             <SelectContent>
@@ -241,12 +245,12 @@ export function OrgInfoStep({
         </div>
 
         <div className="space-y-2">
-          <Label>Size</Label>
+          <Label htmlFor="size">Size</Label>
           <Select
             value={watch("sizeBucket")}
             onValueChange={(v) => setValue("sizeBucket", v)}
           >
-            <SelectTrigger>
+            <SelectTrigger id="size">
               <SelectValue placeholder="Select size" />
             </SelectTrigger>
             <SelectContent>
@@ -273,23 +277,19 @@ export function OrgInfoStep({
         )}
       </div>
 
-      <div className="flex justify-between pt-4">
-        {canGoBack ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onBack}
-            disabled={isSubmitting}
-          >
-            Back
-          </Button>
-        ) : (
-          <span />
-        )}
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Creating organization…" : "Next"}
-        </Button>
-      </div>
+      <StepButtons
+        embedded={!!onDraftChange}
+        onBack={canGoBack ? onBack : undefined}
+        backDisabled={isSubmitting}
+        disabled={isSubmitting}
+        label={
+          isSubmitting
+            ? "Creating organisation…"
+            : onDraftChange
+              ? "Continue"
+              : "Next"
+        }
+      />
     </form>
   );
 }

@@ -1,14 +1,12 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useId } from "react";
 import { scrollToFirstErrorSoon } from "@/lib/forms/scroll-to-first-error";
 import { FieldError } from "@/components/ui/field-error";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, X, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -23,8 +21,20 @@ import {
   OnboardingFormData,
 } from "@/utils/onboarding";
 import { validateTagName } from "@/utils/contentValidation";
+import { cn } from "@/utils/tailwind";
 import type { Resolver } from "react-hook-form";
 import { z } from "zod";
+import {
+  AREA,
+  Chips,
+  FIELD,
+  MUTED,
+  Panel,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  STEP_BUTTON,
+  StepActions,
+} from "@/components/onboarding/parts";
 
 interface Props {
   onNext: (data: Partial<OnboardingFormData>) => void;
@@ -32,6 +42,8 @@ interface Props {
   /** Field-level autosave: unsubmitted edits on this tab. */
   onDraftChange?: (partial: Record<string, unknown>) => void;
   initialData: Partial<OnboardingFormData>;
+  /** Shown between the form and the buttons: the optional background. */
+  children?: React.ReactNode;
   personalInfo: PersonalInfoAndRole;
 }
 
@@ -43,6 +55,7 @@ const ExpertProfileForm: React.FC<Props> = ({
   onDraftChange,
   initialData,
   personalInfo: _personalInfo,
+  children,
 }) => {
   const [domains, setDomains] = useState<Domain[]>([]);
   const [subDomains, setSubDomains] = useState<SubDomain[]>([]);
@@ -80,6 +93,7 @@ const ExpertProfileForm: React.FC<Props> = ({
     },
   });
 
+  const formId = useId();
   const selectedDomain = watch("domain");
 
   // Availability belongs to a later step; its defaults here must not
@@ -210,317 +224,246 @@ const ExpertProfileForm: React.FC<Props> = ({
     [selectedDomain?.id, tags],
   );
 
-  if (isLoading) {
+  if (isLoading || error) {
     return (
-      <div
-        className="space-y-4 p-2 sm:p-4"
-        aria-busy="true"
-        aria-label="Loading form data"
-      >
-        {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="space-y-2">
-            <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-            <div className="h-11 w-full animate-pulse rounded-lg bg-muted" />
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="text-center space-y-4 p-8">
-        <p className="text-destructive text-lg">{error}</p>
-        <Button onClick={fetchMetadata}>Retry</Button>
+      <div className="space-y-5">
+        <Panel title="What you can help with">
+          {error ? (
+            <div className="space-y-4">
+              <p role="alert" className="font-semibold text-red-700">
+                {error}
+              </p>
+              <button
+                type="button"
+                className={PRIMARY_BUTTON}
+                onClick={fetchMetadata}
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <div
+              className="space-y-4"
+              aria-busy="true"
+              aria-label="Loading form data"
+            >
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-12 animate-pulse rounded-xl bg-zinc-200"
+                />
+              ))}
+            </div>
+          )}
+        </Panel>
+        <StepActions onBack={onBack}>{null}</StepActions>
       </div>
     );
   }
 
   return (
-    <form
-      onSubmit={handleSubmit(onSubmit, () => scrollToFirstErrorSoon())}
-      className="space-y-6"
-    >
-      {/* Professional Summary */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
-          Professional Summary
-        </h3>
-
-        <div className="space-y-2">
-          <Label htmlFor="description">
-            About Your Expertise <span className="text-destructive">*</span>
-          </Label>
-          <Textarea
-            id="description"
-            {...register("description")}
-            placeholder="Tell us about your expertise and what you can offer to learners"
-            rows={4}
-            maxLength={LONG_FORM_TEXT_MAX}
-          />
-          <FieldError message={errors.description?.message} />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="headline">Professional Headline</Label>
-          <Input
-            id="headline"
-            {...register("headline")}
-            placeholder="e.g., Senior Software Engineer | Career Coach | 10+ Years Experience"
-          />
-          <FieldError message={errors.headline?.message} />
-          <p className="text-xs text-muted-foreground">
-            A brief tagline that appears on your profile
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="experience">
-            Years of Experience <span className="text-destructive">*</span>
-          </Label>
-          <Input
-            id="experience"
-            type="number"
-            min="0"
-            max="100"
-            step="0.5"
-            {...register("experience", { valueAsNumber: true })}
-            placeholder="0"
-          />
-          <FieldError message={errors.experience?.message} />
-        </div>
-      </div>
-
-      {/* Domain & Expertise */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
-          Domain & Expertise
-        </h3>
-
-        <div className="space-y-2">
-          <Label>
-            Field of expertise <span className="text-destructive">*</span>
-          </Label>
-          <Controller
-            name="domain"
-            control={control}
-            render={({ field }) => (
-              <Select
-                value={field.value?.id || ""}
-                onValueChange={(value) => {
-                  const domain = domains.find((d) => d.id === value);
-                  field.onChange(domain || { id: "", name: "" });
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select your field" />
-                </SelectTrigger>
-                <SelectContent>
-                  {domains.map((domain) => (
-                    <SelectItem key={domain.id} value={domain.id || ""}>
-                      {domain.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-          <FieldError message={errors.domain?.message} />
-        </div>
-
-        {selectedDomain?.id && (
-          <>
-            <div className="space-y-2">
-              <Label>
-                Specialties{" "}
-                <span className="text-muted-foreground">(optional)</span>
-              </Label>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-3 rounded-lg bg-muted/50 border">
-                <Controller
-                  name="subDomains"
-                  control={control}
-                  render={({ field }) => (
-                    <>
-                      {filteredSubDomains.map((subDomain) => (
-                        <div
-                          key={subDomain.id}
-                          className="flex items-center space-x-2"
-                        >
-                          <Checkbox
-                            id={`subdomain-${subDomain.id}`}
-                            checked={
-                              field.value?.some((s) => s.id === subDomain.id) ||
-                              false
-                            }
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                field.onChange([
-                                  ...(field.value || []),
-                                  subDomain,
-                                ]);
-                              } else {
-                                field.onChange(
-                                  field.value?.filter(
-                                    (s) => s.id !== subDomain.id,
-                                  ) || [],
-                                );
-                              }
-                            }}
-                          />
-                          <Label
-                            htmlFor={`subdomain-${subDomain.id}`}
-                            className="text-sm cursor-pointer"
-                          >
-                            {subDomain.name}
-                          </Label>
-                        </div>
-                      ))}
-                    </>
-                  )}
-                />
-              </div>
-              <FieldError message={errors.subDomains?.message} />
+    <div className="space-y-5">
+      <form
+        id={formId}
+        onSubmit={handleSubmit(onSubmit, () => scrollToFirstErrorSoon())}
+        className="space-y-5"
+      >
+        <Panel title="What you can help with">
+          <div className="grid gap-5 md:grid-cols-2 md:gap-x-6">
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="description">About your work</Label>
+              <Textarea
+                id="description"
+                {...register("description")}
+                rows={4}
+                maxLength={LONG_FORM_TEXT_MAX}
+                className={AREA}
+              />
+              <p className={cn("text-[0.9375rem]", MUTED)}>
+                Say what you do, and what a learner can ask you.
+              </p>
+              <FieldError message={errors.description?.message} />
             </div>
 
-            <Controller
-              name="tags"
-              control={control}
-              render={({ field: tagsField }) => (
-                <div className="space-y-2">
-                  <Label>
-                    Skills{" "}
-                    <span className="text-muted-foreground">(optional)</span>
-                  </Label>
+            <div className="space-y-2">
+              <Label htmlFor="headline">Headline (optional)</Label>
+              <Input
+                id="headline"
+                {...register("headline")}
+                placeholder="For example, Senior software engineer"
+                className={FIELD}
+              />
+              <p className={cn("text-[0.9375rem]", MUTED)}>
+                One line under your name. Up to 120 letters.
+              </p>
+              <FieldError message={errors.headline?.message} />
+            </div>
 
-                  {/* Selected tags as removable pills */}
-                  {tagsField.value && tagsField.value.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {tagsField.value.map((tag) => (
-                        <span
-                          key={tag.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-sm"
-                        >
-                          {tag.name}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              tagsField.onChange(
-                                tagsField.value?.filter(
-                                  (t) => t.id !== tag.id,
-                                ) || [],
-                              )
-                            }
-                            className="hover:text-destructive"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
+            <div className="space-y-2">
+              <Label htmlFor="experience">Years of experience</Label>
+              <Input
+                id="experience"
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                {...register("experience", { valueAsNumber: true })}
+                placeholder="0"
+                className={FIELD}
+              />
+              <FieldError message={errors.experience?.message} />
+            </div>
+          </div>
+        </Panel>
+
+        <Panel title="Your field and skills">
+          <div className="space-y-6">
+            <div className="max-w-xl space-y-2">
+              <Label htmlFor="field">Field</Label>
+              <Controller
+                name="domain"
+                control={control}
+                render={({ field }) => (
+                  <Select
+                    value={field.value?.id || ""}
+                    onValueChange={(value) => {
+                      const domain = domains.find((d) => d.id === value);
+                      field.onChange(domain || { id: "", name: "" });
+                    }}
+                  >
+                    <SelectTrigger id="field" className={FIELD}>
+                      <SelectValue placeholder="Choose your field" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {domains.map((domain) => (
+                        <SelectItem key={domain.id} value={domain.id || ""}>
+                          {domain.name}
+                        </SelectItem>
                       ))}
-                    </div>
-                  )}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+              <FieldError message={errors.domain?.message} />
+            </div>
 
-                  {/* Checkbox grid for seeded tags */}
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-2 max-h-40 overflow-y-auto p-3 rounded-lg bg-muted/50 border">
-                    {filteredTags.map((tag) => (
-                      <div key={tag.id} className="flex items-center space-x-2">
-                        <Checkbox
-                          id={`tag-${tag.id}`}
-                          checked={
-                            tagsField.value?.some((t) => t.id === tag.id) ||
-                            false
-                          }
-                          onCheckedChange={(checked) => {
-                            if (checked) {
-                              tagsField.onChange([
-                                ...(tagsField.value || []),
-                                tag,
-                              ]);
-                            } else {
-                              tagsField.onChange(
-                                tagsField.value?.filter(
-                                  (t) => t.id !== tag.id,
-                                ) || [],
-                              );
-                            }
-                          }}
-                        />
-                        <Label
-                          htmlFor={`tag-${tag.id}`}
-                          className="text-sm cursor-pointer"
-                        >
-                          {tag.name}
-                        </Label>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Custom tag input */}
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="Add a custom skill..."
-                      value={customTagInput}
-                      onChange={(e) => {
-                        setCustomTagInput(e.target.value);
-                        if (customTagError) setCustomTagError(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          addCustomTag(customTagInput, tagsField);
-                        }
-                      }}
-                      disabled={isAddingTag}
-                      className={`flex-1 ${customTagError ? "border-destructive" : ""}`}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      onClick={() => addCustomTag(customTagInput, tagsField)}
-                      disabled={isAddingTag || !customTagInput.trim()}
-                    >
-                      {isAddingTag ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Plus className="w-4 h-4" />
-                      )}
-                    </Button>
-                  </div>
-                  {customTagError ? (
-                    <p className="text-xs text-destructive">{customTagError}</p>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      Don&apos;t see your skill? Type it above and press Enter
-                    </p>
-                  )}
-
-                  <FieldError message={errors.tags?.message} />
+            {selectedDomain?.id && (
+              <>
+                <div>
+                  <h3 id={`${formId}-specialties`} className="mb-2 font-bold">
+                    Specialties (optional)
+                  </h3>
+                  <Controller
+                    name="subDomains"
+                    control={control}
+                    render={({ field }) => (
+                      <Chips
+                        labelledBy={`${formId}-specialties`}
+                        items={filteredSubDomains.flatMap((sub) =>
+                          sub.id ? [{ ...sub, id: sub.id }] : [],
+                        )}
+                        selected={(field.value ?? []).flatMap((sub) =>
+                          sub.id ? [{ ...sub, id: sub.id }] : [],
+                        )}
+                        onChange={field.onChange}
+                      />
+                    )}
+                  />
+                  <FieldError message={errors.subDomains?.message} />
                 </div>
-              )}
-            />
-          </>
-        )}
-      </div>
 
-      {/* Schedule type is chosen once, on the Availability step (#494 §2.2);
-          the form keeps a WEEKLY default only so the scalar schema validates —
-          the later step's value is what reaches the server. */}
+                <Controller
+                  name="tags"
+                  control={control}
+                  render={({ field: tagsField }) => {
+                    const chosen = (tagsField.value ?? []).flatMap((tag) =>
+                      tag.id ? [{ ...tag, id: tag.id }] : [],
+                    );
+                    // A skill added by hand stays on screen and can be pressed off.
+                    const offered = [
+                      ...filteredTags,
+                      ...chosen.filter(
+                        (tag) => !filteredTags.some((t) => t.id === tag.id),
+                      ),
+                    ].flatMap((tag) =>
+                      tag.id ? [{ ...tag, id: tag.id }] : [],
+                    );
+                    return (
+                      <div>
+                        <h3 id={`${formId}-skills`} className="mb-2 font-bold">
+                          Skills (optional)
+                        </h3>
+                        <Chips
+                          labelledBy={`${formId}-skills`}
+                          items={offered}
+                          selected={chosen}
+                          onChange={tagsField.onChange}
+                        />
+                        <div className="mt-4 max-w-xl space-y-2">
+                          <Label htmlFor="custom-skill">
+                            Add a skill that isn’t here
+                          </Label>
+                          <div className="flex gap-2">
+                            <Input
+                              id="custom-skill"
+                              value={customTagInput}
+                              onChange={(e) => {
+                                setCustomTagInput(e.target.value);
+                                if (customTagError) setCustomTagError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  addCustomTag(customTagInput, tagsField);
+                                }
+                              }}
+                              disabled={isAddingTag}
+                              className={cn(
+                                FIELD,
+                                "flex-1",
+                                customTagError && "border-red-600",
+                              )}
+                            />
+                            <button
+                              type="button"
+                              className={cn(SECONDARY_BUTTON, "min-h-12")}
+                              onClick={() =>
+                                addCustomTag(customTagInput, tagsField)
+                              }
+                              disabled={isAddingTag || !customTagInput.trim()}
+                            >
+                              {isAddingTag && (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              )}
+                              Add
+                            </button>
+                          </div>
+                          {customTagError && (
+                            <p role="alert" className="text-red-700">
+                              {customTagError}
+                            </p>
+                          )}
+                        </div>
+                        <FieldError message={errors.tags?.message} />
+                      </div>
+                    );
+                  }}
+                />
+              </>
+            )}
+          </div>
+        </Panel>
+      </form>
 
-      {/* Navigation */}
-      <div className="flex gap-4 pt-4">
-        <Button
-          type="button"
-          onClick={onBack}
-          variant="outline"
-          className="flex-1"
-        >
-          Back
-        </Button>
-        <Button type="submit" className="flex-1">
+      {/* Outside the form: these lists open dialogs with forms of their own. */}
+      {children}
+
+      <StepActions onBack={onBack}>
+        <button type="submit" form={formId} className={STEP_BUTTON}>
           Continue
-        </Button>
-      </div>
-    </form>
+        </button>
+      </StepActions>
+    </div>
   );
 };
 

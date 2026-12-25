@@ -149,6 +149,26 @@ export function CreateOrganizationWizard({
 
   const currentStep = steps[step];
 
+  const content = (
+    <>
+      {createError && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {createError}
+        </div>
+      )}
+      {currentStep.key === "org-info" && <OrgInfoStep {...stepProps} />}
+      {currentStep.key === "billing" && <BillingStep {...stepProps} />}
+      {currentStep.key === "revenue-rates" && (
+        <RevenueRatesStep {...stepProps} />
+      )}
+      {currentStep.key === "invite-team" && <InviteTeamStep {...stepProps} />}
+      {currentStep.key === "review" && <ReviewStep {...stepProps} />}
+    </>
+  );
+
+  // Onboarding draws the heading and the step list itself.
+  if (draft) return content;
+
   return (
     <div className="min-h-screen bg-zinc-50">
       {/* Header */}
@@ -230,21 +250,7 @@ export function CreateOrganizationWizard({
             </p>
           </CardHeader>
           <CardContent className="pt-4 pb-8 px-6 sm:px-8">
-            {createError && (
-              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-                {createError}
-              </div>
-            )}
-
-            {currentStep.key === "org-info" && <OrgInfoStep {...stepProps} />}
-            {currentStep.key === "billing" && <BillingStep {...stepProps} />}
-            {currentStep.key === "revenue-rates" && (
-              <RevenueRatesStep {...stepProps} />
-            )}
-            {currentStep.key === "invite-team" && (
-              <InviteTeamStep {...stepProps} />
-            )}
-            {currentStep.key === "review" && <ReviewStep {...stepProps} />}
+            {content}
           </CardContent>
         </Card>
       </main>

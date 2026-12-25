@@ -3,10 +3,10 @@
 import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { revenueRatesSchema, type RevenueRatesFormData } from "./schemas";
+import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
 
 // Defaults: 1000 / 1000 / 8000 basis points (10 / 10 / 80 %).
@@ -77,7 +77,7 @@ export function RevenueRatesStep({
       <p className="text-sm text-zinc-500">
         Each booking payment is split three ways. Percentages must sum to{" "}
         <strong>100%</strong> (10,000 basis points). A rate card can be set only
-        once a platform admin approves your organization, so set this split
+        once a platform admin approves your organisation, so set this split
         then, under Payouts, Rate cards &amp; routing.
       </p>
 
@@ -107,7 +107,7 @@ export function RevenueRatesStep({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="org-rate">Organization share (%)</Label>
+          <Label htmlFor="org-rate">Organisation share (%)</Label>
           <Controller
             control={control}
             name="orgBps"
@@ -175,14 +175,12 @@ export function RevenueRatesStep({
         </span>
       </div>
 
-      <div className="flex justify-between pt-4">
-        <Button type="button" variant="outline" onClick={onBack}>
-          Back
-        </Button>
-        <Button type="submit" disabled={!isValid}>
-          Next
-        </Button>
-      </div>
+      <StepButtons
+        embedded={!!onDraftChange}
+        onBack={onBack}
+        disabled={!isValid}
+        label={onDraftChange ? "Continue" : "Next"}
+      />
     </form>
   );
 }

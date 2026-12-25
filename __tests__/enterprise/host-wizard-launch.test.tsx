@@ -76,7 +76,7 @@ it("launches a host organisation and sends its invitations", async () => {
     screen.getByText(/once a platform admin approves your organisation/),
   ).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Launch Organization" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create organisation" }));
 
   await waitFor(() => expect(push).toHaveBeenCalled(), { timeout: 4_000 });
   expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([

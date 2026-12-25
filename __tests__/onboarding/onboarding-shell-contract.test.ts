@@ -110,18 +110,13 @@ describe("onboarding step transition cannot be double-driven", () => {
     );
   });
 
-  it("releases the guard when backing out of the full-bleed org step", () => {
-    // The org step unmounts OnboardingShell (the `fullBleed` early return), so
-    // the AnimatePresence that would call onExitComplete is gone. If the guard
-    // survived, the shell remounts at step 0 with it armed and every click is
-    // ignored — onboarding becomes impossible without a reload.
+  it("backs out of the organisation steps through the same guarded Back", () => {
+    // The organisation steps share the shell, so their exit is animated and
+    // releases the guard like any other; a separate exit would skip it.
     const src = read(PAGE);
-    const at = src.indexOf("const handleExitOrgWizard");
-    expect(at).toBeGreaterThan(-1);
-    const fn = src.slice(at, at + 600);
-    expect(fn).toMatch(
-      /transitioningRef\.current = false;[\s\S]{0,120}setStep\(\(prevStep\) => prevStep - 1\)/,
-    );
+    expect(src).toContain("onCancel={ctx.onBack}");
+    expect(src).not.toContain("fullBleed");
+    expect(src).not.toMatch(/setStep\(0\);\s*};\s*const handleSubmit/);
   });
 
   it("bails on a no-op move before arming the guard", () => {
@@ -151,30 +146,14 @@ describe("onboarding step transition cannot be double-driven", () => {
     );
   });
 
-  it("every backward setStep also sets the animation direction", () => {
-    // `direction` exists so "Back" does not animate identically to "Next". A
-    // setStep that decreases the index without setting direction plays the
-    // forward slide while moving backwards. The draft-restore branch is exempt
-    // because it can only ever move forward from step 0.
+  it("fades each step with a slight rise, and not at all under reduced motion", () => {
     const src = read(PAGE);
-    // startOver, handleExitOrgWizard, the validation-failure jump, the
-    // refused-step jump, and the stepper jump in handleGoToStep. That last one
-    // uses `>=` rather than `>`, so the pattern allows either.
-    expect(src.match(/setDirection\(-1\)/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(
-      src.match(
-        /setDirection\((?:refusedStep|targetStep) >=? step \? 1 : -1\)/g,
-      ),
-    ).toHaveLength(3);
-  });
-
-  it("passes direction through custom so the EXITING step animates correctly", () => {
-    // The exiting element already rendered with the previous direction, so
-    // reading `direction` from the closure animates Back with the direction
-    // of the last forward move.
-    const src = read(PAGE);
-    expect(src).toMatch(/<AnimatePresence[\s\S]{0,200}custom=\{direction\}/);
-    expect(src).toMatch(/custom=\{direction\}[\s\S]{0,120}variants=\{\{/);
+    expect(src).toContain("useReducedMotion()");
+    expect(src).toContain("initial={reduceMotion ? false : stepHidden}");
+    expect(src).toContain(
+      "transition={reduceMotion ? { duration: 0 } : stepTransition}",
+    );
+    expect(read("lib/motion.ts")).toContain("duration: 0.3");
   });
 });
 
@@ -201,9 +180,9 @@ describe("onboarding stepper markup semantics", () => {
   it("labels are never truncated away from assistive tech", () => {
     const src = read(STEPPER);
     expect(src).not.toContain("truncate");
-    // Below sm the visual label is dropped but must stay in the a11y tree, so
+    // Below lg the visual label is dropped but must stay in the a11y tree, so
     // an item reads as a name rather than a bare number.
-    expect(src).toContain("sr-only sm:not-sr-only");
+    expect(src).toContain("sr-only lg:not-sr-only");
   });
 });
 
@@ -234,19 +213,13 @@ describe("onboarding step 0 form semantics", () => {
     expect(emailField).not.toContain("disabled");
   });
 
-  it("the invite panels use design tokens, not raw Tailwind status colours", () => {
-    // `border-blue-200 bg-blue-50 text-blue-900` has no dark value, so it
-    // rendered pale-on-black inside the dark scope.
-    //
-    // The earlier version of this asserted a hand-listed set of five prefixes
-    // (blue, zinc, red), which was a false pass: swapping the invite panel back
-    // to `border-amber-200 bg-amber-50` left the suite green. Every raw
-    // palette is now covered, over every Tailwind colour-carrying utility.
-    // `primary`/`muted`/`destructive` and friends are tokens and deliberately
-    // absent from the list.
+  it("the first step invents no status colour of its own", () => {
+    // Messages come from `OnboardingNotice`, so the step itself carries only
+    // the page's neutrals; every status hue is covered, on every
+    // colour-carrying utility.
     const src = read(STEP0);
     const RAW_PALETTE =
-      "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+      "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
     const UTILITY = `\\b(?:bg|text|border|ring|from|to|via|fill|stroke|divide|outline|decoration|accent|caret|shadow)-`;
     expect(src).not.toMatch(new RegExp(`${UTILITY}(?:${RAW_PALETTE})-\\d`));
   });
@@ -258,27 +231,15 @@ describe("onboarding step 0 form semantics", () => {
   });
 });
 
-describe("onboarding shell is token-driven", () => {
-  it("scopes the dark tokens off body:has(.onboarding-shell), with no JS", () => {
-    // Radix portals (Select, Dialog, Popover, DropdownMenu, Tooltip) mount to
-    // document.body, which is OUTSIDE the shell subtree. A class on the shell
-    // left every dropdown and modal resolving --popover / --background against
-    // :root -- a white panel over a near-black card. Keying the tokens off
-    // `body` reaches those portals directly.
-    //
-    // Pure CSS, so there is no pre-paint window and no hydration to mismatch.
-    // That matters here specifically: the pre-paint inline script this
-    // replaced mutated <html> before hydration, which React reports as a
-    // mismatch, and the documented remedy -- suppressHydrationWarning on
-    // <html> -- is forbidden by
-    // __tests__/dashboards/shell-overflow-contract.test.ts:156.
+describe("onboarding shell", () => {
+  it("is a white page with no dark scope, and no JS that sets one", () => {
     const css = read(GLOBALS);
-    expect(css).toMatch(/\.dark,\s*body:has\(\.onboarding-shell\)\s*\{/);
-    // The shell carries the marker class...
-    expect(read(SHELL)).toMatch(/"onboarding-shell /);
-    // ...and no JavaScript mutates the document element anywhere in it.
-    expect(read(SHELL)).not.toContain("documentElement");
-    expect(read(SHELL)).not.toContain("classList");
+    expect(css).not.toContain("onboarding-shell");
+    const shell = read(SHELL);
+    expect(shell).toContain("bg-white");
+    expect(shell).not.toContain("mesh-gradient");
+    expect(shell).not.toContain("documentElement");
+    expect(shell).not.toContain("classList");
     // A pre-paint script needs <head>, which a nested layout cannot emit.
     expect(read(LAYOUT)).not.toContain("dangerouslySetInnerHTML");
     expect(read(LAYOUT)).not.toContain("<script");
@@ -336,29 +297,18 @@ describe("onboarding shell is token-driven", () => {
     expect(src).not.toMatch(/sticky top-0/);
   });
 
-  it("uses the stable small viewport and the elevation scale", () => {
+  it("uses the stable small viewport and flat panels", () => {
     expect(read(SHELL)).toContain("min-h-svh");
     expect(read(SHELL)).not.toMatch(/\bmin-h-screen\b/);
-    const page = read(PAGE);
-    expect(page).toContain("shadow-elevation-2");
-    expect(page).not.toContain("shadow-lg");
+    expect(read(PAGE)).not.toContain("shadow-lg");
   });
 
-  it("a wide step gets a fixed breakpoint width, not a percentage", () => {
-    // `max-w-[80%]` scaled the card continuously with the viewport, so the
-    // weekly slot grid reflowed unpredictably between breakpoints.
+  it("runs edge to edge, with no percentage width", () => {
+    // A percentage width reflows the weekly hours unpredictably between
+    // breakpoints, and a fixed column leaves a wide screen empty.
     const src = read(SHELL);
-    expect(src).toContain("max-w-[80rem]");
     expect(src).not.toMatch(/max-w-\[\d+%\]/);
-  });
-
-  it("the decorative canvas uses the light-on-dark pattern class", () => {
-    // The "-dark" suffix names the LINE colour, not the surface:
-    // `dot-pattern-dark` is rgba(0,0,0,.05) and would be invisible here.
-    const src = read(SHELL);
-    expect(src).toContain("mesh-gradient-dark");
-    expect(src).toContain("dot-pattern");
-    expect(src).not.toContain("dot-pattern-dark");
+    expect(src).not.toContain("container");
   });
 });
 

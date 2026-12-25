@@ -1,7 +1,8 @@
 /**
- * What the onboarding wizard keeps: every answer on screen reaches the draft,
- * comes back after a reload, and survives Back, a late load and sign out.
- * The draft actions are replaced by an in-memory row.
+ * The onboarding wizard from the outside. Every answer on screen reaches the
+ * draft, comes back after a reload and survives Back, a late load and sign out;
+ * a new expert with nowhere else to be ends on the finish page. The draft and
+ * submit actions are replaced.
  */
 // TextEncoder for the draft's size gate; jsdom has none.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,8 @@ const h = vi.hoisted(() => ({
   clear: vi.fn(),
   seed: vi.fn(),
   signOut: vi.fn(),
+  submit: vi.fn(),
+  replace: vi.fn(),
   session: { data: { user: { id: "u1", email: "riya@example.com" } } },
 }));
 
@@ -30,7 +33,7 @@ vi.mock("../../actions/onboarding-draft.action", () => ({
 }));
 vi.mock("../../actions/forms/onboarding.action", () => ({
   addExpertIdentityAction: vi.fn(),
-  updateOnboardingInformationAction: vi.fn(),
+  updateOnboardingInformationAction: h.submit,
   loadIdentitySeedAction: h.seed,
 }));
 vi.mock("../../lib/auth-client", () => ({ useSession: () => h.session }));
@@ -41,8 +44,11 @@ vi.mock("../../utils/onboarding-telemetry", () => ({
 vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: "Asia/Kolkata", isLoading: false }),
 }));
+vi.mock("next/font/google", () => ({
+  Hanken_Grotesk: () => ({ variable: "" }),
+}));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: h.replace }),
 }));
 
 import { OnboardingWizard } from "@/app/form/onboarding/OnboardingWizard";
@@ -113,6 +119,12 @@ beforeEach(() => {
   h.clear.mockReset().mockResolvedValue({ success: true });
   h.seed.mockReset().mockResolvedValue({ success: false, error: "none" });
   h.signOut.mockReset();
+  h.replace.mockReset();
+  h.submit.mockReset().mockResolvedValue({
+    success: true,
+    user: { expertProfileId: "e1" },
+  });
+  window.history.replaceState(null, "", "/form/onboarding");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => ({
@@ -220,8 +232,8 @@ describe("start over", () => {
     await saved((d) => expect(d.payload.name).toBe("Old Answer"));
     h.save.mockClear();
     press(/start over/i);
-    const confirm = screen.queryByRole("button", { name: /delete and start/i });
-    if (confirm) fireEvent.click(confirm);
+    expect(h.clear).not.toHaveBeenCalled();
+    press(/delete and start over/i);
     await waitFor(() => expect(h.clear).toHaveBeenCalled());
     await waitFor(async () =>
       expect(((await nameField()) as HTMLInputElement).value).toBe(""),
@@ -272,7 +284,7 @@ describe("the organisation steps", () => {
       ),
     );
     fireEvent.click(screen.getByRole("checkbox", { name: /privacy policy/i }));
-    press(/complete registration|continue/i);
+    press(/^(continue|finish)$/i);
   };
 
   it("saves what is typed and the sub-step reached", async () => {
@@ -332,12 +344,73 @@ describe("the organisation steps", () => {
       { name: /terms and conditions/i },
       SAVE_WAIT,
     );
-    press(/complete registration|continue/i);
+    press(/^(continue|finish)$/i);
     const name = await screen.findByLabelText(
       /organi[sz]ation name/i,
       {},
       SAVE_WAIT,
     );
     expect((name as HTMLInputElement).value).toBe("Sample Company");
+  }, 15_000);
+});
+
+describe("finishing as an expert", () => {
+  const complete = {
+    ...PERSON,
+    ...EXPERTISE,
+    scheduleType: "WEEKLY",
+    weeklySlots: [
+      {
+        startDay: "MONDAY",
+        endDay: "MONDAY",
+        startTimeUtc: 270,
+        endTimeUtc: 450,
+      },
+    ],
+  };
+  const finish = async () => {
+    h.load.mockResolvedValue(draft(complete, 3));
+    open();
+    fireEvent.click(
+      await screen.findByRole(
+        "checkbox",
+        { name: /terms and conditions/i },
+        SAVE_WAIT,
+      ),
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: /privacy policy/i }));
+    press(/^continue$/i);
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: /finish and send/i },
+        SAVE_WAIT,
+      ),
+    );
+    await waitFor(() => expect(h.submit).toHaveBeenCalled(), SAVE_WAIT);
+  };
+
+  it("ends on the finish page when nothing else is waiting", async () => {
+    await finish();
+    await screen.findByRole(
+      "heading",
+      { name: "You’re all set, Riya" },
+      SAVE_WAIT,
+    );
+    expect(h.replace).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it("goes straight back to a waiting checkout", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/form/onboarding?callbackUrl=%2Fcheckout%2Fplans%2Fp1",
+    );
+    await finish();
+    await waitFor(
+      () => expect(h.replace).toHaveBeenCalledWith("/checkout/plans/p1"),
+      SAVE_WAIT,
+    );
+    expect(screen.queryByText(/you’re all set/i)).toBeNull();
   }, 15_000);
 });
