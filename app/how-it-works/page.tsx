@@ -111,10 +111,7 @@ export default function HowItWorksPage() {
         subtitle="Choose an expert, see the price, pick a time and meet on video. You’ll know what happens next at every step, and what you’d get back if plans change."
         cta={CTA}
       />
-      <Stage
-        tone="soft"
-        caption="Session lengths and prices, as they appear on a profile. Sample prices."
-      >
+      <Stage caption="Session lengths and prices, as they appear on a profile. Sample prices.">
         <Screen
           src="/images/marketing/session-prices.webp"
           alt="A booking panel listing three session lengths with their prices and a Book now button"

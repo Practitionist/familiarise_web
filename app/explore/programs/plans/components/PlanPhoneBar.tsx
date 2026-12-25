@@ -21,9 +21,10 @@ export function PlanPhoneBar({
   const goToPanel = () => {
     const panel = document.getElementById(panelId);
     panel?.scrollIntoView({ block: "start" });
-    panel
-      ?.querySelector<HTMLElement>("[data-panel-action]")
-      ?.focus({ preventScroll: true });
+    const action =
+      panel?.querySelector<HTMLElement>("[data-panel-action]") ??
+      panel?.querySelector<HTMLElement>("button:not(:disabled)");
+    action?.focus({ preventScroll: true });
   };
   return (
     <PhoneBar

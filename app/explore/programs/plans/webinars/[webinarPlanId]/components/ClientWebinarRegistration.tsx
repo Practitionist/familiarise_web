@@ -218,11 +218,14 @@ export function ClientWebinarRegistration({
         {price}
         {seatsNote && <p>{seatsNote}</p>}
         {body}
-        <FreeCancellationLine
-          startsAt={nextSessionDate}
-          windowHours={refundWindowHours}
-          className={PANEL_FINE}
-        />
+        {/* It reads the plan's window; a seat already held keeps the one it was sold with. */}
+        {upcoming && !isAlreadyRegistered && (
+          <FreeCancellationLine
+            startsAt={nextSessionDate}
+            windowHours={refundWindowHours}
+            className={PANEL_FINE}
+          />
+        )}
         {pricePaise > 0 && (
           <p className={PANEL_FINE}>
             If the host cancels, you’re refunded in full.
@@ -259,7 +262,7 @@ export function ClientWebinarRegistration({
     barAction = "Opening soon";
   } else if (isFull) {
     barNote = "Sold out";
-    barAction = "Notify me";
+    barAction = notifyMe ? "Notify me" : "Sold out";
   }
   const barDisabled =
     sessionStatus !== "Upcoming" || !webinarId || (isFull && !waitlistEnabled);

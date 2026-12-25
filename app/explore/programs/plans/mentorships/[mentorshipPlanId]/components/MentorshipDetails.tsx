@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
 import {
   DetailsFrame,
   DetailsPanel,
@@ -35,7 +36,6 @@ import {
   ExpertBand,
   firstName,
   noticeSteps,
-  ORG_TERMS_NOTE,
   PanelExpert,
   PlanOpening,
   PRICE,
@@ -98,7 +98,7 @@ function refundRows(who: string): [string, string][] {
       "Cancelling closes",
       `${CANCEL_FREEZE_BEFORE_START_MS / 60_000} minutes before the session.`,
     ],
-    ["Company bookings", ORG_TERMS_NOTE],
+    ["Company bookings", REFUND_POLICY_COPY.orgNote],
   ];
 }
 

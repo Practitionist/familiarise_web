@@ -189,6 +189,7 @@ function MentorshipReviewStep({
               <li key={line}>{line}</li>
             ))}
           </ul>
+          <p className="mt-1">{REFUND_POLICY_COPY.orgNote}</p>
         </div>
       </DialogBody>
       <div className={DIALOG_FOOTER}>

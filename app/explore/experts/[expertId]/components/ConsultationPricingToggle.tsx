@@ -161,6 +161,7 @@ function ConsultationReview({
           ))}
         </ul>
         <p className="mt-1">{REFUND_POLICY_COPY.expertCancel}</p>
+        <p className="mt-1">{REFUND_POLICY_COPY.orgNote}</p>
       </div>
     </div>
   );

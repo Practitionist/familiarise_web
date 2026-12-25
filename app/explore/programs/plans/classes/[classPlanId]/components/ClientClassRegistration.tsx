@@ -211,7 +211,9 @@ export function ClientClassRegistration({
   } else if (startDate) dateLine = `Class starts on ${when(startDate)}`;
 
   const choice = onSelectBatch && batches.length > 1 && (
+    // One key in every state of the panel, so the radio being used keeps the focus.
     <BatchChoice
+      key="batch-choice"
       batches={batches}
       selected={batch?.classId}
       zone={zone}
@@ -250,7 +252,12 @@ export function ClientClassRegistration({
 
   const shell = (
     body: React.ReactNode,
-    bar: { note: string; action: string; price?: React.ReactNode },
+    bar: {
+      note: string;
+      action: string;
+      price?: React.ReactNode;
+      disabled?: boolean;
+    },
   ) => (
     <>
       <DetailsPanel id={PANEL_ID} label="Join this class">
@@ -263,12 +270,18 @@ export function ClientClassRegistration({
         price={bar.price ?? <BuyerPrice paise={payPaise} />}
         note={bar.note}
         action={bar.action}
+        disabled={bar.disabled}
       />
     </>
   );
   const seatsNote = batch
     ? `${batch.seatsLeft} ${batch.seatsLeft === 1 ? "seat" : "seats"} left`
     : "Live online class";
+  const soldOutBar = {
+    note: "Sold out",
+    action: notifyMe ? "Notify me" : "Sold out",
+    disabled: !notifyMe,
+  };
   const leaveRule = pricePaise > 0 && (
     <p className={PANEL_FINE}>{CLASS_LEAVE_RULE}</p>
   );
@@ -289,7 +302,12 @@ export function ClientClassRegistration({
         {choice}
         {notifyButton}
       </>,
-      { price: "Soon", note: "Dates to be announced", action: "Notify me" },
+      {
+        price: "Soon",
+        note: "Dates to be announced",
+        action: notifyMe ? "Notify me" : "Opening soon",
+        disabled: !notifyMe,
+      },
     );
   }
 
@@ -362,10 +380,7 @@ export function ClientClassRegistration({
         {leaveRule}
         {noFee}
       </>,
-      {
-        note: isFull ? "Sold out" : seatsNote,
-        action: isFull ? "Notify me" : "Sign in",
-      },
+      isFull ? soldOutBar : { note: seatsNote, action: "Sign in" },
     );
   }
 
@@ -386,7 +401,7 @@ export function ClientClassRegistration({
         {seeDates}
         {leaveRule}
       </>,
-      { note: "Sold out", action: "Notify me" },
+      soldOutBar,
     );
   }
 

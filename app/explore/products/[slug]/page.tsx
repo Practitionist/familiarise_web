@@ -487,7 +487,10 @@ export default async function DigitalProductPage({
               seller.kind === "expert" &&
               seller.href && (
                 <div className="mt-4 border-t-[1.5px] border-page-line pt-2">
-                  <Link href={`${seller.href}#plans`} className={TEXT_LINK}>
+                  <Link
+                    href={`${seller.href}#booking-card`}
+                    className={TEXT_LINK}
+                  >
                     Book a session with {seller.name ?? "this expert"}
                   </Link>
                   <p className="text-sm">
