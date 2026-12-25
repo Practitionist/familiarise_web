@@ -39,7 +39,7 @@ Use these before writing anything. All are in `components/dashboard/` unless a p
 | `Segmented`                                            | Two to four views or statuses of the same list                     |
 | `FilterChips`                                          | Filtering by type                                                  |
 | `FilterBar`, `DateRangeMenu`, `TablePagination`        | Search, selects, dates and pages, with `hooks/useListParams.ts`    |
-| `StatusBadge`, `KindChip`                              | A state, and a booking's type                                      |
+| `StatusBadge`, `KindChip`, `RunPhaseBadge`             | A state, a booking's type, and where a batch is in its run         |
 | `EmptyState`, `NoResults`, `ErrorState`                | Nothing yet, nothing matches, could not load                       |
 | `PanelSkeleton`                                        | Loading, in the shape of the page                                  |
 | `ConfirmDialog`                                        | Before anything that cannot be undone                              |

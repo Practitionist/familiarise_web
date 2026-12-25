@@ -288,10 +288,17 @@ describe("several batches of one class", () => {
       "late",
     ]);
     expect(batches.map((row) => batchPhase(row, NOW))).toEqual([
-      "Finished",
-      "Running",
-      "Upcoming",
+      "finished",
+      "running",
+      "not_started",
     ]);
+  });
+
+  it("says a completed batch is over once, not twice", () => {
+    render(<OfferingCard {...base(batches[0])} />);
+    expect(screen.getByText("Finished")).toBeTruthy();
+    expect(screen.queryByText("Completed")).toBeNull();
+    cleanup();
   });
 
   it("claims no phase for a draft or a batch with no placed session", () => {

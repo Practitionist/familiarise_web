@@ -51,6 +51,7 @@ export function OfferingRowItem(props: Readonly<OfferingItemProps>) {
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h2 className="min-w-0 break-words">{row.title}</h2>
           {item.statusChip}
+          {item.phaseBadge}
         </div>
       }
       detail={

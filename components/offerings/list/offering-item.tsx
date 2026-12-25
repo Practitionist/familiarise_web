@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { RunPhaseBadge } from "@/components/dashboard/RunPhaseBadge";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -276,7 +277,10 @@ export function useOfferingItem({
     </>
   );
 
-  const statusChip = chip ? (
+  const phase = batchPhase(row, now);
+  // A completed batch already reads "Finished"; it does not need both words.
+  const saidByPhase = phase === "finished" && chip?.label === "Completed";
+  let statusChip: ReactNode = chip ? (
     <StatusBadge label={chip.label} tone={chip.tone} size="sm" />
   ) : (
     // Holds the chip's place while the standing loads, so nothing shifts.
@@ -288,6 +292,7 @@ export function useOfferingItem({
       <StatusBadge label={"\u00a0"} tone="neutral" size="sm" />
     </span>
   );
+  if (saidByPhase) statusChip = null;
 
   const offerFacts: OfferingFact[] = [
     {
@@ -310,18 +315,9 @@ export function useOfferingItem({
 
   const isGroup = row.type === "webinar" || row.type === "class";
   const setTimesHref = !row.startsAt ? (scheduleHref ?? null) : null;
-  const phase = batchPhase(row, now);
-  let startText: ReactNode = formatStart(row.startsAt);
+  let startText = formatStart(row.startsAt);
   if (phase && row.startsAt) {
-    startText = (
-      <>
-        <span className="font-medium text-foreground">{phase}</span>
-        {phase === "Upcoming" ? ", starts " : ", started "}
-        {startText}
-      </>
-    );
-  } else if (phase) {
-    startText = <span className="font-medium text-foreground">{phase}</span>;
+    startText = `${phase === "not_started" ? "Starts" : "Started"} ${startText}`;
   }
   const startFact: OfferingFact | null = isGroup
     ? { label: "First session", value: startText }
@@ -394,8 +390,11 @@ export function useOfferingItem({
     trialText = row.trialIsFree ? "Free trial" : "Trial available";
   }
 
+  const phaseBadge = phase && <RunPhaseBadge phase={phase} />;
+
   return {
     statusChip,
+    phaseBadge,
     menu,
     dialogs,
     offerFacts,

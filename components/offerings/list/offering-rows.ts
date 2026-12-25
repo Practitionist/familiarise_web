@@ -7,6 +7,7 @@
 
 import type { ScheduledEventStatus } from "@prisma/client";
 
+import type { RunPhase } from "@/components/dashboard/RunPhaseBadge";
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import type { Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -329,21 +330,19 @@ function classRows(
   });
 }
 
-export type BatchPhase = "Upcoming" | "Running" | "Finished";
-
 /**
  * Where one batch of a class stands. Null unless its status says it is over, or
  * it is on sale with a placed first session: a scheduling window alone is not a
  * session.
  */
-export function batchPhase(row: OfferingRow, now: Date): BatchPhase | null {
+export function batchPhase(row: OfferingRow, now: Date): RunPhase | null {
   if (row.type !== "class" || !row.batch) return null;
   const event = row.event as PlannerClassEvent;
-  if (event.status === "COMPLETED") return "Finished";
+  if (event.status === "COMPLETED") return "finished";
   if (event.status !== "SCHEDULED" || !event.firstSessionAt) return null;
   const endsAt = event.schedulingPeriodEndsAt;
-  if (endsAt && new Date(endsAt) <= now) return "Finished";
-  return new Date(event.firstSessionAt) > now ? "Upcoming" : "Running";
+  if (endsAt && new Date(endsAt) <= now) return "finished";
+  return new Date(event.firstSessionAt) > now ? "not_started" : "running";
 }
 
 export interface OfferingSources {

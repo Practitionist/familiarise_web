@@ -6,7 +6,7 @@ import { ChevronRight, Info, Play } from "lucide-react";
 
 import { KindChip } from "@/components/dashboard/KindChip";
 import { Panel, PanelLink } from "@/components/dashboard/Panel";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { RunPhaseBadge } from "@/components/dashboard/RunPhaseBadge";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -43,13 +43,6 @@ import { cn } from "@/utils/tailwind";
  * Recordings page: a header that says when and how long once, then one row
  * per session of the viewer's own booking, with its parts behind a toggle.
  */
-
-/** Tells past and current batches of one class apart at a glance. */
-const PHASE = {
-  not_started: { label: "Not started", tone: "info" },
-  running: { label: "Running", tone: "success" },
-  finished: { label: "Finished", tone: "neutral" },
-} as const;
 
 function useDates() {
   const format = useZonedFormat();
@@ -343,9 +336,7 @@ export function RecordingTimelineCard({
                 {title}
               </h2>
               {chip && <KindChip kind={chip} />}
-              {timeline.phase && (
-                <StatusBadge {...PHASE[timeline.phase]} withDot size="sm" />
-              )}
+              {timeline.phase && <RunPhaseBadge phase={timeline.phase} />}
             </div>
             {subline && (
               <p className="text-[13px] text-muted-foreground">{subline}</p>

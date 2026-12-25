@@ -38,6 +38,7 @@ export function OfferingCard(props: Readonly<OfferingItemProps>) {
                 size="sm"
               />
             )}
+            {item.phaseBadge}
             <WaitingCountBadge count={row.waitingCount} />
             {row.isCollaborated && row.collaboratorRole && (
               <StatusBadge
