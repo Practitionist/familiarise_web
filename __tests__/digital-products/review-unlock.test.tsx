@@ -17,6 +17,10 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { ProductPurchasePanel } from "@/app/explore/products/[slug]/ProductPurchasePanel";
+import {
+  BuyerRatingForm,
+  BuyerReviewProvider,
+} from "@/components/digital-products/reviews/BuyerFilesWithReview";
 import { DigitalProductLibrary } from "@/components/dashboard/library/DigitalProductLibrary";
 import { REVIEW_NOT_OPENED_TEXT } from "@/lib/digital-products/review-display";
 
@@ -103,22 +107,24 @@ const unopened = { review: null, canReview: false };
 
 const surfaces = {
   "the product page's owned panel": (paid: boolean) => (
-    <ProductPurchasePanel
-      productId="dp_1"
-      slug="guide-1"
-      title="Guide"
-      quote={null}
-      review={unopened}
-      viewer={{
-        kind: "owned",
-        libraryHref: null,
-        free: !paid,
-        refundable: paid,
-        files: [video, pdf],
-        removed: [],
-        sections: [],
-      }}
-    />
+    <BuyerReviewProvider productId="dp_1" review={unopened}>
+      <ProductPurchasePanel
+        productId="dp_1"
+        slug="guide-1"
+        title="Guide"
+        quote={null}
+        viewer={{
+          kind: "owned",
+          libraryHref: null,
+          free: !paid,
+          refundable: paid,
+          files: [video, pdf],
+          removed: [],
+          sections: [],
+        }}
+      />
+      <BuyerRatingForm productId="dp_1" />
+    </BuyerReviewProvider>
   ),
   "the Library card": (paid: boolean) => (
     <DigitalProductLibrary

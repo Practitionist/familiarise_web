@@ -8,18 +8,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
-import { memo, useState, useCallback, useRef, useEffect } from "react";
-import {
-  X,
-  Layers,
-  Tag as TagIcon,
-  Clock,
-  DollarSign,
-  Star,
-  Building2,
-  Globe,
-  Users,
-} from "lucide-react";
+import { memo, useState, useCallback, useRef, useEffect, useId } from "react";
+import { X } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type {
@@ -27,6 +17,9 @@ import type {
   IExpertFilters,
   IExpertsMetaData,
 } from "../utils";
+import { cn } from "@/utils/tailwind";
+
+import { FOCUS } from "./theme";
 
 const EXPERT_TYPES: {
   value: AffiliationType;
@@ -35,7 +28,7 @@ const EXPERT_TYPES: {
 }[] = [
   { value: null, label: "All experts", countKey: "all" },
   { value: "independent", label: "Independent", countKey: "independent" },
-  { value: "agency", label: "Agency / Org", countKey: "agency" },
+  { value: "agency", label: "Agency or organisation", countKey: "agency" },
 ];
 
 // The slider works in INR paise, the API filter's unit. ₹50,000 covers the plan
@@ -73,6 +66,8 @@ function FilterPanelImpl({
     affiliationType,
   } = filters;
   const affiliationCounts = metadata?.expertMetadata.affiliationCounts;
+  // The rail and the sheet can both be mounted, so every id is per instance.
+  const uid = useId();
 
   // Tag autocomplete state
   const [searchTerm, setSearchTerm] = useState("");
@@ -211,388 +206,283 @@ function FilterPanelImpl({
       return company.toLowerCase().includes(companySearchTerm.toLowerCase());
     }) || [];
 
-  // Renders inside FacetRail (sticky column on desktop, Sheet on mobile), so
-  // this no longer draws its own card or header — the rail owns both — and the
-  // facets stack in one column instead of the old three-across grid.
+  const facet = "border-b border-page-line py-4 first:pt-0";
+  const label = "mb-1.5 block text-sm font-semibold";
+  const control =
+    "h-12 w-full rounded-xl border border-zinc-500 bg-white px-3 text-base";
+  const listbox =
+    "absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-page-deep bg-white p-1.5 shadow-xl";
+  const option = cn(
+    "min-h-11 w-full rounded-lg px-3 text-left text-[0.9375rem] hover:bg-page-soft",
+    FOCUS,
+  );
+  const picked = (values: string[], remove: (value: string) => void) =>
+    values.length > 0 && (
+      <div className="mt-2 flex flex-wrap gap-2">
+        {values.map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-label={`Remove ${value}`}
+            onClick={() => remove(value)}
+            className={cn(
+              "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-page-deep px-3.5 text-sm font-semibold text-white",
+              FOCUS,
+            )}
+          >
+            {value}
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        ))}
+      </div>
+    );
+  const ratingClass = (on: boolean) =>
+    cn(
+      "min-h-11 min-w-14 rounded-full border border-zinc-500 px-3 text-sm font-semibold",
+      on && "border-page-deep bg-page-deep text-white",
+      FOCUS,
+    );
+  const rupees = formatCurrencyAmountDroppingZeroFraction;
+
   return (
     <div>
-      <div className="grid gap-6 grid-cols-1">
-        {/* Expert type: independent vs hosted by an agency or organisation */}
-        <div className="pb-6 border-b border-border last:border-b-0">
-          <div className="flex items-center gap-2 mb-4">
-            <Users className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Expert type
-            </span>
-          </div>
-          <RadioGroup
-            aria-label="Expert type"
-            value={affiliationType ?? "all"}
-            onValueChange={(next) =>
-              updateFilters({
-                affiliationType:
-                  EXPERT_TYPES.find((t) => (t.value ?? "all") === next)
-                    ?.value ?? null,
-              })
-            }
-            className="gap-1"
-          >
-            {EXPERT_TYPES.map(({ value, label, countKey }) => {
-              const id = `expert-type-${value ?? "all"}`;
-              const count = affiliationCounts?.[countKey];
-              return (
-                <label
-                  key={id}
-                  htmlFor={id}
-                  className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm text-foreground hover:bg-muted"
-                >
-                  <RadioGroupItem id={id} value={value ?? "all"} />
-                  <span className="flex-1">{label}</span>
-                  {typeof count === "number" && (
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {count}
-                    </span>
-                  )}
-                </label>
-              );
-            })}
-          </RadioGroup>
-        </div>
-
-        {/* Domain & Subdomain */}
-        <div className="pb-6 border-b border-border last:border-b-0">
-          <div className="flex items-center gap-2 mb-4">
-            <Layers className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Category
-            </span>
-          </div>
-          <div className="space-y-3">
-            <div>
-              <label className="block mb-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Field
-              </label>
-              <Select
-                value={selectedDomain || "all"}
-                onValueChange={handleDomainChange}
+      {/* Expert type: independent vs hosted by an agency or organisation */}
+      <div className={facet}>
+        <span className={label}>Expert type</span>
+        <RadioGroup
+          aria-label="Expert type"
+          value={affiliationType ?? "all"}
+          onValueChange={(next) =>
+            updateFilters({
+              affiliationType:
+                EXPERT_TYPES.find((t) => (t.value ?? "all") === next)?.value ??
+                null,
+            })
+          }
+          className="gap-0"
+        >
+          {EXPERT_TYPES.map(({ value, label: text, countKey }) => {
+            const id = `${uid}-type-${value ?? "all"}`;
+            const count = affiliationCounts?.[countKey];
+            return (
+              <label
+                key={id}
+                htmlFor={id}
+                className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[0.9375rem]"
               >
-                <SelectTrigger className="w-full h-11 bg-muted border-border rounded-lg focus:ring-ring">
-                  <SelectValue placeholder="All fields" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All fields</SelectItem>
-                  {metadata?.domains.map((domain) => (
-                    <SelectItem key={domain.id} value={domain.id}>
-                      {domain.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <label className="block mb-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Specialty
-              </label>
-              <Select
-                disabled={!selectedDomain}
-                value={selectedSubdomain || "all"}
-                onValueChange={handleSubdomainChange}
-              >
-                <SelectTrigger className="w-full h-11 bg-muted border-border rounded-lg focus:ring-ring disabled:opacity-50">
-                  <SelectValue
-                    placeholder={
-                      selectedDomain
-                        ? "All specialties"
-                        : "Select a field first"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All specialties</SelectItem>
-                  {metadata?.subdomains
-                    .filter(
-                      (subdomain) => subdomain.domainId === selectedDomain,
-                    )
-                    .map((subdomain) => (
-                      <SelectItem key={subdomain.id} value={subdomain.id}>
-                        {subdomain.name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </div>
-
-        {/* Tags */}
-        <div className="pb-6 border-b border-border last:border-b-0">
-          <div className="flex items-center gap-2 mb-4">
-            <TagIcon className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Skills
-            </span>
-          </div>
-          <div>
-            <label className="block mb-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Search skills
-            </label>
-            <div className="relative" ref={tagDropdownRef}>
-              <input
-                className="w-full h-11 px-4 bg-muted border border-border text-foreground text-sm rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent transition-all disabled:opacity-50"
-                placeholder={
-                  selectedDomain ? "Search skills..." : "Select a field first"
-                }
-                type="text"
-                value={searchTerm}
-                onChange={handleInputChange}
-                onFocus={() => setIsDropdownOpen(true)}
-                disabled={!selectedDomain}
-              />
-              {isDropdownOpen && filteredTags.length > 0 && (
-                <div className="absolute z-20 w-full mt-2 bg-popover border border-border rounded-xl shadow-xl max-h-48 overflow-auto">
-                  {filteredTags.map((tag) => (
-                    <button
-                      key={tag.id}
-                      className="w-full px-4 py-2.5 text-left text-sm text-foreground hover:bg-muted first:rounded-t-xl last:rounded-b-xl transition-colors"
-                      onClick={() => handleTagSelect(tag.name)}
-                    >
-                      {tag.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {selectedTags.length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-3">
-                {selectedTags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded-full"
-                  >
-                    {tag}
-                    <button
-                      className="hover:bg-white/20 rounded-full p-0.5 transition-colors"
-                      onClick={() => handleTagRemove(tag)}
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Experience & Rating (combined) */}
-        <div className="pb-6 border-b border-border last:border-b-0">
-          <div className="flex items-center gap-2 mb-4">
-            <Clock className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Experience & Rating
-            </span>
-          </div>
-          <div className="space-y-4">
-            {/* Experience slider */}
-            <div>
-              <label className="block mb-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Minimum Years
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="30"
-                value={localExperience}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setLocalExperience(val);
-                  if (expDebounceRef.current)
-                    clearTimeout(expDebounceRef.current);
-                  expDebounceRef.current = setTimeout(() => {
-                    updateFilters({ experience: val });
-                  }, 300);
-                }}
-                className="w-full h-2 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
-              />
-              <div className="flex justify-between mt-1 text-xs text-muted-foreground">
-                <span>0 yrs</span>
-                <span className="font-semibold text-foreground">
-                  {localExperience === 30 ? "30+" : localExperience} yrs
-                </span>
-                <span>30+</span>
-              </div>
-            </div>
-            {/* Rating buttons */}
-            <div>
-              <label className="block mb-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Minimum Rating
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {RATING_OPTIONS.map((rating) => (
-                  <button
-                    key={rating}
-                    onClick={() =>
-                      updateFilters({
-                        minRating: minRating === rating ? undefined : rating,
-                      })
-                    }
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                      minRating === rating
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted border border-border text-muted-foreground hover:bg-muted/80"
-                    }`}
-                  >
-                    <Star className="w-3 h-3 fill-current" />
-                    {rating}+
-                  </button>
-                ))}
-                <button
-                  onClick={() => updateFilters({ minRating: undefined })}
-                  className={`inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    minRating === undefined
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted border border-border text-muted-foreground hover:bg-muted/80"
-                  }`}
-                >
-                  Any
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Price Range — dual-thumb slider */}
-        <div className="pb-6 border-b border-border last:border-b-0">
-          <div className="flex items-center gap-2 mb-4">
-            <DollarSign className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Price Range
-            </span>
-          </div>
-          <div>
-            <div className="flex justify-between mb-3 text-sm font-medium text-muted-foreground">
-              <span>
-                {formatCurrencyAmountDroppingZeroFraction(localRange[0], "INR")}
-              </span>
-              <span>
-                {localRange[1] === MAX_PRICE_PAISE
-                  ? `${formatCurrencyAmountDroppingZeroFraction(MAX_PRICE_PAISE, "INR")}+`
-                  : formatCurrencyAmountDroppingZeroFraction(
-                      localRange[1],
-                      "INR",
-                    )}
-              </span>
-            </div>
-            <Slider
-              defaultValue={[0, MAX_PRICE_PAISE]}
-              value={localRange}
-              min={0}
-              max={MAX_PRICE_PAISE}
-              step={PRICE_STEP_PAISE}
-              onValueChange={handleSliderChange}
-              className="my-2"
-            />
-            <div className="flex justify-between mt-2 text-xs text-muted-foreground/70">
-              <span>{formatCurrencyAmountDroppingZeroFraction(0, "INR")}</span>
-              <span>
-                {formatCurrencyAmountDroppingZeroFraction(
-                  MAX_PRICE_PAISE,
-                  "INR",
+                <RadioGroupItem id={id} value={value ?? "all"} />
+                <span className="flex-1">{text}</span>
+                {typeof count === "number" && (
+                  <span className="tabular-nums text-zinc-600">{count}</span>
                 )}
-                +
-              </span>
-            </div>
-            <p className="mt-3 text-[11px] text-muted-foreground/70 leading-tight">
-              Prices are in INR.
-            </p>
-          </div>
-        </div>
+              </label>
+            );
+          })}
+        </RadioGroup>
+      </div>
 
-        {/* Companies */}
-        <div className="pb-6 border-b border-border last:border-b-0">
-          <div className="flex items-center gap-2 mb-4">
-            <Building2 className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Company
-            </span>
-          </div>
-          <div>
-            <label className="block mb-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Search Companies
-            </label>
-            <div className="relative" ref={companyDropdownRef}>
-              <input
-                className="w-full h-11 px-4 bg-muted border border-border text-foreground text-sm rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent transition-all"
-                placeholder="e.g. Google, Deloitte..."
-                type="text"
-                value={companySearchTerm}
-                onChange={handleCompanyInputChange}
-                onFocus={() => setIsCompanyDropdownOpen(true)}
-              />
-              {isCompanyDropdownOpen && filteredCompanies.length > 0 && (
-                <div className="absolute z-20 w-full mt-2 bg-popover border border-border rounded-xl shadow-xl max-h-48 overflow-auto">
-                  {filteredCompanies.map((company) => (
-                    <button
-                      key={company}
-                      className="w-full px-4 py-2.5 text-left text-sm text-foreground hover:bg-muted first:rounded-t-xl last:rounded-b-xl transition-colors"
-                      onClick={() => handleCompanySelect(company)}
-                    >
-                      {company}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {selectedCompanies.length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-3">
-                {selectedCompanies.map((company) => (
-                  <span
-                    key={company}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded-full"
-                  >
-                    {company}
-                    <button
-                      className="hover:bg-white/20 rounded-full p-0.5 transition-colors"
-                      onClick={() => handleCompanyRemove(company)}
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+      <div className={facet}>
+        <span className={label}>Field</span>
+        <Select
+          value={selectedDomain || "all"}
+          onValueChange={handleDomainChange}
+        >
+          <SelectTrigger aria-label="Field" className={control}>
+            <SelectValue placeholder="All fields" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All fields</SelectItem>
+            {metadata?.domains.map((domain) => (
+              <SelectItem key={domain.id} value={domain.id}>
+                {domain.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
-        {/* Language */}
-        <div className="pb-6 border-b border-border last:border-b-0">
-          <div className="flex items-center gap-2 mb-4">
-            <Globe className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Language
-            </span>
-          </div>
-          <div>
-            <label className="block mb-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Expert Language
-            </label>
-            <Select
-              value={language || "all"}
-              onValueChange={handleLanguageChange}
+      <div className={facet}>
+        <span className={label}>Specialty</span>
+        <Select
+          disabled={!selectedDomain}
+          value={selectedSubdomain || "all"}
+          onValueChange={handleSubdomainChange}
+        >
+          <SelectTrigger
+            aria-label="Specialty"
+            className={cn(control, "disabled:opacity-60")}
+          >
+            <SelectValue
+              placeholder={
+                selectedDomain ? "All specialties" : "Pick a field first"
+              }
+            />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All specialties</SelectItem>
+            {metadata?.subdomains
+              .filter((subdomain) => subdomain.domainId === selectedDomain)
+              .map((subdomain) => (
+                <SelectItem key={subdomain.id} value={subdomain.id}>
+                  {subdomain.name}
+                </SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className={facet}>
+        <label htmlFor={`${uid}-skills`} className={label}>
+          Skills
+        </label>
+        <div className="relative" ref={tagDropdownRef}>
+          <input
+            id={`${uid}-skills`}
+            className={cn(control, "disabled:opacity-60", FOCUS)}
+            placeholder={selectedDomain ? "Type a skill" : "Pick a field first"}
+            type="text"
+            autoComplete="off"
+            value={searchTerm}
+            onChange={handleInputChange}
+            onFocus={() => setIsDropdownOpen(true)}
+            disabled={!selectedDomain}
+          />
+          {isDropdownOpen && filteredTags.length > 0 && (
+            <div className={listbox}>
+              {filteredTags.map((tag) => (
+                <button
+                  key={tag.id}
+                  type="button"
+                  className={option}
+                  onClick={() => handleTagSelect(tag.name)}
+                >
+                  {tag.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {picked(selectedTags, handleTagRemove)}
+      </div>
+
+      <div className={facet}>
+        <label htmlFor={`${uid}-years`} className={label}>
+          Minimum years: {localExperience === 30 ? "30+" : localExperience}
+        </label>
+        <input
+          id={`${uid}-years`}
+          type="range"
+          min="0"
+          max="30"
+          value={localExperience}
+          onChange={(e) => {
+            const val = Number(e.target.value);
+            setLocalExperience(val);
+            if (expDebounceRef.current) clearTimeout(expDebounceRef.current);
+            expDebounceRef.current = setTimeout(() => {
+              updateFilters({ experience: val });
+            }, 300);
+          }}
+          className={cn("h-11 w-full cursor-pointer accent-page-deep", FOCUS)}
+        />
+      </div>
+
+      <div className={facet}>
+        <span className={label}>Minimum rating</span>
+        <div className="flex flex-wrap gap-1.5">
+          {RATING_OPTIONS.map((rating) => (
+            <button
+              key={rating}
+              type="button"
+              aria-pressed={minRating === rating}
+              onClick={() =>
+                updateFilters({
+                  minRating: minRating === rating ? undefined : rating,
+                })
+              }
+              className={ratingClass(minRating === rating)}
             >
-              <SelectTrigger className="w-full h-11 bg-muted border-border rounded-lg focus:ring-ring">
-                <SelectValue placeholder="Any Language" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Any Language</SelectItem>
-                {metadata?.availableLanguages?.map((lang) => (
-                  <SelectItem key={lang} value={lang}>
-                    {lang}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+              {rating.toFixed(1)}+
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-pressed={minRating === undefined}
+            onClick={() => updateFilters({ minRating: undefined })}
+            className={ratingClass(minRating === undefined)}
+          >
+            Any
+          </button>
         </div>
+      </div>
+
+      <div className={facet}>
+        <span className={label}>
+          1:1 price: {rupees(localRange[0], "INR")} to{" "}
+          {rupees(localRange[1], "INR")}
+          {localRange[1] === MAX_PRICE_PAISE && "+"}
+        </span>
+        <Slider
+          aria-label="1:1 price range"
+          defaultValue={[0, MAX_PRICE_PAISE]}
+          value={localRange}
+          min={0}
+          max={MAX_PRICE_PAISE}
+          step={PRICE_STEP_PAISE}
+          onValueChange={handleSliderChange}
+          className="min-h-11"
+        />
+        <p className="text-sm text-zinc-600">Prices are in INR.</p>
+      </div>
+
+      <div className={facet}>
+        <label htmlFor={`${uid}-company`} className={label}>
+          Company, now or before
+        </label>
+        <div className="relative" ref={companyDropdownRef}>
+          <input
+            id={`${uid}-company`}
+            className={cn(control, FOCUS)}
+            placeholder="Type a company"
+            type="text"
+            autoComplete="off"
+            value={companySearchTerm}
+            onChange={handleCompanyInputChange}
+            onFocus={() => setIsCompanyDropdownOpen(true)}
+          />
+          {isCompanyDropdownOpen && filteredCompanies.length > 0 && (
+            <div className={listbox}>
+              {filteredCompanies.map((company) => (
+                <button
+                  key={company}
+                  type="button"
+                  className={option}
+                  onClick={() => handleCompanySelect(company)}
+                >
+                  {company}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {picked(selectedCompanies, handleCompanyRemove)}
+      </div>
+
+      <div className={facet}>
+        <span className={label}>Language</span>
+        <Select value={language || "all"} onValueChange={handleLanguageChange}>
+          <SelectTrigger aria-label="Language" className={control}>
+            <SelectValue placeholder="Any language" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Any language</SelectItem>
+            {metadata?.availableLanguages?.map((lang) => (
+              <SelectItem key={lang} value={lang}>
+                {lang}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
     </div>
   );

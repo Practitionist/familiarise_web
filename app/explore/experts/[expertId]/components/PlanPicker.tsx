@@ -53,7 +53,7 @@ export function PlanPicker({
   };
 
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-col gap-1.5">
+    <div role="radiogroup" aria-label={label}>
       {choices.map((choice, index) => {
         const checked = index === checkedIndex;
         return (
@@ -70,36 +70,33 @@ export function PlanPicker({
               if (!checked) onChange(choice.id);
             }}
             onKeyDown={(event) => onKeyDown(event, index)}
-            className={cn(
-              "flex w-full min-w-0 items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60",
-              checked
-                ? "border-white/70 bg-white/[0.10]"
-                : "border-white/[0.08] bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.06]",
-            )}
+            className="flex min-h-[3.625rem] w-full min-w-0 items-center gap-3 border-t-[1.5px] border-page-line py-2 text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:-outline-offset-2 focus-visible:outline-page-deep"
           >
             <span
               aria-hidden="true"
               className={cn(
-                "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
-                checked ? "border-white" : "border-zinc-500",
+                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 bg-white",
+                checked ? "border-page-deep" : "border-zinc-500",
               )}
             >
-              {checked && <span className="h-2 w-2 rounded-full bg-white" />}
+              {checked && (
+                <span className="h-2.5 w-2.5 rounded-full bg-page-deep" />
+              )}
             </span>
             <span className="min-w-0 flex-1">
               <span
                 title={choice.name}
-                className={cn(
-                  "line-clamp-2 text-sm font-semibold",
-                  checked ? "text-white" : "text-zinc-200",
-                )}
+                className="line-clamp-2 break-words font-semibold"
               >
                 {choice.name}
               </span>
-              <span className="block text-xs text-zinc-400">
-                {choice.length} · {formatBuyerPrice(choice.pricePaise)}
+              <span className="block text-sm text-zinc-600">
+                {choice.length}
               </span>
             </span>
+            <b className="whitespace-nowrap">
+              {formatBuyerPrice(choice.pricePaise)}
+            </b>
           </button>
         );
       })}

@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Pause, Play } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { WRAP } from "@/components/marketing/Section";
 import { cn } from "@/utils/tailwind";
+
+import { H2 } from "./ui";
 
 // Set on the node: React 18 drops the `inert` prop and React 19 takes only a boolean.
 const makeInert = (node: HTMLDivElement | null) =>
@@ -15,27 +16,33 @@ function MarqueeTrack({
   children,
   reverse,
   paused,
-  decorative,
+  seconds,
+  focusLabel,
 }: Readonly<{
   children: ReactNode;
   reverse: boolean;
   paused: boolean;
-  decorative: boolean;
+  seconds: number;
+  focusLabel?: string;
 }>) {
   return (
     <div
+      {...(focusLabel && {
+        role: "group",
+        "aria-label": focusLabel,
+        tabIndex: 0,
+      })}
       className={cn(
-        "flex focus-within:[animation-play-state:paused] hover:[animation-play-state:paused]",
+        "flex w-max py-2.5 focus-within:[animation-play-state:paused] hover:[animation-play-state:paused] motion-reduce:w-auto",
         reverse ? "animate-marquee-reverse" : "animate-marquee",
       )}
       // Inline: the `animation` shorthand in globals.css comes after the utilities and resets a class.
-      style={paused ? { animationPlayState: "paused" } : undefined}
+      style={{
+        animationDuration: `${seconds}s`,
+        animationPlayState: paused ? "paused" : undefined,
+      }}
     >
-      <div
-        className="flex shrink-0"
-        aria-hidden={decorative || undefined}
-        ref={decorative ? makeInert : undefined}
-      >
+      <div className="flex shrink-0" data-copy="read">
         {children}
       </div>
       <div
@@ -53,68 +60,71 @@ export interface MarqueeRow {
   key: string;
   items: ReactNode;
   reverse?: boolean;
-  /** The row repeats another row's items, so assistive technology skips it. */
-  decorative?: boolean;
+  /** How long one loop takes. */
+  seconds: number;
 }
 
-/** Rows that move by themselves, with one button that stops and starts them. */
+/** A heading over rows that move by themselves, with one button that stops and starts them. */
 export function Marquee({
+  id,
+  title,
+  aside,
   rows,
   label,
-  fadeClassName,
-  buttonClassName,
+  focusRows = false,
 }: Readonly<{
+  id: string;
+  title: ReactNode;
+  /** What sits beside the heading, before the pause button. */
+  aside: ReactNode;
   rows: readonly MarqueeRow[];
   /** What moves, for the button's name: "experts". */
   label: string;
-  fadeClassName: string;
-  buttonClassName?: string;
+  /** For cards with nothing to focus: the row takes focus, so a keyboard can scroll it when movement is off. */
+  focusRows?: boolean;
 }>) {
   const [paused, setPaused] = useState(false);
-  const fade = "pointer-events-none absolute bottom-0 top-0 z-10 w-32";
+  const action = paused ? "Play movement" : "Pause movement";
   return (
-    <div className="space-y-8">
-      {rows.map((row) => (
-        <div key={row.key} className="relative">
-          <div
-            className={cn(
-              fade,
-              "left-0 bg-gradient-to-r to-transparent",
-              fadeClassName,
-            )}
-          />
-          <div
-            className={cn(
-              fade,
-              "right-0 bg-gradient-to-l to-transparent",
-              fadeClassName,
-            )}
-          />
-          <MarqueeTrack
-            reverse={row.reverse ?? false}
-            paused={paused}
-            decorative={row.decorative ?? false}
+    <>
+      <div
+        className={cn(
+          WRAP,
+          "mb-[clamp(1.75rem,4vw,3.5rem)] flex flex-wrap items-end justify-between gap-x-[60px] gap-y-4",
+        )}
+      >
+        <h2 id={id} className={cn(H2, "max-w-[13em]")}>
+          {title}
+        </h2>
+        <div className="flex max-w-[30em] flex-wrap items-center gap-x-[18px] text-zinc-400">
+          {aside}
+          <button
+            type="button"
+            aria-label={`${action} of the ${label}`}
+            onClick={() => setPaused((now) => !now)}
+            className="min-h-11 text-sm font-semibold text-white underline underline-offset-4 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-white motion-reduce:hidden"
           >
-            {row.items}
-          </MarqueeTrack>
+            {action}
+          </button>
         </div>
-      ))}
-      <div className="flex justify-center motion-reduce:hidden">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={buttonClassName}
-          onClick={() => setPaused((now) => !now)}
-        >
-          {paused ? (
-            <Play aria-hidden className="mr-1.5 h-4 w-4" />
-          ) : (
-            <Pause aria-hidden className="mr-1.5 h-4 w-4" />
-          )}
-          {paused ? `Play ${label}` : `Pause ${label}`}
-        </Button>
       </div>
-    </div>
+      <div className="space-y-2.5">
+        {rows.map((row) => (
+          <div
+            key={row.key}
+            className="overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_6%,#000_94%,transparent)] motion-reduce:[mask-image:none]"
+          >
+            <MarqueeTrack
+              reverse={row.reverse ?? false}
+              paused={paused}
+              seconds={row.seconds}
+              focusLabel={focusRows ? `Row of ${label}` : undefined}
+            >
+              {row.items}
+            </MarqueeTrack>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }

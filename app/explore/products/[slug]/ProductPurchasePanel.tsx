@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
-import { Button } from "@/components/ui/button";
+import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
@@ -19,8 +19,7 @@ import { apiErrorSchema, errorMessageFromBody } from "@/lib/fetch-helpers";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { useSession } from "@/lib/auth-client";
-import { BuyerFilesWithReview } from "@/components/digital-products/reviews/BuyerFilesWithReview";
-import type { BuyerReviewState } from "@/lib/digital-products/review-display";
+import { BuyerFiles } from "@/components/digital-products/reviews/BuyerFilesWithReview";
 import type {
   BuyerFile,
   RemovedBuyerFile,
@@ -28,6 +27,7 @@ import type {
 import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { cn } from "@/utils/tailwind";
 import type { DigitalProductQuote } from "@/lib/payments/pricing/digital-product-price";
 import type { PurchaseDigitalProductBody } from "@/schemas/digital-products";
 import {
@@ -127,12 +127,15 @@ async function confirmPurchase(purchaseId: string): Promise<PurchaseStatus> {
   return status ?? "PENDING";
 }
 
+const HEADING = "font-headline text-2xl font-extrabold leading-tight";
+const NOTE = "rounded-xl bg-white p-3 text-[0.9375rem]";
+
 function PriceBreakdown({ quote }: Readonly<{ quote: DigitalProductQuote }>) {
   if (quote.taxPaise === 0) {
-    return <p className="text-xs text-muted-foreground">No GST applies</p>;
+    return <p className="text-sm">No GST applies</p>;
   }
   return (
-    <p className="text-xs text-muted-foreground">
+    <p className="text-sm">
       {formatCurrencyAmount(quote.basePaise, "INR")} +{" "}
       {formatCurrencyAmount(quote.taxPaise, "INR")} GST
     </p>
@@ -147,7 +150,6 @@ export function ProductPurchasePanel({
   quote,
   viewer,
   earlierTotalPaise = null,
-  review = null,
   earlierUntil = null,
 }: Readonly<{
   productId: string;
@@ -158,8 +160,6 @@ export function ProductPurchasePanel({
   viewer: ProductViewer;
   /** The recorded earlier price as this buyer's total, struck through beside the current one. */
   earlierTotalPaise?: number | null;
-  /** The holder's own review and whether they may write one; null for anyone else. */
-  review?: BuyerReviewState | null;
   /** When the earlier price stops showing (ISO), so a tab left open drops it. */
   earlierUntil?: string | null;
 }>) {
@@ -337,69 +337,71 @@ export function ProductPurchasePanel({
   if (viewer.kind === "owned") {
     return (
       <div className="space-y-4">
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">
-          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-          <span>You own this. Downloads never expire.</span>
+        <div>
+          <h2 className={HEADING}>You own this</h2>
+          <p>Downloads never expire.</p>
         </div>
         {viewer.libraryHref && (
-          <Button asChild className="w-full">
-            <Link href={viewer.libraryHref}>Open library</Link>
-          </Button>
+          <Link href={viewer.libraryHref} className={cn(PRIMARY, "w-full")}>
+            Open library
+          </Link>
         )}
-        <BuyerFilesWithReview
-          productId={productId}
-          files={{
-            files: viewer.files,
-            removed: viewer.removed,
-            sections: viewer.sections,
-            free: viewer.free,
-            refundable: viewer.refundable,
-          }}
-          review={review ?? null}
-        />
+        <div className="rounded-2xl bg-white p-3">
+          <BuyerFiles
+            productId={productId}
+            files={{
+              files: viewer.files,
+              removed: viewer.removed,
+              sections: viewer.sections,
+              free: viewer.free,
+              refundable: viewer.refundable,
+            }}
+          />
+        </div>
       </div>
     );
   }
 
   if (viewer.kind === "owner" && viewer.onSale === false) {
     return (
-      <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-        This product is not on sale, so no one can buy it here. Buyers who hold
-        it keep their files.
-      </p>
+      <div>
+        <h2 className={HEADING}>No longer on sale</h2>
+        <p className="mt-2">
+          This product is not on sale, so no one can buy it here. Buyers who
+          hold it keep their files.
+        </p>
+      </div>
     );
   }
+
+  let heading = isFree ? "Free to keep" : "Buy once, keep it";
+  if (viewer.kind === "owner") heading = "Your product";
 
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-2xl font-semibold">
+        <h2 className={HEADING}>{heading}</h2>
+        <p className="mt-3 whitespace-nowrap font-headline text-[clamp(2.75rem,3.6vw,3.5rem)] font-extrabold leading-none tracking-[-0.045em] [&_s]:text-2xl">
           <PriceWithEarlier current={priceText} earlier={earlierText} />
         </p>
         {quote && <PriceBreakdown quote={quote} />}
         {earlierText !== null && (
-          <p className="text-xs text-muted-foreground">{EARLIER_PRICE_NOTE}</p>
+          <p className="text-sm">{EARLIER_PRICE_NOTE}</p>
         )}
       </div>
       {viewer.kind === "signed-out" && (
-        <Button asChild className="w-full">
-          <Link
-            href={`/auth/signin?callbackUrl=${encodeURIComponent(`/explore/products/${slug}`)}`}
-          >
-            {isFree ? "Sign in to get it free" : "Sign in to buy"}
-          </Link>
-        </Button>
+        <Link
+          href={`/auth/signin?callbackUrl=${encodeURIComponent(`/explore/products/${slug}`)}`}
+          className={cn(PRIMARY, "w-full")}
+        >
+          {isFree ? "Sign in to get it free" : "Sign in to buy"}
+        </Link>
       )}
       {viewer.kind === "owner" && (
-        <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-          {ownProductNotice(isFree)}
-        </p>
+        <p className={NOTE}>{ownProductNotice(isFree)}</p>
       )}
       {viewer.kind === "buyer" && viewer.refundedAt && (
-        <p
-          role="status"
-          className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground"
-        >
+        <p role="status" className={NOTE}>
           Your earlier purchase was refunded on{" "}
           {new Date(viewer.refundedAt).toLocaleDateString("en-IN", {
             dateStyle: "medium",
@@ -409,16 +411,16 @@ export function ProductPurchasePanel({
         </p>
       )}
       {viewer.kind === "buyer" && !isFree && (
-        <div className="flex items-start gap-2.5">
+        <div className="flex min-h-11 items-start gap-3 border-t-[1.5px] border-page-line pt-3">
           <Checkbox
             id="refund-window-ack"
             checked={acknowledged}
             onCheckedChange={(next) => setAcknowledged(next === true)}
-            className="mt-0.5"
+            className="mt-0.5 h-5 w-5 bg-white"
           />
           <Label
             htmlFor="refund-window-ack"
-            className="cursor-pointer text-sm font-normal leading-snug"
+            className="cursor-pointer text-[0.9375rem] font-semibold leading-snug"
           >
             I understand the refund window ends when I first play or download a
             file
@@ -426,36 +428,42 @@ export function ProductPurchasePanel({
         </div>
       )}
       {viewer.kind === "buyer" && (
-        <Button
-          className="w-full"
+        <button
+          type="button"
+          className={cn(PRIMARY, "w-full")}
           disabled={busy || (!isFree && !acknowledged)}
           onClick={() => void (isFree ? claim() : buy())}
         >
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {busy && <Loader2 className="h-4 w-4 motion-safe:animate-spin" />}
           {confirming && "Confirming payment…"}
           {!confirming && (isFree ? "Get for free" : `Buy for ${priceText}`)}
-        </Button>
+        </button>
       )}
       {confirming && (
-        <p role="status" className="text-xs text-muted-foreground">
-          Confirming your payment. This can take up to a minute — you won&apos;t
-          be charged twice.
+        <p role="status" className="text-sm">
+          Confirming your payment. This can take up to a minute. You won’t be
+          charged twice.
         </p>
       )}
       {!confirming && unconfirmed && (
-        <Button
-          variant="outline"
-          className="w-full"
+        <button
+          type="button"
+          className={cn(OUTLINE, "w-full")}
           onClick={() => void settle(unconfirmed)}
         >
           Check again
-        </Button>
+        </button>
       )}
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm">
         {isFree
-          ? "Free to download once it's in your library."
+          ? "Free to download once it’s in your library."
           : "One payment, lifetime access. Refundable until you first play or download a file."}
       </p>
+      {!isFree && viewer.kind !== "owner" && (
+        <p className="text-sm">
+          No booking fee. The total is shown before you pay.
+        </p>
+      )}
     </div>
   );
 }

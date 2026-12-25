@@ -90,8 +90,7 @@ export async function purgePlanSurfaces(
  * out its own window.
  */
 export function purgeExpertSurfaces(expertProfileId?: string | null): void {
-  // Landing page reads getHomeExperts (tags: experts, home); the directory reads
-  // getExpertsMetadata + getCuratedExperts (tag: experts).
+  // The landing page and the directory both read getCuratedExperts (tag: experts).
   revalidateTag("experts");
   // Product cards carry the creator's name and avatar.
   revalidateTag(PUBLIC_PRODUCTS_TAG);

@@ -1,10 +1,13 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { Search } from "lucide-react";
 import { memo, type RefObject } from "react";
+
+import type { ActiveFilter } from "@/app/explore/components/FilterChips";
 import type { IExpertCardData } from "@/types/expert";
+import { cn } from "@/utils/tailwind";
+
 import { ExpertCard } from "./ExpertCard";
+import { FOCUS } from "./theme";
 import { groupExpertsByDomain, type IExpertsMetaData } from "../utils";
 
 interface ExpertResultsProps {
@@ -17,35 +20,68 @@ interface ExpertResultsProps {
   groupByDomainId: string | null;
   sentinelRef: RefObject<HTMLDivElement>;
   onSelect?: (expert: IExpertCardData) => void;
+  chips: ActiveFilter[];
+  onClearAll: () => void;
 }
 
-function EmptyState() {
+function EmptyState({
+  chips,
+  onClearAll,
+}: Readonly<{ chips: ActiveFilter[]; onClearAll: () => void }>) {
   return (
-    <motion.div
-      className="text-center py-16"
-      initial={{ opacity: 0, scale: 0.95 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.3 }}
-    >
-      <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-muted flex items-center justify-center">
-        <Search className="w-10 h-10 text-muted-foreground/70" />
-      </div>
-      <h3 className="text-xl font-semibold text-foreground mb-2">
-        No experts found
+    <div className="mt-5 animate-fade-in rounded-[20px] bg-page-soft px-7 py-12 motion-reduce:animate-none">
+      <h3 className="font-headline text-[clamp(1.625rem,3vw,2.375rem)] font-extrabold leading-tight tracking-[-0.03em]">
+        {chips.length > 0 ? "Nobody fits all of that" : "No experts found"}
       </h3>
-      <p className="text-muted-foreground max-w-md mx-auto">
-        Try adjusting your filters or search terms to discover more amazing
-        mentors
-      </p>
-    </motion.div>
+      {chips.length > 0 && (
+        <>
+          <p className="mt-2">
+            These are on:{" "}
+            {chips.map((chip) => `${chip.label}: ${chip.value}`).join(", ")}.
+          </p>
+          <button
+            type="button"
+            onClick={onClearAll}
+            className={cn(
+              "mt-5 min-h-12 rounded-xl bg-page-deep px-5 font-bold text-white",
+              FOCUS,
+            )}
+          >
+            Clear filters
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Skeleton({ rows }: Readonly<{ rows: number }>) {
+  return (
+    <div aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          key={i}
+          className="grid animate-pulse grid-cols-[4rem_minmax(0,1fr)] gap-4 border-b border-page-line py-6 motion-reduce:animate-none lg:grid-cols-[5rem_minmax(0,1fr)_12rem] lg:gap-6"
+        >
+          <div className="h-16 w-16 rounded-full bg-zinc-100 lg:h-20 lg:w-20" />
+          <div className="space-y-3">
+            <div className="h-7 w-1/2 rounded-lg bg-zinc-100" />
+            <div className="h-4 w-3/4 rounded-lg bg-zinc-100" />
+            <div className="h-7 w-11/12 rounded-lg bg-zinc-100" />
+          </div>
+          <div className="col-span-2 space-y-2 lg:col-span-1">
+            <div className="h-10 rounded-xl bg-zinc-100" />
+            <div className="h-12 rounded-xl bg-zinc-100" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
 /**
- * The infinite-scrolling results region: stale-data overlay during refetch,
- * grouped or flat layout, empty state, load-more spinner, and a single
- * sentinel `<div>` at the bottom that the parent's `useInfiniteScroll`
- * observes.
+ * The list: stale rows stay dimmed during a refetch, grouped by field while a
+ * field is filtered, with the sentinel the parent's `useInfiniteScroll` watches.
  */
 function ExpertResultsImpl({
   experts,
@@ -56,105 +92,56 @@ function ExpertResultsImpl({
   groupByDomainId,
   sentinelRef,
   onSelect,
+  chips,
+  onClearAll,
 }: Readonly<ExpertResultsProps>) {
-  const grouped = groupExpertsByDomain(experts);
-  const showEmpty = experts.length === 0 && !isLoading && !isRefetching;
-
-  // Initial load: show card-grid anatomy instead of a spinner overlay.
   if ((isLoading || isRefetching) && experts.length === 0) {
-    return (
-      <div className="mt-8 min-h-[400px] space-y-6">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="h-36 animate-pulse rounded-xl bg-muted" />
-        ))}
-      </div>
-    );
+    return <Skeleton rows={4} />;
   }
 
+  const grouped = groupExpertsByDomain(experts);
+  const row = (expert: IExpertCardData, index: number) => (
+    <ExpertCard
+      key={expert.id}
+      expert={expert}
+      index={index}
+      onSelect={onSelect}
+    />
+  );
+
   return (
-    <div className="mt-8 min-h-[400px] relative">
-      {/* Soft refetch veil — keep stale results visible (no spinner CLS). */}
-      {isRefetching && experts.length > 0 && (
-        <div
-          className="pointer-events-none absolute inset-0 z-10 rounded-2xl bg-background/40"
-          aria-hidden
-        />
+    <div
+      className={cn(
+        "transition-opacity",
+        isRefetching && experts.length > 0 && "opacity-40",
       )}
-
-      {groupByDomainId ? (
-        <>
-          {metadata?.domains.map((domain) => {
-            const domainExperts = grouped[domain.id] || [];
-            if (domainExperts.length === 0) return null;
-
+    >
+      {groupByDomainId
+        ? metadata?.domains.map((domain) => {
+            const inDomain = grouped[domain.id] ?? [];
+            if (inDomain.length === 0) return null;
             return (
-              <motion.div
-                key={domain.id}
-                className="mb-12"
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5 }}
-              >
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="w-1 h-8 bg-gradient-to-b from-foreground to-muted-foreground/70 rounded-full" />
-                  <h3 className="text-2xl font-bold text-foreground">
-                    {domain.name}
-                  </h3>
-                  <span className="px-3 py-1 bg-muted rounded-full text-sm text-muted-foreground">
-                    {domainExperts.length} expert
-                    {domainExperts.length !== 1 ? "s" : ""}
+              <div key={domain.id}>
+                <h4 className="mt-5 rounded-xl bg-page-soft px-4 py-2.5 font-headline text-xl font-extrabold">
+                  {domain.name}
+                  <span className="ml-3 font-sans text-sm font-semibold">
+                    {inDomain.length}{" "}
+                    {inDomain.length === 1 ? "expert" : "experts"}
                   </span>
-                </div>
-                <div className="space-y-6">
-                  {domainExperts.map((expert) => (
-                    <ExpertCard
-                      key={expert.id}
-                      expert={expert}
-                      metadata={metadata}
-                      onSelect={onSelect}
-                    />
-                  ))}
-                </div>
-              </motion.div>
+                </h4>
+                {inDomain.map((expert) => row(expert, experts.indexOf(expert)))}
+              </div>
             );
-          })}
-        </>
-      ) : (
-        <div className="space-y-6">
-          {experts.map((expert, index) => (
-            <motion.div
-              key={expert.id}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{
-                duration: 0.4,
-                delay: Math.min(index * 0.05, 0.6),
-              }}
-            >
-              <ExpertCard
-                expert={expert}
-                metadata={metadata}
-                onSelect={onSelect}
-              />
-            </motion.div>
-          ))}
-        </div>
+          })
+        : experts.map((expert, index) => row(expert, index))}
+
+      {experts.length === 0 && (
+        <EmptyState chips={chips} onClearAll={onClearAll} />
       )}
 
-      {showEmpty && <EmptyState />}
-
-      {/* Sentinel for infinite scroll — observed by useInfiniteScroll. */}
       <div ref={sentinelRef} aria-hidden="true" />
 
-      {isLoadingMore && (
-        <div className="space-y-4 py-6">
-          {[1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-xl bg-muted" />
-          ))}
-        </div>
-      )}
+      {isLoadingMore && <Skeleton rows={2} />}
     </div>
   );
 }

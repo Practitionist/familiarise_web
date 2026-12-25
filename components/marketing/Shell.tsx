@@ -14,7 +14,8 @@ export function Shell({
   children,
 }: Readonly<{
   palette: Palette;
-  cta: Cta;
+  /** The phone's sticky button; a page with its own booking bar has none. */
+  cta?: Cta;
   /** Recolours the phone's sticky button. */
   ctaClassName?: string;
   children: ReactNode;
@@ -29,11 +30,11 @@ export function Shell({
       style={style}
       className={cn(
         hanken.variable,
-        "w-full overflow-x-clip bg-white text-zinc-950 [@media(min-width:1700px)]:text-xl",
+        "w-full overflow-x-clip bg-white text-zinc-950 [@media(min-width:1700px)]:text-xl/normal",
       )}
     >
       {children}
-      <StickyCta cta={cta} className={ctaClassName} />
+      {cta && <StickyCta cta={cta} className={ctaClassName} />}
     </main>
   );
 }

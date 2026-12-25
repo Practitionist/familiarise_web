@@ -67,7 +67,7 @@ describe("ProfileHeader", () => {
         reviewCount={0}
       />,
     );
-    expect(container.querySelector(".aspect-\\[4\\/1\\]")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
   });
 });
 
@@ -125,6 +125,7 @@ describe("ExperienceSection certificate badge", () => {
       <ExperienceSection
         workExperiences={[]}
         education={[]}
+        achievements={[]}
         certifications={[cert("a", true), cert("b", false)]}
       />,
     );

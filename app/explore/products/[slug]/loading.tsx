@@ -1,24 +1,36 @@
+import { PALETTES } from "@/components/marketing/palettes";
+import { WRAP } from "@/components/marketing/Section";
+import { LoadingShell } from "@/components/explore/details/LoadingShell";
+import { cn } from "@/utils/tailwind";
+
+const BAR = "rounded-xl bg-zinc-100 motion-safe:animate-pulse";
+
 export default function Loading() {
   return (
-    <div
-      className="container mx-auto max-w-5xl px-4 py-10 grid gap-8 lg:grid-cols-[1.6fr_1fr]"
-      aria-hidden
-    >
-      <div className="space-y-6">
-        <div className="aspect-video rounded-xl bg-muted motion-safe:animate-pulse" />
-        <div className="space-y-3">
-          <div className="h-4 w-40 bg-muted rounded motion-safe:animate-pulse" />
-          <div className="h-8 w-3/4 bg-muted rounded-lg motion-safe:animate-pulse" />
-          <div className="h-4 w-full bg-muted rounded motion-safe:animate-pulse" />
-          <div className="h-4 w-5/6 bg-muted rounded motion-safe:animate-pulse" />
+    <LoadingShell palette={PALETTES.butter}>
+      <div
+        aria-hidden="true"
+        className={cn(
+          WRAP,
+          "grid gap-x-12 gap-y-8 py-8 lg:grid-cols-[minmax(0,1fr)_25rem]",
+        )}
+      >
+        <div className="grid content-start gap-8 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div
+            className={cn(
+              BAR,
+              "mx-auto aspect-[4/5] w-full max-w-sm xl:max-w-none",
+            )}
+          />
+          <div className="space-y-4">
+            <div className={cn(BAR, "h-24")} />
+            <div className={cn(BAR, "h-6")} />
+            <div className={cn(BAR, "h-6 w-2/3")} />
+            <div className={cn(BAR, "h-40")} />
+          </div>
         </div>
+        <div className="h-80 rounded-[26px] bg-page-soft motion-safe:animate-pulse" />
       </div>
-      <aside className="space-y-4 h-fit rounded-xl border bg-card p-6 lg:sticky lg:top-24">
-        <div className="h-9 w-28 bg-muted rounded-lg motion-safe:animate-pulse" />
-        <div className="h-10 w-full bg-muted rounded-lg motion-safe:animate-pulse" />
-        <div className="h-3 w-full bg-muted rounded motion-safe:animate-pulse" />
-        <div className="h-3 w-4/5 bg-muted rounded motion-safe:animate-pulse" />
-      </aside>
-    </div>
+    </LoadingShell>
   );
 }

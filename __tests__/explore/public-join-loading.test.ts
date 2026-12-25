@@ -73,7 +73,6 @@ import {
 import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import {
   getFeaturedReviews,
-  getHomeExperts,
   getHomeReviews,
   getHomeStats,
 } from "@/lib/data/home";
@@ -167,7 +166,6 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "findMany",
       () => getExpertReviews("0190a000-0000-7000-8000-000000000001"),
     ],
-    ["home experts", "expertProfile", "findMany", () => getHomeExperts()],
     ["home reviews", "expertReview", "findMany", () => getHomeReviews()],
     [
       "featured reviews",
@@ -294,14 +292,6 @@ it("orders each list a consumer reads first or truncates", async () => {
   expect(await getFeaturedReviews()).toEqual([]);
 
   calls.length = 0;
-  await getHomeExperts();
-  const home = calls[0].args as {
-    select: Record<string, { orderBy?: unknown }>;
-  };
-  expect(home.select.reviews.orderBy).toEqual({ createdAt: "desc" });
-  expect(home.select.mentorshipPlans.orderBy).toEqual({ pricePaise: "asc" });
-
-  calls.length = 0;
   await fetchOrgBySlug("acme");
   const org = calls[0].args as {
     select: Record<string, { orderBy?: unknown }>;
@@ -374,7 +364,6 @@ describe("the star samples nested in an expert row", () => {
   });
 
   it.each<[string, () => Promise<unknown>]>([
-    ["home expert cards", () => getHomeExperts()],
     ["curated expert rows", () => getCuratedExperts("rating")],
     ["a category's top experts", () => getTopExpertsInDomain("d1")],
     ["the default expert page", () => getDefaultExpertsPage("recommended", 10)],

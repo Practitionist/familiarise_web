@@ -6,16 +6,9 @@ import {
   publicReviewSelect,
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
-import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
-import {
-  PUBLIC_REVIEW_WHERE,
-  publicExpertReviewsWhere,
-} from "@/lib/reviews-plan";
+import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import { toPlain } from "@/lib/data/serialize";
-import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
-import { expertPublicScalars } from "@/lib/data/expert-public";
 import { deriveDirectoryRating } from "@/lib/data/public-stats";
-import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
 
 /**
  * Server-side data access for the landing page.
@@ -26,81 +19,10 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
  * connection on every request. Bounded staleness is fine for a marketing surface; the
  * consumers don't read the rows' Date fields, so cache serialization is safe (#932).
  *
- * These windows are deliberately the SAME as `/`'s route-level revalidate. Next
- * resolves a route's revalidate to the minimum of its segment value and every data
- * cache entry read while rendering it, so a shorter window here would silently cap
- * the page's ISR interval — which is exactly why the landing page was regenerating
- * every 2 minutes while its own config asked for longer. Freshness comes from the
- * on-demand purges at the write sites, not from a short interval.
+ * Next caps a route's revalidate at the shortest window read while rendering it, and `/`
+ * also reads the expert and upcoming-program lists, which last 5 minutes. Freshness
+ * comes from the on-demand purges at the write sites, not from a short interval.
  */
-
-// The "v5" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
-export const getHomeExperts = unstable_cache(
-  async () => {
-    const experts = await prisma.expertProfile.findMany({
-      relationLoadStrategy: "join",
-      // #781 §B — soft-deleted profiles leave public surfaces
-      where: { verificationStatus: "VERIFIED", deletedAt: null },
-      // Chosen by the same score the card shows.
-      orderBy: [...PERSON_SCORE_ORDER],
-      take: 10,
-      select: {
-        ...expertPublicScalars,
-        user: {
-          select: {
-            id: true,
-            name: true,
-            image: true,
-            profileDisplayImage: true,
-          },
-        },
-        domain: { select: { id: true, name: true } },
-        subDomains: { select: { id: true, name: true } },
-        tags: { select: { id: true, name: true } },
-        reviews: {
-          where: publicExpertReviewsWhere({ deletedAt: null }),
-          select: { rating: true },
-          orderBy: { createdAt: "desc" },
-          take: 10,
-        },
-        // #1527 Q4 — drafts, archived and ORG_ONLY plans are not on the card.
-        mentorshipPlans: {
-          where: oneOnOnePlanDiscoverableWhere(),
-          select: {
-            id: true,
-            title: true,
-            pricePaise: true,
-            durationInMonths: true,
-            sessionsPerWeek: true,
-            emailSupport: true,
-            totalSessions: true,
-            // Same shape as lib/data/explore-experts.ts — both feed
-            // IExpertCardData, so both must carry the trial fields.
-            trialEnabled: true,
-            trialPricePaise: true,
-          },
-          // Cheapest-first like lib/data/explore-experts.ts, so the take of five is deterministic.
-          orderBy: { pricePaise: "asc" },
-          take: 5,
-        },
-      },
-    });
-    // price is already number at the JS boundary (#780 result extension);
-    // toPlain strips the extension's inspect symbol so the rows can cross
-    // the RSC boundary.
-    // `rating` is the published score; NULL stays NULL, never 0.0.
-    return toPlain(
-      experts.map((c) => ({
-        ...c,
-        rating: c.publishedRating,
-        reviewCount: c.ratedReviewerCount,
-      })),
-    );
-  },
-  ["home-experts", "v5"],
-  // "reviews": the star sample leaves out organisation-only plans, so a plan write refreshes it.
-  { revalidate: 3600, tags: ["experts", "home", "reviews"] },
-);
 
 /** A review with words of its own: a quote is never shown for one that has none. */
 const WITH_TEXT = [
@@ -240,16 +162,4 @@ export const getHomeStats = unstable_cache(
   },
   ["home-stats"],
   { revalidate: 3600, tags: ["experts", "home"] },
-);
-
-export const getHomeImages = unstable_cache(
-  async () => {
-    const images = await fetchImagesFromSupabaseStorage(
-      "assets",
-      "images/landing-page",
-    );
-    return images || [];
-  },
-  ["home-images"],
-  { revalidate: 3600, tags: ["home-images"] },
 );

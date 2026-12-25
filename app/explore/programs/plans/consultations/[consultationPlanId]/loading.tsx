@@ -1,5 +1,5 @@
-import { PlanDetailSkeleton } from "../../PlanDetailSkeleton";
+import { PersonPlanSkeleton } from "../../components/PersonPlanSkeleton";
 
 export default function Loading() {
-  return <PlanDetailSkeleton />;
+  return <PersonPlanSkeleton palette="cobalt" />;
 }

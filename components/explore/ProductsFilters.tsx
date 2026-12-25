@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { ChevronDown, Search, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
   DIGITAL_PRODUCT_CATEGORY_LABEL,
   SELECTABLE_DIGITAL_PRODUCT_CATEGORIES,
@@ -11,8 +10,8 @@ import {
 } from "@/lib/explore/products-query";
 
 // One height for every control, so the row lines up with the Apply button.
-const CONTROL_HEIGHT = "h-10";
-const SELECT_CLASS = `${CONTROL_HEIGHT} appearance-none rounded-md border border-border bg-background pl-3 pr-9 text-sm`;
+const CONTROL_HEIGHT = "h-14";
+const SELECT_CLASS = `${CONTROL_HEIGHT} w-full appearance-none rounded-xl border-[1.5px] border-zinc-500 bg-white pl-3.5 pr-9 text-[0.9375rem]`;
 
 /** A native select with its own arrow, so the arrow sits the same distance from the edge in every browser. */
 function SelectBox({
@@ -29,7 +28,7 @@ function SelectBox({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="relative">
+    <div className="relative min-w-[10rem] flex-1 md:flex-none">
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
@@ -77,13 +76,13 @@ function ActiveFilters({
   }
   if (active.length === 0) return null;
   return (
-    <ul aria-label="Active filters" className="flex flex-wrap gap-2">
+    <ul aria-label="Active filters" className="flex flex-wrap gap-2 pb-3">
       {active.map((chip) => (
         <li key={chip.label}>
           <Link
             href={`${basePath}${productsQueryString(query, { ...chip.drop, page: 1 })}`}
             aria-label={`Remove filter ${chip.label}`}
-            className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-sm hover:bg-muted/60"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-page-soft px-3.5 py-2 text-sm font-semibold"
           >
             {chip.label}
             <X className="h-3.5 w-3.5" aria-hidden />
@@ -101,20 +100,20 @@ export function ProductsFilters({
 }: Readonly<{ query: ProductsQuery; basePath?: string }>) {
   const filtered = Boolean(query.q || query.category || query.price);
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 flex-[1_1_40rem]">
       <form
         method="get"
         role="search"
         aria-label="Filter digital products"
-        className="flex flex-wrap items-end gap-3"
+        className="flex flex-wrap items-center gap-3 py-3.5"
       >
-        <div className="min-w-[14rem] flex-1">
+        <div className="min-w-[14rem] flex-[1_1_100%] md:flex-1">
           <label htmlFor="products-q" className="sr-only">
             Search products
           </label>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500"
               aria-hidden
             />
             <input
@@ -124,7 +123,7 @@ export function ProductsFilters({
               defaultValue={query.q ?? ""}
               placeholder="Search by title or expert"
               maxLength={100}
-              className={`${CONTROL_HEIGHT} w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm`}
+              className={`${CONTROL_HEIGHT} w-full rounded-xl border-2 border-page-deep bg-white pl-10 pr-3 text-base`}
             />
           </div>
         </div>
@@ -163,13 +162,19 @@ export function ProductsFilters({
             </option>
           ))}
         </SelectBox>
-        <Button type="submit" className={CONTROL_HEIGHT}>
+        <button
+          type="submit"
+          className={`${CONTROL_HEIGHT} flex-1 rounded-xl bg-page-deep px-5 font-bold text-white focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-page-deep md:flex-none`}
+        >
           Apply
-        </Button>
+        </button>
         {filtered && (
-          <Button asChild variant="ghost" className={CONTROL_HEIGHT}>
-            <Link href={basePath}>Clear</Link>
-          </Button>
+          <Link
+            href={basePath}
+            className={`${CONTROL_HEIGHT} inline-flex items-center px-2 font-bold underline underline-offset-[5px]`}
+          >
+            Clear
+          </Link>
         )}
       </form>
       <ActiveFilters query={query} basePath={basePath} />

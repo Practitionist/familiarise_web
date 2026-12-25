@@ -1,28 +1,43 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { UTC_ZONE } from "@/lib/time/viewer-zone";
-import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { DecisionColumn } from "@/app/explore/programs/plans/components/DecisionColumn";
-import { PlanDetailBody } from "../../../components/PlanDetailBody";
-import { planLevelLabel } from "@/lib/labels/plan-labels";
-import { Badge } from "@/components/ui/badge";
 import Image from "next/image";
-import Link from "next/link";
-import { motion } from "framer-motion";
-import { Calendar, Clock, Users, GraduationCap, ArrowLeft } from "lucide-react";
-import { batchSeatsLabel, deriveBatchCards } from "@/lib/booking/batch-cards";
-import {
-  CoHostList,
-  hasPublicExpertPage,
-} from "@/app/explore/programs/plans/components/CoHostList";
-import { BatchSchedule } from "./BatchSchedule";
-import { ClientClassRegistration } from "./ClientClassRegistration";
+import { useSearchParams } from "next/navigation";
+
+import { DetailsFrame } from "@/components/explore/details/DetailsFrame";
+import { DetailsSection } from "@/components/explore/details/DetailsSection";
+import { Facts } from "@/components/explore/details/lists";
+import { DISPLAY } from "@/components/explore/details/styles";
+import { WRAP } from "@/components/marketing/Section";
+import { PALETTES } from "@/components/marketing/palettes";
+import { Shell } from "@/components/marketing/Shell";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-import { generateProgramImageUrl } from "@/lib/explore/programs";
-import { FeatureItem } from "@/app/explore/programs/plans/components/FeatureItem";
-import { PlanScoreLine } from "@/app/explore/programs/plans/components/PlanScoreLine";
+import { deriveBatchCards, batchSeatsLabel } from "@/lib/booking/batch-cards";
+import { WAITLIST_RETURN_PARAM } from "@/lib/booking/interest/waitlist-return";
+import { hoursLong } from "@/lib/explore/plan-facts";
+import { PROGRAM_COVER_PLACEHOLDER } from "@/lib/explore/programs";
+import { planLevelLabel } from "@/lib/labels/plan-labels";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatInViewerZone, UTC_ZONE } from "@/lib/time/viewer-zone";
+import { cn } from "@/utils/tailwind";
+
+import { CoHostList } from "../../../components/CoHostList";
+import { PlanCrumb } from "../../../components/PlanCrumb";
+import { PlanScoreLine } from "../../../components/PlanScoreLine";
+import {
+  menuOf,
+  PlanAbout,
+  PlanAudience,
+  PlanBefore,
+  PlanIncluded,
+  PlanOutcomes,
+  PlanQuestions,
+  planSectionsPresent,
+} from "../../../components/PlanSections";
+import { BatchSchedule } from "./BatchSchedule";
+import { ClassRefunds } from "./ClassRefunds";
+import { ClientClassRegistration } from "./ClientClassRegistration";
+import { CourseContent } from "./CourseContent";
 import type { TClassPlanDetailsData } from "../types";
 
 interface ClassDetailsProps {
@@ -35,9 +50,11 @@ interface ClassDetailsProps {
   readonly viewerUserId: string | null;
   /** The signed-in viewer's saved zone, read by the server; null when anonymous or unset. */
   readonly profileZone: string | null;
-  /** The plan's reviews, streamed by the server under the schedule. */
+  /** The plan's reviews, streamed by the server as the page's closing band. */
   readonly reviews?: React.ReactNode;
 }
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function ClassDetails({
   plan,
@@ -59,181 +76,227 @@ export function ClassDetails({
     () => deriveBatchCards(plan, plan.classes, new Date(), { timeZone: zone }),
     [plan, zone],
   );
+  const returnedId = useSearchParams()?.get(WAITLIST_RETURN_PARAM);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const batch =
+    cards.find((c) => c.classId === pickedId) ??
+    cards.find((c) => c.classId === returnedId) ??
+    cards.find((c) => c.canEnrol) ??
+    cards[0];
+
+  const late =
+    batch?.enrolment.state === "open" && batch.enrolment.isLateJoin
+      ? batch.enrolment
+      : null;
+  const heroPaise =
+    batch?.enrolment.state === "open"
+      ? batch.enrolment.basePaise
+      : plan.pricePaise;
+  let priceNote = "";
+  if (late) priceNote = `for the ${count(late.remaining, "session")} left`;
+  else if (plan.totalSessions) {
+    priceNote = `all ${count(plan.totalSessions, "session")}`;
+  }
+  const months = count(plan.durationInMonths, "month");
+  const day = (at: Date) => formatInViewerZone(at, zone, "d MMM");
+  const lateJoin = (plan.lateJoinUntilSession ?? 1) > 1;
+
+  const facts = [
+    {
+      label: "Dates",
+      value:
+        batch?.startsAt && batch.endsAt
+          ? `${day(batch.startsAt)} to ${day(batch.endsAt)}`
+          : "To be announced",
+    },
+    { label: "Duration", value: months },
+    ...(plan.totalSessions
+      ? [{ label: "Sessions", value: `${plan.totalSessions} in all` }]
+      : []),
+    { label: "Weekly", value: count(plan.sessionsPerWeek, "session") },
+    ...(plan.sessionDurationInHours
+      ? [
+          {
+            label: "Each session",
+            value: hoursLong(plan.sessionDurationInHours),
+          },
+        ]
+      : []),
+    {
+      label: "Participants",
+      value: batchSeatsLabel(cards, plan.maxParticipants),
+    },
+    { label: "Level", value: planLevelLabel(plan.level) },
+    ...(plan.language ? [{ label: "Language", value: plan.language }] : []),
+    { label: "Format", value: "Live online" },
+    ...(lateJoin ? [{ label: "Late joining", value: "Allowed" }] : []),
+    ...(plan.certificateProvided
+      ? [{ label: "Certificate", value: "On completion" }]
+      : []),
+    ...(plan.recordingEnabled
+      ? [{ label: "Recording", value: "Up to the host" }]
+      : []),
+  ];
+
+  const present = planSectionsPresent(plan);
+  const menu = menuOf([
+    { id: "about", label: "About", present: present.about },
+    { id: "learn", label: "What you learn", present: present.learn },
+    { id: "dates", label: "Dates", present: true },
+    {
+      id: "content",
+      label: "Course content",
+      present: (plan.classContents?.length ?? 0) > 0,
+    },
+    { id: "included", label: "Included", present: present.included },
+    {
+      id: "people",
+      label: "Teacher and team",
+      present: !!plan.expertProfile || (plan.collaborators?.length ?? 0) > 0,
+    },
+    { id: "refunds", label: "Refunds", present: plan.pricePaise > 0 },
+    { id: "questions", label: "Questions", present: present.questions },
+    { id: "reviews", label: "Reviews", present: !!reviews },
+  ]);
+
+  const cover =
+    plan.imageUrl && plan.imageUrl !== PROGRAM_COVER_PLACEHOLDER
+      ? plan.imageUrl
+      : null;
+  const stat = "font-headline font-extrabold leading-tight tracking-[-0.04em]";
 
   return (
-    <main className="min-h-screen bg-muted">
-      {/* Hero Banner */}
-      <div className="relative h-[350px] md:h-[400px] w-full overflow-hidden">
-        <Image
-          src={generateProgramImageUrl(plan.imageUrl)}
-          alt="Class cover"
-          fill
-          className="object-cover"
-          priority
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
-
-        {/* Title Overlay */}
-        <div className="absolute bottom-0 left-0 right-0 z-10">
-          <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 pb-8">
-            <Badge className="bg-background text-foreground mb-4">Class</Badge>
-            <h1 className="text-fluid-4xl tracking-tight font-bold text-white mb-2">
-              {plan.title}
-            </h1>
-            <div className="flex items-center gap-4 text-white/80">
-              <span className="text-2xl md:text-3xl font-bold text-white">
-                <BuyerPrice
-                  paise={plan.pricePaise}
-                  noteClassName="text-white/70"
-                />
-              </span>
-              <span className="text-white/60">•</span>
-              <span>{plan.durationInMonths} months</span>
-            </div>
-            <PlanScoreLine
-              publishedRating={plan.publishedRating}
-              ratedReviewerCount={plan.ratedReviewerCount}
+    <Shell palette={PALETTES.navy}>
+      <header className="relative isolate bg-page-deep text-white">
+        {cover && (
+          <>
+            <Image
+              src={cover}
+              alt=""
+              fill
+              priority
+              sizes="100vw"
+              className="-z-20 object-cover"
             />
+            <div className="absolute inset-0 -z-10 bg-gradient-to-b from-[#0a1230]/85 via-[#0a1230]/60 to-[#0a1230]/95" />
+          </>
+        )}
+        <div className={cn(WRAP, "pb-[clamp(1.75rem,4vw,3.5rem)] pt-3.5")}>
+          <PlanCrumb plan={plan} />
+          <div className="grid items-end gap-x-14 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+            <div className="min-w-0">
+              <h1
+                className={cn(
+                  DISPLAY,
+                  "mt-[clamp(3rem,9vw,12.5rem)] max-w-[11em] text-balance break-words text-[clamp(2.75rem,7.4vw,11.25rem)] leading-none",
+                )}
+              >
+                {plan.title}
+              </h1>
+              {plan.subtitle && (
+                <p className="mt-4 max-w-[36em] text-fluid-lg">
+                  {plan.subtitle}
+                </p>
+              )}
+            </div>
+            <div className="mt-8 flex flex-wrap justify-between gap-x-8 gap-y-4 border-t-[1.5px] border-white/30 pt-5">
+              <p>
+                <span className="block">Class</span>
+                <b
+                  className={cn(
+                    stat,
+                    "block whitespace-nowrap text-[clamp(2.25rem,3.3vw,5.25rem)] text-page-soft",
+                  )}
+                >
+                  {months}
+                </b>
+                <span className="block">live, on video</span>
+              </p>
+              <p>
+                <span className="block">Price</span>
+                <b
+                  className={cn(
+                    stat,
+                    "block whitespace-nowrap text-[clamp(2.25rem,3.3vw,5.25rem)] text-page-soft",
+                  )}
+                >
+                  <BuyerPrice paise={heroPaise} noteClassName="text-white/70" />
+                </b>
+                {priceNote && <span className="block">{priceNote}</span>}
+              </p>
+              <p>
+                <span className="block">Rated</span>
+                <PlanScoreLine
+                  large
+                  publishedRating={plan.publishedRating}
+                  ratedReviewerCount={plan.ratedReviewerCount}
+                />
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Content */}
-      <div className="w-full max-w-[92%] xl:max-w-[88%] 2xl:max-w-[1600px] mx-auto py-8 md:py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
-          <DecisionColumn
-            decision={
-              <ClientClassRegistration
-                plan={plan}
-                maxParticipants={plan.maxParticipants ?? undefined}
-                enrolledAppointmentIds={enrolledAppointmentIds}
-                waitingAppointmentIds={waitingAppointmentIds}
-                viewerUserId={viewerUserId}
-                waitlistEnabled={plan.waitlistEnabled}
-                batch={cards.find((c) => c.canEnrol) ?? cards[0]}
-                zone={zone}
-              />
-            }
-          >
-            {/* Instructor Card */}
-            <Card className="border-border shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg">Your Instructor</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
-                    <Image
-                      src={
-                        plan.expertProfile?.user?.image ??
-                        "/placeholder-user.jpg"
-                      }
-                      alt={plan.expertProfile?.user?.name ?? "Instructor"}
-                      fill
-                      className="object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-semibold text-foreground">
-                      {plan.expertProfile?.user?.name}
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                      Expert Instructor
-                    </p>
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  An experienced professional dedicated to sharing knowledge and
-                  expertise.
-                </p>
-                {hasPublicExpertPage(plan.expertProfile) && (
-                  <Link
-                    href={`/explore/experts/${plan.expertProfile?.id}`}
-                    className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
-                  >
-                    View Full Profile
-                    <ArrowLeft className="w-4 h-4 rotate-180" />
-                  </Link>
-                )}
-              </CardContent>
-            </Card>
+      <DetailsFrame
+        menu={menu}
+        menuLabel="Sections"
+        panel={
+          <ClientClassRegistration
+            plan={plan}
+            maxParticipants={plan.maxParticipants ?? undefined}
+            enrolledAppointmentIds={enrolledAppointmentIds}
+            waitingAppointmentIds={waitingAppointmentIds}
+            viewerUserId={viewerUserId}
+            waitlistEnabled={plan.waitlistEnabled}
+            batch={batch}
+            batches={cards.filter((c) => c.phase !== "completed")}
+            onSelectBatch={setPickedId}
+            zone={zone}
+          />
+        }
+      >
+        <Facts
+          facts={facts}
+          className="mt-8 lg:mt-10 [@media(min-width:1700px)]:grid-cols-6"
+        />
+        <PlanAbout title="About this class" description={plan.description} />
+        <PlanOutcomes items={plan.learningOutcomes} />
+        <PlanAudience items={plan.targetAudience} />
+        <DetailsSection id="dates" title="Batches and dates" full>
+          <BatchSchedule
+            plan={plan}
+            cards={cards}
+            zone={zone}
+            enrolledAppointmentIds={enrolledAppointmentIds}
+            waitingAppointmentIds={waitingAppointmentIds}
+            viewerUserId={viewerUserId}
+            selectedId={batch?.classId}
+            onSelect={setPickedId}
+          />
+        </DetailsSection>
+        <CourseContent
+          items={plan.classContents}
+          totalSessions={plan.totalSessions}
+        />
+        <PlanIncluded items={plan.whatsIncluded} />
+        <PlanBefore title="Before you join" plan={plan} />
+        <CoHostList
+          host={plan.expertProfile}
+          hostWord="teacher"
+          hostRole="Teacher and host"
+          collaborators={plan.collaborators}
+        />
+        {plan.pricePaise > 0 && (
+          <ClassRefunds
+            pricePaise={plan.pricePaise}
+            totalSessions={plan.totalSessions}
+            lateJoin={lateJoin}
+          />
+        )}
+        <PlanQuestions faqs={plan.faqs} />
+      </DetailsFrame>
 
-            <CoHostList
-              collaborators={plan.collaborators}
-              className="border-border shadow-sm"
-            />
-          </DecisionColumn>
-
-          {/* Main Content */}
-          <motion.div
-            className="order-2 space-y-8 lg:col-span-2 lg:col-start-1 lg:row-start-1"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            {/* Features Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <FeatureItem
-                icon={<Calendar className="h-5 w-5" />}
-                label="Duration"
-                value={`${plan.durationInMonths} months`}
-              />
-              <FeatureItem
-                icon={<Clock className="h-5 w-5" />}
-                label="Weekly"
-                value={`${plan.sessionsPerWeek} sessions`}
-              />
-              <FeatureItem
-                icon={<Users className="h-5 w-5" />}
-                label="Participants"
-                value={batchSeatsLabel(cards, plan.maxParticipants)}
-              />
-              <FeatureItem
-                icon={<GraduationCap className="h-5 w-5" />}
-                label="Level"
-                value={planLevelLabel(plan.level)}
-              />
-            </div>
-
-            {/* Everything between the facts grid and the schedule is the
-                shared body — see PlanDetailBody for why these four pages
-                stopped each owning a copy. */}
-            <PlanDetailBody
-              aboutHeading="About this class"
-              description={plan.description}
-              learningOutcomes={plan.learningOutcomes}
-              targetAudience={plan.targetAudience}
-              whatsIncluded={plan.whatsIncluded}
-              curriculum={plan.classContents}
-              curriculumHeading="Course content"
-              prerequisites={plan.prerequisites}
-              materialProvided={plan.materialProvided}
-              filesIncluded={plan.materials}
-              faqs={plan.faqs}
-              topics={plan.topics}
-            />
-
-            {/* Schedule */}
-            <Card id="dates" className="scroll-mt-24 border-border shadow-sm">
-              <CardContent className="p-6 md:p-8">
-                <h2 className="text-xl font-semibold text-foreground mb-6">
-                  Class Schedule
-                </h2>
-                <BatchSchedule
-                  plan={plan}
-                  cards={cards}
-                  zone={zone}
-                  enrolledAppointmentIds={enrolledAppointmentIds}
-                  waitingAppointmentIds={waitingAppointmentIds}
-                  viewerUserId={viewerUserId}
-                />
-              </CardContent>
-            </Card>
-
-            {reviews}
-          </motion.div>
-        </div>
-      </div>
-    </main>
+      {reviews}
+    </Shell>
   );
 }
