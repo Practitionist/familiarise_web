@@ -2,14 +2,8 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Plus,
-  Pencil,
-  Trash2,
-  Building2,
-  MapPin,
-  Calendar,
-} from "lucide-react";
+import { EntryActions, entryClass, entryListClass } from "./EntryRow";
+import { Plus, Building2, MapPin, Calendar } from "lucide-react";
 import { AddWorkExperienceModal } from "./AddWorkExperienceModal";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import { formatCalendarMonthYear } from "@/utils/calendar-day";
@@ -29,11 +23,14 @@ export interface WorkExperience {
 interface WorkExperienceSectionProps {
   experiences: WorkExperience[];
   onUpdate: (experiences: WorkExperience[]) => void;
+  /** Ruled rows for a panel that already draws the border. */
+  rows?: boolean;
 }
 
 export function WorkExperienceSection({
   experiences,
   onUpdate,
+  rows = false,
 }: WorkExperienceSectionProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExperience, setEditingExperience] =
@@ -97,7 +94,7 @@ export function WorkExperienceSection({
   };
 
   return (
-    <div className="space-y-4">
+    <div className={rows ? undefined : "space-y-4"}>
       {experiences.length === 0 ? (
         <div className="text-center py-8 text-muted-foreground">
           <Building2 className="w-10 h-10 mx-auto mb-3 opacity-50" />
@@ -107,21 +104,18 @@ export function WorkExperienceSection({
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={entryListClass(rows)}>
           {experiences.map((exp) => (
-            <div
-              key={exp.id}
-              className="group flex items-start gap-4 p-4 rounded-lg border bg-card hover:shadow-sm transition-shadow"
-            >
+            <div key={exp.id} className={entryClass(rows)}>
               <CompanyLogo
                 companyDomain={exp.companyDomain}
                 companyName={exp.company}
                 size={40}
               />
               <div className="flex-1 min-w-0">
-                <h4 className="font-medium text-foreground">{exp.title}</h4>
+                <h3 className="font-medium text-foreground">{exp.title}</h3>
                 <p className="text-sm text-muted-foreground">{exp.company}</p>
-                <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   {exp.location && (
                     <span className="flex items-center gap-1">
                       <MapPin className="w-3 h-3" />
@@ -139,26 +133,11 @@ export function WorkExperienceSection({
                   </p>
                 )}
               </div>
-              <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => openEditModal(exp)}
-                >
-                  <Pencil className="w-4 h-4" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-destructive hover:text-destructive"
-                  onClick={() => handleDelete(exp.id)}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
+              <EntryActions
+                name={`${exp.title} at ${exp.company}`}
+                onEdit={() => openEditModal(exp)}
+                onDelete={() => handleDelete(exp.id)}
+              />
             </div>
           ))}
         </div>
@@ -167,7 +146,11 @@ export function WorkExperienceSection({
       <Button
         type="button"
         variant="outline"
-        className="w-full"
+        className={
+          rows
+            ? "h-11 w-full rounded-none rounded-b-xl border-0 border-t"
+            : "w-full"
+        }
         onClick={() => setIsModalOpen(true)}
       >
         <Plus className="w-4 h-4 mr-2" />
