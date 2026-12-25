@@ -1,8 +1,10 @@
-/** The shell the host's moves and extra sessions of a sold class share: who may move, and how a refusal is answered. */
+/** The shell the host's moves and extra sessions of a sold booking share: who may act, and how a refusal is answered. */
 import { NextResponse } from "next/server";
 
 import { requireApiAuth, resolveEventHostActor } from "@/lib/auth-helpers";
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
+import { isRefusal } from "@/lib/errors/refusal";
+import { recordRefundNeedsSupport } from "@/lib/payments/operations/refund-owed";
 import { reportSentryError } from "@/lib/observability/report";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import {
@@ -14,6 +16,7 @@ import {
 import { BookingRuleError } from "./booking-rule-error";
 import { bookingRuleResponse } from "./booking-rule-response";
 import { readHostedClass } from "./class-sessions";
+import { readExtraParent } from "./extra-session-parent";
 
 /** The plan's host (expert or host-org operator) of the class behind this appointment, or a response. */
 export async function hostedClassOrRefusal(appointmentId: string) {
@@ -25,20 +28,43 @@ export async function hostedClassOrRefusal(appointmentId: string) {
       refusal: NextResponse.json({ error: "Class not found" }, { status: 404 }),
     } as const;
   }
-  const host = await resolveEventHostActor(
-    auth.session,
-    "class",
-    hosted.cls.id,
-  );
-  if (host !== "consultant" && host !== "host-org") {
+  const gate = await hostRefusal(auth.session, "class", hosted.cls.id);
+  if (gate.refusal) return { refusal: gate.refusal } as const;
+  return { session: auth.session, hosted, host: gate.host } as const;
+}
+
+/** The same host, for the free extra sessions of a class or a mentorship. */
+export async function extraParentOrRefusal(appointmentId: string) {
+  const auth = await requireApiAuth({ expectUser: true });
+  if (auth.error) return { refusal: auth.error } as const;
+  const parent = await readExtraParent(appointmentId);
+  if (!parent) {
     return {
       refusal: NextResponse.json(
-        { error: "Only the class host can change its sessions" },
-        { status: 403 },
+        { error: "Booking not found" },
+        { status: 404 },
       ),
     } as const;
   }
-  return { session: auth.session, hosted } as const;
+  const gate = await hostRefusal(auth.session, parent.kind, parent.eventId);
+  if (gate.refusal) return { refusal: gate.refusal } as const;
+  return { session: auth.session, parent } as const;
+}
+
+/** The plan's expert or an operator of its host organisation, else the refusal; a co-host is neither. */
+async function hostRefusal(
+  session: Parameters<typeof resolveEventHostActor>[0],
+  kind: "class" | "mentorship",
+  eventId: string,
+) {
+  const host = await resolveEventHostActor(session, kind, eventId);
+  if (host === "expert" || host === "host-org") return { host } as const;
+  return {
+    refusal: NextResponse.json(
+      { error: `Only the ${kind} host can change its sessions` },
+      { status: 403 },
+    ),
+  } as const;
 }
 
 /** Runs a host's change under the mutation limit, with every known refusal as its typed answer. */
@@ -58,6 +84,14 @@ export async function answerClassMove(
     return await move();
   } catch (error) {
     if (error instanceof BookingRuleError) return bookingRuleResponse(error);
+    // A seat whose payment still owes another refund refuses the whole change.
+    if (isRefusal(error)) {
+      await recordRefundNeedsSupport(error);
+      return NextResponse.json(
+        { error: error.userMessage, code: error.code },
+        { status: error.httpStatus },
+      );
+    }
     if (
       error instanceof AppointmentBusyError ||
       error instanceof BookingLockUnavailableError ||
@@ -69,7 +103,7 @@ export async function answerClassMove(
         { status: error.httpStatus },
       );
     }
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json(
         { error: error.message, code: "SCHEDULE_CONFLICT" },
         { status: 409 },

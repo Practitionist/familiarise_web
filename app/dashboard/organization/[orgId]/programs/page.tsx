@@ -24,6 +24,8 @@ import type {
 } from "@prisma/client";
 
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
+import { useSession } from "@/lib/auth-client";
+import { checkAssignee } from "@/lib/api/organizations/sponsor-seat";
 import { validateProgramCommercialFields } from "@/lib/enterprise/program-commercial-fields";
 import {
   capabilityOf,
@@ -234,7 +236,7 @@ const COVERED_PLAN_TYPE_OPTIONS = [
   { value: "WEBINAR", label: "Webinar", description: "Live webinars" },
   {
     value: "MENTORSHIP",
-    label: "Subscription",
+    label: "Mentorship",
     description: "Recurring plans",
   },
 ] as const;
@@ -385,7 +387,8 @@ async function fetchProgram(
 interface MemberListItem {
   id: string;
   role: string;
-  status?: string;
+  status: string;
+  persona: string | null;
   user: { id: string; name: string | null; email: string };
 }
 
@@ -403,11 +406,11 @@ interface AssignmentListItem {
   };
 }
 
-async function fetchMembers(
+async function fetchLearners(
   orgId: string,
 ): Promise<{ data: MemberListItem[] }> {
   const res = await fetch(
-    `/api/organizations/${orgId}/members?status=ACTIVE&perPage=100`,
+    `/api/organizations/${orgId}/members?status=ACTIVE&persona=LEARNER&perPage=100`,
   );
   if (!res.ok) throw new Error("Failed to load members");
   return res.json();
@@ -2032,9 +2035,10 @@ function ManageProgramDialog({
   const [assignError, setAssignError] = useState<string | null>(null);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
 
+  const { data: session } = useSession();
   const members = useQuery({
-    queryKey: ["org-members", orgId, "ACTIVE"],
-    queryFn: () => fetchMembers(orgId),
+    queryKey: ["org-members", orgId, "ACTIVE", "LEARNER"],
+    queryFn: () => fetchLearners(orgId),
     enabled: open && canAssign,
   });
 
@@ -2115,10 +2119,11 @@ function ManageProgramDialog({
   const activeAssignedMemberIds = new Set(
     assignmentList.filter(isLiveAssignment).map((a) => a.orgMembership.id),
   );
+  // The assign route's own rule; nobody may assign themself.
   const assignableMembers = memberList.filter(
     (m) =>
-      (!m.status || m.status === "ACTIVE") &&
-      ["LEARNER", "MANAGER", "MAINTAINER", "OWNER"].includes(m.role) &&
+      checkAssignee(m, m.id, null).ok &&
+      m.user.id !== session?.user.id &&
       !activeAssignedMemberIds.has(m.id),
   );
   const allUnassignedSelected =

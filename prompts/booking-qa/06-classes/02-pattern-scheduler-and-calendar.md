@@ -2,7 +2,7 @@
 
 **Needs:** `qa-CL-08` (DRAFT, no sessions) and a second unscheduled class `qa-CL-13` (2/week × 1 month × 60 min, created without a start date); F-AV2; one confirmed H2 session in the next 4 weeks for the Busy cases (B2's `qa-SU-14` sessions from 04, or a webinar from 05). Preview OK.
 **Personas:** H2 (IST); H3 (America/New_York) as co-host; H4 (Asia/Kathmandu); B2 (Europe/London) for the public view.
-**Docs under test:** decision 4 and 7 of the scheduling ADR; `components/scheduling/ClassPatternScheduler.tsx`; `lib/booking/class-pattern.ts`; `app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient.tsx`; `lib/booking/allocation/search/find-available-slots.ts` (class sweeps); `utils/scheduling-engine/sessionCaps.ts` (2 a day for a class).
+**Docs under test:** decision 4 and 7 of the scheduling ADR; `components/scheduling/ClassPatternScheduler.tsx`; `lib/booking/class-pattern.ts`; `app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient.tsx`; `lib/booking/allocation/search/find-available-slots.ts` (class sweeps); `utils/scheduling-engine/sessionCaps.ts` (2 a day for a class).
 
 **The scheduler (Manage timings, default view for a class):** **First possible day** (a date, `min` = today + 1 h in the host's zone, "Times are in <zone>."), **Meets every week on** rows (weekday + time on :00/:30, **Add a day**, remove buttons), a preview "<k> of <N> sessions" listing each start with a label from the picker rules (05's WE-02: Free / Outside your hours / Busy / Too soon), or "Checked when you save" beyond 28 days. Problems show instead of the count: "Add at least one weekday and time.", "Pick the date the class starts.", "Pick each time on the hour or half hour.", "Two rows have the same day and time.", "A class meets at most twice on one day." Busy rows show "<n> clash with your calendar — change those days or times". Too few sessions: "This pattern can't place all <N> sessions. Pick an earlier start or more days." **Schedule <k> sessions** is disabled while there is a problem, a clash, or a shortfall. **Use the calendar view instead** switches to the week grid; **Schedule from a weekly pattern instead** switches back.
 
@@ -160,7 +160,7 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 - Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Only <k> of 12 sessions fit in the free times. Open up more availability, or schedule the ones that fit now. Schedule <k> now and add the other <12 − k> later from Timings. The class cannot be sold until every session is scheduled." With an accepted co-host the first sentence says the time the host and every co-host have open and free.
 - Buttons: **Not now** and **Schedule <k> now**. A class dialog with no partial-save button, or one that says nothing was saved, is a **BUG** (P1).
-- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled · <12 − k> left". The row's action reads **Plan remaining <12 − k>**; on a wide screen it opens on the calendar with the same line. Opening on an empty weekly pattern with no count is a **BUG** (P2).
+- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled · <12 − k> left". The row's action reads **Set times**; on a wide screen it opens on the calendar with the same line. Opening on an empty weekly pattern with no count is a **BUG** (P2).
 - Step 3: the class can't sell. Checkout answers 409 `CLASS_NOT_SCHEDULED`, "This class has not been fully scheduled yet. Enrolment opens once every session is scheduled. You have not been charged." (a 500 here is **ERROR-HANDLING**).
 - Step 4: the second save adds. The booking URL is the same, every session saved in step 2 keeps its date and time, the new sessions fill the rest, and the sessions are numbered 1–12 in date order. A new booking id, a moved or dropped saved session, or a count that restarts at 12 to go is a **BUG** (P1). Nothing can be placed before the first saved session; the tray says so.
 
@@ -168,7 +168,7 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 ## CL-23 — A co-host's calendar is checked when the pattern saves
 
-**Setup:** H3 accepted as Co-Instructor on `qa-CL-08` (invite from the editor's Collaborators section; accept as H3 at `/dashboard/consultant/[H3 cid]/collaborations`). H3 holds a confirmed session at time T that a default row would hit (H3 publishes a free webinar at Monday 18:00 IST = 07:30 New York).
+**Setup:** H3 accepted as Co-Instructor on `qa-CL-08` (invite from the editor's Collaborators section; accept as H3 at `/dashboard/expert/[H3 cid]/collaborations`). H3 holds a confirmed session at time T that a default row would hit (H3 publishes a free webinar at Monday 18:00 IST = 07:30 New York).
 
 **Steps:**
 
@@ -227,9 +227,9 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 ## CL-24 — The pattern scheduler on a phone
 
-**Steps:** `resize_page` 390×844. Repeat CL-13 and CL-14 on a fresh unscheduled class.
+**Steps:** `resize_page` 390×844. Repeat CL-13 and CL-14 on a fresh unscheduled class. Then open **Set times** on an unsold class with some sessions scheduled, pick one time and press **Set 1 of N**. Come back and pick the rest.
 
-**Expect:** fully usable: no desktop-only notice, selects and buttons reachable, preview scrolls inside its box, no horizontal page scroll.
+**Expect:** fully usable: no desktop-only notice, selects and buttons reachable, preview scrolls inside its box, no horizontal page scroll. The part-scheduled class opens on the time picker, not on the pattern; "N left" is right; the scheduled sessions keep their ids and times after each save; a day that already has two sessions offers nothing; **Plan the whole class again** still opens the pattern and says it replaces them.
 
 **Probe further:** the preview list caps at `max-h-72` with its own scroll; is the Schedule button visible without scrolling the page?
 
@@ -249,6 +249,6 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Steps:** open `/appointments/[aid]/timings` directly; read the panel. Open the Appointments row menu.
 
-**Expect:** panel "This event already has booked seats" with "Its times can't be re-planned here… Use "Move to a new date" (a webinar) or "Move upcoming sessions" (a class) on the event page instead…" and **Open the event**. The menu has no Timings.
+**Expect:** panel "This event already has booked seats" with "Its times can't be set again here… Use "Move" on the event page instead…" and **Open the event**. The menu has no Timings.
 
-**Probe further:** for a **class** the panel names **Move upcoming sessions**, the button on the detail page. A panel that still says "Re-time" is **COPY** (P2).
+**Probe further:** for a **class** the panel names **Move**, the button on the detail page. A panel that still says "Re-time" is **COPY** (P2).

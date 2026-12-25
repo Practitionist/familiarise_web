@@ -57,16 +57,16 @@ const ACHIEVEMENT_TEMPLATES: {
 ];
 
 /**
- * Create achievements for consultant profiles
- * Should be called after users and consultant profiles are created
+ * Create achievements for expert profiles
+ * Should be called after users and expert profiles are created
  */
 export async function createAchievements(
-  consultants: UserWithProfiles[],
+  experts: UserWithProfiles[],
 ): Promise<void> {
-  console.log(`Creating achievements for ${consultants.length} consultants...`);
+  console.log(`Creating achievements for ${experts.length} experts...`);
 
-  for (const consultant of consultants) {
-    if (!consultant.expertProfile) continue;
+  for (const expert of experts) {
+    if (!expert.expertProfile) continue;
 
     try {
       const numAchievements = faker.number.int({ min: 1, max: 3 });
@@ -78,7 +78,7 @@ export async function createAchievements(
       for (const template of selectedTemplates) {
         await prisma.achievement.create({
           data: {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: template.title,
             description: faker.lorem.sentence(),
             url: template.urlTemplate
@@ -90,7 +90,7 @@ export async function createAchievements(
       }
     } catch (error) {
       console.error(
-        `Failed to create achievements for consultant ${consultant.id}:`,
+        `Failed to create achievements for expert ${expert.id}:`,
         error,
       );
     }

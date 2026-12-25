@@ -52,11 +52,11 @@ Insights and Help & support; Settings opens from the header avatar menu.
 /my-program              LEARNER's allocation: assignments, cycle usage, coverage rules, upcoming
                          sessions, utilization history, Leave organization. A host-only org
                          shows an empty state.
-/compensation            The viewer's split and earnings under the org (anyone with a consultant
+/compensation            The viewer's split and earnings under the org (anyone with an expert
                          profile), and Leave organization. A sponsor-only org shows an empty state.
 /appointments            Tabs Mine | Everyone | Unscheduled; /appointments/[id] is the detail
                          page, with /documents and /recordings beneath it.
-/requests                Booking requests for members who deliver (a consultant profile on a host org).
+/requests                Booking requests for members who deliver (an expert profile on a host org).
 /messages                Stream chat for this org's conversations only.
 /collaborations          Collaborators on this org's hosted webinar and class plans.
 /library                 Session documents | Session recordings, each Mine | Everyone.
@@ -65,8 +65,10 @@ Insights and Help & support; Settings opens from the header avatar menu.
 /contracts               Contracts and the programs attached to them.
 /billing                 Tabs Invoices & usage | Wallet & licence | Purchase orders |
                          Payment disputes | Member spend.
-/catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one, with
-                         its time: no page here opens a saved draft again, so none is offered.
+/catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one: a
+                         webinar with its time, a class whose times are set next, on
+                         /catalog/class/[classId]/timings. No page here opens a saved draft
+                         again, so none is offered.
                          Tab Products (while ENABLE_HOST_ORGS is on): the org's digital
                          products; /catalog/products/new and /catalog/products/[id].
 /payouts                 Tabs Runs & earnings | Payout account | Rate cards & routing.
@@ -208,7 +210,7 @@ keys and the roles each one holds.
 
 Derived from `lib/auth/org-permissions.ts` (the keys), `lib/dashboard/nav/organization.ts`
 (the sidebar) and each page's guard. `✓` means the role holds the page's
-gate. `p` means the role passes only with a consultant profile on the
+gate. `p` means the role passes only with an expert profile on the
 membership (an OWNER can deliver too). `—` means the gate refuses the role: a
 server-guarded page answers a neutral "You don't have access to this page", a
 client-guarded one redirects to `/home`. Every member can reach `/home`,
@@ -221,12 +223,12 @@ while the page itself renders an empty state when the capability is absent.
 | -------------------------------------- | ----------------------- | ------------------------------------------------------------------------ | :---: | :----: | :-----: | :-----: | :-----: | :----: | :-----: |
 | `/home`                                | —                       | any active member                                                        |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
 | `/my-program`                          | `canSponsor` (nav only) | `myProgram.read`                                                         |   —   |   —    |    —    |    —    |    —    |   —    |    ✓    |
-| `/compensation`                        | `canHost` (nav only)    | consultant profile or EXPERT (`deliversForOrg`)                          |   p   |   p    |    p    |    p    |    p    |   ✓    |    p    |
+| `/compensation`                        | `canHost` (nav only)    | expert profile or EXPERT (`deliversForOrg`)                              |   p   |   p    |    p    |    p    |    p    |   ✓    |    p    |
 | `/appointments` Mine                   | —                       | active or suspended member                                               |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
 | `/appointments` Everyone               | —                       | `operations.read`                                                        |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
 | `/appointments` Unscheduled            | —                       | `appointments.unscheduled.read`                                          |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/appointments/[id]`                   | —                       | on the booking, or `operations.read`                                     |   ✓   |   ✓    |    —    |    ✓    |    ✓    | on it  |  on it  |
-| `/requests`                            | `canHost`               | consultant profile (others are redirected)                               |   p   |   p    |    p    |    p    |    p    |   p    |    p    |
+| `/requests`                            | `canHost`               | expert profile (others are redirected)                                   |   p   |   p    |    p    |    p    |    p    |   p    |    p    |
 | `/messages`                            | —                       | active member                                                            |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
 | `/library` Mine                        | —                       | active or suspended member                                               |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
 | `/library` Everyone                    | —                       | `operations.read`, ACTIVE                                                |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
@@ -237,6 +239,7 @@ while the page itself renders an empty state when the capability is absent.
 | `/contracts`                           | `canSponsor`            | `contracts.read`; manage `contracts.manage`                              |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
 | `/billing`                             | `canSponsor`            | `billing.read`; manage `billing.manage`                                  |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
 | `/catalog`, `/catalog/[type]/new`      | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog/class/[classId]/timings`     | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                  |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/catalog/products/*`                  | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/collaborations`                      | `canHost`               | `catalog.manage` sees every hosted plan; `deliversForOrg` sees their own |  all  |  all   |    —    |   all   |    —    |  own   | own (p) |
 | `/payouts`                             | `canHost`               | `payouts.read`; manage and approve `payouts.manage` / `payouts.approve`  |   ✓   |  read  |    ✓    |    —    |    —    |   —    |    —    |
@@ -281,7 +284,7 @@ Points the table compresses:
   Expert routing section on the Rate cards & routing tab is where it decides
   where experts are paid.
 - **Compensation and Requests are not role pages.** They follow the member's
-  own consultant profile, which is why the sidebar offers Compensation only to
+  own expert profile, which is why the sidebar offers Compensation only to
   the EXPERT role while the page also admits an OWNER who delivers.
   Compensation and My Program render an empty state, not a 404, when the org
   lacks the capability.
@@ -325,7 +328,7 @@ The Library (`lib/library/library-query.ts`, `lib/data/document-library.ts`,
 | Filters                                  | search `q`, person, source, status, kind, dates                                | kind, dates and status only; `q`, person and source are ignored server-side so a match cannot confirm a file name or a participant                                          |
 | Row link                                 | the session's documents or recordings page                                     | the operator-metadata session detail at `/appointments/[id]`                                                                                                                |
 
-Documents list consultations, subscriptions and trials; webinar and class
+Documents list consultations, mentorships and trials; webinar and class
 bookings appear only in recordings.
 
 ### Open policy question
@@ -422,7 +425,7 @@ Two compliance surfaces sit under the org dashboard:
 The sidebar is built by `buildOrganizationNav` in
 `lib/dashboard/nav/organization.ts` (mounted by `OrgDashboardShell` in
 `app/dashboard/organization/[orgId]/OrgDashboardShell.tsx`) from the org's
-`canSponsor` / `canHost` flags, the member's consultant profile and their
+`canSponsor` / `canHost` flags, the member's expert profile and their
 `OrgRole` checked against the permission matrix, which reads the same
 `lib/auth/org-permissions.ts` keys as the API routes. The same file owns
 `ORGANIZATION_PAGE_LABELS`, so the sidebar label, the page header and the
@@ -444,7 +447,7 @@ for a user without an active/suspended membership (such as
 `/dashboard/organization/[orgId]/page.tsx` or the invitations dialog),
 it resolves the destination through `resolvePersonalDashboardHref` in
 `lib/labels/personal-dashboard.ts` (`orgWorkspaceProfile →
-consultantProfile → learnerProfile`). Do not inline a ternary.
+expertProfile → learnerProfile`). Do not inline a ternary.
 
 ## Invitations dialog polish
 

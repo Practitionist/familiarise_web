@@ -8,8 +8,8 @@ import { createUsers } from "./seedFiles/1a-create-users";
 // Phase 2: Professional background
 import { createWorkExperiences } from "./seedFiles/2a-create-work-experiences";
 import { createCertifications } from "./seedFiles/2b-create-certifications";
-import { createConsultantEducation } from "./seedFiles/2c-create-consultant-education";
-import { createConsulteeEducation } from "./seedFiles/2d-create-consultee-education";
+import { createExpertEducation } from "./seedFiles/2c-create-expert-education";
+import { createLearnerEducation } from "./seedFiles/2d-create-learner-education";
 import { createAchievements } from "./seedFiles/2e-create-achievements";
 
 // Phase 3: Topics
@@ -17,7 +17,7 @@ import { createTopics } from "./seedFiles/3a-create-topics";
 
 // Phase 4: Plans
 import { createConsultationPlans } from "./seedFiles/4a-create-consultation-plans";
-import { createSubscriptionPlans } from "./seedFiles/4b-create-subscription-plans";
+import { createMentorshipPlans } from "./seedFiles/4b-create-mentorship-plans";
 import { createWebinarPlans } from "./seedFiles/4c-create-webinar-plans";
 import { createClassPlans } from "./seedFiles/4d-create-class-plans";
 
@@ -33,7 +33,7 @@ import { recomputeAllMenteesHelped } from "./seedFiles/6d-recompute-mentees-help
 
 // Phase 7: Engagement
 import { createNewsletterMailingListMembers } from "./seedFiles/7a-create-newsletter-mailing-list-members";
-import { createConsultantReviews } from "./seedFiles/7b-create-consultant-reviews";
+import { createExpertReviews } from "./seedFiles/7b-create-expert-reviews";
 
 // Phase 8: Payments
 import { createDiscountCodes } from "./seedFiles/8a-create-discount-codes";
@@ -53,7 +53,7 @@ import { createDisputes } from "./seedFiles/11b-create-disputes";
 
 // Phase 12: Payout System
 import { createPayoutAccounts } from "./seedFiles/12a-create-payout-accounts";
-import { createConsultantEarnings } from "./seedFiles/12b-create-consultant-earnings";
+import { createExpertEarnings } from "./seedFiles/12b-create-expert-earnings";
 import { createPayouts } from "./seedFiles/12c-create-payouts";
 
 // Phase 13: Referrals & Collaborators
@@ -94,32 +94,32 @@ async function seed() {
     // Phase 1: Core entities (users and profiles)
     console.log("\n[Phase 1] Creating users and profiles...");
     const users = await createUsers();
-    const consultants = users.filter((user) => Boolean(user.expertProfile));
-    const consultees = users.filter((user) => Boolean(user.learnerProfile));
+    const experts = users.filter((user) => Boolean(user.expertProfile));
+    const learners = users.filter((user) => Boolean(user.learnerProfile));
     const admins = users.filter((user) => user.role === "ADMIN");
     const staff = users.filter((user) => user.role === "STAFF");
 
-    console.log(`  Created ${consultants.length} consultants`);
-    console.log(`  Created ${consultees.length} consultees`);
+    console.log(`  Created ${experts.length} experts`);
+    console.log(`  Created ${learners.length} learners`);
     console.log(`  Created ${admins.length} admins`);
     console.log(`  Created ${staff.length} staff members`);
 
-    // Phase 2: Professional background (for consultants)
+    // Phase 2: Professional background (for experts)
     console.log("\n[Phase 2] Creating professional background data...");
     console.log("Creating work experiences...");
-    await createWorkExperiences(consultants);
+    await createWorkExperiences(experts);
 
     console.log("Creating certifications...");
-    await createCertifications(consultants);
+    await createCertifications(experts);
 
-    console.log("Creating consultant education records...");
-    await createConsultantEducation(consultants);
+    console.log("Creating expert education records...");
+    await createExpertEducation(experts);
 
-    console.log("Creating consultee education history...");
-    await createConsulteeEducation(consultees);
+    console.log("Creating learner education history...");
+    await createLearnerEducation(learners);
 
-    console.log("Creating consultant achievements...");
-    await createAchievements(consultants);
+    console.log("Creating expert achievements...");
+    await createAchievements(experts);
 
     // Phase 3: Topics (needed for webinars and classes)
     console.log("\n[Phase 3] Creating topics...");
@@ -128,24 +128,24 @@ async function seed() {
     // Phase 4: Plans and offerings
     console.log("\n[Phase 4] Creating plans and offerings...");
     console.log("Creating consultation plans...");
-    await createConsultationPlans(consultants);
+    await createConsultationPlans(experts);
 
-    console.log("Creating subscription plans...");
-    await createSubscriptionPlans(consultants);
+    console.log("Creating mentorship plans...");
+    await createMentorshipPlans(experts);
 
     console.log("Creating webinar plans...");
-    await createWebinarPlans(consultants);
+    await createWebinarPlans(experts);
 
     console.log("Creating class plans...");
-    await createClassPlans(consultants);
+    await createClassPlans(experts);
 
     // Phase 5: Availability
     console.log("\n[Phase 5] Creating availability slots...");
-    await createSlotsOfAvailability(consultants);
+    await createSlotsOfAvailability(experts);
 
     // Phase 6: Appointments and bookings
     console.log("\n[Phase 6] Creating appointments (this may take a while)...");
-    await createAppointments(consultees);
+    await createAppointments(learners);
 
     // Drafts are instances with no appointment at all, so they follow the
     // booked ones rather than sharing their path.
@@ -160,7 +160,7 @@ async function seed() {
     // `learnersHelpedCount` is a stored column with no seed value (see
     // 1a-create-users.ts), so the derived figure is written here — the first
     // moment a delivered session exists. Without it a dev database shows every
-    // consultant as 0 until the hourly auto-complete pass first runs, which on
+    // expert as 0 until the hourly auto-complete pass first runs, which on
     // a freshly seeded database may be never.
     console.log("Deriving learnersHelpedCount from delivered sessions...");
     await recomputeAllMenteesHelped();
@@ -170,8 +170,8 @@ async function seed() {
     console.log("Creating newsletter mailing-list members...");
     await createNewsletterMailingListMembers();
 
-    console.log("Creating consultant reviews...");
-    await createConsultantReviews(consultants);
+    console.log("Creating expert reviews...");
+    await createExpertReviews(experts);
 
     // Phase 8: Payment-related data
     console.log("\n[Phase 8] Creating payment-related data...");
@@ -210,8 +210,8 @@ async function seed() {
     console.log("Creating payout accounts...");
     await createPayoutAccounts();
 
-    console.log("Creating consultant earnings...");
-    await createConsultantEarnings();
+    console.log("Creating expert earnings...");
+    await createExpertEarnings();
 
     console.log("Creating payouts...");
     await createPayouts();
@@ -254,8 +254,8 @@ async function seed() {
     console.log(`\nTotal time: ${timeElapsed.toFixed(2)} seconds`);
     console.log("\nSummary:");
     console.log(`  - Users: ${users.length}`);
-    console.log(`    - Consultants: ${consultants.length}`);
-    console.log(`    - Consultees: ${consultees.length}`);
+    console.log(`    - Experts: ${experts.length}`);
+    console.log(`    - Learners: ${learners.length}`);
     console.log(`    - Staff: ${staff.length}`);
     console.log(`    - Admins: ${admins.length}`);
   } catch (error) {

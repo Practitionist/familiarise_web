@@ -5,8 +5,8 @@ import type {
   AppointmentOccurrence as PrismaAppointmentOccurrence,
 } from "@prisma/client";
 import type { ICollaboratorInfo } from "../../types";
-import type { PlanFileIncluded } from "../../components/PlanDetailBody";
-import type { ConsultantPublicScalars } from "@/lib/data/consultant-public";
+import type { PlanContent } from "../../components/PlanSections";
+import type { ExpertPublicScalars } from "@/lib/data/expert-public";
 
 type TClassSessionWithSchedule = PrismaClass & {
   // #1554 — one wrapper per class, N occurrences.
@@ -23,7 +23,7 @@ export type TClassPlanDetailsData = Omit<
   Prisma.ClassPlanGetPayload<{
     include: {
       expertProfile: {
-        select: ConsultantPublicScalars & {
+        select: ExpertPublicScalars & {
           user: { select: { id: true; name: true; image: true } };
           domain: true;
           subDomains: true;
@@ -44,5 +44,5 @@ export type TClassPlanDetailsData = Omit<
   imageUrl: string;
   collaborators?: ICollaboratorInfo[];
   /** Names and types only, for the "Files included" card. */
-  materials?: PlanFileIncluded[];
+  materials?: PlanContent["materials"];
 };

@@ -34,6 +34,7 @@ import {
 import { caseKeyOf } from "@/lib/support/case-key";
 import { getAppUrl } from "@/lib/url";
 import {
+  hadNewDate,
   OUTCOME_REPORT_WINDOW_HOURS,
   type NegativeMoneyOutcome,
 } from "./misses";
@@ -147,7 +148,7 @@ function bookingOf(row: OutcomePartiesRow) {
     ["class", row.class?.classPlan],
     ["webinar", row.webinar?.webinarPlan],
     ["consultation", row.consultation?.consultationPlan],
-    ["subscription", row.mentorship?.mentorshipPlan],
+    ["mentorship", row.mentorship?.mentorshipPlan],
     ["trial", row.trial?.mentorshipPlan],
   ];
   const found = shapes.find(([, plan]) => plan !== undefined);
@@ -309,9 +310,9 @@ export function reportHref(
   const query = `?intent=NO_SHOW&occurrence=${encodeURIComponent(occurrenceId)}`;
   let base: string;
   if (party.side === "host" && party.expertProfileId) {
-    base = `/dashboard/consultant/${party.expertProfileId}/${page}`;
+    base = `/dashboard/expert/${party.expertProfileId}/${page}`;
   } else if (party.side === "learner" && party.learnerProfileId) {
-    base = `/dashboard/consultee/${party.learnerProfileId}/${page}`;
+    base = `/dashboard/learner/${party.learnerProfileId}/${page}`;
   } else {
     base = goHref("auto", page);
   }
@@ -423,6 +424,10 @@ export async function prepareProposedOutcomeNotices(
         status: { in: ["READY", "AVAILABLE"] },
       },
     })) > 0;
+  const newDateUsed =
+    booking === "webinar" &&
+    session.outcome === "HOST_ABSENT" &&
+    (await hadNewDate(prisma, session.appointmentId));
   const build = (party: Party, zone: string): Built => ({
     copy: proposedNoticeCopy({
       outcome: session.outcome,
@@ -436,6 +441,7 @@ export async function prepareProposedOutcomeNotices(
       hasRecording,
       planReopens,
       classCancelled: read.row.class?.status === "CANCELLED",
+      newDateUsed,
     }),
     href: reportHref(party, session.appointmentId, session.occurrenceId),
   });

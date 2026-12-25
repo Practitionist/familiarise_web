@@ -6,6 +6,7 @@ import {
   isExpectedStreamError,
   isStreamConfigured,
 } from "@/lib/stream-client";
+import { hasNoTokenToRevoke } from "@/lib/stream/account-gone";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
 import { streamLogger } from "@/lib/stream-logger";
@@ -189,7 +190,7 @@ export async function loadOrgStreamSurfaces(
   });
 
   // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
-  const subscriptions = await prisma.mentorship.findMany({
+  const mentorships = await prisma.mentorship.findMany({
     where: {
       status: dmEligibleStatusFilter(),
       ...(userId
@@ -235,7 +236,7 @@ export async function loadOrgStreamSurfaces(
   addOneToOneOrgDmChannels(
     dmChannelIds,
     orgId,
-    subscriptions.slice(0, ORG_STREAM_SURFACE_LIMIT).map((s) => ({
+    mentorships.slice(0, ORG_STREAM_SURFACE_LIMIT).map((s) => ({
       plan: s.mentorshipPlan,
       requestedBy: s.requestedBy,
       appointment: s.appointment,
@@ -246,7 +247,7 @@ export async function loadOrgStreamSurfaces(
     webinarIds: webinars.slice(0, ORG_STREAM_SURFACE_LIMIT).map((w) => w.id),
     classIds: classes.slice(0, ORG_STREAM_SURFACE_LIMIT).map((c) => c.id),
     dmChannelIds: Array.from(dmChannelIds),
-    truncated: [webinars, classes, consultations, subscriptions].some(
+    truncated: [webinars, classes, consultations, mentorships].some(
       (rows) => rows.length > ORG_STREAM_SURFACE_LIMIT,
     ),
   };
@@ -493,16 +494,16 @@ export async function revokeMemberStreamAccess(input: {
       complete: false,
       failures: ["revokeUserToken:lease-lost"],
     };
+  const cut = input.revokeTokensIssuedBefore ?? new Date();
   try {
-    await chat.revokeUserToken(
-      userId,
-      input.revokeTokensIssuedBefore ?? new Date(),
-    );
+    await chat.revokeUserToken(userId, cut);
     tokenRevoked = true;
   } catch (err) {
-    failures.push(
-      `revokeUserToken:${err instanceof Error ? err.message : String(err)}`,
-    );
+    if (!hasNoTokenToRevoke(err, cut)) {
+      failures.push(
+        `revokeUserToken:${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   if (input.signal?.aborted) {

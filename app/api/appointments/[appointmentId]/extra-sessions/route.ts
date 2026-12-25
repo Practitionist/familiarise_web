@@ -4,16 +4,17 @@ import { z } from "zod";
 import { withIdempotency } from "@/lib/api/idempotency";
 import { requireApiAuth, resolveEventHostActor } from "@/lib/auth-helpers";
 import {
-  addClassExtraSession,
-  readClassExtraSessions,
-} from "@/lib/booking/class-extra-session";
-import {
   answerClassMove,
-  hostedClassOrRefusal,
+  extraParentOrRefusal,
 } from "@/lib/booking/class-move-route";
-import { readHostedClass } from "@/lib/booking/class-sessions";
+import {
+  addExtraSession,
+  readExtraSessions,
+} from "@/lib/booking/extra-session-doors";
+import { readExtraParent } from "@/lib/booking/extra-session-parent";
 import { SOLD_LEARNER_SEAT } from "@/lib/booking/extra-session-seats";
 import prisma from "@/lib/prisma";
+import { loadRecordingViews } from "@/lib/stream/recording-slots";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
 const BodySchema = z.object({
@@ -23,20 +24,20 @@ const BodySchema = z.object({
 
 type Params = Promise<{ appointmentId: string }>;
 
-const classNotFound = () =>
-  NextResponse.json({ error: "Class not found" }, { status: 404 });
+const notFound = () =>
+  NextResponse.json({ error: "Booking not found" }, { status: 404 });
 
 /**
- * GET — the class's free extra sessions in time order, cancelled ones included,
- * with how many it may have and has used. For the host side and the class's
- * learners; anyone else gets the same 404 as a class that does not exist.
+ * GET — the free extra sessions of a class or mentorship in time order, cancelled
+ * ones included, with how many it may have and has used. For its host side and its
+ * learners; anyone else gets the same 404 as a booking that does not exist.
  */
 export async function GET(_request: Request, { params }: { params: Params }) {
   const { appointmentId } = await params;
   const auth = await requireApiAuth({ expectUser: true });
   if (auth.error) return auth.error;
-  const hosted = await readHostedClass(appointmentId);
-  if (!hosted.found) return classNotFound();
+  const parent = await readExtraParent(appointmentId);
+  if (!parent) return notFound();
   const seat = await prisma.appointmentParticipant.findFirst({
     where: {
       appointmentId,
@@ -47,35 +48,56 @@ export async function GET(_request: Request, { params }: { params: Params }) {
   });
   if (
     !seat &&
-    !(await resolveEventHostActor(auth.session, "class", hosted.cls.id))
+    !(await resolveEventHostActor(auth.session, parent.kind, parent.eventId))
   ) {
-    return classNotFound();
+    return notFound();
   }
+  const { extras, ...use } = await readExtraSessions(prisma, parent);
+  // The same rule as the recordings page, so a link here always opens something to play.
+  const views = await loadRecordingViews(
+    extras.filter((extra) => extra.endsAt < new Date()).map(({ id }) => id),
+    auth.session.user.id,
+    new Date(),
+    new Set(["EXTRA_SESSION"]),
+  );
   return NextResponse.json(
-    await readClassExtraSessions(prisma, appointmentId),
+    {
+      ...use,
+      extras: extras.map((extra) => ({
+        ...extra,
+        hasRecording:
+          views
+            .get(extra.id)
+            ?.view.slots.some((slot) => slot.parts.length > 0) ?? false,
+      })),
+    },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
 
-/** POST { startsAt, minutes } — the host adds one free extra session to a sold class and its learners are told. */
+/** POST { startsAt, minutes } — the host adds one free extra session to a sold class or mentorship and its learners are told. */
 export async function POST(
   request: NextRequest,
   { params }: { params: Params },
 ) {
   const { appointmentId } = await params;
-  const gate = await hostedClassOrRefusal(appointmentId);
+  const gate = await extraParentOrRefusal(appointmentId);
   if ("refusal" in gate) return gate.refusal;
   const userId = gate.session.user.id;
   return await withIdempotency(
     request,
     // The same time again answers with the extra already there and writes nothing.
-    { scope: `class.extra-sessions:${appointmentId}`, userId, rerunSafe: true },
+    {
+      scope: `booking.extra-sessions:${appointmentId}`,
+      userId,
+      rerunSafe: true,
+    },
     (rawBody) =>
       answerClassMove(
         {
           appointmentId,
           userId,
-          op: "class-extra-add",
+          op: "extra-session-add",
           failed: "Couldn't add the extra session. Try again in a moment.",
         },
         async () => {
@@ -90,8 +112,8 @@ export async function POST(
             );
           }
           return NextResponse.json(
-            await addClassExtraSession({
-              hosted: gate.hosted,
+            await addExtraSession({
+              parent: gate.parent,
               startsAt: new Date(body.data.startsAt),
               minutes: body.data.minutes,
               actorUserId: userId,

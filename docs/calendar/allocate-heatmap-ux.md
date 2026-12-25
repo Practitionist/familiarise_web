@@ -4,7 +4,7 @@ type: reference
 
 # Scheduling Grid UX Rules
 
-The scheduling grid is the week calendar that five pages share: the consultant's allocate page, both reschedule pages, the consultant's Manage timings page and the consultee's free rebook. Each page renders `components/scheduling/TimePicker.tsx`, which mounts `SafeUnifiedCalendar`, which renders `UnifiedCalendar` and its markup component `WeekGrid` (all in `components/scheduling/`). The grid draws seven days of 30-minute atoms in the viewer's display zone. These are the deliberate rules of its layout; check them before "improving" it.
+The scheduling grid is the week calendar that five pages share: the expert's allocate page, both reschedule pages, the expert's Manage timings page and the learner's free rebook. Each page renders `components/scheduling/TimePicker.tsx`, which mounts `SafeUnifiedCalendar`, which renders `UnifiedCalendar` and its markup component `WeekGrid` (all in `components/scheduling/`). The grid draws seven days of 30-minute atoms in the viewer's display zone. These are the deliberate rules of its layout; check them before "improving" it.
 
 The sixteen cell states, their colour families (green is bookable, ink is yours, amber is in flux, red is act now, neutral is not available), their non-colour cues and the precedence between them live in `lib/scheduling/interval-status-tokens.ts`; the hex values, light and dark, live in `lib/scheduling/slot-palette.ts`. Both are documented in `.claude/skills/booking/references/availability.md` §7, with the one "Not available" look a learner's grid paints instead of each reason. This page covers structure only.
 
@@ -74,9 +74,28 @@ The partial-offer dialog ("Only 2 of 3 sessions fit") stays a modal outside the 
 
 `components/scheduling/SchedulingContextBar.tsx` puts the facts about what is being scheduled on one row of chips above the grid, in place of stacked banners. `UnifiedCalendar` builds the chips it knows: the plan cadence and session length, the booking's dates, the plan end from the quota, and the earliest start, which is now plus the grid's lead time. The booking's dates are the one emphasised chip (`ContextChip.emphasis`: a 2 px `foreground` border and semibold text): a mentorship's plan week ("Plan week 3 of 12" with its dates), a class's "Scheduling period", a 1:1's "Requested window". The same dates are the boundary line on the grid (§1). `TimePicker` adds the chips only it knows through `contextChips`: a reschedule's notice rule ("Moves not within 24 h of the start · not refunded"), and on Manage timings the class plan and its length in months. The zone line and its switch (`ZoneSwitch`) end the row. The refresh-failed and own-sessions-failed alerts stay as compact inline alerts under it, because each has a retry button. On a phone the day list shows the same row with the zone line beneath.
 
+### The plan-week rail
+
+A mentorship longer than one plan week has a row of cards above the grid, one per week (`PlanWeekRail`), each with its dates in the plan's own zone and its state in words:
+
+| State           | Says                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| Open now        | "1 of 2 placed": the one week the grid places                                              |
+| Filled          | "2 placed"                                                                                 |
+| Needs attention | "1 needs a new time" (released for a move), or "1 not placed" (a past week's session)      |
+| (none)          | "Opens later", "After the new time" (a move goes first), "Nothing to place", or "1 placed" |
+
+**Example:** in a 4-week plan of 2 a week, week 1 ended with one session placed. Three weeks are left and hold six, and seven are still owed, so week 1 reads "Needs attention: 1 not placed". Had that session been refunded, six would be owed and week 1 would read "1 placed".
+
+`planWeeks` (`lib/booking/plan-weeks.ts`) works the states out on the server from the same `mentorshipEntitlement` the allocator uses, so the rail adds no database read and no rule. A long plan opens with its open week in view; only the row scrolls.
+
+#### Why the rail shows and does not pick
+
+Only one plan week can be placed at a time. A card that moved the grid to week 5 would lead to cells that cannot be picked, so the cards are not buttons.
+
 ## 7. Month view and "N fit"
 
-The week header and the month view both say how many whole sessions each day's free time holds: "3 fit", "1 fits" or "None fit" (`fitLabel`). The count is session-length aware: each unbroken run of free atoms holds `floor(run / session length)` sessions (`sessionsThatFit`), so two free half-hours on either side of a booking hold no one-hour session. The count is not capped by the plan's per-day limit, which the tray states separately. The week header counts the visible column's `available` cells (`weekDayFits`); the month view resolves every fetched cell through `describeAtom` and buckets it by its calendar day in the grid zone, so a late-evening slot in New York is counted on its New York day. A session that runs past local midnight counts once, on the day it starts (`week-grid-model.ts`, `calendarUtils.ts`). The month view starts its weeks on the grid's `weekStartFor` day (a subscription's cycle weekday, otherwise Sunday) and computes the leading blanks from the calendar date itself, never from a device-local midnight.
+The week header and the month view both say how many whole sessions each day's free time holds: "3 fit", "1 fits" or "None fit" (`fitLabel`). The count is session-length aware: each unbroken run of free atoms holds `floor(run / session length)` sessions (`sessionsThatFit`), so two free half-hours on either side of a booking hold no one-hour session. The count is not capped by the plan's per-day limit, which the tray states separately. The week header counts the visible column's `available` cells (`weekDayFits`); the month view resolves every fetched cell through `describeAtom` and buckets it by its calendar day in the grid zone, so a late-evening slot in New York is counted on its New York day. A session that runs past local midnight counts once, on the day it starts (`week-grid-model.ts`, `calendarUtils.ts`). The month view starts its weeks on the grid's `weekStartFor` day (a mentorship's cycle weekday, otherwise Sunday) and computes the leading blanks from the calendar date itself, never from a device-local midnight.
 
 ## 8. Loading
 
@@ -84,12 +103,12 @@ The week header and the month view both say how many whole sessions each day's f
 
 ## 9. The time pickers
 
-There are three time pickers, one per job (owner decision 2026-11-12, built; see [the booking follow-up train](../decisions/2026-11-12-booking-follow-up-train.md) and [the trial and public booking surfaces record](../decisions/2026-11-13-trial-and-public-booking-surfaces.md)). Do not add a fourth, and do not give a new surface its own picker.
+There are three time pickers, one per job (owner decision 2026-11-12, built; see [bookable times](../booking/03-interval-math-and-calculations.md) and [trials](../booking/09-trials.md)). Do not add a fourth, and do not give a new surface its own picker.
 
 | Job                           | Component                                                                                                               | Used by                                                                                                                                                                                                                                                                                  |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pick one time                 | `SingleTimePicker` with `MonthGrid` (`components/scheduling/`), options from `lib/scheduling/single-session-options.ts` | Dark, buyer: the One-time booking dialog and the trial step of the mentorship dialog. Light, buyer: both trial reschedule pages and the organisation's manual allocation. Light, host: the webinar start and class first session in the editor, the re-time dialog and the class make-up |
-| Place many sessions on a week | `UnifiedCalendar`, `WeekGrid`, `SessionTray`, with `MobileDayListPicker` as its phone form                              | Allocation, reschedules and the consultee's plan scheduling                                                                                                                                                                                                                              |
+| Place many sessions on a week | `UnifiedCalendar`, `WeekGrid`, `SessionTray`, with `MobileDayListPicker` as its phone form                              | Allocation, reschedules and the learner's plan scheduling                                                                                                                                                                                                                                |
 | A repeating class pattern     | `ClassPatternScheduler`                                                                                                 | A class's series and its series move                                                                                                                                                                                                                                                     |
 
 The single-time picker lays itself out by the width its container gives it, not by the viewport, because most of its callers are dialogs. Below 700 px it stacks the month above the chosen day's times. At 700 px or more it puts them in one row and fills its container at any width. The month pane is only as wide as its grid: 40% of the picker, but never under 22rem or over 30rem. The times pane takes all the rest. The month pane is aligned to the top and hugs its grid, while the times pane stretches, so it is never shorter than the month, even when the day has no free times. Day cells are 44 px tall and at most 48 px wide. `useWidthStep` (`hooks/use-width-step.ts`) measures the picker and the times list with a `ResizeObserver`. The times grid gets one column per 7.5rem the list can hold, from two on a phone up to six side by side, and at most four when stacked. On a 2560 px screen the editor's Sessions card is about 2240 px wide, so the month pane is 30rem (480 px) and the times pane about 1730 px, with six columns. A buyer is offered only free times inside the expert's published hours; the day's booked or held times sit behind "Show N taken times". In the One-time dialog each taken time carries "Notify me" (or "Waiting" with "Withdraw"); the other buyer pickers (the trial step, the trial reschedules and the organisation's allocation) list taken times without it. A host sees open times and booked times (labelled "Booked") and reveals the rest of the day's half-hour starts, labelled "Outside your hours", with a "Show times outside my hours" switch. Each caller passes its writer's purpose, so the picker uses that writer's lead (`leadMsFor` or `eventLeadMs`) and never restates it. The month alone (`MonthGrid`) picks the mentorship start date.
@@ -104,7 +123,11 @@ The two reschedule pages and the free rebook pass `pageScroll` to the grid, so n
 
 ### On a phone, allocation is one button
 
-The allocate grid needs a wide screen. Below it the page offers `MobileAutoSchedule`: the plan-week line the grid's tray uses (`subscriptionCycleHeading`), the zone, and "Auto-schedule 2 sessions". When only some of the sessions fit, it opens the same "Only 1 of 2 sessions fit" question as the grid (`PartialOfferDialog`) and places nothing until "Schedule 1 now" is pressed. When none fit it links to the hours page.
+The allocate grid needs a wide screen. Below it the page offers `MobileAutoSchedule`: the plan-week line the grid's tray uses (`mentorshipCycleHeading`), the zone, and "Auto-schedule 2 sessions". When only some of the sessions fit, it opens the same "Only 1 of 2 sessions fit" question as the grid (`PartialOfferDialog`) and places nothing until "Schedule 1 now" is pressed. When none fit it links to the hours page.
+
+### On a phone, a webinar or class gets its times one by one
+
+The page behind "Set times" for a webinar or class (`ManageTimingsClient`) shows `MobileSetTimes` instead of the week grid below 1024 px. It uses `SingleTimePicker`, inside the host's published hours, and saves by hand through the allocator like the grid. A webinar gets its one time. A class with some sessions scheduled asks only for the ones still missing: the picker leaves out the saved sessions, the times already picked and the days that are full, and the button reads "Set 1 of 2" until every one is picked. The allocator adds a hand pick of at most the missing count, so the scheduled sessions stay. A class with nothing scheduled opens on the weekly pattern and, by hand, is saved only when every session has a time. A time someone took meanwhile leaves the list and the reason shows; the other picks stay. The screen is chosen once, when the page opens, so turning the phone never loses the picks.
 
 ## 10. Saved picks, the leave guard and Next request
 
@@ -116,6 +139,7 @@ The allocate page links on to the next booking that awaits the expert: its serve
 
 ## Deprecated & Superseded Approaches
 
+- **A webinar's times on a computer only.** On a phone the page behind "Set times" said "Please access this on desktop for now", and a part-scheduled class could only be planned again from a weekly pattern, which replaced its sessions. Both now use `MobileSetTimes`.
 - **A phone top-up that placed part of a week without asking.** It sent `allowPartial` with the first request. It now asks first, as the grid does.
 - **Three scroll areas on a reschedule page.** The session list, the grid and the tray each scrolled inside a page of fixed height, which left a sliver of the grid and could push the submit out of view.
 - **A draft's placed sessions painted Open.** Only a published webinar or class counted as busy, so the sessions the allocator had confirmed for a draft read as free time on every grid and were refused only at save. They now read as booked, labelled "Draft class" for their host.

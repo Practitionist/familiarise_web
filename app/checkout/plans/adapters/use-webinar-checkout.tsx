@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
+import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
 import {
   WEBINAR_STARTED_MESSAGE,
@@ -37,6 +38,8 @@ import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
+import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
+import { useBuyerClashes } from "../useBuyerClashes";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import {
   eventMockErrorCopy,
@@ -113,6 +116,11 @@ function webinarSeats(
   });
 }
 
+/** The live session on sale; one a new date replaced stays on the run and never sells. */
+export const sessionOnSale = (
+  webinar: CheckoutWebinarPlanData["webinars"][number] | undefined,
+) => liveOccurrencesOf(webinar?.appointment?.occurrences ?? [])[0];
+
 const mockErrorCopy = eventMockErrorCopy({
   noun: "webinar",
   doneTitle: "Unable to Complete Registration",
@@ -157,8 +165,8 @@ export function useWebinarCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -166,7 +174,7 @@ export function useWebinarCheckout(
   const targetWebinar = validatedSearchParams?.eventId
     ? planDetails?.webinars?.find((w) => w.id === validatedSearchParams.eventId)
     : planDetails?.webinars?.[0];
-  const nextSession = targetWebinar?.appointment?.occurrences?.[0];
+  const nextSession = sessionOnSale(targetWebinar);
   // Seats, honestly: an instance override can contradict the plan's capacity.
   const capacity =
     targetWebinar && planDetails
@@ -188,11 +196,11 @@ export function useWebinarCheckout(
         setStaleError("This webinar has already ended.");
       } else if (target.status === "CANCELLED") {
         setStaleError("This webinar has been cancelled.");
-      } else if (
-        target.appointment?.occurrences?.[0] &&
-        webinarSaleClosed(target.appointment.occurrences[0].startsAt)
-      ) {
-        setStaleError(WEBINAR_STARTED_MESSAGE);
+      } else {
+        const session = sessionOnSale(target);
+        if (session && webinarSaleClosed(session.startsAt)) {
+          setStaleError(WEBINAR_STARTED_MESSAGE);
+        }
       }
     };
     checkStaleness();
@@ -250,7 +258,7 @@ export function useWebinarCheckout(
     if (target.status === "CANCELLED") {
       throw new Error("This webinar has been cancelled.");
     }
-    const session = target.appointment?.occurrences?.[0];
+    const session = sessionOnSale(target);
     if (session && webinarSaleClosed(session.startsAt)) {
       throw new Error(WEBINAR_STARTED_MESSAGE);
     }
@@ -273,7 +281,21 @@ export function useWebinarCheckout(
     [validatedSearchParams, planDetails],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
+  const onCheckoutRefusal = useCallback(() => {
+    readAgain();
+    return false;
+  }, [readAgain]);
+  const hasOtherDate = planDetails?.webinars?.some((w) => {
+    const session = w.id === targetWebinar?.id ? undefined : sessionOnSale(w);
+    return (
+      w.status === "SCHEDULED" &&
+      session &&
+      !webinarSaleClosed(session.startsAt)
+    );
+  });
+
+  const complete = planData && planDetails && expertDetails && userDetails;
 
   return {
     appointmentType: "WEBINAR",
@@ -282,13 +304,11 @@ export function useWebinarCheckout(
     missingMessage: complete
       ? null
       : "Essential webinar data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Webinar",
       title: planDetails?.title || "Online Session",
     },
@@ -312,6 +332,18 @@ export function useWebinarCheckout(
                 { named: true },
               )}
             </CheckoutDetailRow>
+            <BuyerBusyNotice
+              clashes={clashes}
+              zone={viewer.zone}
+              another={
+                hasOtherDate
+                  ? {
+                      label: "See other dates",
+                      href: `/explore/programs/plans/webinars/${planId}`,
+                    }
+                  : null
+              }
+            />
           </>
         )}
         <CheckoutDetailRow label="Duration">
@@ -371,6 +403,7 @@ export function useWebinarCheckout(
       </>
     ),
     checkoutPlanFields,
+    onCheckoutRefusal,
     soldOut: isSoldOut,
     beforePay: revalidateSeatsBeforePayment,
     mockFlow: { kind: "unified", type: "WEBINAR" },

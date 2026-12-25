@@ -15,7 +15,7 @@ interface RouteParams {
 
 /**
  * GET /api/admin/users/[userId]/sessions — support visibility into a
- * user's signed-in devices (#1856, ADR 35).
+ * user's signed-in devices; see docs/authentication/architecture.md.
  *
  * `users.read` (OPERATORS): staff resolving "is someone else in my
  * account?" tickets can SEE the device list. Ending sessions is the
@@ -28,9 +28,8 @@ interface RouteParams {
  * (it parses `req.json()`), so the trail is a `SystemEvent` at WARN —
  * the same sink, and the same severity, that
  * `lib/stream/recording-operator-access.ts` uses when a privileged
- * read reaches into a session. The doctrine is
- * `docs/stream/13-recording-webhooks.md:880`: "a read that cannot be
- * audited is not served". Device IPs and login history are a stronger
+ * read reaches into a session. The doctrine is that a read that
+ * cannot be audited is not served. Device IPs and login history are a stronger
  * prize than a recording URL, so an unaccountable read of them is a
  * larger hole. The repo already audits a mere read of a personal
  * dashboard the same way — `app/api/admin/users/[userId]/

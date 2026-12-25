@@ -88,7 +88,7 @@ Weights reflect our actual runtime bottlenecks (`India / Mumbai DB Latency 20%` 
 
 - Complete all **P0 Blockers in Issue #2095** _before_ cutting over traffic:
   1. Presigned direct browser uploads (`createSignedUploadUrl`) on all 8 upload routes (`5–50 MB`) + `302` signed URL redirects on the 2 buffered download proxy routes (`10 MB`) to clear Vercel's unconfigurable `4.5 MB` cap.
-  2. Platform-scoped client IP trust (`lib/request-ip.ts`), `Vary: Cookie` on `/api/user/consultants/[id]`, `VERCEL_BRANCH_URL` / `VERCEL_URL` preview auth & WebAuthn origin wiring, and `@vercel/functions` `attachDatabasePool(pool)` (`PG_POOL_MAX=5..10`).
+  2. Platform-scoped client IP trust (`lib/request-ip.ts`), `Vary: Cookie` on `/api/user/experts/[id]`, `VERCEL_BRANCH_URL` / `VERCEL_URL` preview auth & WebAuthn origin wiring, and `@vercel/functions` `attachDatabasePool(pool)` (`PG_POOL_MAX=5..10`).
   3. Override default **Turbo (`30 vCPU / 60 GB`, `$0.105/min`)** build containers to **Enhanced (`8 vCPU / 16 GB`, `$0.028/min`)** + set `$50/mo` Spend Management cap.
 
 ### 4.3 Hosted job runtimes are not hosting candidates (measured 2026-10-31)
@@ -102,7 +102,7 @@ The scorecard ranks places to run the web tier. Hosted job services were also me
 | Trigger.dev Cloud `us-east-1`          |                                            about 185 ms |
 | Trigger.dev Cloud `us-west-2`          |                                            about 232 ms |
 
-Trigger.dev offered no Asian region to the account tested. Inngest runs no compute: it calls a route we host. A Vercel `bom1` function measured 1.0–2.1 ms. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md) for the method, the diagrams and the static-IP check, and [the experiment index](../jobs/experiments/2026-10-31-job-runtime/README.md) for the raw reports.
+Trigger.dev offered no Asian region to the account tested. Inngest runs no compute: it calls a route we host. A Vercel `bom1` function measured 1.0–2.1 ms. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md) for the method, the diagrams and the static-IP check, and [the measurements](../jobs/07-job-runtime-measurements.md) for the raw reports.
 
 ---
 

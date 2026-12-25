@@ -8,7 +8,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { fetchBackupInterest } from "@/lib/booking/interest/backup-interest-list";
-import { CONSULTEE_BACKUP_INTEREST_QUERY_KEY } from "@/lib/booking/interest/query-keys";
+import { LEARNER_BACKUP_INTEREST_QUERY_KEY } from "@/lib/booking/interest/query-keys";
 import type { BackupInterestEntry } from "@/schemas/interest";
 import { cn } from "@/utils/tailwind";
 
@@ -52,7 +52,7 @@ export function NotifyWhenFreeButton({
   const [error, setError] = useState<string | null>(null);
   const signedIn = onSignIn === undefined;
   const list = useQuery({
-    queryKey: CONSULTEE_BACKUP_INTEREST_QUERY_KEY,
+    queryKey: LEARNER_BACKUP_INTEREST_QUERY_KEY,
     queryFn: fetchBackupInterest,
     staleTime: 60_000,
     enabled: signedIn,
@@ -68,11 +68,11 @@ export function NotifyWhenFreeButton({
     change: (rows: BackupInterestEntry[]) => BackupInterestEntry[],
   ) => {
     queryClient.setQueryData<BackupInterestEntry[]>(
-      CONSULTEE_BACKUP_INTEREST_QUERY_KEY,
+      LEARNER_BACKUP_INTEREST_QUERY_KEY,
       (rows) => change(rows ?? []),
     );
     void queryClient.invalidateQueries({
-      queryKey: CONSULTEE_BACKUP_INTEREST_QUERY_KEY,
+      queryKey: LEARNER_BACKUP_INTEREST_QUERY_KEY,
     });
   };
 
@@ -154,7 +154,7 @@ export function NotifyWhenFreeButton({
           onClick={() => void list.refetch()}
           className="text-xs underline underline-offset-2"
         >
-          Couldn&apos;t check your waiting list. Retry
+          Couldn&apos;t check your alerts. Retry
         </button>
       )}
       {error && (

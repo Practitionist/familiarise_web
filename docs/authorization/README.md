@@ -1,161 +1,128 @@
+---
+title: Authorization guards
+type: reference
+audience: engineers adding a route or a page
+status: live
+last-reviewed: 2026-12-24
+---
+
 # Authorization
 
-| Field         | Value                                                                   |
-| ------------- | ----------------------------------------------------------------------- |
-| Status        | Stable                                                                  |
-| Audience      | All engineers                                                           |
-| Last reviewed | 2026-10-10                                                              |
-| Source files  | `lib/auth-helpers.ts`, `lib/auth-guard.ts`, `lib/auth/*-permissions.ts` |
+This folder answers **what a signed-in user may do**. This page answers one question: which guard a route or page uses, and what it answers. Who the user is (sessions, sign-in, 2FA, SSO) is in [authentication](../authentication/README.md).
 
-This folder answers **what a signed-in user may do**. Who the user is (sessions,
-sign-in, 2FA, SSO) is in [`../authentication/`](../authentication/README.md).
+| Page                                                                      | Read it for                                                         |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| This page                                                                 | Guards, their order and their status codes                          |
+| [Authorization matrices](./01-authorization-matrices.md)                  | Which role or surface grants what, and why there are three          |
+| [Acting on someone else's record](./02-acting-on-someone-elses-record.md) | What staff, an admin or an organisation may do to another's records |
 
-## 1. Three matrices
+Permissions come from three matrices: the platform role (`User.role`: `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`), the organisation membership (`OrgMembership.role`, in `lib/auth/org-permissions.ts`) and the back-office surfaces (`lib/auth/backoffice-permissions.ts`). Only `ADMIN` and `STAFF` are privileged (`isPrivileged()`). `ORG_ROLE_RANK` is display order only and never decides access.
 
-| Axis         | Key                  | Source of truth                                                                                              |
-| ------------ | -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Platform     | `User.role`          | `PlatformRole` enum: `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`; personas from the profile rows                |
-| Organisation | `OrgMembership.role` | `ORG_PERMISSIONS` in [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)                      |
-| Back office  | `User.role`          | `BACKOFFICE_PERMISSIONS` in [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
+## 1. API route guards
 
-Only `ADMIN` and `STAFF` are privileged (`isPrivileged()`). `ORG_ROLE_RANK` in
-`lib/auth/role-ranks.ts` is display order only and never an authorization input.
-Why there are three and why they stay separate:
-[`01-authorization-matrices.md`](./01-authorization-matrices.md).
+Each guard in `lib/auth-helpers.ts` returns `{ session }` or `{ error }`. Return the error unchanged.
 
-## 2. API route helpers (`lib/auth-helpers.ts`)
+| Guard                                                | Admits                                                                    | Refuses with                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------- |
+| `requireApiAuth({ expectUser? })`                    | A live, unbanned session; an operator needs 2FA                           | 503, 401, 403, 428, 409                            |
+| `requireApiSession()`                                | The same without the 2FA gate, for the session probe and one product read | 503, 401, 403                                      |
+| `requireBackofficeSurface(surface, { expectUser? })` | A role that holds `surface`                                               | 503, 401, 403, 428, then 403 `FORBIDDEN`, then 409 |
+| `requireOrgAccess(organizationId, opts)`             | A member holding the permission (section 2)                               | See section 2                                      |
+| `authorizeEventAccess(session, type, id, method)`    | A party to the event, or a privileged user                                | 403, or `null` to continue                         |
+| `resolveEventHostActor(session, type, id)`           | Who acts for the host: `staff`, `expert`, `host-org` or `null`            | The caller decides                                 |
+| `isPrivileged(role)`, `checkOwnership(...)`          | Booleans for a branch inside a handler                                    | The caller decides                                 |
 
-Every helper returns `{ session }` or `{ error: NextResponse }`; return the
-error as is.
+`requireBackofficeSurface` and `requireOrgAccess` call `requireApiAuth` first. A back-office route names a **surface**, never a role. On a group event a collaborator is admitted for `GET` only.
 
-| Helper                              | Admits                                                     | Refusal                          |
-| ----------------------------------- | ---------------------------------------------------------- | -------------------------------- |
-| `requireApiAuth()`                  | Any live, unbanned session; operators need 2FA             | 401, 403 suspended, 428, 503     |
-| `requireApiSession()`               | As above without the 2FA gate (session probe only)         | 401, 403, 503                    |
-| `requireBackofficeSurface(surface)` | Roles granted `surface` in `BACKOFFICE_PERMISSIONS`        | 403 `FORBIDDEN`                  |
-| `isPrivileged(role)`                | Boolean: `ADMIN` or `STAFF`, for a branch inside a handler | caller decides                   |
-| `requireOrgAccess(orgId, opts)`     | Active member holding `opts.permission`                    | 403, 404, 409 (see §3)           |
-| `authorizeEventAccess(...)`         | Event consultant, consultee, collaborator, operator        | returns a 403 response or `null` |
-| `checkOwnership(...)`               | Boolean profile-id match                                   | caller decides                   |
+**Operator 2FA gate.** A `STAFF` or `ADMIN` session with no authenticator gets 428 `TWO_FACTOR_REQUIRED` with `X-Auth-Action: enroll-2fa`. A route that calls `getSession()` directly and checks the role inline gets `null` for such a session and answers 401, so it fails closed. Designated QA operators are the one exception, off production only ([staff onboarding](../authentication/staff-onboarding.md#9-two-factor-policy-seeds-and-qa-operators)).
 
-`requireBackofficeSurface` and `requireOrgAccess` call `requireApiAuth()` first,
-so they inherit its 401/428/503. Every back-office route picks a surface, never a
-role: no helper asks for a role by name. `forbiddenResponse(message, code?)`
-builds a plain 403 body. The decision matrix for
-operator routes is in [`../api/auth-helpers.md`](../api/auth-helpers.md).
+Two more guards sit on top for some writes:
 
-### Operator 2FA gate
+- **Step-up.** `requireFreshSession(auth)` answers 403 `REAUTH_REQUIRED` unless the session was proven in the last 15 minutes. Back-office doors opt in with `withOpsAction(..., { stepUp })`. Check the route ([examples](../authentication/sign-in-flows.md#5-step-up-proving-it-again)).
+- **Identity.** `expectUser: true` answers 409 `IDENTITY_CHANGED` when the tab was rendered for another user ([how tabs stay honest](../authentication/redirects-and-navigation.md#4-how-tabs-stay-honest)).
 
-A `STAFF`/`ADMIN` session without enrolled TOTP gets **428**
-`TWO_FACTOR_REQUIRED` with header `X-Auth-Action: enroll-2fa`. `twoFactorEnabled`
-is rebuilt from the user row on every read (no cookie cache), so it is as fresh
-as a column read. Enrolment runs on BetterAuth's `/two-factor/*` endpoints, which
-never reach this helper. Routes that skip the helpers and call `getSession()`
-get `null` for such a session, so they answer 401 rather than act on the role.
-
-## 3. `requireOrgAccess(orgId, opts)`
+## 2. `requireOrgAccess`
 
 ```ts
-requireOrgAccess(orgId, {
-  permission?: OrgSurface | readonly OrgSurface[], // any-of; omitted = any ACTIVE member
+requireOrgAccess(organizationId, {
+  permission?: OrgSurface | readonly OrgSurface[], // any of; omitted = any active member
   canSponsor?: true,
   canHost?: true,
   fundingSource?: FundingSource,
   requireActive?: true,
-  allowSuspended?: true, // refused when combined with `permission`
-  readOnly?: true, // the only gates a platform ADMIN passes (as an OWNER stub)
-  expectUser?: true, // 409 IDENTITY_CHANGED, see §3.1
+  allowSuspended?: true, // no effect when combined with `permission`
+  readOnly?: true, // the only gates a platform ADMIN passes
+  expectUser?: true,
 });
 ```
 
-Order of checks and their answers:
+Look for where the answer is 404 and where 403.
 
-| Check                                                | Status          | Body                                         |
-| ---------------------------------------------------- | --------------- | -------------------------------------------- |
-| `requireApiAuth()`                                   | 401/403/428/503 | as above                                     |
-| Org missing                                          | 404             | `Organization not found`                     |
-| Org `DEACTIVATED`                                    | 403             | `Organization has been deactivated`          |
-| `requireActive` and org not `ACTIVE`                 | 409             | `error: "ORG_NOT_VERIFIED"`                  |
-| `canSponsor` / `canHost` / `fundingSource` miss      | 404             | the endpoint does not exist for this org     |
-| Not a member                                         | 403             | `Not a member of this organization`          |
-| OrgMembership not `ACTIVE` (unless `allowSuspended`) | 403             | `OrgMembership is <status>`                  |
-| Role lacks `permission`                              | 403             | `Forbidden — your role does not grant <key>` |
-| Platform `ADMIN` on a gate without `readOnly`        | 403             | `code: "ADMIN_READ_ONLY"`                    |
+```mermaid
+flowchart TD
+  accTitle: Order of checks in requireOrgAccess
+  accDescr: Authentication comes first, then the organisation must exist and not be deactivated, then capability gates answer 404 or 409, then a platform admin passes read-only gates only, then membership and permission are checked.
+  A["requireApiAuth"] --> O{"Organisation exists?"}
+  O -- no --> E404["404"]
+  O -- yes --> D{"Deactivated?"}
+  D -- yes --> E403D["403"]
+  D -- no --> RA{"requireActive and<br/>not ACTIVE?"}
+  RA -- yes --> E409["409 ORG_NOT_VERIFIED"]
+  RA -- no --> CAP{"canSponsor, canHost or<br/>fundingSource missing?"}
+  CAP -- yes --> E404C["404"]
+  CAP -- no --> ADM{"Platform ADMIN?"}
+  ADM -- "yes, readOnly gate" --> OK["admitted as OWNER stub"]
+  ADM -- "yes, other gate" --> E403A["403 ADMIN_READ_ONLY"]
+  ADM -- no --> M{"Active member<br/>with permission?"}
+  M -- no --> E403M["403"]
+  M -- yes --> OK
+```
 
-Capability gates answer **404**, not 403: a host-only org has no sponsor API, so
-"not found" is the honest answer. A platform `ADMIN` skips the membership and
-permission checks and gets a synthesized `OWNER` membership
-(`__admin_stub_<userId>`) **only on `readOnly` gates** — GET handlers and the
-org dashboard's server pages; every other gate refuses them with 403
-`ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*` doors
-(`withOpsAction`, e.g. `POST /api/admin/organizations/[orgId]/invoices`). The
-capability gates still apply. `__tests__/enterprise/admin-stub-read-only.test.ts`
-fails a `readOnly` gate outside a GET handler. Every org-route
-`consentArtifact` read names a `dataFiduciary` (this org's `org:<id>` or the
-platform's); another org's fiduciary rows would reveal a member's other
-memberships (`__tests__/enterprise/consent-fiduciary-scope.test.ts`). There is no rank comparator and no owner-only wrapper; an
-owner-only route names an OWNER-only key. A jest pin
-(`__tests__/enterprise/org-route-matrix-pin.test.ts`) fails any org route with
-no matrix key or a rank check.
+| Refusal                  | Why it has that status                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| 404 on a capability gate | A host-only organisation has no sponsor API, so "not found" is the honest answer                 |
+| 409 `ORG_NOT_VERIFIED`   | Allowed later, once a platform admin verifies the organisation                                   |
+| 403 `ADMIN_READ_ONLY`    | Admin writes go through the audited `/api/admin/*` doors, not the organisation's own routes      |
+| 403 on membership        | No membership, a status other than `ACTIVE` (unless `allowSuspended`), or a role without the key |
+| 503 with `Retry-After`   | A schema read failed mid-deploy (`P2022`); retry                                                 |
 
-### 3.1 Step-up and identity guards
+The `OWNER` stub a platform admin gets (`__admin_stub_<userId>`) exists on `readOnly` gates only, meaning GET handlers and the organisation's server pages. `__tests__/enterprise/admin-stub-read-only.test.ts` fails a `readOnly` gate outside a GET handler. `__tests__/enterprise/org-route-matrix-pin.test.ts` fails an organisation route with no matrix key or a rank check: there is no rank comparator and no owner-only wrapper, so an owner-only route names an OWNER-only key. Every organisation-route consent read names a `dataFiduciary`, this organisation's `org:<id>` or the platform's, because another organisation's rows would reveal a member's other memberships (`__tests__/enterprise/consent-fiduciary-scope.test.ts`).
 
-Two guards sit on top of the role checks for money and IAM writes.
+## 3. Page guards
 
-- **Step-up.** `requireFreshSession(auth)` (`lib/auth/step-up.ts`) answers
-  403 `REAUTH_REQUIRED` unless the session was opened or re-authenticated in
-  the last 15 minutes; the client shows a "Confirm it's you" dialog and
-  retries. It guards the payout, payout-account, refund and self-delete
-  routes. Back-office doors opt in with `withOpsAction(..., { stepUp: true })`:
-  team IAM (add staff, setup link, 2FA reset, member changes), refunds and
-  credits, payout override, SSO approval and enforcement, and a ban or
-  suspension from a report or User 360. BetterAuth's own
-  credential and factor endpoints (`/change-password`, `/two-factor/disable`,
-  passkey registration and others) are gated by `assertSensitiveAuthAction`.
-- **Identity.** `requireApiAuth({ expectUser: true })` and
-  `requireOrgAccess(orgId, { expectUser: true })` compare the
-  `X-Expected-User` header the page sends with the session user and answer
-  409 `IDENTITY_CHANGED` when another tab signed in as someone else. Checkout,
-  instant payouts, invitations and member changes use it.
+`lib/auth-guard.ts` guards redirect instead of returning a status.
 
-## 4. Page guards (`lib/auth-guard.ts`)
+| Guard                                | Sends away to                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `requireAuth()`                      | Sign-in: no session, or suspended                                                                            |
+| `requireOnboarded()`                 | As above; a customer not finished goes to `/onboarding/gate` (invitee or member) or `/form/onboarding`       |
+| `requireUserRole(roles)`             | `/dashboard`                                                                                                 |
+| `requireOperator()`                  | `/auth/two-factor/setup` until 2FA is enrolled                                                               |
+| `requireOperatorAwaitingTwoFactor()` | `/dashboard` once enrolled: the setup page's own guard, and the only exemption                               |
+| `requireBackofficePage(gate, tree)`  | `/dashboard`, or the tree's own landing                                                                      |
+| `requireNotOnboarded()`              | The wizard's guard: invitees to the gate; operators and finished users to `/dashboard`, except `?add=EXPERT` |
 
-Page guards redirect instead of returning a status.
+A lookup that did not complete throws to the error boundary, which retries, instead of redirecting. Every `(backoffice)/[tree]` page calls `requireBackofficePage` itself, because layouts do not re-run on client navigation and a hidden sidebar link is not access control.
 
-| Guard                                  | Redirects to                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `requireAuth()` / `requireOnboarded()` | sign-in (no session or banned) / `/form/onboarding`, or `/onboarding/gate` for a user with an active org membership |
-| `requireUserRole(roles)`               | `/dashboard`                                                                                                        |
-| `requireOperator()`                    | `/auth/two-factor/setup` when 2FA is not enrolled                                                                   |
-| `requireOperatorAwaitingTwoFactor()`   | `/dashboard` once enrolled (the setup page's own guard)                                                             |
-| `requireBackofficePage(surface, tree)` | `/dashboard`, or the tree's own landing                                                                             |
+## 4. Status codes
 
-A session lookup that did not complete throws to the error boundary (retry)
-instead of redirecting. Every `(backoffice)/[tree]` page calls `requireBackofficePage`: layouts do not
-re-run on client navigation, and a hidden sidebar link is not access control.
-Redirect rules after sign-in are in
-[`../authentication/redirects-and-navigation.md`](../authentication/redirects-and-navigation.md).
+| Status | Meaning                                                                               |
+| ------ | ------------------------------------------------------------------------------------- |
+| 401    | No session, or an expired one                                                         |
+| 403    | Signed in but not allowed (role, membership, suspended account), or `REAUTH_REQUIRED` |
+| 404    | The resource, or the capability for this organisation, does not exist                 |
+| 409    | `ORG_NOT_VERIFIED`, or `IDENTITY_CHANGED`                                             |
+| 428    | An operator must enrol 2FA first                                                      |
+| 503    | Session lookup or schema read did not complete; retry after `Retry-After`             |
 
-## 5. Status conventions
+A 503 is never "signed out": the client retries and keeps the session. Error codes and their copy are in [errors](../authentication/errors.md). The operator route decision matrix is in [auth helpers](../api/auth-helpers.md), and what each organisation role sees is in [roles and permissions](../enterprise/00-foundations/04-roles-and-permissions.md).
 
-| Status | Meaning                                                                                                                          |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| 401    | No session, expired, or not found                                                                                                |
-| 403    | Signed in but not allowed (role, membership, suspended account); `REAUTH_REQUIRED` when step-up is due                           |
-| 404    | Resource or capability does not exist for this org shape                                                                         |
-| 409    | `ORG_NOT_VERIFIED`: allowed later, once a platform admin verifies the org; `IDENTITY_CHANGED`: reload, another tab switched user |
-| 428    | Operator must enrol 2FA first                                                                                                    |
-| 503    | Session lookup or schema read did not complete; retry after `Retry-After`                                                        |
+## Where in code
 
-A 503 is never "signed out": the client retries instead of clearing the session.
-Auth error codes and their client handling:
-[`../authentication/errors.md`](../authentication/errors.md).
+- `lib/auth-helpers.ts`, `lib/auth-guard.ts`, `lib/auth/step-up.ts`.
+- `lib/auth/org-permissions.ts`, `backoffice-permissions.ts`, `role-ranks.ts`, `lib/enterprise/membership-guards.ts`.
 
-## 6. Related
+## Deprecated & Superseded Approaches
 
-- [`../authentication/architecture.md`](../authentication/architecture.md) —
-  session read path and the guards that sit on it.
-- [`../authentication/staff-onboarding.md`](../authentication/staff-onboarding.md)
-  — adding, suspending and resetting operators (`users.moderate`).
-- [`../enterprise/00-foundations/04-roles-and-permissions.md`](../enterprise/00-foundations/04-roles-and-permissions.md)
-  — what each org role sees.
+- **Asking a route for a role by name**: back-office routes name a surface.
+- **Rank ladders** that compare one organisation role with another: replaced by the permission matrix.

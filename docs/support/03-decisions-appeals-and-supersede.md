@@ -132,7 +132,7 @@ When an appeal of a moderation action is decided `OVERTURNED`, `reverseAppealedM
 - a private rating excluded from the aggregate is reinstated with `RATING_REINSTATED`;
 - an account enforcement counts as reversed only if a later `USER_REINSTATED` action already exists on the same report. Otherwise the decision is refused until the moderator reverses it in the moderation workspace.
 
-After the transaction commits, `performCaseAction()` purges the public review caches for the restored consultant (`purgeReviewSurfaces()`).
+After the transaction commits, `performCaseAction()` purges the public review caches for the restored expert (`purgeReviewSurfaces()`).
 
 ## Worked example
 

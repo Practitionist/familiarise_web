@@ -7,7 +7,7 @@ import { holdsOfUnansweredShares } from "@/lib/backoffice/unrecorded-share";
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { openCreditItemsOn } from "@/lib/payments/operations/partial-credit";
 
-type Rail = "consultant" | "org";
+type Rail = "expert" | "org";
 
 /** The payments behind a payout's earnings. */
 async function paymentsOf(
@@ -16,7 +16,7 @@ async function paymentsOf(
   payoutId: string,
 ): Promise<string[]> {
   const earnings =
-    rail === "consultant"
+    rail === "expert"
       ? await db.expertEarnings.findMany({
           where: { payoutId },
           select: { paymentId: true },
@@ -53,7 +53,7 @@ export async function lockEarningsForSend(
   rail: Rail,
   payoutId: string,
 ): Promise<void> {
-  await (rail === "consultant"
+  await (rail === "expert"
     ? tx.$queryRaw`SELECT id FROM "ExpertEarnings" WHERE "payoutId" = ${payoutId}::uuid ORDER BY id FOR SHARE`
     : tx.$queryRaw`SELECT id FROM "OrganizationEarnings" WHERE "orgPayoutId" = ${payoutId}::uuid ORDER BY id FOR SHARE`);
 }

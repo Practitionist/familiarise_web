@@ -10,9 +10,10 @@ import {
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
-  subscriptionEntitlement,
-  type SubscriptionEntitlement,
+  mentorshipEntitlement,
+  type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
+import { planWeeks, type PlanWeek } from "@/lib/booking/plan-weeks";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 
 /**
@@ -23,7 +24,7 @@ import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
  * one that has never been scheduled, which is the ordinary case here.
  */
 
-export type AllocationEventType = "consultation" | "subscription";
+export type AllocationEventType = "consultation" | "mentorship";
 
 export interface AllocationRequest {
   id: string;
@@ -33,8 +34,8 @@ export interface AllocationRequest {
   /** Owner of the plan — the page's ownership check. */
   expertProfileId: string;
   /** The buyer, so the grid greys out times they are already booked at. */
-  consulteeUserId?: string;
-  consulteeName?: string;
+  learnerUserId?: string;
+  learnerName?: string;
   durationInHours?: number;
   sessionDurationInHours?: number;
   sessionsPerWeek?: number;
@@ -45,7 +46,9 @@ export interface AllocationRequest {
   allowedStart?: Date;
   allowedEnd?: Date;
   /** #1766 — the one counter the page's heading and batch size read. */
-  entitlement?: SubscriptionEntitlement;
+  entitlement?: MentorshipEntitlement;
+  /** Every week of a mentorship, for the rail above the grid. */
+  planWeeks?: PlanWeek[];
   /** Zone-midnight start of the plan week being filled. */
   cycleStartsAt?: Date;
   /**
@@ -86,19 +89,19 @@ const slotSelect = {
 /**
  * #1780 R-2 (FAMILIARISE_WEB-4X) — the allocate page's read answers null for
  * a missing or foreign id instead of throwing, so the page reaches its own
- * notFound(). A request owned by another consultant reads as missing.
+ * notFound(). A request owned by another expert reads as missing.
  */
 export async function readAllocationRequest(
   requestId: string,
   eventType: AllocationEventType,
-  consultantProfileId?: string,
+  expertProfileId?: string,
 ): Promise<AllocationRequest | null> {
   try {
     const request = await readAllocationRequestOrThrow(requestId, eventType);
     if (
       request &&
-      consultantProfileId &&
-      request.expertProfileId !== consultantProfileId
+      expertProfileId &&
+      request.expertProfileId !== expertProfileId
     ) {
       return null;
     }
@@ -118,8 +121,8 @@ async function readAllocationRequestOrThrow(
   requestId: string,
   eventType: AllocationEventType,
 ): Promise<AllocationRequest | null> {
-  if (eventType === "subscription") {
-    const subscription = await prisma.mentorship.findUnique({
+  if (eventType === "mentorship") {
+    const mentorship = await prisma.mentorship.findUnique({
       relationLoadStrategy: "join",
       where: { id: requestId },
       select: {
@@ -149,47 +152,43 @@ async function readAllocationRequestOrThrow(
         },
       },
     });
-    if (!subscription?.mentorshipPlan) return null;
+    if (!mentorship?.mentorshipPlan) return null;
 
-    const plan = subscription.mentorshipPlan;
-    const occurrences = subscription.appointment?.occurrences ?? [];
-    const entitlement = subscriptionEntitlement({
-      ...soldTermsOf(subscription),
+    const plan = mentorship.mentorshipPlan;
+    const occurrences = mentorship.appointment?.occurrences ?? [];
+    const sold = {
+      ...soldTermsOf(mentorship),
       occurrences,
-      schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-      schedulingTimezone: subscription.schedulingTimezone,
-      planEndsAt: subscription.planEndsAt,
-    });
+      schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+      schedulingTimezone: mentorship.schedulingTimezone,
+      planEndsAt: mentorship.planEndsAt,
+      now: new Date(),
+    };
+    const entitlement = mentorshipEntitlement(sold);
     return toPlain<AllocationRequest>({
-      id: subscription.id,
-      eventType: "subscription",
+      id: mentorship.id,
+      eventType: "mentorship",
       // A plan is allocated only once paid (an unpaid one is refused).
       settled: true,
       title: plan.title,
-      status: subscription.status,
+      status: mentorship.status,
       expertProfileId: plan.expertProfileId,
-      consulteeUserId: subscription.requestedBy?.userId,
-      consulteeName: subscription.requestedBy?.user?.name,
-      sessionDurationInHours: soldSessionMinutes(subscription) / 60,
-      sessionsPerWeek: soldSessionsPerWeek(subscription),
+      learnerUserId: mentorship.requestedBy?.userId,
+      learnerName: mentorship.requestedBy?.user?.name,
+      sessionDurationInHours: soldSessionMinutes(mentorship) / 60,
+      sessionsPerWeek: soldSessionsPerWeek(mentorship),
       durationInMonths: plan.durationInMonths,
       totalSessions: entitlement.total,
-      schedulingTimezone: subscription.schedulingTimezone,
+      schedulingTimezone: mentorship.schedulingTimezone,
       allowedStart: entitlement.cycle.windowStart,
       allowedEnd: entitlement.cycle.windowEnd,
       entitlement,
-      cycleStartsAt: planWeekStartsAt(
-        {
-          ...soldTermsOf(subscription),
-          schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-          schedulingTimezone: subscription.schedulingTimezone,
-        },
-        entitlement.cycle.ordinal,
-      ),
+      planWeeks: planWeeks(sold),
+      cycleStartsAt: planWeekStartsAt(sold, entitlement.cycle.ordinal),
       hasReleasedSlots:
-        subscription.appointment?.occurrences.some(isReleasedForReschedule) ??
+        mentorship.appointment?.occurrences.some(isReleasedForReschedule) ??
         false,
-      slots: subscription.appointment?.occurrences ?? [],
+      slots: mentorship.appointment?.occurrences ?? [],
     });
   }
 
@@ -225,8 +224,8 @@ async function readAllocationRequestOrThrow(
     title: plan.title,
     status: consultation.status,
     expertProfileId: plan.expertProfileId,
-    consulteeUserId: consultation.requestedBy?.userId,
-    consulteeName: consultation.requestedBy?.user?.name,
+    learnerUserId: consultation.requestedBy?.userId,
+    learnerName: consultation.requestedBy?.user?.name,
     durationInHours:
       (bookedSessionMinutes(consultation.appointment?.occurrences ?? []) ??
         plan.durationInHours * 60) / 60,

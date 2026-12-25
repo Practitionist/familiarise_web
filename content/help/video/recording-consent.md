@@ -23,4 +23,4 @@ If you only watch, you are not heard or seen in the recording, whatever you answ
 
 Hosts and speakers are asked too. The recording starts once each of them in the room has allowed it, and one who joins later can't be heard until they allow it. If you stop being recorded during the session, you go off the stage and the recording continues without you. What was recorded earlier is kept.
 
-An extra session that your host adds to a class or a mentorship is not recorded, so nobody is asked.
+An extra session that your host adds to a class or a mentorship follows the same rules: it can be recorded only when the class or mentorship is, and only with the same answers.

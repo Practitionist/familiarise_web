@@ -29,7 +29,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
-  CONSULTANT_INITIATED_PCT,
+  EXPERT_INITIATED_PCT,
   MAX_POLICY_TIERS,
   PLATFORM_DEFAULT_TERMS,
   validateTierLadder,
@@ -51,7 +51,7 @@ const PutBodySchema = z
   .object({
     tiers: z.array(TierSchema).min(1).max(MAX_POLICY_TIERS),
     // An expert-side cancel always refunds in full; the ladder never changes it.
-    consultantInitiatedPct: z.literal(CONSULTANT_INITIATED_PCT).optional(),
+    expertInitiatedPct: z.literal(EXPERT_INITIATED_PCT).optional(),
     policyText: z.string().max(5000).nullable().optional(),
   })
   // One ladder rule, shared with the publish helper and the seed, so the editor can

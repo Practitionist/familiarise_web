@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { IDLE_RESULT_KEY } from "@/lib/cron/idle-skips";
+import { TARGETS_RESULT_KEY } from "@/lib/cron/new-jobs";
 import { yearsBefore } from "@/lib/cron/retention-cutoff";
 
 const NOOP_RUN_RETENTION_DAYS = 14;
@@ -436,7 +437,7 @@ async function pruneSecondaryRetentionPages(
 }
 
 /**
- * A no-op run: completed with no items, errors, checkpoint or idle skips, by
+ * A no-op run: completed with no items, errors, checkpoint, idle skips or target list, by
  * the ticker rather than an admin, and not its job's newest completed run.
  */
 function noOpRunBatch(cutoff: Date): Prisma.Sql {
@@ -449,6 +450,7 @@ function noOpRunBatch(cutoff: Date): Prisma.Sql {
         AND s."errorLog" IS NULL
         AND s."trigger" <> 'ADMIN'
         AND NOT COALESCE(jsonb_exists(s."result", 'checkpoint'), false)
+        AND NOT COALESCE(jsonb_exists(s."result", ${TARGETS_RESULT_KEY}), false)
         AND COALESCE(jsonb_array_length(CASE
           WHEN jsonb_typeof(s."result"->(${IDLE_RESULT_KEY}::text)) = 'array'
           THEN s."result"->(${IDLE_RESULT_KEY}::text) END), 0) = 0

@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 2026-11-21 ("option B, 72 h, separate PR"), recorded on issue #2925 ("\[booking\]\[P1\] An unverified expert can still get sessions"). Ships in the pull request that adds this record.
 - **Date**: 2026-11-21
 - **Author**: Platform engineering
-- **Related**: ["Request again" closes the old order first](2026-11-20-request-again-closes-the-old-order.md), [Pause the scheduled jobs before launch](2026-11-06-pause-scheduled-jobs-prelaunch.md), [Capture confirmation and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md), [Scheduled jobs](../finance/70-operations/01-scheduled-jobs.md)
+- **Related**: ["Request again" closes the old order first](../finance/10-money-in/06-holds-retries-and-deadlines.md#6-why-request-again-closes-the-old-order-first), [Pause the scheduled jobs before launch](../jobs/08-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch), [Capture confirmation and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md), [Scheduled jobs](../finance/70-operations/01-scheduled-jobs.md)
 
 ## Context
 

@@ -42,7 +42,7 @@
 
 **Steps:** NEEDS-OWNER-RUN `settle-cancelled-sessions`; run again.
 
-**Expect:** webinar/consultation seat: its full refundable balance; class seat: one unit; `seatsSettledAt` stamped; a void on a subscription that's live waits for plan end (SW-28); a void on a cancelled/expired/rejected plan is stamped without money (its own refund paid it). Run 2: nothing new.
+**Expect:** webinar/consultation seat: its full refundable balance (a webinar its host confirmedly missed is due 3 days after the confirmation when no new date was set, and at the next run when the new date was missed too); class seat: one unit; `seatsSettledAt` stamped; a void on a mentorship that's live waits for plan end (SW-28); a void on a cancelled/expired/rejected plan is stamped without money (its own refund paid it). Run 2: nothing new.
 
 ## SW-28 — Plan end settles once, resumes where it stopped `[sweep]` `[local]`
 
@@ -54,7 +54,7 @@
 
 **Steps:** NEEDS-OWNER-RUN `settle-cancelled-sessions`; run again; ST decides P2's session (Set outcome); run again.
 
-**Expect:** P1: plan `COMPLETED` (history reason `PLAN_ENDED`), a `plan-end:<subscriptionId>…` marker for the undelivered share, refunded (directly or via `retry-auto-refunds`), one bell. P2: record whether it waits for the human decision (the escalation message counts plans "holding an ended plan's settlement", SW-22) and settles after ST decides. Run 2 after settling: no second refund.
+**Expect:** P1: plan `COMPLETED` (history reason `PLAN_ENDED`), a `plan-end:<mentorshipId>…` marker for the undelivered share, refunded (directly or via `retry-auto-refunds`), one bell. P2: record whether it waits for the human decision (the escalation message counts plans "holding an ended plan's settlement", SW-22) and settles after ST decides. Run 2 after settling: no second refund.
 
 **Aftermath:** B1's plan page: "Plan ended · N sessions were not held." with the refund line; H1's allocate refuses with `PERIOD_ENDED`.
 
@@ -64,11 +64,11 @@
 
 **How to run now:** not provable on a preview. Local run by the owner: `release-earnings`. Database tier covers the rule: `__tests__/db/booking/delivered-tranche-release.db.test.ts`. Mocked suite covers the logic: `__tests__/maintenance/release-earnings-owed-refund.test.ts`.
 
-**Setup:** H1 earnings: E1 past `holdUntil`, delivered, no refund in flight (owner-approved shift of `holdUntil` only); the three blocked shapes from MO-49 (PENDING refund, owed marker, undelivered session); E5 with `holdUntil` 1 h ahead; a subscription earning whose plan has a voided session (subscription misses don't hold, `EARNINGS_HOLDING_MISS`).
+**Setup:** H1 earnings: E1 past `holdUntil`, delivered, no refund in flight (owner-approved shift of `holdUntil` only); the three blocked shapes from MO-49 (PENDING refund, owed marker, undelivered session); E5 with `holdUntil` 1 h ahead; a mentorship earning whose plan has a voided session (mentorship misses don't hold, `EARNINGS_HOLDING_MISS`).
 
 **Steps:** NEEDS-OWNER-RUN `release-earnings`; run again.
 
-**Expect:** E1 → `READY`; the subscription earning → `READY`; MO-49's three and E5 stay `PENDING`. The organisation arm (OX's LearnPro row, if past hold) follows the same rules. Run 2: nothing new.
+**Expect:** E1 → `READY`; the mentorship earning → `READY`; MO-49's three and E5 stay `PENDING`. The organisation arm (OX's LearnPro row, if past hold) follows the same rules. Run 2: nothing new.
 
 **Aftermath:** H1's Earnings moves E1 from "Clears after your sessions and the hold" to "Cleared, less refunds, waiting for a payout".
 
@@ -78,7 +78,7 @@
 
 **How to run now:** not provable on a preview. Local run by the owner: `sync-payment-earnings`. Mocked suite covers the logic: `__tests__/payments/earnings-sync-healer.test.ts`.
 
-**Setup (QA-ONLY, owner-approved):** a fresh mock-paid QA booking; delete its `ConsultantEarnings` row (record the original values: gross, fee, share, `holdUntil`).
+**Setup (QA-ONLY, owner-approved):** a fresh mock-paid QA booking; delete its `ExpertEarnings` row (record the original values: gross, fee, share, `holdUntil`).
 
 **Steps:** NEEDS-OWNER-RUN `sync-payment-earnings`; run again.
 
@@ -100,7 +100,7 @@
 
 ## SW-32 — Opening more hours places nothing by itself `[sweep]`
 
-**Why it matters:** nothing goes on a calendar unless a person clicks (`docs/decisions/2026-11-19-booking-audit-decisions.md`); a job that placed the missing sessions again would put time on both calendars without asking.
+**Why it matters:** nothing goes on a calendar unless a person clicks (`docs/booking/16-recurring-events-journey.md`); a job that placed the missing sessions again would put time on both calendars without asking.
 
 **How to run now:** not provable on a preview. Local run by the owner: `reconcile-occurrence-availability`. The reminder that replaced automatic placing is covered by the mocked suite `__tests__/booking/week-nudge-scan.test.ts`.
 

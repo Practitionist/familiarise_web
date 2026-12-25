@@ -1,5 +1,5 @@
 /**
- * OPERATOR holds over every unpaid earning of one payment, consultant and
+ * OPERATOR holds over every unpaid earning of one payment, expert and
  * organisation, keyed on the ops item a person answers: they end only when
  * that item is answered, never through the plain release door.
  */
@@ -50,7 +50,7 @@ async function earningsOf(
     select: { id: true, paymentId: true },
   };
   return {
-    consultant: await tx.expertEarnings.findMany(args),
+    expert: await tx.expertEarnings.findMany(args),
     org: await tx.organizationEarnings.findMany(args),
   };
 }
@@ -82,12 +82,7 @@ export async function holdPaymentEarnings(
     );
   const { OPERATOR } = EarningsHoldReason;
   try {
-    await placeHoldPerEarning(
-      tx,
-      "consultant",
-      keyed(earnings.consultant),
-      OPERATOR,
-    );
+    await placeHoldPerEarning(tx, "expert", keyed(earnings.expert), OPERATOR);
     await placeHoldPerEarning(tx, "org", keyed(earnings.org), OPERATOR);
   } catch (err) {
     if (err instanceof EarningsHoldRaceError) {
@@ -101,7 +96,7 @@ export async function holdPaymentEarnings(
 }
 
 /** A no-op write on the payments' batched earnings: a send that locks them and read no item yet aborts and reads again (`lockEarningsForSend`). */
-async function touchBatchedEarnings(
+export async function touchBatchedEarnings(
   tx: Tx,
   paymentIds: readonly string[],
 ): Promise<void> {
@@ -140,7 +135,7 @@ export async function holdForPersonsAnswer(
     holds.map((h) => h.paymentId),
     "Cancelled: a refund on a linked payment waits for a person",
   );
-  if (cancelled.consultant.length + cancelled.org.length > 0) {
+  if (cancelled.expert.length + cancelled.org.length > 0) {
     await holdPaymentEarnings(tx, holds);
   }
 }
@@ -156,10 +151,10 @@ export async function releasePaymentHolds(
   const held = await earningsOf(tx, paymentIds, [EarningStatus.HELD]);
   const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs };
   const opts = { releasedById };
-  const consultant = await releaseEarningsHolds(
+  const expert = await releaseEarningsHolds(
     tx,
-    "consultant",
-    held.consultant.map((r) => r.id),
+    "expert",
+    held.expert.map((r) => r.id),
     match,
     opts,
   );
@@ -170,5 +165,5 @@ export async function releasePaymentHolds(
     match,
     opts,
   );
-  return [...consultant.released, ...org.released];
+  return [...expert.released, ...org.released];
 }

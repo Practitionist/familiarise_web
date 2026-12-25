@@ -590,7 +590,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
                   superior review path. UI mirrors so the dropdown isn't
                   a footgun: a MAINTAINER could otherwise self-demote to
                   LEARNER (lose admin) or to EXPERT (lazy-creates a
-                  ConsultantProfile, bypassing #729's strict identity
+                  ExpertProfile, bypassing #729's strict identity
                   gate that POST enforces). Status-only self-edits stay
                   allowed; only role changes are blocked. */}
               <Select

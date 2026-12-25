@@ -1,7 +1,9 @@
 /** Seeds and steps for the seat-release suites on the database tier: a paid class seat, the operator's refund doors, the admin whole-event door, class end, a platform incident and a conduct removal that lapses. */
+import { expect, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import * as bookingRefund from "../../../lib/payments/operations/booking-refund";
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
@@ -57,6 +59,14 @@ export async function openTwentyDaysAhead(
   host: SeededHost,
   cls: { appointmentId: string },
 ) {
+  const startsAt = await publishTwentyDaysAhead(host);
+  const hosted = await readHostedClass(cls.appointmentId);
+  if (!hosted.found) throw new Error("class not seeded");
+  return { hosted, startsAt };
+}
+
+/** The host's only published hours: 09:00 to noon UTC, twenty days ahead. Answers when they start. */
+export async function publishTwentyDaysAhead(host: SeededHost) {
   const startsAt = futureAt(20, 9);
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },
@@ -69,9 +79,7 @@ export async function openTwentyDaysAhead(
       endsAt: futureAt(20, 12),
     },
   });
-  const hosted = await readHostedClass(cls.appointmentId);
-  if (!hosted.found) throw new Error("class not seeded");
-  return { hosted, startsAt };
+  return startsAt;
 }
 
 /** The plain refund door: money out with no record of what it paid for. */
@@ -196,9 +204,7 @@ export async function adminRefundsEvent(
 
 /** The gateway refuses the next refund drive once, so its owed marker stays on the payment. */
 export function nextRefundDriveFails() {
-  const door = jest.requireMock(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: jest.Mock };
+  const door = bookingRefund as unknown as { refundBookingPayment: Mock };
   door.refundBookingPayment.mockImplementationOnce(async () => {
     throw new Error("gateway unavailable");
   });

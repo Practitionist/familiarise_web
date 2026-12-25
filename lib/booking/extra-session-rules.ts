@@ -1,11 +1,11 @@
-/** How many free extra sessions a sold class may have, and when one may run. Pure, so the door and the screen agree. */
+/** How many free extra sessions a sold class or mentorship may have, and when one may run. Pure, so the door and the screen agree. */
 import type { OccurrenceCompletionStatus } from "@prisma/client";
 
 import { eventTimeRefusal } from "./event-time-rules";
 
 /** One extra for this many sold sessions, rounded up. */
 export const SOLD_SESSIONS_PER_EXTRA = 4;
-/** An extra starts at most this long after the last sold session ends. */
+/** An extra starts at most this long after a class's last sold session, or a plan's end. */
 export const EXTRA_SESSION_WINDOW_DAYS = 14;
 
 const DAY_MS = 86_400_000;
@@ -28,39 +28,46 @@ const gaveItsPlaceBack = (extra: ExtraSessionRow): boolean =>
   extra.deletedAt < extra.startsAt;
 
 /**
- * The class's allowance, from the numbers its sold sessions carry, missed ones and make-ups counted once. The next
+ * The allowance, from how many sessions were sold. The next
  * number follows the highest ever used, cancelled ones included, so "Extra 2" always names one session.
  */
 export function extraSessionUse(
-  soldNumbers: readonly number[],
+  sold: number,
   extras: readonly ExtraSessionRow[],
 ): { allowed: number; used: number; nextOrdinal: number } {
   return {
-    allowed: Math.ceil(new Set(soldNumbers).size / SOLD_SESSIONS_PER_EXTRA),
+    allowed: Math.ceil(sold / SOLD_SESSIONS_PER_EXTRA),
     used: extras.filter((extra) => !gaveItsPlaceBack(extra)).length,
     nextOrdinal: Math.max(0, ...extras.map((extra) => extra.ordinal)) + 1,
   };
 }
 
+/** What the 14 days count from, in words. */
+export const EXTRA_WINDOW_FROM = {
+  class: "the class's last session",
+  mentorship: "the plan ends",
+} as const;
+
 /** The last instant an extra may start. */
-export const latestExtraStart = (lastSoldEndsAt: Date): Date =>
-  new Date(lastSoldEndsAt.getTime() + EXTRA_SESSION_WINDOW_DAYS * DAY_MS);
+export const latestExtraStart = (soldEndsAt: Date): Date =>
+  new Date(soldEndsAt.getTime() + EXTRA_SESSION_WINDOW_DAYS * DAY_MS);
 
 /** Why an extra can't start then, in words; null when it can. */
 export function extraSessionTimeRefusal(args: {
   startsAt: Date;
-  lastSoldEndsAt: Date;
+  kind: "class" | "mentorship";
+  soldEndsAt: Date;
   now: Date;
 }): string | null {
-  const { startsAt, lastSoldEndsAt, now } = args;
+  const { startsAt, kind, soldEndsAt, now } = args;
   const refusal = eventTimeRefusal(startsAt, "retime", now);
   if (refusal) return refusal.message;
-  return startsAt > latestExtraStart(lastSoldEndsAt)
-    ? `An extra session can start at most ${EXTRA_SESSION_WINDOW_DAYS} days after the class's last session.`
+  return startsAt > latestExtraStart(soldEndsAt)
+    ? `An extra session can start at most ${EXTRA_SESSION_WINDOW_DAYS} days after ${EXTRA_WINDOW_FROM[kind]}.`
     : null;
 }
 
-/** The length most of the class's sessions have, the longer of two equally common ones: the most an extra may last. */
+/** The length most of the sold sessions have, the longer of two equally common ones: the most an extra may last. */
 export function usualSessionMinutes(
   sessions: readonly { startsAt: Date; endsAt: Date }[],
 ): number {
@@ -89,6 +96,6 @@ export function extraSessionLengthRefusal(
     return "Choose a length in half-hour steps.";
   }
   return minutes > longestMinutes
-    ? `An extra session can be at most ${longestMinutes} minutes, as long as this class's own sessions.`
+    ? `An extra session can be at most ${longestMinutes} minutes, as long as the sold sessions.`
     : null;
 }

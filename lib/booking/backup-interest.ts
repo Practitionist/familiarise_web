@@ -204,7 +204,7 @@ export async function stageBackupInterestNotices(
       data: { status: BackupInterestStatus.NOTIFIED, notifiedAt: now },
     });
     if (claimed.count === 0) continue;
-    const consultantName = row.expertProfile.user.name ?? "your consultant";
+    const expertName = row.expertProfile.user.name ?? "your expert";
     const href = backupBookHref({
       ...row,
       windowStart: row.windowStart.toISOString(),
@@ -218,7 +218,7 @@ export async function stageBackupInterestNotices(
       workflowId: NOVU_WORKFLOWS.WINDOW_OPENED,
       recipients: [row.userId],
       payload: {
-        consultantName,
+        expertName,
         // In the learner's own zone, as the email renders it.
         windowText: whenText(
           row.windowStart,
@@ -233,7 +233,7 @@ export async function stageBackupInterestNotices(
       ...(await stageWindowOpenedEmail(tx, {
         interestId: row.id,
         userId: row.userId,
-        consultantName,
+        expertName,
         windowStart: row.windowStart,
         bookUrl: href,
       })),
@@ -336,21 +336,54 @@ export async function stageNoticesForAppointmentHolds(
     },
     select: { expertProfileId: true, startsAt: true, endsAt: true },
   });
+  return stageForWindows(
+    tx,
+    held.flatMap((row) =>
+      row.expertProfileId
+        ? [
+            {
+              expertProfileId: row.expertProfileId,
+              windowStart: row.startsAt,
+              windowEnd: row.endsAt,
+            },
+          ]
+        : [],
+    ),
+    now,
+  );
+}
+
+/** Stages each window's notices; one read first drops the windows of a series nobody waits on. */
+async function stageForWindows(
+  tx: Tx,
+  windows: readonly BackupWindow[],
+  now: Date,
+): Promise<StagedBackupInterestNotices> {
+  const waiting =
+    windows.length > 1
+      ? await tx.windowBackupInterest.findMany({
+          where: {
+            OR: windows.map(overlapping),
+            status: { in: OPEN_INTEREST },
+          },
+          select: { expertProfileId: true, windowStart: true, windowEnd: true },
+        })
+      : null;
   const bells: StagedTrigger[] = [];
   const emails: StagedRecipientEmail[] = [];
-  for (const row of held) {
-    if (!row.expertProfileId) continue;
-    const staged = await stageBackupInterestNotices(
-      tx,
-      {
-        expertProfileId: row.expertProfileId,
-        windowStart: row.startsAt,
-        windowEnd: row.endsAt,
-      },
-      now,
-    );
-    bells.push(...(staged?.bells ?? []));
-    emails.push(...(staged?.emails ?? []));
+  for (const window of windows) {
+    const waited =
+      !waiting ||
+      waiting.some(
+        (row) =>
+          row.expertProfileId === window.expertProfileId &&
+          row.windowStart < window.windowEnd &&
+          row.windowEnd > window.windowStart,
+      );
+    if (!waited) continue;
+    const staged = await stageBackupInterestNotices(tx, window, now);
+    bells.push(...staged.bells);
+    emails.push(...staged.emails);
   }
   return { bells, emails };
 }
@@ -363,30 +396,25 @@ export async function stageNoticesForAppointmentHolds(
  */
 export async function stageNoticesForFreedWindows(
   tx: Tx,
-  consultantProfileId: string,
+  expertProfileId: string,
   freed: readonly { startsAt: Date; endsAt: Date }[],
   retaken: readonly { startsAt: Date; endsAt: Date }[] = [],
   now = new Date(),
 ): Promise<StagedBackupInterestNotices> {
-  const bells: StagedTrigger[] = [];
-  const emails: StagedRecipientEmail[] = [];
-  for (const window of freed) {
-    if (window.endsAt <= now) continue;
-    const stillHeld = retaken.some(
-      (row) => row.startsAt < window.endsAt && row.endsAt > window.startsAt,
-    );
-    if (stillHeld) continue;
-    const staged = await stageBackupInterestNotices(
-      tx,
-      {
-        expertProfileId: consultantProfileId,
-        windowStart: window.startsAt,
-        windowEnd: window.endsAt,
-      },
-      now,
-    );
-    bells.push(...staged.bells);
-    emails.push(...staged.emails);
-  }
-  return { bells, emails };
+  const open = freed.filter(
+    (window) =>
+      window.endsAt > now &&
+      !retaken.some(
+        (row) => row.startsAt < window.endsAt && row.endsAt > window.startsAt,
+      ),
+  );
+  return stageForWindows(
+    tx,
+    open.map((window) => ({
+      expertProfileId,
+      windowStart: window.startsAt,
+      windowEnd: window.endsAt,
+    })),
+    now,
+  );
 }

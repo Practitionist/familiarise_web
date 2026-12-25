@@ -39,8 +39,17 @@ const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
       { label: "College students", href: "/use-cases/college-students" },
       { label: "Early career professionals", href: "/use-cases/early-career" },
       { label: "Career switchers", href: "/use-cases/career-switchers" },
-      { label: "Ongoing mentorship", href: "/use-cases/mentorship" },
-      { label: "How it works", href: "/#how-it-works" },
+    ],
+  },
+  {
+    heading: "How it works",
+    links: [
+      { label: "Overview", href: "/how-it-works" },
+      { label: "One-to-one calls", href: "/one-to-one" },
+      { label: "Mentorship", href: "/mentorship" },
+      { label: "How classes work", href: "/classes" },
+      { label: "How webinars work", href: "/webinars" },
+      { label: "How digital products work", href: "/digital-products" },
     ],
   },
   {
@@ -199,8 +208,8 @@ const Footer: React.FC = () => {
       </div>
 
       {/* Main Footer Content */}
-      <div className="container mx-auto px-4 md:px-6 py-16 md:py-20 relative z-10">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-8 lg:gap-10">
+      <div className="w-full px-4 md:px-8 xl:px-12 py-16 md:py-20 relative z-10">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-8">
           {/* Brand Column */}
           <div className="col-span-2 md:col-span-3 lg:col-span-2">
             <Link href="/" className="inline-block mb-6">
@@ -239,11 +248,11 @@ const Footer: React.FC = () => {
       {/* Decorative full-width wordmark; sized from Sora's ~5.23em width at this tracking so it spans the viewport. */}
       <div
         aria-hidden="true"
-        className="relative z-10 select-none overflow-hidden px-4 pb-6 md:px-6"
+        className="relative z-10 select-none overflow-hidden px-4 pb-6 md:px-8 xl:px-12"
       >
         <p
           translate="no"
-          className="whitespace-nowrap bg-gradient-to-b from-zinc-100 via-zinc-500 to-zinc-950 bg-clip-text text-center font-display text-[calc((100vw-3rem)/5.4)] font-semibold leading-[0.85] tracking-[-0.03em] text-transparent"
+          className="whitespace-nowrap bg-gradient-to-b from-zinc-100 via-zinc-500 to-zinc-950 bg-clip-text text-center font-display text-[calc((100vw-2rem)/5.4)] md:text-[calc((100vw-4rem)/5.4)] xl:text-[calc((100vw-6rem)/5.4)] font-semibold leading-[0.85] tracking-[-0.03em] text-transparent"
         >
           {BRAND_NAME}
         </p>
@@ -251,7 +260,7 @@ const Footer: React.FC = () => {
 
       {/* Bottom bar. The CIN, registered office and contact email are on the grievance page and the policy pages' company details. */}
       <div className="border-t border-zinc-800 relative z-10">
-        <div className="container mx-auto px-4 md:px-6 py-6 flex flex-col items-center gap-4 text-center">
+        <div className="w-full px-4 md:px-8 xl:px-12 py-6 flex flex-col items-center gap-4 text-center">
           <nav aria-label="Legal">
             <ul className="flex flex-wrap justify-center gap-x-6 gap-y-2">
               {LEGAL_LINKS.map((link) => (

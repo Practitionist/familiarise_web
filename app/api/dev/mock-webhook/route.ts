@@ -81,7 +81,7 @@ async function handleMockPaymentCaptured(
 ): Promise<MockWebhookResponse> {
   const { paymentId, orderId, appointmentId, release } = request;
 
-  // Find the payment with appointment details to get consultant ID
+  // Find the payment with appointment details to get expert ID
   const paymentInclude = {
     appointment: {
       include: {
@@ -142,8 +142,8 @@ async function handleMockPaymentCaptured(
   //
   // The pipeline owns the status transition. Leave the row alone.
 
-  // Extract consultant profile ID from the appointment's plan
-  const getConsultantProfileId = () => {
+  // Extract expert profile ID from the appointment's plan
+  const getExpertProfileId = () => {
     const apt = payment.appointment;
     if (!apt) return "";
     return (
@@ -159,11 +159,11 @@ async function handleMockPaymentCaptured(
   const metadata: Record<string, string> = {
     appointmentId: payment.appointmentId || "",
     appointmentType: payment.appointment?.appointmentType || "CONSULTATION",
-    // #1439 — the schema's key is `userId`; under `consulteeId` every replay
+    // the schema's key is `userId`; under `learnerId` every replay
     // failed validation and took the manual-recovery branch instead of
     // confirming the booking.
     userId: payment.userId || "",
-    consultantId: getConsultantProfileId(),
+    expertId: getExpertProfileId(),
   };
 
   try {
@@ -202,7 +202,7 @@ async function handleMockPaymentCaptured(
       event: "payment.captured",
       message: earnings
         ? "Payment captured and earnings created"
-        : "Payment captured but no earnings created (may already exist or no consultant found)",
+        : "Payment captured but no earnings created (may already exist or no expert found)",
       data: {
         paymentId: payment.id,
         earningsId: earnings?.id,

@@ -1,123 +1,238 @@
-# Booking Architecture Decisions
+---
+title: Booking overview
+type: explanation
+audience: engineers who change booking and want the parts and the rules on one page
+status: live
+last-reviewed: 2026-12-24
+---
 
-This document is the architecture-decision register for the booking subsystem. It records the load-bearing choices that shape slot allocation, validation, and the background jobs that keep bookings consistent, so that a reader can understand _why_ the system is built the way it is without reverse-engineering it from the code. Each entry summarises a decision, the alternative it rejected, and where the decision lives; the linked chapter carries the full detail.
+# Booking overview
 
-The decisions below are stable. When one of them changes, update both the entry here and the chapter it points at, and note the change with its issue or PR reference.
+What are the parts of booking, and which rules always hold? A learner buys an expert's time, the platform records the sessions, and no expert is promised to two learners at once. Booking runs inside the one Next.js application with one Postgres database, one Redis instance and one scheduled ticker. The version without code is [the booking system HLD](../start-here/01-booking-system-hld.md).
 
-## Register
+## 1. Words and products
 
-The following table is the index. Read it top-to-bottom for a quick orientation, then follow the link in any row whose rationale you need in full.
+| Word        | Meaning                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| Appointment | The wrapper of one purchase. A plan or a class has one, however many sessions it holds      |
+| Occurrence  | One session, with a start, an end and a completion status (`AppointmentOccurrence`)         |
+| Participant | A person on an appointment: expert, learner or collaborator (`AppointmentParticipant`)      |
+| Seat        | A learner's participant row on a webinar or class                                           |
+| Atom        | A 30-minute step on the half hour. Locks and arithmetic count atoms                         |
+| Tentative   | An occurrence that holds a time but is not confirmed, such as an unpaid checkout or a move  |
+| Hold        | A time or a seat kept for a buyer until a deadline                                          |
+| CAS         | An update whose `WHERE` names the expected current status, so a stale writer changes no row |
+| Sweep       | A scheduled job that finishes or cleans up what a request did not                           |
 
-| ADR | Decision                                                                                                                                                                                         | Status                                | Detail                                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| B1  | All scheduling is built on 30-minute atomic slots                                                                                                                                                | Live                                  | [03-interval-math-and-calculations.md](./03-interval-math-and-calculations.md)                          |
-| B2  | Weeks run Sunday to Saturday via a single `countWeeks` source                                                                                                                                    | Live                                  | [03-interval-math-and-calculations.md](./03-interval-math-and-calculations.md)                          |
-| B3  | Validation is a three-layer pipeline (Zod, service, database)                                                                                                                                    | Live                                  | [01-architecture.md](./01-architecture.md)                                                              |
-| B4  | Weekly availability is the consultant's local day and wall-clock minutes in an IANA zone, projected per date by one shared generator                                                             | Live (grouping half superseded by B9) | [03-interval-math-and-calculations.md](./03-interval-math-and-calculations.md)                          |
-| B5  | Tentative slots are released by a 24-hour, idempotent cleanup job                                                                                                                                | Live                                  | [13-cron-jobs-and-background-tasks.md](./13-cron-jobs-and-background-tasks.md)                          |
-| B6  | An expired pending-payment hold frees its slot for both code paths                                                                                                                               | Live                                  | [01-architecture.md](./01-architecture.md)                                                              |
-| B7  | Concurrency is guarded by Redis distributed locks plus DB constraints                                                                                                                            | Live                                  | [12-concurrency-and-locking.md](./12-concurrency-and-locking.md)                                        |
-| B8  | Background jobs run on GitHub Actions cron                                                                                                                                                       | Live                                  | [13-cron-jobs-and-background-tasks.md](./13-cron-jobs-and-background-tasks.md)                          |
-| B9  | All daily and weekly limit bucketing uses the event's scheduling timezone (default Asia/Kolkata) via `ScheduleCalculationService`; display stays viewer-local                                    | Live                                  | [03-interval-math-and-calculations.md](./03-interval-math-and-calculations.md)                          |
-| B10 | A dialog-initiated fresh allocation sends `initialAllocation` and is rejected with 409 if confirmed slots already exist                                                                          | Live                                  | [12-concurrency-and-locking.md](./12-concurrency-and-locking.md)                                        |
-| B11 | Direct slot writers share one `slot-booking:` namespace keyed by 30-minute interval atoms, and booking locks fail closed when Redis is unreachable                                               | Live                                  | [12-concurrency-and-locking.md](./12-concurrency-and-locking.md)                                        |
-| B12 | The allocator's objective is earliest-fit — lexicographic (day, then time of day) — with no fragmentation or balancing term; `sessionsPerWeek` is a ceiling, not a target                        | Live                                  | [23-allocator-objective-earliest-fit.md](./23-allocator-objective-earliest-fit.md)                      |
-| B13 | Concurrency is Postgres-first: locks are acquired in one global order (consultant → consultee → slot), fail CLOSED on Redis loss and OPEN on contention, and are never the correctness guarantee | Live                                  | [12-concurrency-and-locking.md](./12-concurrency-and-locking.md#lock-order-and-failure-posture-adr-b13) |
+| Product            | Sold as                              | Status lives on       |
+| ------------------ | ------------------------------------ | --------------------- |
+| Consultation (1:1) | Paid at checkout, or after approval  | `Consultation.status` |
+| Mentorship (plan)  | Paid at checkout, placed by the week | `Mentorship.status`   |
+| Webinar            | One seat per learner                 | `Webinar.status`      |
+| Class              | One seat per learner, many sessions  | `Class.status`        |
+| Trial              | One per learner and expert           | `Trial.status`        |
+| Extra session      | Free, on a sold class or mentorship  | its occurrence only   |
 
-The B-series above records algorithm and concurrency decisions. The A-series below records schema-shape decisions for the booking aggregate; it was introduced in wave 5 (#1319) because three decisions from the June 2026 schema audit had no written home.
+The status words, and who may move them, are in [state machines](./18-state-machines.md).
 
-| ADR | Decision                                                                                                                      | Status                | Detail    |
-| --- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------- |
-| A9  | `AppointmentParticipant` is the participant edge; written from day one after the reset, read by nothing until the reader flip | Adopted (schema-only) | this file |
-| A11 | Row-version columns on booking models                                                                                         | Deferred              | this file |
-| A12 | `BookingStatusHistory` is appended inside every CAS transition helper (tracked during design as "B4-audit")                   | Adopted               | this file |
+## 2. The parts
 
-## ADR B1 — Thirty-minute atomic slots
+Look for what crosses each boundary. Only Postgres holds booking truth. Redis holds short locks, rate limits and switches.
 
-Every event in the system is expressed as one or more contiguous 30-minute slots, giving 48 slots in a day. A consultation, subscription session, webinar, or class session is simply a run of these atoms (`Math.ceil(durationInHours / 0.5)` of them), and the same slot model serves all five event types.
+```mermaid
+flowchart TB
+  accTitle: Booking parts
+  accDescr: Learners, experts and staff use the Next.js app, which keeps every booking row in Postgres and short locks in Redis. The ticker calls the sweeps. The app creates orders and receives payment events from Razorpay, and opens rooms and reads attendance from Stream.
+  Buyer["Learner"]
+  Host["Expert, co-host,<br/>organisation operator"]
+  Staff["Staff and admin"]
+  Ticker["Netlify ticker"]
+  App["Next.js app:<br/>routes and lib/booking"]
+  PG[("Postgres: bookings,<br/>status history")]
+  Redis[("Redis: locks,<br/>limits")]
+  Razorpay["Razorpay"]
+  Stream["Stream video"]
+  Buyer -->|"pick, pay, move, cancel"| App
+  Host -->|"publish hours, place times"| App
+  Staff -->|"back-office doors"| App
+  Ticker -->|"cleanup routes"| App
+  App <--> PG
+  App <--> Redis
+  App <-->|"orders out,<br/>captures in"| Razorpay
+  App <-->|"rooms out,<br/>attendance read"| Stream
+```
 
-The rejected alternative was variable-length slots sized to each event. Uniform atoms were chosen because they make availability, conflict detection, and weekly-limit math a single calculation rather than a per-event special case, and because they let the calendar render every event on one grid. The cost is that a half-hour is the finest bookable granularity, which is acceptable for this product. The duration is a module constant (`SCHEDULING_INTERVAL_MS = 30 * 60 * 1000`) rather than a parameter, so a caller cannot silently pass a different window that would disagree with the rest of the booking math.
+| Part                                   | Page                                                                                                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modules, the allocator, the write path | [Detailed design](./01-architecture.md), [tables](./21-schema-reference.md)                                                                                                                                               |
+| What an expert can sell, and when      | [Offerings](./02-event-types-and-validation.md), [published hours to bookable times](./03-interval-math-and-calculations.md)                                                                                              |
+| Buying and requesting                  | [Checkout](./10-checkout-payment-integration.md), [requests and approval](./11-requests-and-approval.md), [trials](./09-trials.md), [organisation-funded](./17-org-funded-checkout.md)                                    |
+| After the sale                         | [Lifecycle](./06-booking-lifecycle.md), [rescheduling](./07-rescheduling-flow.md), [cancellation](./08-cancellation-flow.md), [plans and classes](./16-recurring-events-journey.md), [late joiners](./24-late-joiners.md) |
+| Races and sweeps                       | [Concurrency and locking](./12-concurrency-and-locking.md), [cron jobs](./13-cron-jobs-and-background-tasks.md)                                                                                                           |
+| Money                                  | [The money map](../finance/00-overview/01-money-map.md)                                                                                                                                                                   |
 
-## ADR B2 — Sunday-to-Saturday weeks from one source
+## 3. The guards, in order
 
-The weekly limit (`sessionsPerWeek` for subscriptions) is evaluated against weeks that begin on Sunday and end on Saturday, and the number of weeks in a scheduling period is always computed by `ScheduleCalculationService.countWeeks()`.
+A write that makes an expert's time busy passes up to four guards. Look for where each refusal leaves.
 
-The rejected shortcut was approximating weeks as `durationInMonths * 4`. That approximation undercounts: a six-month subscription spans roughly 26 weeks, not 24, and the missing weeks would let the weekly-limit check pass schedules the period cannot actually hold. Routing every week calculation through `countWeeks` keeps the validator, the allocator, and the UI agreeing on the same week boundaries. A class has no weekly limit: the host may run it faster than its plan's `sessionsPerWeek`, and only the per-day cap of two sessions limits it (owner decision, 2026-11-12, in the [scheduling surfaces ADR](../decisions/2026-11-09-scheduling-surfaces-and-feasibility.md)).
+```mermaid
+flowchart TD
+  accTitle: The guards on a time
+  accDescr: A request takes a Redis lock on its half hours, then Postgres advisory locks inside the transaction, then writes with a compare-and-set, and finally the database refuses a confirmed overlap.
+  W["Write request"] --> R{"Redis lock<br/>on the atoms"}
+  R -->|"held"| B["409, time busy"]
+  R -->|"Redis down"| U["503, nothing written"]
+  R -->|"taken"| A{"Advisory try-locks<br/>in the transaction"}
+  A -->|"held"| B2["409, time taken"]
+  A -->|"taken"| C{"Status CAS"}
+  C -->|"0 rows"| S["409, illegal move"]
+  C -->|"1 row"| X{"Overlap<br/>constraint"}
+  X -->|"overlap"| T["409, time taken"]
+  X -->|"clear"| OK["Committed"]
+```
 
-## ADR B3 — Three-layer validation pipeline
+The advisory locks and the constraint are the database's guarantee. Redis only keeps the common race away from it ([concurrency and locking](./12-concurrency-and-locking.md)).
 
-A booking request passes through three independent layers before it is persisted: Zod schemas check the input format, `ScheduleValidationService` enforces the business rules (slots in the future, no conflicts, schedule match, event-specific limits), and Prisma plus database constraints provide the final guarantee.
+**Example.** Charlotte and Grace both pick Hannah's Monday 11 January 2027, 10:00 to 11:00 IST, listed at ₹1,000.00 (100,000 paise). Each asks for the 10:00 and 10:30 atoms together. One gets both and commits. The other gets neither and is told the time is busy before any money moves.
 
-The decision is to keep these layers separate rather than collapsing validation into a single place. Each layer answers a different question and fails for a different reason, which keeps error messages precise and ensures that a bug in one layer cannot bypass the guarantee of another. The service layer is the single source of truth for business rules so that every API route validates identically.
+## 4. Rules that always hold
 
-## ADR B4 — The consultant's local day is what a weekly row stores (grouping half superseded by B9)
+| Rule                                                                                          | Enforced by                                               |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| One appointment per purchase, one occurrence per session, never one row per atom              | unique event ids on `Appointment`, `createAppointments()` |
+| `AppointmentParticipant` is the only roster                                                   | `recordParticipants()`, `transitionParticipant()`         |
+| A booking status moves only from a listed status, through one of seven helpers                | `lib/booking/transitions.ts`                              |
+| One expert never has two confirmed sessions at the same time                                  | constraint `occurrence_no_confirmed_overlap`              |
+| Tentative holds, co-host seats and class seats are guarded by the app, not by that constraint | advisory locks, slot locks, the seat recount              |
+| Nothing a payment points at is deleted. A time is freed by status and `deletedAt`             | `Payment.appointment` `onDelete: Restrict`                |
+| Money returns only through the refund doors                                                   | [refunds](../finance/30-refunds-disputes/01-refunds.md)   |
+| Every status move appends one history row, which cannot be edited                             | the helpers, trigger `booking_status_history_immutable`   |
+| Every booking list names its organisation scope                                               | `lib/api/scope/parse.ts`, `assertNeverScope()`            |
+| A job has one implementation and runs on the ticker                                           | `lib/cron/cleanup-registry.ts`, `lib/cron/schedule.ts`    |
 
-Weekly availability is stored as `startDay`/`endDay` (a `DayOfWeek` enum) plus `startTimeUtc`/`endTimeUtc` integers measured in minutes since midnight UTC (0–1439), which supports overnight and cross-midnight slots without timezone ambiguity in the database. This storage half of the decision remains live.
+The full rule table, with a test and a repair for each, is [the checklist](./15-checklist.md) and [rules after the sale](25-rules-after-the-sale.md).
 
-What the day enum means was ambiguous until 2026-09-05, and the ambiguity was expensive. `startDay` (and `localStartDay`) is the day the **consultant** published in their own local calendar. Every occurrence is projected from the row's local columns in its own IANA zone, never from whoever happens to be looking. Four surfaces had each answered that question for themselves: the settings save path shifted the day forward or back to the UTC day the converted instant landed on, the onboarding save path stored the local day, the validator and the allocator assumed the local day, and the calendar grid matched rows against the **viewer's** weekday. For a consultant in Asia/Kolkata every row starting before 05:30 local therefore walked back one weekday on each save — Monday 01:00 was written as Sunday, reloaded into Sunday's form row and written again as Saturday (#1343) — and a viewer in New York was shown those same rows a day away from the day checkout would accept a booking on (#1342).
+## 5. Decisions
 
-The derivation now lives in exactly one module, `utils/schedule/weekly-projection.ts`, which the validator, the two allocator helpers and the grid generator all call; `utils/schedule/formatting.ts` exports one builder that both save paths use, so the two shapes cannot drift apart again. The alternative — storing the UTC day and deriving the local one — was rejected because the consultant's intent is the thing worth preserving verbatim: a row means "I am free on Monday morning", and every reader can recompute the instants from that, whereas the reverse direction loses the intent as soon as the offset changes. The companion rule is that `utcOffsetMinutes` itself is never supplied by a caller; `lib/scheduling/weeklyUtcOffset.ts` derives it from `User.timezone`, defaults it to 330 when the profile carries no zone (ADR 17, IST-only at launch), and answers a contradicting caller value with a 400 rather than writing it (#1326, #1348).
+Code comments and tests cite these ids, so they keep their numbers.
 
-The grouping half of this decision — bucketing the user-facing "same day" rules by the browser's local calendar day via `Date.toDateString()` — is superseded by ADR B9. The local-day compromise was never actually symmetric: the server ran the same `toDateString()` call in its own timezone (UTC in production), so the client and the server disagreed about which day a slot belonged to for any time between midnight UTC and the local offset (00:00–05:30 IST for our primary market). The intended user experience was therefore an illusion for exactly the slots where it mattered, and the visible symptom was the calendar accepting a selection that the server then rejected with a weekly- or daily-limit error. ADR B9 keeps the user-intuitive intent of this decision but anchors it to one explicit timezone that both sides share.
+### ADR B1: Thirty-minute atoms
 
-## ADR B5 — Idempotent 24-hour tentative cleanup
+**Enforced by** `SCHEDULING_INTERVAL_MS` (`lib/appointments/occurrences.ts`), a constant, so no caller can pass another step. A one-hour session is two atoms to the validator, the allocator and the locks, and one occurrence row in the database. Variable-length slots sized to each product were rejected, because availability, conflicts and limits would each need a special case. The cost is that a half hour is the finest step.
 
-Slots created for pending payment or for rescheduling carry an `isTentative` flag. A cleanup cron releases tentative slots that are older than 24 hours with no successful payment (`TENTATIVE_EXPIRATION_HOURS = 24`, reduced from seven days by #833), and users can release their own pending slot early via `DELETE /api/checkout/pending/[paymentId]` (#849).
+### ADR B2: Calendar weeks start on Sunday
 
-The job is keyed on the slot's age and the payment state rather than on the wall-clock hour, which makes it idempotent: a run that is skipped, delayed, or fired twice neither double-processes nor misses work, and the next successful run catches up everything that aged out in the meantime.
+**Enforced by** `ScheduleCalculationService.countWeeks()` and `weekKey()`. Taking a month as four weeks was rejected, because a six-month plan spans about 26. Calendar weeks size a period that states no session count and bucket the browser's guards and the auto search. A mentorship's weekly limit is its own plan week, counted from the plan start. A class has two sessions a day at most (`utils/scheduling-engine/sessionCaps.ts`). A hand pick and the validator give it no weekly limit; auto-scheduling also caps it at `sessionsPerWeek` per calendar week (`hasRoomOn`).
 
-## ADR B6 — Expired pending-payment holds free their slot, consistently
+### ADR B3: Three layers of validation
 
-When a request is `APPROVED_PENDING_PAYMENT` but its payment window has lapsed, the orphaned hold no longer occupies its slot — the slot is available again. The rule that decides this lives in one place (`isOccupiedByLiveAppointment`) and is applied by both the validator's conflict scan and the allocator's available-slot search.
+Zod checks the shape, `ScheduleValidationService` checks the business rules and Postgres gives the guarantee. One place for all of it was rejected, because each layer fails for a different reason and a bug in one must not remove another.
 
-The decision to share one helper rather than re-implement the expiry check on each side is what stops `/validate` and the allocator from disagreeing: before the rule was shared, the validator would accept a slot that the allocator still treated as booked, so auto-allocation could fail on a slot the user had just been told was free. Any state other than an expired pending-payment hold continues to block.
+### ADR B4: A weekly row is the expert's local day
 
-## ADR B7 — Redis locks plus database constraints
+A row stores the day and minutes the expert published, in the expert's IANA zone, and every date is projected from those columns by `utils/schedule/weekly-projection.ts`. Storing the UTC day was rejected: it loses what the expert meant as soon as the offset changes. The stored offset column comes from the profile zone, defaulting to IST, and a caller's value that contradicts it is answered 400 (`UTC_OFFSET_CONFLICT`). See [time zones](./19-dst-and-timezone-posture.md).
 
-Operations that could race — concurrent allocations for the same consultant, a checkout completing while a reschedule runs — are serialised by a Redis distributed lock acquired before the transaction, and the database carries the constraints that make a double-book impossible even if a lock is ever missed. Auto-allocation, which discovers its slots dynamically under the lock, holds a consultant-wide key. Manual allocation, where the target day is known up front, shards the key by that day (`auto-allocate:{consultantProfileId}:{day}`) so that allocations for different days no longer serialise against one another; same-day requests, which are the actual duplicate risk, still share the key.
+### ADR B5: A sweep releases unpaid tentative holds
 
-The decision is defence in depth rather than relying on either mechanism alone. The lock removes the common-case contention cheaply, and the constraints are the correctness backstop. Allocation is additionally idempotent: a client-supplied `Idempotency-Key` (persisted as a unique `Appointment.allocationIdempotencyKey`) makes a retried or double-submitted allocation return the original result instead of allocating a second time. A booking has one wrapper, so the key is stamped once: a later batch on the same wrapper (a top-up or a re-plan) never overwrites the key an earlier batch stamped (`createAppointments` in `lib/booking/allocation/commit/create-appointments.ts`), and that earlier batch's retry keeps replaying. A retried later batch does not replay: a re-plan of a fully allocated event is refused (`ALREADY_ALLOCATED`), and an auto top-up is re-sized from the sessions already held, so it may place more while the plan still has room (`autoAllocate` in `lib/booking/allocation/modes/auto.ts`). See [12-concurrency-and-locking.md](./12-concurrency-and-locking.md) for the lock keys and the reconciliation job that detects any overlap the locks did not prevent.
+**Enforced by** `scripts/appointments/cleanup-tentative-occurrences.ts`, which frees a hold still unpaid 24 hours after its last write and skips a session being moved or a live trial. It reads age and payment state, not the clock hour, so a skipped or doubled run does no harm.
 
-## ADR B11 — One lock namespace per physical resource, keyed by interval atoms
+### ADR B6: A dead hold frees its time at once
 
-Every direct slot writer — consultation checkout, the request-for-approval path, and trial scheduling — serialises on the same `slot-booking:` Redis keys, one key per 30-minute atom of the interval being booked, acquired in ascending order so two acquisitions can never deadlock. Two rules produced this decision. First, a lock namespace only protects a resource if every writer of that resource uses it: trials previously locked a private `trial-slot-booking:` namespace that no other path read, which meant a trial and a checkout for the same consultant-minute never contended (#1093 §1). Second, a lock keyed on the raw start instant does not cover the interval it belongs to: a 10:00–12:00 booking and an 11:00–12:00 booking held different keys and both proceeded to payment, converting an overlap into a double charge. Atom keys make any overlap collide on its shared atoms.
+**Enforced by** `isOccupiedByLiveAppointment()` and its SQL twin `buildDeadHoldFilter()`, read by both the validator and the allocator. A hold whose payments are all dead occupies nothing, even before a sweep runs. Two separate expiry checks were rejected, because the validator accepted times the allocator still treated as booked.
 
-The allocator deliberately keeps its coarser consultant-wide `auto-allocate:` lock (ADR B7): it discovers slots dynamically under that lock, and its write transaction re-validates conflicts and is backstopped by the `occurrence_no_confirmed_overlap` exclusion constraint, which — now that trial slots carry `expertProfileId` — covers every confirmed slot on the platform. Booking locks also fail closed when Redis is unreachable (`BookingLockUnavailableError`, 503) rather than reading as benign contention, mirroring the event-checkout lock's doctrine. Decided 2026-08-14 under #1169 PR 1.
+### ADR B7: Redis locks remove contention, constraints back them up
 
-## ADR B8 — GitHub Actions cron for background jobs
+**Enforced by** `utils/appointmentlock.ts` and the constraints in `prisma/migrations/`. Relying on either alone was rejected. An allocation also takes an `Idempotency-Key`, stored once on `Appointment.allocationIdempotencyKey`, so a double submit replays that batch. A later batch stamps only an appointment with no key, so its retry is not replayed: a re-plan of a full event is refused, and an automatic top-up may place more. Stamping each later batch would not work, because the grid keeps its key after a success, so next week's click would replay, answer "saved" and place nothing. A re-plan that keeps nothing of the old plan clears the key, unless a payment points at the appointment.
 
-The booking lifecycle depends on several recurring jobs (tentative cleanup, slot-availability reconciliation, abandoned-checkout cleanup). These run on GitHub Actions cron, following a three-layer pattern in which a dependency-free core script holds the logic, an API route wraps it with authentication, and a workflow file supplies the schedule and failure notifications.
+### ADR B8: Jobs run on one ticker
 
-The rejected alternatives were a managed queue or a dedicated scheduler service. GitHub Actions was chosen because it co-locates the schedule with the code, needs no extra infrastructure, and routes failures to Slack for the on-call engineer. The known limitation is scheduling jitter, which the jobs absorb by being idempotent (see ADR B5). The cron-architecture follow-up tracked in #866 may move the highest-frequency jobs to a queue later; the business-cadence jobs stay on GitHub Actions.
+**Enforced by** `netlify/functions/cron-tick.mts`, which reads `lib/cron/schedule.ts` every five minutes. A second scheduler and a managed queue were rejected: the jobs are safe to repeat over database rows, so lateness costs delay, not correctness. See [cron jobs](./13-cron-jobs-and-background-tasks.md).
 
-## ADR B9 — Limits bucket by the event's scheduling timezone; display stays viewer-local
+### ADR B9: Limits bucket by the event's scheduling time zone
 
-Every daily and weekly limit in the booking calendar — the subscription `sessionsPerWeek` week buckets, the one-session-per-day and two-classes-per-day caps — is bucketed by the event's scheduling timezone via two shared helpers, `ScheduleCalculationService.dayKey(date, timeZone)` and `ScheduleCalculationService.weekKey(date, timeZone)`. The timezone comes from the `Subscription`/`Class` `schedulingTimezone` column and defaults to `Asia/Kolkata` (`ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE`), which matches roughly ninety percent of the customer base. The client's interactive guards, the client's auto-allocation algorithm, and the server's validators all use these same keys, so a selection the calendar accepts can no longer be rejected by the server on a boundary technicality, and the verdict never depends on the timezone of the machine that computes it — the keys are produced by `Intl` with an explicit timezone, never by `Date.toDateString()` or the process locale.
+**Enforced by** `ScheduleCalculationService.dayKey()` and `weekKey()`, with `schedulingTimezone` on the mentorship or class (default `Asia/Kolkata`). The browser's guards, the server validator and the allocator use the same keys. The screen still draws days in the viewer's zone, so a refusal says "this day", never a date. Bucketing by UTC was rejected as wrong for an Indian day. Bucketing by the browser's zone was rejected because two tabs would disagree.
 
-For an Indian consultant and consultee this means "one session per day" finally means one session per day exactly as they see it on the grid. Rendering remains deliberately viewer-local: the calendar grid, the week header, and the month view draw days in whatever timezone the viewer's browser reports, because display and bucketing are different concerns. A viewer in a timezone other than the event's scheduling timezone can therefore see a slot under one weekday column while it counts toward an adjacent bucket day; the toast messages avoid naming raw bucket dates for this reason and say "this week" or "this day" instead.
+**Example.** Priya's mentorship is scheduled in `Asia/Kolkata`. A session at 01:00 IST on Tuesday 12 January 2027 counts towards Tuesday, although it is still Monday in UTC.
 
-Two alternatives were rejected. Bucketing by UTC everywhere is fully consistent but permanently counterintuitive for the primary market (an IST "day" would run 05:30–05:30). Bucketing by the browser's local timezone matches the grid exactly but reintroduces the original disease: the server cannot know the browser's timezone reliably, and two tabs in different timezones would disagree with each other. The `schedulingPeriod` week COUNT (`countWeeks`, ADR B2) intentionally remains UTC-based: it sizes the required-slot total from a date-picked period and is authoritative-`totalSessions`-shadowed in practice, so re-anchoring it would change money-adjacent totals for no user-visible benefit.
+### ADR B10: A fresh allocation refuses an already allocated event
 
-## ADR B10 — The `initialAllocation` guard for multi-tab allocation
+**Enforced by** `assertNoConfirmedSlots()` (`lib/booking/allocation/guards.ts`), checked under the locks and again in the transaction, answering 409 `ALREADY_ALLOCATED`. A consultation must always be unscheduled, whatever the client sends. A mentorship with confirmed sessions is appending a week, so it ignores the flag. A webinar or class honours it. Relying on the locks alone was rejected, because a second tab would replace the first tab's times.
 
-An allocation request may carry `initialAllocation: true`, which makes the server reject the request with a typed 409 conflict if the event already has any confirmed (non-tentative) slot. The Allocate Slots dialog sends the flag for fresh `PENDING` requests on all three modes (manual, auto, and requested); reschedule and re-allocation flows omit it, preserving their intentional replace semantics. The check runs once under the distributed locks and is repeated inside the write transaction, and the client answers the 409 by closing the dialog, refreshing the request list, and telling the consultant the request was already allocated in another session.
+### ADR B11: One lock namespace for one resource
 
-The guard exists because the Redis locks alone cannot catch a cross-mode race: auto-allocation locks the whole consultant while manual allocation shards its lock key by target day (#860), so a consultant with the same request open in two tabs could run manual in one and auto in the other concurrently. One-to-one events still serialise on the consultee lock, but serialisation is not rejection — the manual path treats an already-allocated event as a legal re-allocation and would silently delete and replace the first tab's appointments. Group events (webinars and classes) have no consultee lock at all, which is why the in-transaction re-check exists. Client-side, every allocation attempt also carries an `Idempotency-Key` (reused when the identical payload is retried), so a double-click replays the original batch (#837) instead of racing itself.
+Every direct writer locks `slot-booking:<expertProfileId>:<atom>`, one key per atom, sorted, all or none (`tryLockSlotBatch()`). A private namespace for trials was rejected, since it never met checkout. A key on the start instant was rejected, since 10:00 to 12:00 and 11:00 to 12:00 held different keys. If Redis cannot answer, the door refuses with 503.
 
-## ADR A9 — AppointmentParticipant is the participant edge (Adopted, schema-only)
+### ADR B12: The allocator takes the earliest time that fits
 
-Participation in a booking was modelled only as the implicit many-to-many join between `AppointmentOccurrence` and `User`. That join can say who is attached to a slot, but it cannot carry a role, a per-seat status, or which `Payment` funded the seat, so capacity counts walked every slot of every session, per-attendee cancel and refund logic had no row to update, and a class checkout read every appointment, slot and user of the class for each buyer. The decision is a first-class `AppointmentParticipant` row keyed on `(appointmentId, userId)` with `role`, `status` (`HELD`, `CONFIRMED`, `CANCELLED`, `REFUNDED`, `ATTENDED`) and an optional `paymentId`.
+A consultation or webinar takes the earliest block. A mentorship or class gets a spaced pass first (a free day between sessions), a class then a one-a-day pass, before packing (`sweepPeriod`). There is no other fragmentation or balancing term, and `sessionsPerWeek` is a ceiling, not a target. The reason is on [earliest-fit](./23-allocator-objective-earliest-fit.md).
 
-The table is adopted schema-only in wave 5: every writer that connects a user to a slot also records the participant edge in the same transaction, the seed suite writes it, and the only production reader is a drift log in `reconcile-occurrence-availability`. Readers (capacity counts, rosters, org scoping) keep using the join until a dedicated epic flips them, so the two representations coexist under a reconciliation check rather than a cut-over. The rejected alternative was to keep inferring roles from the join and add columns to `AppointmentOccurrence`; that would have multiplied per-seat state by the number of slots in a session. The table was added before the pre-MVP reset so that it is populated from the first day and never backfilled.
+### ADR B13: Postgres decides, Redis hurries
 
-## ADR A11 — Row-version columns on booking models (Deferred)
+Locks are taken in one order (event checkout, appointment, approval, one expert tier, learner, slot atoms) and fail closed when Redis is down. Redis is never the correctness guarantee. See [lock order and failure posture](./12-concurrency-and-locking.md#lock-order-and-failure-posture-adr-b13).
 
-A `version` column with compare-and-set on write exists on four enterprise models. It is not added to the booking models. The status column already carries the concurrency guarantee that matters: every status write goes through a helper whose allowed-from set is baked into the UPDATE's WHERE clause, which is optimistic locking on the field that gates money. A version column would only add protection for concurrent edits of non-status fields, such as two tabs editing a plan description, and no incident has needed it. The decision is revisited if a non-status field ever needs last-writer-wins protection.
+### ADR A9: The participant row is the roster
 
-## ADR A12 — BookingStatusHistory is appended inside the transition helpers (Adopted)
+`AppointmentParticipant` holds the role, seat status and payment of each person, unique on `(appointmentId, userId)`, and every capacity read goes through it. Inferring people from a link between sessions and users was rejected: it cannot say what a seat paid or whether it was released.
 
-Every guarded transition in `lib/booking/transitions.ts` appends one row to `BookingStatusHistory` in the same transaction as the state change, carrying the entity kind, the entity id, the from and to statuses, and optional actor, reason and organisation attribution. This is the audit trail that reschedule and cancel disputes needed and that support and staff views read. It is written by the helpers rather than by a database trigger because the helpers already receive the transaction and the actor, and because the seven lifecycles share three different status enums, which is why `fromStatus` and `toStatus` are strings and `entityId` is polymorphic.
+### ADR A11: Booking rows carry no version column
 
-Two amendments landed in wave 6 (#1333), both about making the trail resolvable. The first is that the pre-image read below also fetches the row's owning appointment, so `appointmentId` is stamped without the caller supplying it; before that amendment the column existed and no caller ever filled it, which left the timeline resolving everything through the polymorphic entity keys. It stays null in the two cases where there is genuinely no single appointment to name — a subscription or class that owns several live appointments, and a trial that has not been scheduled yet — so the entity arms of the reader's query remain load-bearing rather than transitional. The second is that creation now writes a row of its own through `appendCreationHistory`, in the same transaction as the create, because creation is not a transition and a freshly created booking therefore had no history at all. Its from-status is `HISTORY_FROM_CREATED` rather than the `HISTORY_FROM_UNKNOWN` sentinel described below, which would have told an operator that a race occurred. Both are named constants exported from `lib/booking/transitions.ts` rather than literals spelled independently by four files, and the unknown sentinel now reports itself on every write, so a gap in the trail is countable instead of silent.
+The status CAS already guards the field that moves money. A version column would only guard two people editing text, and nothing has needed it. Look again when a field that is not a status needs protection from a last write.
 
-The from-status is read with a `findUnique` immediately before the compare-and-set update, because an `updateMany` cannot return the row's previous value. A second legal transition committing between that read and the update can therefore log a stale from-status. That imprecision is accepted: it can only affect an append-only audit row, never the state change itself, and the alternative of narrowing the compare-and-set to the observed value would have turned legitimate concurrent moves into spurious conflicts across roughly forty call sites. **Append-only is enforced, not asserted.** `booking_status_history_immutable` in `prisma/sql/check-constraints.sql` raises on an `UPDATE` of any audit column and on a `DELETE` of a row younger than three years (only `prune-audit-logs` deletes older rows, see [the retention decision](../decisions/2026-11-03-booking-history-retention-delete.md)) (the `SetNull` FK columns stay writable) — the same argument and shape as `ledger_entry_immutable` — because two consumers are only true while the rows cannot be edited: `lib/booking/reschedule-restore.ts` reads the pre-reschedule status off this table, and `lib/booking/response-rate.ts` measures response time from the earliest creation row. A trigger fires on future writes and never scans existing rows, so unlike a CHECK it needs no reset window and ships live rather than staged. There is no outbox or dispatcher on this table; notifications keep their existing paths, and a drainer is only worth adding once the platform has a queue that is not the throttled GitHub Actions cron fleet.
+### ADR A12: The transition helpers write the history
+
+Each helper reads the status, moves it, and appends one `BookingStatusHistory` row in the same transaction. A database trigger was rejected, because the helper already knows the actor and reason, and the lifecycles use different status enums. A lost race can record a stale "from" status, never a wrong state. A new booking's first row reads `CREATED`. `UNKNOWN` means the read before the write missed the row, and is reported. `appointmentId` is empty only when there is no live appointment to name, such as a legacy trial. Restoring a moved booking and measuring an expert's response rate read this table, so a row cannot be edited, and is deleted only after three years (`prune-audit-logs`).
+
+### Why Postgres holds correctness and no broker or workflow engine runs
+
+**Enforced by** the conditional writes in the transition helpers, `withSerializableRetry()` (`lib/db/serializable-retry.ts`) for rules that span rows, and a `SystemJobExecution` lease for jobs (`withCronLock()`). A side effect is a row written in the same transaction and drained by a job.
+
+| Considered        | Why not                                                                      |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Kafka or RabbitMQ | Long-lived consumers do not fit serverless functions, and the volume is tiny |
+| Temporal          | A cluster to run or a per-action bill, for flows of two to four steps        |
+| Inngest or QStash | A hosted control plane between the triggers and the money flows              |
+
+**Look again when** a flow runs to about five steps with waits of hours, or the sweeps start copying an engine's orchestration. The queue triggers are on [why no message broker](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker).
+
+### Why screens share status words and the stored statuses stay
+
+**Decided** 13 November 2026 by the owner. **Enforced by** `bookingStatus()` (`lib/appointments/booking-status.ts`).
+
+Every screen reads the same words, such as Requested or Being moved, from one function over the four stored state machines. Renaming the stored values to those words was rejected, a change of several hundred files through money code. Changing only the screens was also rejected, because it would have kept stored values that nothing writes.
+
+**Example.** A held seat that is confirmed reads Registered, while a confirmed consultation reads Confirmed.
+
+### Why nothing is placed on a calendar unless a person clicks
+
+**Decided** 19 November 2026 by the owner. **Enforced by** `reconcile-occurrence-availability`, which places nothing: it clears stale tentative flags, detects double bookings and reports appointments with no live participant.
+
+A job that placed weeks for plans once scheduled with Auto was rejected: it put a second session beside a make-up the host owed, and filled a class its host was scheduling by hand. Keeping it for Auto plans only, or with a rule against replacing a cancelled session, was also rejected.
+
+**Example.** Priya's plan is under way, and on Monday 11 January 2027 a new plan week starts with three sessions to place. At 09:00 IST her expert Hannah gets a reminder that leads to a one-tap "Auto-schedule this week". If Hannah does nothing, she is reminded again and nothing is placed.
+
+### Why a 1:1 reaches at most 90 days ahead
+
+**Decided** 19 November 2026 by the owner. **Enforced by** `MAX_BOOKING_HORIZON_DAYS` (`lib/booking/lead-time.ts`), read by the grid, checkout, requests, trials, reschedule and the allocator. It does not limit plan weeks, webinars or classes. A limit of 180 days and no limit were both rejected.
+
+**Example.** At 10:00 IST on Monday 11 January 2027 the latest 1:1 start is 10:00 IST on Sunday 11 April 2027. A later time is refused with `SLOT_TOO_FAR`.
+
+### Why one lead-time contract
+
+**Decided** 3 November 2026. **Enforced by** `leadMsFor()` and `isTooSoonFor()`. A checkout needs 15 minutes. A request or an allocation needs 15 minutes when the booking is settled and 2 hours when it is unpaid. A one-sided reschedule needs 24 hours. The grid and the writers read the same function, so a time painted free is not refused for being too soon.
+
+**Example.** At 12:00 IST Grace cannot request a priced session that starts at 14:00 IST, but she can request one at 14:30 IST.
+
+## Where in code
+
+- `lib/booking/transitions.ts`, `lib/booking/participants.ts`, `lib/booking/lead-time.ts`
+- `utils/appointmentlock.ts`, `lib/booking/allocation/host-time-locks.ts`
+- `lib/cron/schedule.ts`, `lib/cron/cleanup-registry.ts`, `netlify/functions/cron-tick.mts`
+- `prisma/migrations/0_baseline_04_booking_guards`
+
+## Deprecated & Superseded Approaches
+
+- GitHub Actions cron for booking jobs, and a script, route and workflow file for each job. The ticker replaced both.
+- Participation as an implicit join between sessions and users (`_AppointmentParticipant`).
+- Bucketing limits by the browser's or the server's local day (`toDateString()`).
+- Locking one start instant, a per-day expert key, or a private trial lock namespace.
+- Several half-hour rows per session.

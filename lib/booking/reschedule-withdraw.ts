@@ -3,7 +3,11 @@ import type { RescheduleInitiatorRole } from "@prisma/client";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
-import { withAppointmentLock } from "@/utils/appointmentlock";
+import {
+  AppointmentBusyError,
+  BookingLockUnavailableError,
+  withAppointmentLock,
+} from "@/utils/appointmentlock";
 import {
   RESCHEDULE_OPEN_STATUSES,
   transitionRescheduleRequest,
@@ -18,7 +22,7 @@ import { EMAIL_BUDGET_MS } from "@/lib/email";
 import { notifyRescheduleRestored } from "@/lib/booking/reschedule-outcome-notice";
 import {
   actsForRescheduleSide,
-  consulteeUserIdOf,
+  learnerUserIdOf,
   isSuspendedLearnerOf,
   RESCHEDULE_SIDE_APPOINTMENT_SELECT,
 } from "@/lib/booking/reschedule-side";
@@ -27,7 +31,7 @@ const EXPERT_USER = {
   select: { expertProfile: { select: { userId: true } } },
 } as const;
 
-/** The side check's fields, plus the plan's expert, the consultant side's own party. */
+/** The side check's fields, plus the plan's expert, the expert side's own party. */
 const WITHDRAW_APPOINTMENT_SELECT = {
   ...RESCHEDULE_SIDE_APPOINTMENT_SELECT,
   consultation: {
@@ -104,7 +108,7 @@ export async function rescheduleWithdrawAuthority(
   );
   const sidePartyUserId =
     open.initiatorRole === "LEARNER"
-      ? consulteeUserIdOf(open.appointment)
+      ? learnerUserIdOf(open.appointment)
       : (open.appointment.consultation?.consultationPlan.expertProfile.userId ??
         open.appointment.mentorship?.mentorshipPlan.expertProfile.userId);
   const sameSideActor =
@@ -213,6 +217,13 @@ export async function withdrawRescheduleRequest(args: {
     // open and nothing moved; that is an answer (409), not a fault (500).
     if (isExclusionViolation(err)) {
       return { withdrawn: false, reason: "ORIGINAL_TIME_TAKEN" };
+    }
+    // A held lock and an unreachable lock service are the route's answers (423 / 503).
+    if (
+      err instanceof AppointmentBusyError ||
+      err instanceof BookingLockUnavailableError
+    ) {
+      throw err;
     }
     reportSentryError(err, {
       subsystem: "bookings",

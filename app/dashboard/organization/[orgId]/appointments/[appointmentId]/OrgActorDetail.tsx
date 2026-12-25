@@ -43,8 +43,11 @@ import {
   shownQuoteBody,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
+import type { OrgEventMove } from "@/lib/appointments/org-event-move";
+import type { OrgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { trialCancelRequest } from "@/schemas/trials";
 import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
+import { OrgEventMoveSection } from "./OrgEventMoveSection";
 import { AllocateOrgBookingDialog } from "../AllocateOrgBookingDialog";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
@@ -64,7 +67,7 @@ export interface OrgActorDetailProps {
     paid?: boolean;
     /** Sessions parked for ops. */
     parkedSessions?: number;
-    /** A subscription's plan end has passed. */
+    /** A mentorship's plan end has passed. */
     planEnded?: boolean;
     /** A one-session booking whose session was voided. */
     missed?: { outcome: string | null };
@@ -84,13 +87,28 @@ export interface OrgActorDetailProps {
     }[];
   };
   canCancel: boolean;
-  canReschedule: boolean;
+  /** What "Reschedule" would release; null when this member may not ask. */
+  reschedule: OrgRescheduleTarget | null;
+  /** A sold webinar or class on this organisation's plan, when this member may move it. */
+  eventMove?: OrgEventMove | null;
   canAllocate?: boolean;
-  isSubscription: boolean;
+  isMentorship: boolean;
   /** A trial is quoted and cancelled at its own door, keyed by this id. */
   trialId?: string | null;
   /** Set for a platform operator, who reschedules and cancels from the back office instead. */
   opsHref?: string | null;
+}
+
+/** What the ask gives up. A plan moves one week at a time. */
+function releaseSentence(
+  isPlan: boolean,
+  sessions: OrgRescheduleTarget["sessions"],
+  zone: string,
+): string {
+  if (!isPlan)
+    return "The current time is released and the expert picks a new one.";
+  const n = sessions.length;
+  return `A plan moves one week at a time. ${n} session${n === 1 ? " is" : "s are"} released, from ${datedStamp(sessions[0].startsAt, zone)}, and the expert picks new times. The other sessions stay.`;
 }
 
 async function postJson(
@@ -197,9 +215,10 @@ export function OrgActorDetail({
   appointmentId,
   meta,
   canCancel,
-  canReschedule,
+  reschedule: rescheduleTarget,
+  eventMove = null,
   canAllocate = false,
-  isSubscription,
+  isMentorship,
   trialId = null,
   opsHref = null,
 }: Readonly<OrgActorDetailProps>) {
@@ -209,7 +228,9 @@ export function OrgActorDetail({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [rescheduleKeyFor] = useState(createSubmissionKeys);
   const showAllocate = Boolean(canAllocate);
-  const acting = ((canCancel || canReschedule) && !opsHref) || showAllocate;
+  const canReschedule = rescheduleTarget !== null;
+  const acting =
+    ((canCancel || canReschedule || eventMove) && !opsHref) || showAllocate;
   const fullStatus = orgActorStatus(meta);
   const status = fullStatus ? bookingStatusBadge(fullStatus) : null;
 
@@ -289,19 +310,19 @@ export function OrgActorDetail({
   };
 
   const reschedule = async ({ reason }: { reason?: string }) => {
-    const url = isSubscription
+    const url = isMentorship
       ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
       : `/api/appointments/${appointmentId}/reschedule`;
-    const body = { reason };
+    const releases = rescheduleTarget?.sessions ?? [];
+    const body = isMentorship
+      ? { reason, slotIds: releases.map((s) => s.id) }
+      : { reason };
     // Keyed on the whole request and the times it releases, so a later move of
     // the same booking never replays an earlier answer.
     const key = rescheduleKeyFor({
       url,
       body,
-      releases: meta.sessions.map((s) => [
-        s.id,
-        new Date(s.startsAt).getTime(),
-      ]),
+      releases: releases.map((s) => [s.id, new Date(s.startsAt).getTime()]),
     });
     await postJson(url, body, { "Idempotency-Key": key });
     toast({
@@ -370,6 +391,15 @@ export function OrgActorDetail({
           />
         </Section>
 
+        {eventMove && !opsHref && meta.expertProfileId && (
+          <OrgEventMoveSection
+            move={eventMove}
+            appointmentId={appointmentId}
+            expertProfileId={meta.expertProfileId}
+            title={meta.title}
+          />
+        )}
+
         {acting && (
           <div className="flex flex-wrap gap-2">
             {showAllocate &&
@@ -386,16 +416,39 @@ export function OrgActorDetail({
                   sessionMinutes={meta.sessionMinutes}
                 />
               )}
-            {canReschedule && !opsHref && (
-              <ConfirmDialog
-                title="Ask to reschedule?"
-                description="The current time is released and the expert picks a new one."
-                confirmLabel="Ask to reschedule"
-                requireReason={{ label: "Why is it moving?" }}
-                onConfirm={reschedule}
-                trigger={<Button variant="outline">Reschedule</Button>}
-              />
+            {rescheduleTarget?.blockedBecause && !opsHref && (
+              <div className="space-y-1">
+                <Button
+                  variant="outline"
+                  disabled
+                  aria-describedby="reschedule-blocked"
+                >
+                  Reschedule
+                </Button>
+                <p
+                  id="reschedule-blocked"
+                  className="text-xs text-muted-foreground"
+                >
+                  {rescheduleTarget.blockedBecause}
+                </p>
+              </div>
             )}
+            {rescheduleTarget &&
+              !rescheduleTarget.blockedBecause &&
+              !opsHref && (
+                <ConfirmDialog
+                  title="Ask to reschedule?"
+                  description={releaseSentence(
+                    isMentorship,
+                    rescheduleTarget.sessions,
+                    zone,
+                  )}
+                  confirmLabel="Ask to reschedule"
+                  requireReason={{ label: "Why is it moving?" }}
+                  onConfirm={reschedule}
+                  trigger={<Button variant="outline">Reschedule</Button>}
+                />
+              )}
             {canCancel && !opsHref && (
               <ConfirmDialog
                 open={cancelOpen}

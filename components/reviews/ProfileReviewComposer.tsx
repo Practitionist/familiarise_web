@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Writing a review from the CONSULTANT's profile, which is where the
+ * Writing a review from the EXPERT's profile, which is where the
  * review lives and where you read the others.
  *
  * A client island on purpose. The expert profile is statically cached (ISR plus
@@ -18,15 +18,15 @@ import { ReviewComposer } from "./ReviewComposer";
 import { fetchReviewableSessions } from "./reviewable-sessions";
 
 export function ProfileReviewComposer({
-  expertProfileId: consultantProfileId,
-  consultantName,
-}: Readonly<{ expertProfileId: string; consultantName: string | null }>) {
+  expertProfileId,
+  expertName,
+}: Readonly<{ expertProfileId: string; expertName: string | null }>) {
   const { data: authSession, isPending: sessionPending } = useSession();
   const viewerId = authSession?.user?.id ?? null;
   // Keyed by viewer so a sign-out and sign-in on one tab never reuses another account's answer.
   const queryKey = [
-    "reviewable-for-consultant",
-    consultantProfileId,
+    "reviewable-for-expert",
+    expertProfileId,
     viewerId,
   ] as const;
 
@@ -36,8 +36,7 @@ export function ProfileReviewComposer({
     enabled: !!viewerId && !sessionPending,
     // A 401 from an expired cookie is still an answer ("nothing to offer").
     retry: false,
-    queryFn: () =>
-      fetchReviewableSessions({ expertProfileId: consultantProfileId }),
+    queryFn: () => fetchReviewableSessions({ expertProfileId }),
   });
 
   // A failed check is NOT "you may not review". Rendering nothing for both is
@@ -45,7 +44,7 @@ export function ProfileReviewComposer({
   // state.
   if (isError) {
     return (
-      <div className="mb-6 rounded-xl border border-dashed border-border p-4">
+      <div className="dark rounded-xl border border-dashed border-border p-4 text-foreground">
         <p className="text-sm text-muted-foreground">
           Couldn&apos;t check whether you can review this expert.
         </p>
@@ -65,20 +64,28 @@ export function ProfileReviewComposer({
   // Most recent qualifying session — the provenance the write records.
   const session = data[0];
 
-  // A dashed, muted surface with a rule under it: a form the viewer fills in,
-  // sitting beside the review cards rather than above them in any hierarchy.
+  // The form is shared with the booking page; `dark` gives it the black band's colours.
   return (
-    <div className="mb-6 border-b border-border pb-6">
-      <div className="rounded-xl border border-dashed border-border bg-muted/30 p-4">
+    <details className="group/write border-b border-zinc-800">
+      <summary className="flex min-h-[3.75rem] cursor-pointer list-none items-center justify-between gap-5 font-bold focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-white [&::-webkit-details-marker]:hidden">
+        {session.existingReview
+          ? "Edit your review"
+          : "Write a review of your session"}
+        <span aria-hidden="true" className="text-2xl">
+          <span className="group-open/write:hidden">+</span>
+          <span className="hidden group-open/write:inline">−</span>
+        </span>
+      </summary>
+      <div className="dark pb-5 text-foreground">
         <ReviewComposer
           appointmentId={session.appointmentId}
-          consultantName={consultantName ?? session.consultantName}
+          expertName={expertName ?? session.expertName}
           contextLine={session.title}
           existing={session.existingReview}
           profileIsPublic={session.profileIsPublic}
           invalidateKeys={[queryKey]}
         />
       </div>
-    </div>
+    </details>
   );
 }

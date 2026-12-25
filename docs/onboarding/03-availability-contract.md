@@ -1,132 +1,147 @@
 ---
 title: Availability contract
-band: onboarding
-audience: sde1
+type: reference
+audience: engineers changing a write of an expert's hours, or the hours editor
 status: live
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-24
 ---
 
 # Availability contract
 
-A consultant publishes the hours they offer either as a weekly pattern (`ScheduleType.WEEKLY`, rows in `AvailabilityWindowWeekly`) or as concrete dates (`ScheduleType.CUSTOM`, rows in `AvailabilityWindowCustom`). The two are exclusive: the booking engine reads only the arm the profile's `scheduleType` names, so the dormant arm must hold nothing. Hours are written by three doors: the Availability page's save (the settings PUT), the onboarding sync and the weekly zone conversion. No route creates, edits or deletes a single row: beside the zone conversion (`POST weekly/zone`), the routes under `app/api/scheduling/availability/` are reads (`GET weekly`, `GET weekly/[id]`, `GET custom/[id]`). This document is the single rule set the writers share, and where each rule is enforced.
+Which rules does a write of hours obey, and what happens to bookings? An expert publishes either a weekly pattern (`ScheduleType.WEEKLY`, rows in `AvailabilityWindowWeekly`) or concrete dates (`CUSTOM`, rows in `AvailabilityWindowCustom`). Only the selected type is read, so a write leaves the other table empty. How the rows then become bookable times is in [from published hours to bookable times](../booking/03-interval-math-and-calculations.md).
 
 ## The rules
 
-Every path that writes a schedule validates through `lib/scheduling/availability-contract.ts` before it touches the database. The table below lists each rule with the refusal code a route answers with; all of them are the caller's fault and answer 400.
+The onboarding sync and the settings save check their rows against every rule in `lib/scheduling/availability-contract.ts` before they touch the database; the zone conversion checks only `ZONE`. Each refusal is the caller's fault and answers 400.
 
-| Code       | Rule                                                                                                                                                                                   | Applies to  |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `EMPTY`    | The chosen schedule type must carry at least one window. A consultant with a type and no rows is unbookable and no guard would notice.                                                 | Both        |
-| `RANGE`    | Weekly minutes are whole numbers from 0 to 1439; custom instants must parse.                                                                                                           | Both        |
-| `ORDER`    | A same-day weekly window starts before it ends; an overnight one ends on the next weekday and crosses midnight (`validateWeeklySlotTimeOrder`). A custom window starts before it ends. | Both        |
-| `DURATION` | A window lasts between 30 minutes and 12 hours, measured across midnight for overnight rows.                                                                                           | Both        |
-| `OVERLAP`  | No two windows in the submitted set overlap; back-to-back is allowed and folded into one row on save (#1320).                                                                          | Both        |
-| `PAST`     | A custom window that has already ended is refused; one still in progress is kept so a mid-window edit does not erase today.                                                            | Custom only |
+| Code       | Rule                                                                                                                           | Applies to |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| `EMPTY`    | The selected type carries at least one window. An expert with a type and no rows could not be booked, and nothing would say so | Both       |
+| `RANGE`    | Weekly minutes are whole numbers from 0 to 1439, and custom instants parse                                                     | Both       |
+| `ORDER`    | A same-day window starts before it ends, and an overnight one ends on the next weekday                                         | Both       |
+| `DURATION` | 30 minutes to 12 hours, measured across midnight                                                                               | Both       |
+| `GRID`     | Both ends on the hour or half hour. An off-grid row would offer starts that checkout refuses                                   | Both       |
+| `OVERLAP`  | No two windows overlap. Back-to-back is allowed and merged on save                                                             | Both       |
+| `PAST`     | A custom window that has already ended. One still running is kept                                                              | Custom     |
+| `ZONE`     | A zone whose offset, today or on 1 January 1970, is not a multiple of 30 minutes (Asia/Kathmandu) cannot publish weekly hours  | Weekly     |
 
-The editor enforces the same bounds on the client (`utils/scheduling-engine/interval-validation.ts`) plus 15-minute increments for the pickers; the increments are a UI nicety, not a contract rule.
+An off-grid row is refused and not rounded, so published hours never move without the expert seeing it. The editor snaps a typed time forward onto the half hour and says so, before the server sees it.
 
-## The hours editor
+### Who writes hours
 
-The Availability page and the onboarding wizard edit hours with one editor. Only what surrounds it differs: where the hours are loaded from and how they are saved. Custom dates are listed for the month the calendar shows, with a control for every date; a date whose hours block the save is listed whatever the month. The list has no scroll area of its own, and the Availability page's save bar stays pinned to the bottom.
+| Path                                                                     | Write                                                                            | After the write                                    |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Onboarding sync (`syncAvailabilitySlots`, and its server schema)         | Deletes both tables, creates the selected type in the onboarding transaction     | Completion score recomputed                        |
+| Settings save (`PUT /api/user/experts/[id]` with `availability`)         | One Serializable transaction, below                                              | `settleAvailabilityWrite`: shrink notice and score |
+| Weekly zone conversion (`POST /api/scheduling/availability/weekly/zone`) | Moves each weekly row to the profile zone, keeping local clock times and row ids | The same settlement                                |
 
-| Piece                                                                             | What it is                                                                                                                                                                                                                                           |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useAvailabilityEditor` (`hooks/scheduling/use-availability-editor.ts`)           | The editing state: both arms' rows, the schedule type, the custom-date month, and add, edit, delete, toggle-date and copy. It is told the schedule's zone, which both arms are typed in, and knows nothing about loading or saving.                  |
-| `AvailabilityEditor`, `AvailabilityGrid`, `CopyDayHours` (`components/schedule/`) | The screen: the schedule-type radios, the weekly days or the custom-date calendar, each arm's zone line, and the validation summary. Presentational.                                                                                                 |
-| `utils/schedule/editor-slots.ts`                                                  | Stored rows to editor rows (`weeklyRowsToSlots` from the local columns, `customWindowsToSlots` by the day a window starts on in a zone), the plain-date helpers the custom calendar is drawn from, and `copyDayWindows`.                             |
-| Availability page (`useConsultantSettingsForm`, `AvailabilitySection`)            | Loads the owner read, keeps the digest, runs the preview and the save, shows the schedule-type lock, and sends the selected type's rows only.                                                                                                        |
-| Onboarding (`ConsultantAvailabilityStep`, `utils/schedule/onboarding-hours.ts`)   | Reads and writes the wizard's own shape (below) and hands it to the wizard on Continue. No digest, no lock and no save preview: no profile exists yet, so there is no stored schedule to be stale against and no booking to leave outside the hours. |
+The conversion takes only the zone saved on the profile (`409 ZONE_NOT_PROFILE_ZONE` otherwise), read again inside its transaction. No route writes a single row: the other routes under `app/api/scheduling/availability/` only read.
 
-What both mounts share, because it is the same code: every time input, delete, add and copy control is a native control with its own accessible name (`Monday start, slot 1`, `Delete slot 1 for Monday`, `Add Slot for Monday`); a typed time is snapped forward onto the half-hour booking grid before it is validated, with one line saying so; rows stay in the order they were typed and are sorted only when loaded and when saved; and the summary under the editor lists what blocks a save. Its colours are theme tokens only (`__tests__/schedule/availability-editor-theme.vt.test.ts`): onboarding is dark through the token values on `body:has(.onboarding-shell)`, not through a `.dark` class, so a fixed neutral such as `text-zinc-900` is unreadable there and a `dark:` variant never applies.
+## A settings save
 
-The snap is computed where the save computes it. A custom date's time is snapped with the zone's offset on its own date, in the editor and in the save, through one conversion (`customSlotInstants` in `utils/schedule/formatting.ts`), so the inputs show the time that will be stored and the save moves nothing further. Weekly hours are snapped on the save probe date (1 January 1970) in both places: the editor and the save agree with each other, but in a zone whose quarter-hour phase has changed since 1970 (Asia/Kathmandu: UTC+05:30 then, UTC+05:45 now) the weekly snap follows the 1970 offset. Weekly hours in Kathmandu are refused by the server (`ZONE`) in any case.
+A save without the `availability` key, such as the Profile page's, never reads or writes hours. With it, the page first asks for a preview and then saves. Look for the two places a stale page or a late booking is caught.
 
-**Copy these hours to other days.** On the weekly arm, a day whose rows are all valid offers "Copy these hours to other days". The expert ticks the days, each day that already has hours says how many will be replaced, and "Copy hours" replaces those days' rows with a copy of the source day's (`copyDayWindows`). Nothing is copied until that confirm. An overnight window is copied whole onto the day it starts; if its tail then overlaps the next day's hours, the whole-week check reports it and the save stays blocked until it is fixed. Custom dates have no copy.
+```mermaid
+sequenceDiagram
+  accTitle: Saving hours from the Availability page
+  accDescr: The page sends its hours with a digest of what it loaded. The route checks the digest, the type switch and the rules, returns a preview of bookings left outside, and on confirm writes in one Serializable transaction.
+  participant P as Availability page
+  participant A as Settings route
+  participant D as Database
+  P->>A: hours and digest, preview
+  A->>D: recompute the digest
+  A->>A: switch guard if the type changes, then the rules
+  A-->>P: a refusal, or the bookings left outside
+  Note over P: asks first if bookings are left outside or dates removed
+  P->>A: the same hours and digest
+  A->>A: the same checks
+  A->>D: one Serializable transaction
+  Note over A,D: guard, digest, type swap, both tables replaced
+  A-->>P: saved, or 409
+```
 
-**Switching schedule type.** Choosing the other type swaps which editor is shown and nothing else: both types keep the rows typed under them, in both mounts, so switching back loses nothing. A save stores the selected type only (the Availability save sends that type's rows; the onboarding sync creates that type's rows), so the unselected type shows a note in place of its editor: "Only the selected schedule type is saved. The 3 slots typed here are kept while you edit and discarded once your hours are saved." After a save and reload those rows are gone, because they were never stored. The summary under the editor, the save blocker and the save preview's counts all describe the selected type or the stored rows, never the hidden one. The schedule-type lock is unchanged.
-
-### The schedule's zone
-
-The whole editor is shown and typed in one zone, the schedule's, whichever type is selected. Stored custom instants are not changed by it; only the day and clock time they are shown and typed at.
-
-| Place             | The schedule's zone                                                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Availability page | The zone the stored weekly rows carry; with no weekly rows, the account's zone (`User.timezone`), else the device's, UTC if that cannot be read (`scheduleTimeZone`). Installed with the rows. |
-| Onboarding        | The zone the sync will stamp weekly rows with: the account's zone when it has one (an onboarded account adding an expert profile), else the device's (`onboardingHoursZone`).                  |
-
-Everything on the custom arm follows that zone: the day a stored window is grouped under and its clock times (`customWindowsToSlots`), the instants a typed date and time become (`formatSlotsForApi`, `buildCustomSlotsForSave`), "today" for the past-day guard and the month the calendar opens on (`customDateKey`, `calendarMonthAt`), and the date named in a refused save. The calendar's cells and labels are plain dates computed in UTC (`plainDate`, `calendarMonthDayKeys`), so the device's zone never moves them. Nothing on the server gives a custom window a home zone: the row is two instants, "ended" is an instant comparison, and the digest hashes instants.
-
-Each arm names the zone. Weekly: "Times are in Asia/Kolkata and follow daylight saving automatically." Custom: "Dates and times are in Asia/Kolkata." Both add "This is your account's time zone." when the device is in another zone, with the alert "You're viewing in America/Los_Angeles; your schedule is in Asia/Kolkata." Example: an expert whose account is Asia/Kolkata, on a laptop in America/Los_Angeles, sees weekly Tuesday 10:00–12:00 as 10:00–12:00 and a custom window stored for Tuesday 6 January 10:00–12:00 in Kolkata under Tuesday 6 January, 10:00–12:00; a time typed there is Kolkata clock time.
-
-One case changes zone across a save. When weekly rows are kept in an older zone than the account's (America/New_York, account Asia/Kolkata), dates typed after switching to Custom Schedule are typed in New York. Saving as custom removes the weekly rows, so from the next load the schedule's zone is the account's and the same instants show at Kolkata clock times. The custom arm says so before the save: "These dates are typed in America/New_York, the zone your weekly hours are kept in; once you save a custom schedule they will show in Asia/Kolkata, at the same moments."
-
-### What the wizard keeps
-
-The wizard holds hours in the shape it submits: `weeklySlots` as the typed weekday with UTC minutes (computed with the schedule's zone on the save probe date) and `customSlots` as instants. `onboardingHoursFromEditor` writes both arms on Continue, valid and complete rows only, and `onboardingHoursToEditor` reads them back in the same zone, so going back to the step or resuming a draft shows what was typed. The step passes no field-level autosave: hours reach the wizard's form state, and so its draft, when the expert continues. The Review step reads the same zone (`useOnboardingHoursZone`), prints both arms in it and names it.
-
-## When a custom window ends
-
-A weekly window never expires. A custom window ends at its `endsAt`, and "ended" is always the instant comparison `endsAt <= now`, with no time zone involved. `lib/scheduling/past-windows.ts` holds the one definition: `hasCustomWindowEnded` for a window in hand and `liveCustomWindowWhere` as the Prisma filter.
-
-Nothing deletes a custom row when it ends. The row stays stored until the expert's next Availability save, which replaces the table and drops it. Until then no reader offers or counts it:
-
-| Reader                                                                   | What it does with an ended custom row                                                                                                                                                                                                                                |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The booking grid, the allocator and checkout                             | Bound their reads by time, so the row is never offered or booked.                                                                                                                                                                                                    |
-| `GET /api/user/consultants/[id]` and `getConsultantDetail`               | Leave it out of what they return. The Availability editor is seeded from the GET, so it shows and re-sends only dates still ahead.                                                                                                                                   |
-| Profile completion and the Home checklist's hours step                   | Count only custom rows that have not ended. A CUSTOM expert whose every date has ended reads as having no availability. The checklist counts the active mode's rows only; the completion score adds weekly rows and live custom rows without reading `scheduleType`. |
-| The availability digest (`readAvailabilityDigest`, the GET's own digest) | Hashes every stored row, ended ones included, so the page load and the save compare the same rows. It is never filtered by the clock.                                                                                                                                |
-| The settings PUT                                                         | Drops a submitted window that is stored and has ended (`dropUnchangedPastWindows`); a new window in the past is still refused `PAST`.                                                                                                                                |
-
-A page loaded before a date ended still saves: the digest matches because the row is still stored, and the ended window is dropped rather than refused. When every submitted date was dropped this way the save is refused `EMPTY` ("Add at least one availability window"), which is true: the expert has no date left.
-
-The Availability editor's calendar does not let the expert add a day that is wholly over in the schedule's zone; the server stays the authority. A per-window refusal carries `index`, the window's place in the list as submitted, and the editor shows that window's date and time in place of "Window N". A CUSTOM schedule with no date today or later shows "You have no upcoming dates. Add dates so learners can book you."
-
-## Where each write path enforces it
-
-The table below names every path that writes availability and what it does after validating. A write verb sent to one of the read routes gets the framework's 405; a new kind of edit goes through the settings PUT, which carries the digest described below.
-
-| Path                                                                                                                                                   | Validation                                                                                                               | Write                                                                                                                                                                              | Settlement                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Onboarding sync (`utils/onboarding-server.ts::syncAvailabilitySlots`) and its wire schema (`utils/onboarding.ts::ConsultantProfileCreateObjectSchema`) | `assertWeeklyWindows` / `assertCustomWindows`; the Zod schema refuses the empty set before the transaction starts.       | Deletes both tables, creates the chosen arm inside the onboarding transaction.                                                                                                     | `recomputeProfileCompletion` inside the same transaction.                           |
-| Settings PUT (`app/api/user/consultants/[id]/route.ts`), only when the body carries `availability`                                                     | `validateWeeklyWindows` / `validateCustomWindows` on the submitted set, answered as `{ error, code, index }`.            | One Serializable transaction: schedule-type guard re-read through `tx`, CAS flip of `scheduleType`, the availability digest re-checked, profile scalars, both tables replaced.     | `settleAvailabilityWrite(tx, id)` — the shrink notice and the completion recompute. |
-| Weekly zone conversion (`app/api/scheduling/availability/weekly/zone/route.ts`)                                                                        | `weeklyZoneRefusal` on the target zone, which must equal the saved profile zone (409 `ZONE_NOT_PROFILE_ZONE` otherwise). | One Serializable transaction: the profile zone re-read through `tx`, then each weekly row's `timezone` and UTC columns rewritten in place. Local clock times and row ids are kept. | `settleAvailabilityWrite(tx, id)`.                                                  |
-
-## Switching schedule type
-
-Switching WEEKLY↔CUSTOM deletes every row of the old arm, so it is a hard block while anything is booked against the old hours. `checkActiveAppointments(id, db, "scheduleSwitch")` (`lib/booking/active-appointments.ts`) counts only bookings that still need the expert's hours: a consultation or subscription in PENDING/APPROVED/APPROVED_PENDING_PAYMENT with a live session ahead, or with no live session at all once it is approved or paid; a SCHEDULED class with a live session ahead or with no session placed yet; a SCHEDULED webinar with a session ahead; trials in SCHEDULED/AWAITING_PAYMENT (the occupancy policy treats both as a live hold); open reschedule requests; and accepted co-host seats on an event with a session ahead. A consultation, subscription or class whose live sessions are all in the past does not block, whatever its status; a trial or an open reschedule request counts by status alone, whatever its session dates. The Availability page turns the counts into one sentence that names them ("1 consultation with a session ahead or still to be placed and 2 classes with a session ahead or still to be scheduled"). Profile deletion and account erasure call the same function with `"removal"`, which counts consultations, subscriptions, classes, trials and open reschedule requests by status alone; webinars and co-host seats still count only with a session ahead. See [the decision record](../decisions/2026-11-19-schedule-switch-blockers.md). The settings PUT runs it once as a pre-flight, then again inside the Serializable transaction and flips the type with `updateMany where scheduleType = previous` — a booking that lands between the two reads is caught (400 `SCHEDULE_SWITCH_BLOCKED`), and a second tab that already switched is told to reload (409 `SCHEDULE_SWITCH_CONFLICT`). `GET /api/user/consultants/[id]/can-switch-schedule` is the owner-only pre-flight the settings UI uses to disable the radio.
+| Answer                         | When                                                           | What the page does                           |
+| ------------------------------ | -------------------------------------------------------------- | -------------------------------------------- |
+| `409 AVAILABILITY_CHANGED`     | The digest no longer matches, before or inside the transaction | Loads the latest hours and says so; no merge |
+| `400 SCHEDULE_SWITCH_BLOCKED`  | The type changes and a booking still needs the hours           | Names the bookings                           |
+| `400` with `code` and `index`  | A rule above                                                   | Names the window by its date and time        |
+| `409 SCHEDULE_SWITCH_CONFLICT` | Another tab changed the type after this request read it        | Asks for a reload                            |
+| Success                        | The rows are replaced and the public pages purged              | Lists `uncoveredUpcoming`, if any            |
 
 ## A save from an older copy of the hours
 
-The Profile and Availability pages share one form, but only the Availability page sends hours. The Profile page's save carries the profile fields and no `availability` key, so the settings PUT never reads or writes a schedule for it; an old Profile tab cannot put back hours the expert has since changed.
+The Availability page sends a digest: a SHA-256 of the schedule type, the profile zone and both row tables, ignoring row order and ids (`lib/scheduling/availability-digest.ts`). The owner's `GET /api/user/experts/[id]` returns it. It is computed from the stored rows and not kept as a counter, so every writer changes it without knowing it exists.
 
-The Availability page sends its hours inside `availability` with a digest: a SHA-256 of the schedule type, the profile zone and both row tables, ignoring row order and ids (`availabilityDigest` in `lib/scheduling/availability-digest.ts`). The owner's `GET /api/user/consultants/[id]` returns it as `availabilityDigest`. The route recomputes it first, before the schedule-switch check and any validation of the submitted hours, so a stale page is told to reload rather than refused over hours it never meant to change. The write transaction recomputes it again, after the schedule-type compare-and-set and before the rows are replaced. Either check answers 409 `AVAILABILITY_CHANGED` when the digest no longer matches, and writes nothing. A confirm that follows a preview is checked the same way. The page then loads the latest hours and says "Your hours changed in another tab. We've loaded the latest hours. Check them, then make your changes again." It never merges the two edits.
+**Example.** Hannah has Tuesday 10:00 to 12:00 and 18:00 to 20:00 IST. She removes the evening in one tab. A second tab, opened before that, saves an unrelated edit. Without the digest it would put the evening back, a learner could book Tuesday 18:00, and Hannah's cancellation would cost a refund and a strike. With it the second save is refused.
 
-Example: an expert has Tuesday 10:00–12:00 and 18:00–20:00 and removes the evening in one tab. A second tab, opened before that, saves with an unrelated edit. Without the digest it would put 18:00–20:00 back, a learner could book Tuesday 18:00 for ₹1,500, and the expert's cancellation would cost a full refund and a strike. With it the second save is refused and only 10:00–12:00 stays published.
+## Switching schedule type
 
-Because the digest is computed from the stored rows rather than kept as a counter, every writer changes it without knowing about it: the zone conversion and the onboarding sync as much as the save itself. Inside the write transaction the schedule-type compare-and-set still answers first, with its own code.
+Switching deletes every row of the old type, so it is refused while a booking still needs those hours. The check runs before the save and again inside the transaction, where the type is also compared and swapped. What blocks and what does not, and why, is in [from published hours to bookable times](../booking/03-interval-math-and-calculations.md), section 6. The settings page asks `GET /api/user/experts/[id]/can-switch-schedule` (owner only) to disable the other choice.
 
 ## Shrinking availability within a type
 
-Narrowing or deleting a window that a future SCHEDULED occurrence sits inside is allowed. A booking is a contract — the occurrence is a materialized row with its own start and end — while the published hours are an offer for new bookings; Calendly and Cal.com behave the same way. The write therefore succeeds, and the response carries `uncoveredUpcoming: { count, appointmentIds }` computed by `lib/scheduling/uncovered-upcoming.ts` (the first 500 upcoming occurrences, tested atom by atom against the stored rows with the allocator's own `findUncoveredAtom`). The settings page turns a non-zero count into the save toast; rescheduling or cancelling stays the consultant's explicit act from the appointments page. Reallocation on shrink remains open in #1495. The same response also reports `awaitingConfirmation`, how many of those sessions are still awaiting payment or approval. **Built:** the rule stays allowed, and the settings page asks first. Before the save it calls the PUT's read-only preview (`?preview=availability`) and, when the new hours would newly leave upcoming bookings outside or a Weekly save would remove Custom dates, shows "Save these hours?" (`AvailabilitySaveConfirm`): the bookings with their times in the viewer's zone, each with its plan and, when the booking has one learner, that learner (one batched booking read in the preview only, so the save itself reads nothing more), a note that they keep their times, the removed-dates line, and "Keep editing" or "Save anyway", with no links, because a link would leave the page and drop the unsaved hours. Once the save succeeds the same dialog says "Hours saved" and lists the bookings again with a Reschedule and a "Cancel booking" link on each; the reschedule picker then reads the saved hours. A failed save keeps the first state with the reason. The list is the preview's own, kept after the save, so the save issues no second booking read; it still re-reads the consultant's settings after the PUT. Locking, which refuses to remove a window that has a confirmed or held session in it, was considered and turned down; see [the booking follow-up train](../decisions/2026-11-12-booking-follow-up-train.md).
+Narrowing or removing hours is never refused: a booked session has its own start and end, and published hours are only an offer for new bookings. Locking hours that hold a booking was rejected. The answer carries `uncoveredUpcoming`: the upcoming bookings now outside the hours, and how many of them are still awaiting payment or approval. It looks at the first 500 upcoming sessions (`lib/scheduling/uncovered-upcoming.ts`).
 
-## Profile completion
+Before saving, the page shows **"Save these hours?"** when the new hours would newly leave a booking outside, or a weekly save would remove custom dates still ahead. It lists each booking with its time, plan and, for a one-to-one, the learner. It has no links, so the unsaved hours are not lost. After a successful save the same list offers Reschedule and "Cancel booking". Cancelling or moving stays the expert's own act.
 
-`ExpertProfile.profileCompletionPercentage` is computed by `lib/profiles/profile-completion.ts` (#698 OB-1) from the description, headline, experience, domain detail, availability, plans, work experience, image and verification, with weights pinned in `__tests__/profiles/profile-completion.vt.test.ts`. Availability means a weekly row or a custom row that has not ended. It is recomputed at the end of onboarding, by every availability write through `settleAvailabilityWrite`, and by a verification decision. Plan CRUD does not yet recompute it, and neither does a custom date ending; the next recompute catches up.
+## The hours editor
 
-## Tests
+The Availability page and the onboarding wizard use one editor; only where hours are loaded from and saved to differs.
 
-`__tests__/scheduling/availability-contract.test.ts` pins every refusal code and both boundaries; `__tests__/scheduling/active-appointments-guard.test.ts` pins the trial and reschedule buckets of the switch guard; `__tests__/profiles/profile-completion.vt.test.ts` pins the weights and the ended-date count. `__tests__/scheduling/past-windows.test.ts` pins the ended rule, `__tests__/scheduling/profile-read-ended-custom-dates.test.ts` the profile read and its digest, `__tests__/scheduling/custom-save-refusal-index.test.ts` the refusal's `index`, and `__tests__/booking/availability-custom-dates.test.tsx` the custom-date calendar. The editor's own suites: `__tests__/schedule/use-availability-editor.vt.test.tsx` (the state), `editor-slots.vt.test.ts` (the readers and the copy), `availability-editor-zones.vt.test.tsx`, `availability-editor-unselected.vt.test.tsx` and `availability-editor-copy.vt.test.tsx` (the zone lines and the calendar, the unselected type's note, and the copy control), `onboarding-hours.vt.test.ts` (the wizard's shape and zones), and one suite per mount, `__tests__/onboarding/availability-step.test.tsx` and `__tests__/booking/availability-form-editor.test.tsx`; `__tests__/onboarding/review-hours-zone.test.tsx` pins the Review step's zones.
+| Piece                                                                             | Role                                                                                    |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `useAvailabilityEditor`                                                           | Editing state for both types. Told the schedule's zone; knows nothing about loading     |
+| `AvailabilityEditor`, `AvailabilityGrid`, `CopyDayHours` (`components/schedule/`) | The screen: type choice, weekly days or a month calendar, zone line, what blocks a save |
+| Availability page                                                                 | Loads the owner read, keeps the digest, previews, saves the selected type only          |
+| Wizard step (`utils/schedule/onboarding-hours.ts`)                                | On Continue passes both types' complete rows to the wizard. No digest, lock or preview  |
+
+- **Both types keep what was typed** until the save, so switching back loses nothing. The unselected type shows a note that only the selected type is saved.
+- **Copy to other days.** A weekly day whose rows are all valid offers "Copy these hours to other days". It names how many days will be replaced and copies only on confirm. An overnight window is copied onto its start day; an overlap it then causes blocks the save.
+- **Every control has its own accessible name,** and colours are theme tokens only, because the dark onboarding shell sets token values instead of a `.dark` class (`__tests__/schedule/availability-editor-theme.test.ts`).
+- **Snapping.** A custom date snaps with the offset of its own date, which is what the save uses. Weekly hours snap on the save probe date, 1 January 1970, in the editor and the save alike.
+
+### The schedule's zone
+
+The whole editor is typed and shown in one zone, whichever type is selected. Stored instants never change because of it.
+
+| Where             | The schedule's zone                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| Availability page | The zone the stored weekly rows carry; with none, the account's (`User.timezone`), else the device's |
+| Wizard            | The account's zone when it has one, else the device's: the zone the sync will stamp on weekly rows   |
+
+The Review step, the custom calendar, "today" and the dates named in a refusal follow that zone, and calendar cells are computed in UTC so the device never moves them. Each type names its zone, and an alert appears when the device is elsewhere.
+
+**Example.** Hannah's account is Asia/Kolkata and her laptop is in America/Los_Angeles. Weekly Tuesday 10:00 to 12:00 shows as 10:00 to 12:00, and a time she types on a custom date is Kolkata time.
+
+One case changes zone across a save: weekly rows kept in an older zone than the account's. Dates typed after switching to Custom are typed in the old zone, and once saved they show in the account's zone at the same moments. The editor says so before the save.
+
+## When a custom window ends
+
+A weekly window never expires. A custom window has ended when `endsAt <= now`, an instant comparison with no zone (`lib/scheduling/past-windows.ts`). Nothing deletes the row; the next save of hours does.
+
+| Reader                                  | An ended custom row                                                                 |
+| --------------------------------------- | ----------------------------------------------------------------------------------- |
+| Grid, allocator, checkout               | Never offered or booked, because reads are bounded by time                          |
+| Profile reads and the editor            | Left out, so it is neither shown nor sent back                                      |
+| Completion score and the Home checklist | Not counted                                                                         |
+| Availability digest                     | Counted, so the page load and the save compare the same rows                        |
+| Settings save                           | A stored, ended window in the payload is dropped; a new past window is still `PAST` |
+
+So a page opened before a date ended still saves. If that drops every submitted date, the save is refused `EMPTY`. The calendar will not add a day that is already over, and a custom schedule with no date ahead says so.
+
+The score that counts these hours is described in [onboarding](./01-system-reference.md), section 8.
+
+## Where in code
+
+- Rules: `lib/scheduling/availability-contract.ts`, digest `availability-digest.ts`, ended windows `past-windows.ts`, shrink notice `uncovered-upcoming.ts`
+- Writers: `app/api/user/experts/[id]/route.ts`, `utils/onboarding-server.ts`, `app/api/scheduling/availability/weekly/zone/route.ts`
+- Editor: `hooks/scheduling/use-availability-editor.ts`, `components/schedule/`, `utils/schedule/{formatting,editor-slots,onboarding-hours}.ts`
+- Tests: `__tests__/scheduling/availability-contract.test.ts`, `active-appointments-guard.test.ts`, `past-windows.test.ts`, `__tests__/schedule/`
 
 ## Deprecated & Superseded Approaches
 
-- **Ended custom rows returned by the profile reads.** The reads once returned every stored custom row, so the editor showed dates that had ended and sent them back with each save. The reads now leave them out; only the digest still covers them.
-- **Unfiltered availability counts.** Profile completion and the Home checklist once counted every stored custom row, so an expert whose dates had all ended still read as available.
-- **Per-row write routes.** `POST`, `PUT`, `PATCH` and `DELETE` under `app/api/scheduling/availability/{weekly,custom}` wrote one row with no stale-copy digest, schedule-type compare-and-set, empty-set refusal or booking preview, and no screen called them. Deleted, with the custom list `GET` and the `allowEmpty` option nothing passed.
-- **The onboarding-only schedule form.** `ConsultantPreferredScheduleForm` was a second editor that shared only helpers with the Availability page: unlabelled time inputs, a delete icon that was not a button, rows re-sorted on every keystroke, no snap notice. Deleted; the step mounts the shared editor.
-- **Onboarding weekly hours typed in the device's zone whatever the account's.** An onboarded account adding an expert profile from a device in another zone had its typed weekday kept verbatim while the clock time was shifted into the account's zone, so a row could land a day early. The step now types weekly hours in the zone they are stamped with. A draft written before the change stores the same rows either way; the step now shows them in the account's zone.
-- **The Review step's UTC default.** With no account zone the Review step printed weekly hours in UTC with no zone named.
-- **One "in your timezone" subtitle for both arms.** The Availability page promised a single zone while weekly hours and custom dates were typed in different ones, and only the weekly arm said which.
-- **Custom dates typed in the device's zone.** Custom dates were shown and typed in the browser's zone while weekly hours used the schedule's, so an expert on a device outside their account's zone saw a stored date under another day, and the calendar and "today" came from the browser's local date. Both arms now use the schedule's zone. A wizard draft written before the change holds the same instants; an account adding an expert profile from a device in another zone now sees them at the account zone's clock times.
-- **Emptying the type being left.** On the Availability page a schedule-type switch emptied the other type's rows at once, so switching back to look lost them. Both mounts now keep them until the save.
-- **Custom dates snapped on the probe date in the editor.** The editor snapped a custom date's time on 1 January 1970 while the save used the date itself, so in a Kathmandu schedule the inputs kept a typed 10:00 that the save stored as 10:15, with no notice. The editor now snaps a custom row on its own date.
+- Per-row `POST`, `PUT`, `PATCH` and `DELETE` routes, which skipped the digest, the empty-set refusal and the booking preview.
+- A second schedule form used only by onboarding.
+- Weekly hours and custom dates typed in the device's zone, and the Review step printing UTC with no zone named.
+- Ended custom rows returned by profile reads and counted as availability.
+- Emptying the other type's rows the moment the type was switched.

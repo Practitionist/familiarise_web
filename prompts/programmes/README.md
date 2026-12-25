@@ -4,9 +4,8 @@ A programme is a big clean-up that many machines work on at once. Each one is a 
 
 | Launcher                             | Work                                                      | Skill              | Ends when                                  |
 | ------------------------------------ | --------------------------------------------------------- | ------------------ | ------------------------------------------ |
-| [01-vitest.md](01-vitest.md)         | Convert the Jest suites to Vitest, then remove Jest       | `vitest-migration` | Nothing of Jest is left                    |
-| [02-playwright.md](02-playwright.md) | Write the planned browser journeys                        | `playwright`       | 12 to 15 journeys run in CI                |
-| [03-docs.md](03-docs.md)             | Rewrite the docs with diagrams, decisions folded in       | `docs-revamp`      | Every domain is rewritten, no decision folder is left |
+| [01-playwright.md](01-playwright.md) | Write the planned browser journeys                        | `playwright`       | 12 to 15 journeys run in CI                |
+| [02-docs.md](02-docs.md)             | Rewrite the docs with diagrams, decisions folded in       | `docs-revamp`      | Every domain is rewritten, no decision folder is left |
 
 ## How it works
 
@@ -33,14 +32,14 @@ A **lane** is one pull request of work. You never choose one: the agent takes th
 1. **Access.** You can push branches to this repository, and `gh auth status` shows you signed in. A Claude Code cloud session on this repository has both already, whatever that command says there.
 2. **A clean checkout** of `dev`. For two lanes at once on one computer, use two checkouts.
 3. **The model.** In Claude Code run `/model opus`, then `/effort medium`. The agent starts its own Sonnet workers.
-4. **Docker**, only for the Vitest database lanes. Without it those lanes are left for someone else.
+4. **Docker**, only for a lane marked `docker` in its `lanes.json`. Without it those lanes are left for someone else.
 
 ## While it runs
 
 - **Progress:** the table in the tracking issue, or in a terminal:
 
   ```bash
-  node_modules/.bin/tsx scripts/dev/lane.ts status vitest
+  node_modules/.bin/tsx scripts/dev/lane.ts status playwright
   ```
 
 - **It stopped half-way:** paste the same launcher in the same checkout. It continues its lane.

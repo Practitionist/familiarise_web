@@ -42,6 +42,9 @@ export const NON_RETRYABLE_STREAM_CODES: ReadonlySet<number> = new Set([
 
 const ACCOUNT_DISABLED_CODE = 16;
 
+export const CONSENT_CONNECT_MESSAGE =
+  "Live chat and video need your data-processing consent before they can connect.";
+
 /** A string for `detail` that never degrades to "[object Object]". */
 function describeUnknown(error: unknown, message: unknown): string {
   if (typeof message === "string") return message;
@@ -83,20 +86,23 @@ function readStreamError(error: unknown): {
 }
 
 /**
- * What `upsertUserToStream` RETURNS when Stream refuses the account itself
- * (deactivated by a moderation ban, or missing). Returned rather than thrown:
- * `@sentry/nextjs` captures anything a server action throws, and an account
- * state is not an outage. The connect that follows classifies it for the UI.
+ * What `upsertUserToStream` RETURNS when the account itself is refused: by
+ * Stream (deactivated by a moderation ban, or missing) or for want of the
+ * person's messaging consent. Returned rather than thrown: production masks a
+ * thrown server-action error, so the client could not tell which it was, and
+ * `@sentry/nextjs` captures it.
  */
 export interface UpsertRefusal {
-  refused: "account-disabled";
+  refused: "account-disabled" | "consent";
 }
 
 export function isUpsertRefusal(value: unknown): value is UpsertRefusal {
   return (
     typeof value === "object" &&
     value !== null &&
-    (value as { refused?: unknown }).refused === "account-disabled"
+    ["account-disabled", "consent"].includes(
+      String((value as { refused?: unknown }).refused),
+    )
   );
 }
 
@@ -111,28 +117,7 @@ export const RETRYABLE_CONNECT_FAILURE: ConnectFailure = {
 };
 
 export function classifyConnectFailure(error: unknown): ConnectFailure {
-  const errorName =
-    typeof error === "object" && error !== null
-      ? (error as { name?: unknown }).name
-      : undefined;
   const { code, message } = readStreamError(error);
-  if (
-    errorName === "ConsentRequiredError" ||
-    message.includes("STREAM_DATA_PROCESSING") ||
-    message.includes("data-processing consent for messaging")
-  ) {
-    const userMessage =
-      "Live chat and video need your data-processing consent before they can connect.";
-    return {
-      kind: "consent",
-      code: null,
-      detail: message,
-      title: "Enable live chat & video",
-      description: userMessage,
-      message: userMessage,
-      action: "grant_consent",
-    };
-  }
   if (code === ACCOUNT_DISABLED_CODE) {
     return {
       kind: "account-disabled",

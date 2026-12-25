@@ -54,7 +54,7 @@ Who calls the table, and as which actor:
 - the customer's intake hand-off (`appendOpenScopeTurn()` in `lib/support/case-service.ts`), the customer reopen check (`reopenRefusalTx()`), guided turns and the guided escalation (`lib/support/service.ts`) pass CUSTOMER;
 - a staff status change through PATCH (`patchTransitionRefusalTx()`) passes STAFF.
 
-One caller passes SYSTEM: a second conduct removal that finds its learner's decided, unclosed removal case closes it (RESOLVED → CLOSED) by compare-and-set before a fresh case opens for the new removal (`openOrJoinConductRemovalCaseTx` in `lib/support/conduct-removal-case.ts`; [conduct removal](../decisions/2026-11-15-conduct-removal.md), decision 9). The other two system writers, the sweep's 28-day auto-close and the problem cascade, write their own guarded updates (see [the SLA sweep](07-sla-sweep.md)); the auto-close and the removal close release the case's holds and chat grants through `releaseSystemClosedCaseTx` (`lib/support/system-case-close.ts`), and both first ask `systemCloseHoldRefusalTx`: while the case holds payouts and a refund recommendation awaits review or the money doors are closed, the auto-close leaves the case RESOLVED, and the removal close closes it but keeps the holds.
+One caller passes SYSTEM: a second conduct removal that finds its learner's decided, unclosed removal case closes it (RESOLVED → CLOSED) by compare-and-set before a fresh case opens for the new removal (`openOrJoinConductRemovalCaseTx` in `lib/support/conduct-removal-case.ts`; [leaving and removal](../booking/27-leaving-removal-and-freezes.md), decision 9). The other two system writers, the sweep's 28-day auto-close and the problem cascade, write their own guarded updates (see [the SLA sweep](07-sla-sweep.md)); the auto-close and the removal close release the case's holds and chat grants through `releaseSystemClosedCaseTx` (`lib/support/system-case-close.ts`), and both first ask `systemCloseHoldRefusalTx`: while the case holds payouts and a refund recommendation awaits review or the money doors are closed, the auto-close leaves the case RESOLVED, and the removal close closes it but keeps the holds.
 
 ## Invariants
 
@@ -164,8 +164,8 @@ Case actions, appeals, external-requester intake and attachments run Serializabl
 
 ## Verifying changes
 
-- Unit and route tests: `npx jest __tests__/support/lifecycle-transitions.test.ts __tests__/support/lifecycle-case-service.test.ts && npx vitest run __tests__/support/lifecycle-routes.vt.test.ts`.
-- The database race tier runs in CI (`db-tests` job in `.github/workflows/ci.yaml`), or locally per booking verification §11 (`.claude/skills/booking/references/verification.md`), against a disposable Postgres 17: `jest -c jest.db.config.ts` over `__tests__/db/**/*.db.test.ts`. Its guard (`__tests__/db/guard.ts`) refuses to run unless `CI=true` and `DATABASE_URL` points at a local `/ci` database. Never point it at the shared database.
+- Unit and route tests: `npx vitest run __tests__/support/lifecycle-transitions.test.ts __tests__/support/lifecycle-case-service.test.ts __tests__/support/lifecycle-routes.test.ts`.
+- The database race tier runs in CI (`db-tests` job in `.github/workflows/ci.yaml`), or locally per booking verification §11 (`.claude/skills/booking/references/verification.md`), against a disposable Postgres 17: `vitest run -c vitest.db.config.mts` over `__tests__/db/**/*.db.test.ts`. Its guard (`__tests__/db/guard.ts`) refuses to run unless `CI=true` and `DATABASE_URL` points at a local `/ci` database. Never point it at the shared database.
 
 ## Where in code
 

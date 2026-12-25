@@ -29,8 +29,8 @@ import {
   toCallId,
 } from "@/lib/stream/call-cid";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
-  CONSULTANT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
   getOccurrenceJoinState,
   isDeadOccurrence,
@@ -259,9 +259,7 @@ export async function meetingPolicyRefusal(args: {
     { ...occurrence, endsAt: roomEndsAt },
     {
       joinWindowMs:
-        args.role === "host"
-          ? CONSULTANT_JOIN_WINDOW_MS
-          : CONSULTEE_JOIN_WINDOW_MS,
+        args.role === "host" ? EXPERT_JOIN_WINDOW_MS : LEARNER_JOIN_WINDOW_MS,
       rejoinGraceMs: 0,
       now,
     },
@@ -284,8 +282,8 @@ export async function meetingPolicyRefusal(args: {
       return {
         message: `Join opens ${
           (args.role === "host"
-            ? CONSULTANT_JOIN_WINDOW_MS
-            : CONSULTEE_JOIN_WINDOW_MS) / 60000
+            ? EXPERT_JOIN_WINDOW_MS
+            : LEARNER_JOIN_WINDOW_MS) / 60000
         } minutes before the start time.`,
         code: "TOO_EARLY",
       };
@@ -373,15 +371,14 @@ export async function resolveMeetingAccess(
     appointment.class?.classPlan ??
     appointment.trial?.mentorshipPlan ??
     null;
-  const consultantProfileId =
+  const expertProfileId =
     appointment.consultation?.consultationPlan?.expertProfileId ??
     appointment.mentorship?.mentorshipPlan?.expertProfileId ??
     appointment.webinar?.webinarPlan?.expertProfileId ??
     appointment.class?.classPlan?.expertProfileId ??
     appointment.trial?.expertProfileId ??
     null;
-  const occurrenceConsultantProfileId =
-    meeting.occurrence.expertProfileId ?? null;
+  const occurrenceExpertProfileId = meeting.occurrence.expertProfileId ?? null;
 
   const grant = async (
     role: Exclude<MeetingRole, null>,
@@ -487,8 +484,8 @@ export async function resolveMeetingAccess(
     !!callerProfileId && (await mayHostSession(prisma, plan, callerProfileId));
   const deliversSession =
     !!callerProfileId &&
-    (callerProfileId === consultantProfileId ||
-      callerProfileId === occurrenceConsultantProfileId);
+    (callerProfileId === expertProfileId ||
+      callerProfileId === occurrenceExpertProfileId);
   if (deliversSession && mayHost) {
     return grant("host", "Access granted as meeting host");
   }

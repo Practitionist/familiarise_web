@@ -13,7 +13,7 @@ import { Refusal } from "@/lib/errors/refusal";
  * 409 (or 400) and is registered in BUSINESS_ERROR_CODES for the toast map.
  */
 export type BookingRuleCode =
-  | "SUBSCRIPTION_UNPAID"
+  | "MENTORSHIP_UNPAID"
   | "TRIAL_UNPAID"
   | "PAYMENT_LINK_FAILED"
   | "PAYMENT_ALREADY_EXISTS"
@@ -23,6 +23,8 @@ export type BookingRuleCode =
   | "MAKEUP_WINDOW_LAPSED"
   | "MAKEUP_EXISTS"
   | "MAKEUP_NOT_SKIPPABLE"
+  | "CLASS_END_NOT_ALLOWED"
+  | "CLASS_END_QUOTE_CHANGED"
   | "EVENT_TIME_INVALID"
   | "EXIT_NOT_AVAILABLE"
   | "EXIT_WAITS_FOR_VERDICT"
@@ -210,10 +212,10 @@ export function assertPlanOnSale(
   }
 }
 
-/** A subscription approved without a successful payment: a plan is paid at purchase. */
-export function subscriptionUnpaidError(): BookingRuleError {
+/** A mentorship approved without a successful payment: a plan is paid at purchase. */
+export function mentorshipUnpaidError(): BookingRuleError {
   return new BookingRuleError(
-    "SUBSCRIPTION_UNPAID",
+    "MENTORSHIP_UNPAID",
     "This plan is paid at purchase — the request has no successful payment.",
   );
 }

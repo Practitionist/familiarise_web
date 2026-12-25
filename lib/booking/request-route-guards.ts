@@ -29,7 +29,7 @@ export { APPROVAL_STATUSES_DETAIL_ONLY };
 
 /**
  * The response halves of the #1704 guards, shared by the consultation and
- * subscription request routes so each rule has one body. Server-only:
+ * mentorship request routes so each rule has one body. Server-only:
  * lib/booking/list-query.ts stays importable from the client tab.
  */
 
@@ -88,7 +88,7 @@ export function answersAsPlanExpert(
     | { organizationId: string | null; expertProfile: { id: string } | null }
     | null
     | undefined,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): Promise<boolean> {
   return isNamedExpertOfPlan(
     db,
@@ -96,7 +96,7 @@ export function answersAsPlanExpert(
       expertProfileId: plan.expertProfile?.id ?? null,
       organizationId: plan.organizationId,
     },
-    consultantProfileId,
+    expertProfileId,
   );
 }
 
@@ -112,12 +112,12 @@ export function refuseApprovalOnListRoute(
 }
 
 /**
- * Shared guard for `PATCH /api/bookings/{consultations,subscriptions}` list
- * endpoints: only `REJECTED` (by the consultant or privileged actor) is legal.
+ * Shared guard for `PATCH /api/bookings/{consultations,mentorships}` list
+ * endpoints: only `REJECTED` (by the expert or privileged actor) is legal.
  */
 export function validateListRequestStatusPatch(
   status: AppointmentStatus,
-  isConsultant: boolean,
+  isExpert: boolean,
   isPrivilegedActor: boolean,
 ): NextResponse | null {
   const approvalRefusal = refuseApprovalOnListRoute(status);
@@ -125,11 +125,11 @@ export function validateListRequestStatusPatch(
 
   if (
     status === AppointmentStatus.REJECTED &&
-    !isConsultant &&
+    !isExpert &&
     !isPrivilegedActor
   ) {
     return forbiddenResponse(
-      "Only the consultant can decline a request. Cancel it instead.",
+      "Only the expert can decline a request. Cancel it instead.",
     );
   }
 
@@ -159,13 +159,13 @@ export function validateListRequestStatusPatch(
 }
 
 /**
- * Shared guard for `PATCH /api/bookings/{consultations,subscriptions}/[id]`
- * detail endpoints: only `APPROVED` and `REJECTED` (by the consultant or
+ * Shared guard for `PATCH /api/bookings/{consultations,mentorships}/[id]`
+ * detail endpoints: only `APPROVED` and `REJECTED` (by the expert or
  * privileged actor, and never self-approved) are legal.
  */
 export function validateDetailRequestStatusPatch(
   status: AppointmentStatus,
-  isConsultant: boolean,
+  isExpert: boolean,
   isPrivilegedActor: boolean,
   isSelfApproval: boolean,
 ): NextResponse | null {
@@ -182,20 +182,20 @@ export function validateDetailRequestStatusPatch(
 
   if (
     status === AppointmentStatus.REJECTED &&
-    !isConsultant &&
+    !isExpert &&
     !isPrivilegedActor
   ) {
     return forbiddenResponse(
-      "Only the consultant can decline a request. Cancel it instead.",
+      "Only the expert can decline a request. Cancel it instead.",
     );
   }
 
   if (
     status === AppointmentStatus.APPROVED &&
-    !isConsultant &&
+    !isExpert &&
     !isPrivilegedActor
   ) {
-    return forbiddenResponse("Only the consultant can approve a request.");
+    return forbiddenResponse("Only the expert can approve a request.");
   }
 
   if (status === AppointmentStatus.CANCELLED) {
@@ -270,7 +270,7 @@ export async function assertNotBeingMoved(
     throw intent === "decline"
       ? new BookingRuleError(
           "USE_CANCEL_ENDPOINT",
-          "This booking was already confirmed. Place a new time, or cancel it to refund the client.",
+          "This booking was already confirmed. Set times for it, or cancel it to refund the client.",
         )
       : new BookingRuleError(
           "PLACE_RELEASED_SESSIONS",
@@ -301,7 +301,7 @@ export async function releaseDeclinedRequestHold(
   const holdNotices = await stageNoticesForAppointmentHolds(tx, held.id);
   await transitionOccurrenceCompletion(tx, {
     actorUserId: actorUserId ?? null,
-    reason: "Request declined by consultant",
+    reason: "Request declined by expert",
     where: { appointmentId: held.id, deletedAt: null },
     to: "CANCELLED",
     data: { deletedAt: new Date(), isTentative: false },
@@ -310,12 +310,12 @@ export async function releaseDeclinedRequestHold(
   await transitionParticipant(tx, { appointmentId: held.id }, "CANCELLED");
   await declineOpenReschedules(tx, held.id, {
     actorUserId: actorUserId ?? null,
-    reason: "Request declined by consultant",
+    reason: "Request declined by expert",
   });
   // A capture landing after this is parked and refunded by the capture-after-release path.
   await expirePendingPaymentsInTx(tx, {
     appointmentId: held.id,
-    reason: "Request declined by consultant",
+    reason: "Request declined by expert",
   });
   return holdNotices ?? { bells: [], emails: [] };
 }

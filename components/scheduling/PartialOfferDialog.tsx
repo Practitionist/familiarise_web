@@ -27,7 +27,7 @@ export function PartialOfferDialog({
 }: Readonly<{
   /** Null while there is nothing to ask. */
   offer: PartialAllocationOffer | null;
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "consultation" | "mentorship" | "webinar" | "class";
   busy: boolean;
   onDismiss: () => void;
   onConfirm: (offer: PartialAllocationOffer) => void;
@@ -60,8 +60,8 @@ export function PartialOfferDialog({
                 {offer?.mode === "manual"
                   ? `You picked times for ${fits} of the ${required} sessions still to schedule.`
                   : offer?.reason}{" "}
-                Schedule {fits} now and add the other {shortfall} later from
-                Timings. The class cannot be sold until every session is
+                Schedule {fits} now and add the other {shortfall} later with Set
+                times. The class cannot be sold until every session is
                 scheduled.
               </>
             ) : (

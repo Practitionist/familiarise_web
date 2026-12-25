@@ -4,8 +4,9 @@
  * #support-hub — ORG TRIAGE over members' per-appointment support threads.
  * Gated on `operations.read` (OWNER / MAINTAINER / MANAGER / SUPPORT).
  *
- * METADATA ONLY, by design: ADR 20 — an organization sees that a session
- * happened, never what happened in it, and a member's support conversation is
+ * METADATA ONLY, by design: ADR 20
+ * (docs/enterprise/20-iam-and-security/05-what-organisations-see.md) — an
+ * organization sees that a session happened, never what happened in it, and a member's support conversation is
  * content (it contains their complaints). This endpoint selects an explicit
  * allowlist with NO messages, NO bodies, NO free text — the same discipline as
  * lib/api/scope/list-recordings.ts, pinned by

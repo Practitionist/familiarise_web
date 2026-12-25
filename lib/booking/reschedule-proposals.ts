@@ -3,15 +3,15 @@
  *
  * Rescheduling used to carry LESS information than the original booking: the
  * API accepted only which slots to RELEASE, so a request went back to the
- * consultant's queue with no stated preference and they re-allocated
+ * expert's queue with no stated preference and they re-allocated
  * unilaterally. A proposal attaches the concrete times the initiator wants.
  *
- * The load-bearing rule is that auto-confirmation is ASYMMETRIC. A consultee's
+ * The load-bearing rule is that auto-confirmation is ASYMMETRIC. A learner's
  * proposal may confirm with no approval step, because publishing availability
  * is standing consent to be booked inside it — confirming there asks nothing
- * new of the consultant. The reverse does not hold: a consultee merely being
- * free at a time is not consent to be moved to it, so a consultant-initiated
- * proposal always waits for the consultee.
+ * new of the expert. The reverse does not hold: a learner merely being
+ * free at a time is not consent to be moved to it, so an expert-initiated
+ * proposal always waits for the learner.
  *
  * Kept free of Prisma-client imports so the policy is unit-testable without a
  * database; the route owns the writes.
@@ -20,11 +20,10 @@
 import type { AppointmentsType, RescheduleInitiatorRole } from "@prisma/client";
 import type { RescheduleOutcomeFields } from "@/lib/novu/workflows";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
-import type { AppointmentKind } from "@/lib/appointments/view-model";
 import {
   isShortNotice,
   leadMsFor,
@@ -65,15 +64,6 @@ export function allowsAgreedShortNotice(kind: string): boolean {
   return kind === "CONSULTATION" || kind === "MENTORSHIP";
 }
 
-/** A published webinar moves to a new date only while its session is confirmed and the lead time out. */
-export function allowsRetime(
-  kind: AppointmentKind,
-  rows: ReadonlyArray<ReleasableRow>,
-  now: Date = new Date(),
-): boolean {
-  return kind === "WEBINAR" && rescheduleReleasable(rows, now);
-}
-
 /** Ceiling on how long an unanswered proposal may sit. */
 export const PROPOSAL_MAX_LIFETIME_HOURS = 72;
 
@@ -87,8 +77,8 @@ const HOUR_MS = 3_600_000;
  * so the original opens to both sides exactly as it would have.
  */
 export const SHORT_NOTICE_ANSWER_BY_MS = Math.max(
-  CONSULTEE_JOIN_WINDOW_MS,
-  CONSULTANT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
 );
 
 /**
@@ -136,7 +126,7 @@ export function needsOtherSideAcceptance(
 /**
  * Whether this side's proposal is allowed to confirm without the other party.
  *
- * Only the consultee's. See the module header for why this is not symmetric —
+ * Only the learner's. See the module header for why this is not symmetric —
  * it is the single rule that makes auto-accept safe rather than presumptuous.
  * Landing inside published availability and finding both calendars free is
  * necessary too, but that is the validator's job, not this predicate's.
@@ -149,7 +139,7 @@ export function mayAutoConfirm(
 
 /**
  * Group events have no coherent "other side" to accept or counter — a webinar
- * has N attendees — so they keep the existing consultant/organizer-only
+ * has N attendees — so they keep the existing expert/organizer-only
  * whole-event reschedule and never open a proposal.
  */
 export function supportsProposals(
@@ -315,7 +305,7 @@ export function rescheduleNotificationVariant(args: {
  *
  * The proposal row's own `status` is not on the wire, and the response used to
  * carry no answer either, so a client could only infer the outcome from the
- * presence of a proposal id — which cannot tell "waiting for the consultant"
+ * presence of a proposal id — which cannot tell "waiting for the expert"
  * from "the row is gone". `autoConfirmReason` (#FAMILIARISE_WEB-2W) carried the
  * cause but not the answer, and the message claimed one fixed cause regardless.
  */
@@ -328,7 +318,7 @@ export type RescheduleProposeCode =
   | "AWAITING_ANSWER"
   /**
    * Auto-confirmation refused the times themselves, so the request dropped them
-   * and the session is released for the consultant to place.
+   * and the session is released for the expert to place.
    */
   | "NOT_PLACEABLE"
   /** The proposal is no longer answerable: it was answered, expired or lost. */
@@ -338,7 +328,7 @@ export type RescheduleProposeCode =
  * Refusals that mean the proposal row is GONE, so nothing is waiting on
  * anybody. Enumerated rather than inferred, because the two errors are opposite
  * and the user pays for confusing them: telling someone a proposal is with the
- * consultant when the row has been answered or expired means waiting for a
+ * expert when the row has been answered or expired means waiting for a
  * decision that will never come.
  *
  * Closed by absence-of-row (`PROPOSAL_NOT_FOUND`), a status that is no longer
@@ -370,7 +360,7 @@ const FINAL_AUTO_CONFIRM_REFUSALS: ReadonlySet<string> = new Set([
   "PROGRAM_CAP_EXHAUSTED",
 ]);
 
-/** Another writer holds the picked times: the consultee picks again. */
+/** Another writer holds the picked times: the learner picks again. */
 const TAKEN_AUTO_CONFIRM_REFUSALS: ReadonlySet<string> = new Set([
   "TIMES_TAKEN",
   "SLOT_TAKEN",
@@ -381,7 +371,7 @@ export function autoConfirmRefusalIsFinal(reason: string | null): boolean {
   return reason !== null && FINAL_AUTO_CONFIRM_REFUSALS.has(reason);
 }
 
-/** Someone else took the picked times: the request is withdrawn and the consultee picks again. */
+/** Someone else took the picked times: the request is withdrawn and the learner picks again. */
 export function autoConfirmTimesTaken(reason: string | null): boolean {
   return reason !== null && TAKEN_AUTO_CONFIRM_REFUSALS.has(reason);
 }
@@ -391,7 +381,7 @@ export function autoConfirmTimesTaken(reason: string | null): boolean {
  *
  * Built here, beside the proposal policy, so the two cannot drift: a refusal
  * reason the server already detected must not reach the user as the fixed
- * "sent to the consultant" sentence, which asserts a human action the server
+ * "sent to the expert" sentence, which asserts a human action the server
  * may have just proved unnecessary or impossible.
  */
 export function rescheduleProposeOutcome(args: {
@@ -425,15 +415,15 @@ export function rescheduleProposeOutcome(args: {
         "This request is no longer pending — the booking has moved on since you submitted it.",
     };
   }
-  // The one AWAITING_ANSWER case whose next actor is not the consultant.
+  // The one AWAITING_ANSWER case whose next actor is not the expert.
   // Auto-confirm is asymmetric on purpose — `mayAutoConfirm` takes a LEARNER
-  // initiator only — so a CONSULTANT_INITIATED refusal means the caller reading
-  // this response IS the consultant, and the shared sentence below told them
-  // their own request had been "sent to the consultant". The code is unchanged
+  // initiator only — so an EXPERT_INITIATED refusal means the caller reading
+  // this response IS the expert, and the shared sentence below told them
+  // their own request had been "sent to the expert". The code is unchanged
   // (a proposal is open and the client has it to answer, which is what
   // AWAITING_ANSWER means); only the party the sentence names changes, because
   // the initiator is the only side this function is told apart from the reason.
-  if (autoConfirmReason === "CONSULTANT_INITIATED") {
+  if (autoConfirmReason === "EXPERT_INITIATED") {
     return {
       code: "AWAITING_ANSWER",
       message: "Your new time has been sent to the attendee to confirm.",
@@ -449,13 +439,13 @@ export function rescheduleProposeOutcome(args: {
   if (!autoConfirmRefusalIsFinal(autoConfirmReason)) {
     return {
       code: "AWAITING_ANSWER",
-      message: "Your requested time has been sent to the consultant.",
+      message: "Your requested time has been sent to the expert.",
     };
   }
   return {
     code: "NOT_PLACEABLE",
     message:
-      "We couldn't confirm that time, so your session is released and waiting for the consultant to place it. Withdraw the request to keep your original time.",
+      "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time.",
   };
 }
 

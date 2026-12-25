@@ -30,6 +30,8 @@ import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
+import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
+import { useBuyerClashes } from "../useBuyerClashes";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import type { CheckoutApiError } from "../utils";
 import {
@@ -146,8 +148,8 @@ export function useClassCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -231,6 +233,13 @@ export function useClassCheckout(
     [batch, planDetails],
   );
 
+  const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
+  const hasOtherBatch =
+    !!planDetails &&
+    deriveBatchCards(planDetails, planDetails.classes, new Date(), {
+      timeZone: viewer.zone,
+    }).some((c) => c.canEnrol && c.classId !== availableClassId);
+
   // Checkout sold nothing because the sessions on sale moved: read the offer
   // again now. The shell still shows the refusal's own sentence.
   const { refetch: readOfferAgain } = checkoutPlanQuery;
@@ -240,12 +249,13 @@ export function useClassCheckout(
         setSessionsChanged(true);
         void readOfferAgain();
       }
+      readAgain();
       return false;
     },
-    [readOfferAgain],
+    [readOfferAgain, readAgain],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const complete = planData && planDetails && expertDetails && userDetails;
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
@@ -258,13 +268,11 @@ export function useClassCheckout(
     missingMessage: complete
       ? null
       : "Essential class data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Class",
       title: planDetails?.title || "Online Class",
     },
@@ -314,6 +322,19 @@ export function useClassCheckout(
                 { named: true },
               )}
             </CheckoutDetailRow>
+            <BuyerBusyNotice
+              clashes={clashes}
+              zone={viewer.zone}
+              many
+              another={
+                hasOtherBatch
+                  ? {
+                      label: "See other batches",
+                      href: `/explore/programs/plans/classes/${planId}`,
+                    }
+                  : null
+              }
+            />
           </>
         )}
         <CheckoutDetailRow label="Class length">

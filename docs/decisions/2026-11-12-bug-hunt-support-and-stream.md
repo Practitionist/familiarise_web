@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-12). Decisions 1 and 2 are built; the two "considered and not built" items are not built, and each says why.
 - **Date**: 2026-11-12
 - **Author**: Platform engineering
-- **Related**: [Case lifecycle](../support/02-case-lifecycle.md), [Intake and flows (the clocks)](../support/01-intake-and-flows.md#references-and-clocks), [The SLA sweep](../support/07-sla-sweep.md), [Session outcomes](2026-09-25-session-outcomes.md), [Stream ADR-06, the attendance witness](../stream/18-architecture-decision-records.md#adr-06-stream-participant-sessions-are-the-attendance-witness), [Recordings lifecycle and access](../stream/19-recordings-lifecycle-and-access.md), [The recording and webhook doc](../stream/13-recording-webhooks.md)
+- **Related**: [Case lifecycle](../support/02-case-lifecycle.md), [Intake and flows (the clocks)](../support/01-intake-and-flows.md#references-and-clocks), [The SLA sweep](../support/07-sla-sweep.md), [session outcomes](../booking/26-session-outcomes.md), [Stream ADR-06, the attendance witness](../stream/18-architecture-decision-records.md#adr-06-stream-participant-sessions-are-the-attendance-witness), [who may watch a recording](../stream/30-recordings/03-who-may-watch.md), [recording storage](../stream/30-recordings/02-storage-and-retention.md)
 
 ## Context
 

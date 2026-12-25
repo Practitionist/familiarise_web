@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { requireApiAuth, resolveEventHostActor } from "@/lib/auth-helpers";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import { reportSentryError } from "@/lib/observability/report";
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import { BookingRuleError } from "./booking-rule-error";
 import { bookingRuleResponse } from "./booking-rule-response";
 import {
@@ -65,7 +65,7 @@ export async function classSessionRoute(
           { status: 403 },
         );
       }
-      if (host !== "consultant" && host !== "host-org") {
+      if (host !== "expert" && host !== "host-org") {
         return NextResponse.json(
           { error: "Only the class host can do this", code: "FORBIDDEN" },
           { status: 403 },
@@ -75,7 +75,7 @@ export async function classSessionRoute(
     return await handler({ actor, appointmentId, occurrenceId }, hosted);
   } catch (error) {
     if (error instanceof BookingRuleError) return bookingRuleResponse(error);
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json(
         { error: error.message, code: "SCHEDULE_CONFLICT" },
         { status: 409 },

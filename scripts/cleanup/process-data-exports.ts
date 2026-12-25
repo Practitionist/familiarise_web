@@ -15,16 +15,26 @@ import { stageOrgOperationalEmail } from "../../lib/email/senders/money";
 import { attemptStaged } from "../../lib/email/send-to-recipients";
 import { EMAIL_BUDGET_MS } from "../../lib/email/config";
 import { attemptTrigger } from "../../lib/novu/outbox";
-import { adminStorage, removeObjects } from "../../lib/supabase-storage-core";
+import {
+  adminStorage,
+  ensureBucketExists,
+  removeObjects,
+} from "../../lib/supabase-storage-core";
+import { DATA_EXPORT_BUCKET } from "@/lib/storage/bucket-policies";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
-import type { OrgDataExportKind, Prisma } from "@prisma/client";
+import type { OrgDataExportKind, OrgRole, Prisma } from "@prisma/client";
 import { z } from "zod";
 import {
   bundleKinds,
   canHandleExportKind,
   type DataExportKind,
 } from "@/lib/enterprise/data-export-kinds";
+import { auditRowScope } from "@/lib/enterprise/audit-visibility";
+import {
+  sanitizeAuditDescription,
+  sanitizeAuditDetails,
+} from "@/lib/enterprise/audit-sanitize";
 
 const missingExportObjectSchema = z.object({ code: z.literal("NoSuchKey") });
 
@@ -72,9 +82,10 @@ interface ExportBundle {
 async function buildBundleFor(
   organizationId: string,
   kind: OrgDataExportKind,
+  requesterRole: OrgRole,
 ): Promise<ExportBundle> {
   const kinds = bundleKinds(kind);
-  const full = await buildFullBundleFor(organizationId);
+  const full = await buildFullBundleFor(organizationId, requesterRole);
   const people = kinds.includes("PEOPLE");
   const finance = kinds.includes("FINANCE");
   return {
@@ -100,25 +111,29 @@ async function buildBundleFor(
 }
 
 /**
- * Whether the requester may still receive this kind — re-checked at build
- * time so a role change between request and build can't widen the bundle.
+ * The requester's role if they may still receive this kind, else null. Read at
+ * build time so a role change after the request can't widen the bundle.
  */
-async function requesterMayExport(
+async function exportingRole(
   requestedByOrgMembershipId: string,
   kind: OrgDataExportKind,
-): Promise<boolean> {
+): Promise<OrgRole | null> {
   const requester = await prisma.orgMembership.findUnique({
     where: { id: requestedByOrgMembershipId },
     select: { status: true, role: true },
   });
-  return (
-    requester?.status === "ACTIVE" && canHandleExportKind(requester.role, kind)
-  );
+  return requester?.status === "ACTIVE" &&
+    canHandleExportKind(requester.role, kind)
+    ? requester.role
+    : null;
 }
 
 async function buildFullBundleFor(
   organizationId: string,
+  requesterRole: OrgRole,
 ): Promise<Omit<Required<ExportBundle>, "kinds">> {
+  // A role that reads no audit rows gets none.
+  const auditScope = auditRowScope(requesterRole) ?? { id: { in: [] } };
   // Each query is small + indexed (organizationId is on every relevant
   // table). The 8-entity walk is a few hundred KB even for established
   // orgs; we don't paginate because the export caller wants
@@ -149,12 +164,9 @@ async function buildFullBundleFor(
     prisma.organizationInvoice.findMany({ where: { organizationId } }),
     prisma.organizationEarnings.findMany({ where: { organizationId } }),
     prisma.organizationPayout.findMany({ where: { organizationId } }),
-    // Audit log: respect the 2y retention floor for non-financial rows
-    // and 7y for financial. The prune cron already enforces this, but
-    // the explicit `findMany` without filter is the right snapshot —
-    // whatever survived retention IS what the export gets.
+    // Whatever survived retention, narrowed to the rows the requester reads.
     prisma.orgAuditLog.findMany({
-      where: { organizationId },
+      where: { organizationId, AND: [auditScope] },
       orderBy: { createdAt: "desc" },
     }),
   ]);
@@ -198,28 +210,27 @@ async function buildFullBundleFor(
     invoices,
     earnings,
     payouts,
-    auditLog,
+    auditLog: auditLog.map((row) => ({
+      ...row,
+      description: sanitizeAuditDescription(row.description),
+      details: sanitizeAuditDetails(row.details),
+    })),
     excludedForConsent,
   };
 }
 
 async function uploadBundle(
-  bucket: string,
   storagePath: string,
   bundle: ExportBundle,
 ): Promise<number> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) {
-    throw new Error("Data export storage is not configured");
-  }
-
   const json = JSON.stringify(bundle, null, 2);
   const sizeBytes = Buffer.byteLength(json, "utf8");
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(supabaseUrl, supabaseServiceKey);
-  const { error: uploadErr } = await supabase.storage
-    .from(bucket)
+  // Creates a missing bucket as private, and refuses one it cannot make private.
+  if (!(await ensureBucketExists(DATA_EXPORT_BUCKET))) {
+    throw new Error("The data export bucket is unavailable");
+  }
+  const { error: uploadErr } = await adminStorage()
+    .from(DATA_EXPORT_BUCKET)
     .upload(storagePath, json, {
       contentType: "application/json",
       upsert: false,
@@ -312,7 +323,6 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
   const claimAt = new Date(
     Math.max(Date.now(), (priorStartedAt?.getTime() ?? 0) + 1),
   );
-  const bucket = process.env.SUPABASE_DATA_EXPORT_BUCKET ?? "org-exports";
   const storagePath = `${job.organizationId}/${job.id}/${claimAt.getTime()}.json`;
   const artifactExpiry = new Date(claimAt.getTime() + 7 * 24 * 60 * 60 * 1000);
   const claimed = await prisma.$transaction(async (tx) => {
@@ -329,7 +339,7 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
       data: {
         exportJobId: job.id,
         attemptStartedAt: claimAt,
-        bucket,
+        bucket: DATA_EXPORT_BUCKET,
         storagePath,
         expiresAt: artifactExpiry,
       },
@@ -343,14 +353,15 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
   }
 
   try {
-    if (!(await requesterMayExport(job.requestedByOrgMembershipId, job.kind))) {
+    const role = await exportingRole(job.requestedByOrgMembershipId, job.kind);
+    if (!role) {
       throw new ExportFailure(
         "The member who requested this export no longer has access to it.",
         "The requester no longer has the grant for this export.",
       );
     }
-    const bundle = await buildBundleFor(job.organizationId, job.kind);
-    const sizeBytes = await uploadBundle(bucket, storagePath, bundle);
+    const bundle = await buildBundleFor(job.organizationId, job.kind, role);
+    const sizeBytes = await uploadBundle(storagePath, bundle);
     const completedAt = new Date();
     const expiresAt = new Date(completedAt.getTime() + 7 * 24 * 60 * 60 * 1000);
     const staged = await prisma.$transaction(async (tx) => {

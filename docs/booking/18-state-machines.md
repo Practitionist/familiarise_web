@@ -1,304 +1,287 @@
-# Booking State Machines — Generated Reference
-
-> **Generated from `lib/booking/transitions.ts`** (PR 2d, train #1169).
-> The maps in that file are the single source of legality; this page is a
-> human-readable projection. If the code and this table disagree, THE CODE
-> WINS — fix the doc in the same PR as the map change.
-
-## Glossary: a plan's sessions and the plan
-
-The words the product and the support team use for a 1:1 plan, mapped to the code. "Counts as used" means the plan-end settlement and a cancel's quote count it delivered (`isCompletedOccurrence`, `lib/booking/entitlement.ts`: `COMPLETED` and `UNVERIFIED`). The money column assumes the default policy, under which full notice refunds in full.
-
-**A session** (`AppointmentOccurrence.completionStatus`)
-
-| Word                      | What it means                                                                                                                                                                               | In code                                                                             | Counts as used                                                                                                             | Its money                                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Booked                    | Placed on the calendar and confirmed.                                                                                                                                                       | `SCHEDULED`, `isTentative: false`                                                   | No                                                                                                                         | A learner's cancel refunds it at its notice tier (`computeRefundPct`); an expert's cancel or a ban refunds it in full.              |
-| Not booked (unplaced)     | Part of the plan's allowance that has no session yet.                                                                                                                                       | No row; `sessionsTotalOf` minus the sessions placed                                 | No                                                                                                                         | Refunded at plan end, or by a cancel at the top tier.                                                                               |
-| Held                      | The call took place.                                                                                                                                                                        | `COMPLETED`, outcome `HELD` (also `LEARNER_ABSENT`, a learner no-show)              | Yes                                                                                                                        | Kept; it releases the expert's earning for its week.                                                                                |
-| Unverified                | The call record could not settle, so the session waits for a person.                                                                                                                        | `UNVERIFIED`                                                                        | Yes, for a cancel's quote and the expert's earning; plan end does not count it but waits for the ruling (`AWAITING_HUMAN`) | A cancel keeps its money. An expert-absent ruling after the plan closed refunds it then (`oweLateNoShowRefundTx`).                  |
-| Under review              | On the operations list: unverified, a negative verdict whose window closed on weak evidence, or one a participant disputed.                                                                 | `needsHumanWhere` (`lib/booking/misses.ts`)                                         | As its status says                                                                                                         | Nothing moves until a person rules.                                                                                                 |
-| Void, proposed            | A recorded expert absence or a session cut short, not yet confirmed.                                                                                                                        | `VOIDED`, negative outcome, `outcomeConfirmedAt` null (`UNCONFIRMED_NEGATIVE_VOID`) | No                                                                                                                         | Waits: plan end and the learner's cancel wait for the confirmation.                                                                 |
-| Void, confirmed           | The verdict stands: confirmed by the window-close pass 48 hours after it was recorded on strong evidence, earlier on the learner's agreeing report with strong evidence, or by an operator. | `VOIDED`, `outcomeConfirmedAt` set                                                  | No                                                                                                                         | It goes back to the plan's allowance; never retaken, it is refunded at plan end. An expert absence also reopens a live plan 7 days. |
-| Returned (by the learner) | The learner gave one upcoming session back, 24 hours ahead or more.                                                                                                                         | `CANCELLED`, history reason `RETURNED_TO_PLAN`, no tombstone                        | No                                                                                                                         | Nothing moves; the plan runs 7 days longer.                                                                                         |
-| Dropped (by the expert)   | The expert gave one upcoming session back.                                                                                                                                                  | `CANCELLED`, history reason `DROPPED_BY_EXPERT`                                     | No                                                                                                                         | Nothing moves; the plan runs 7 days longer; a strike inside 24 hours.                                                               |
-| Unused                    | Not a status: what a settlement refunds.                                                                                                                                                    | `sessionsTotalOf` minus the sessions counted used                                   | —                                                                                                                          | Refunded at its share of the price, less what already went back (`planEndMarker`).                                                  |
-| Settled                   | A void whose money has been dealt with, so no sweep pays it again.                                                                                                                          | `seatsSettledAt` set                                                                | —                                                                                                                          | Already refunded, refunded under its own key, or owed nothing.                                                                      |
-
-**A plan** (`Mentorship.status`, an `AppointmentStatus`, guarded by `SUBSCRIPTION_ALLOWED_FROM`)
-
-| Word      | What it means                                                                                                                                                                               | In code                                         | Its money                                                                                                                                                                                                            |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Running   | Paid and live until its end.                                                                                                                                                                | `APPROVED`                                      | Held; the expert's earning releases week by week as sessions are held.                                                                                                                                               |
-| Extended  | Still running, with a later end: a return or drop (7 days), a confirmed expert no-show (7 days after the later of its end and the confirmation), or a won dispute (the days it was frozen). | `APPROVED`, `planEndsAt` moved                  | Unchanged.                                                                                                                                                                                                           |
-| Ended     | Its end passed and nothing waits for a ruling.                                                                                                                                              | `COMPLETED`, written by the plan-end settlement | Unused sessions are refunded at their share, less what already went back; a plan paid in referral credit that delivered some sessions is returned by hand.                                                           |
-| Cancelled | Ended early by the learner, the expert, staff or a ban.                                                                                                                                     | `CANCELLED`                                     | The learner's cancel refunds never-booked sessions at the top tier and booked ones on the notice ladder, nothing for sessions counted used; an expert's cancel and a ban refund everything not counted used in full. |
-| Expired   | Never ran: the request lapsed unanswered, the payment lapsed, or a paid plan was never scheduled for 30 days.                                                                               | `EXPIRED` (from `PENDING` or `APPROVED`)        | A paid plan that never started is refunded in full (the `pending-subscription` and `approved-unallocated` arms of `expire-stale-requests`).                                                                          |
-| Rejected  | The expert declined the request, or it ended because the expert lost verification.                                                                                                          | `REJECTED` (from `PENDING`)                     | A paid request is refunded in full (`rejection-refund.ts`).                                                                                                                                                          |
-
-## Request-status events (Consultation, Subscription)
-
-`AppointmentStatus`, guarded by `REQUEST_ALLOWED_FROM`. Every write MUST go
-through `transitionConsultationRequest` / `transitionSubscriptionRequest`
-(doctrine rule 1); a miss rolls back / matches zero rows instead of
-corrupting state.
-
-The table below is `REQUEST_ALLOWED_FROM`, row by target state and column by the state the row must currently be in. A plan (`Subscription`) is guarded by the narrower `SUBSCRIPTION_ALLOWED_FROM` described after it.
-
-| To ↓ From →                  | PENDING                                         | APPROVED                                                     | APPROVED_PENDING_PAYMENT                                                  | COMPLETED | REJECTED | CANCELLED | EXPIRED |
-| ---------------------------- | ----------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------- | --------- | -------- | --------- | ------- |
-| **PENDING**                  |                                                 |                                                              | ✓                                                                         |           |          |           |         |
-| **APPROVED**                 | ✓                                               | ✓ self-edge only via `fromIn` (`ALLOCATION_APPROVABLE_FROM`) | ✓                                                                         |           |          |           |         |
-| **APPROVED_PENDING_PAYMENT** | ✓                                               | ✓                                                            |                                                                           |           |          |           |         |
-| **COMPLETED**                |                                                 | ✓                                                            |                                                                           |           |          |           |         |
-| **REJECTED**                 | ✓                                               |                                                              | ✓                                                                         |           |          |           |         |
-| **CANCELLED**                | ✓                                               | ✓                                                            | ✓ (including the consultant's Withdraw, reason `WITHDRAWN_BY_CONSULTANT`) |           |          |           |         |
-| **EXPIRED**                  | ✓ (48 h consultation / 30 d subscription sweep) | ✓ (PR 2c: APPROVED-unallocated cohort)                       | ✓ (seven writers, listed under the table)                                 |           |          |           |         |
-
-Seven writers can expire a request that is `APPROVED_PENDING_PAYMENT`. Four of them share one body, `lapseApprovedRequest` in `lib/booking/lapse-approved-request.ts`, whose `LAPSED_TO` map picks the terminal status per reason: the 24 h pay-link sweep (`cleanupExpiredApprovalPendingPayments`), the 7-day fallback (`expirePaymentPendingRequests`), the too-close lapse that runs when an approval's pay window can no longer open (`lapseTooCloseApproval`), and the learner's "Request again" on a booking whose window closed (`closeOrderForRequestAgain`, [decision record](../decisions/2026-11-20-request-again-closes-the-old-order.md)). The consultant's Withdraw is a fourth caller of the same body, but it ends the request `CANCELLED`, not `EXPIRED`, with the reason `WITHDRAWN_BY_CONSULTANT`: a party with standing ended a live booking, and `EXPIRED` is reserved for a window that ran out. `APPROVED_PENDING_PAYMENT → CANCELLED` is an existing edge, so the choice of word adds no new one. The shared body keeps the money predicate in the CAS WHERE, tombstones the open `PENDING` order, gives back what each order it expires consumed at checkout (through `expirePendingPaymentsInTx`) and releases the tentative holds by status. The other three writers have their own CAS and a different payment outcome.
-
-| Writer                                         | Entry point                                                                               | History reason                           | What happens to the payment                                                                                                                                                                                                                                                                   |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 24 h pay-link sweep                            | `cleanupExpiredApprovalPendingPayments` through `lapseApprovedRequest`                    | `PAYMENT_LAPSED`                         | The open order is expired and gives back what it consumed. The consultee gets a notice. Its CAS also requires no `PENDING` order still live at the write, so a link reissued after the cohort read is left payable.                                                                           |
-| 7-day fallback                                 | `expirePaymentPendingRequests` through `lapseApprovedRequest`                             | `PAYMENT_LAPSED`                         | The same.                                                                                                                                                                                                                                                                                     |
-| Too-close lapse                                | `lapseTooCloseApproval` through `lapseApprovedRequest`                                    | `TOO_CLOSE_TO_PAY`                       | The same.                                                                                                                                                                                                                                                                                     |
-| Request again                                  | `closeOrderForRequestAgain` through `lapseApprovedRequest`                                | `REQUESTED_AGAIN`                        | The learner's own order is expired first, once the gateway says it holds no live payment, and gives back what it consumed; a capture that won first rolls the click back. No notice, because the learner acted.                                                                               |
-| Abandoned-payment pass                         | `cleanupAbandonedPayments`, then `expireRequestAndReleaseSlots` and `expireLapsedPayLink` | none (the history row has a null reason) | It runs only when the appointment has no confirmed session and wins only while no payment on the wrapper has succeeded. It expires each lapsed `PENDING` order itself, returning the code use, the engagement and the credit, then soft-deletes the appointment. The consultee gets a notice. |
-| Capture after the first session started        | `closeStartedBeforePayment` in `lib/payments/webhooks/handlers.ts`                        | `PAID_AFTER_SESSION_STARTED`             | It moves a request from `PENDING` or `APPROVED_PENDING_PAYMENT` with no money predicate, because the capture is refunded in full right after the commit.                                                                                                                                      |
-| Failed payment that removes the last live slot | `cleanupFailedPaymentAppointment` in `lib/payments/webhooks/handlers.ts`                  | `payment failed`                         | The payment is already `FAILED`, and the failure handler has returned the credit, code use and engagement before this runs. It moves a request from `PENDING`, `APPROVED_PENDING_PAYMENT` or `APPROVED`, and only when no live occurrence remains.                                            |
-
-One caveat applies to every writer that returns referral credit without a refund (the first five rows, the Withdraw and the failed payment). The restore is a buyer-side one, so `reverseCreditsForPayment` skips a credit that had already lapsed before the write (state `EXPIRED`, or `expiresAt` in the past), and that credit stays spent with its usage row in place. Only a later seller-caused refund can restore it; see [referral credits](../finance/20-ledger/07-referral-credits.md).
-
-Two rows deserve a note. `PENDING` is reachable only from `APPROVED_PENDING_PAYMENT` in the map; the reschedule route's move to `PENDING` goes through `transitionConsultationRequest` with `fromIn` pinned to the status it read. There is no `SCHEDULED` request status: a consultation is `APPROVED` from capture or approval until it completes. The incident rebook (`reopenBooking` in `lib/booking/incident-rebook.ts`) moves a `COMPLETED` consultation whose session a declared platform incident voided back to `APPROVED` with `fromIn: [COMPLETED]`.
-
-A plan is paid at checkout, so it never awaits payment and never enters `SCHEDULED`. `transitionSubscriptionRequest` guards with `SUBSCRIPTION_ALLOWED_FROM`, which has no edge into or out of either status: `PENDING` (paid, waiting for cycle 1) moves to `APPROVED` (placed), `REJECTED` (declined), `CANCELLED` or `EXPIRED`; `APPROVED` moves to `COMPLETED`, `CANCELLED` or `EXPIRED`. The helper also refuses `to: SCHEDULED` when a caller widens `fromIn`. `LIVE_SUBSCRIPTION_STATUSES` is `PENDING` and `APPROVED`. The detail PATCH accepts only `APPROVED` and `REJECTED` and refuses an unpaid plan with `409 SUBSCRIPTION_UNPAID`, as does the allocate path. A paid plan has one extra `PENDING → EXPIRED` writer, `expireUnallocatedPaidSubscriptions`, which fires 48 hours after the capture when no session has been allocated and records the history reason `UNALLOCATED_48H`; the 30-day `PENDING` arm skips paid rows so the two arms never share one.
-
-### Subscription entitlement and fill-order cycles (#1766)
-
-A subscription's request status does not move between cycles. The row stays `APPROVED` from its first allocation until the last delivered session, and what advances is a derived counter, not a column. `Subscription.sessionsTotal` is snapshotted from the plan at purchase, exactly as `Payment.amountPaise` is, so a consultant editing the plan afterwards never changes what a buyer paid for; a pre-#1766 row with a null snapshot resolves through `plan.totalSessions`. The weekly cap and the session length are frozen the same way (`Subscription.sessionsPerWeek`, `sessionMinutes`; null on rows sold before the freeze, which read the plan through `soldTermsOf`). Everything else is computed by one pure helper, `subscriptionEntitlement` in `lib/booking/entitlement.ts`, from the wrapper's live occurrence rows: `total` is the schedulable count (`sessionsTotal − sessionsRefunded`, the sessions a support partial refund removed), `completed` is the count of COMPLETED and UNVERIFIED rows, `scheduled` the count of non-tentative SCHEDULED rows, `held` their sum and `remaining` `total` minus `held`. There is no consumed counter and no per-surface arithmetic.
-
-Cycles are fill-order tranches rather than calendar buckets. The capacity of a cycle is the plan's `sessionsPerWeek` (the month arm only exists for a hand-zeroed plan), the plan holds `ceil(total / capacity)` cycles with a possibly short last one, and the cycle being filled is `floor(completed / capacity)`. The allocator accepts exactly `nextBatch = min(capacity of this cycle − sessions already filled into it, remaining)` sessions, so a fresh 12-session plan at four a week asks for 4, asks for 0 once those 4 are placed, asks for 4 again once they are delivered, tops up 2 when only 2 were placed, and asks for 1 when one delivered session is later corrected to CANCELLED. Because ranking is by delivered count, a reschedule across a calendar boundary changes nothing, and a future cycle can never be pre-scheduled because the allocator only ever accepts `nextBatch`. The window a batch may be placed in starts at the latest of the stored start, the last held session's end and now, and runs one cycle in the subscription's `schedulingTimezone`; checkout persists the first cycle only, through the same `firstCycleWindow` arithmetic.
-
-A placed session goes back to the plan through two doors, the learner's return (24 hours or more ahead, `returnSessionToPlan`) and the expert's drop ("I can't make this session", before it starts, `dropSessionToPlan` in `lib/booking/session-drop.ts`). Each moves the occurrence `SCHEDULED` to `CANCELLED` through `transitionOccurrenceCompletion` (reason `RETURNED_TO_PLAN` or `DROPPED_BY_EXPERT`) without a tombstone, so `remaining` grows by one, and moves `planEndsAt` 7 days in the compare-and-set that spends its counter (`sessionsReturned`, `sessionsDroppedByExpert`, each held to 0..2 by a CHECK). Neither moves the request status, and a drop less than 24 hours ahead records an expert strike.
-
-Two consequences follow for the maps above. The `APPROVED` self-edge is what every subsequent cycle's allocation takes, and `COMPLETED` is reached only when `remaining` is zero: the auto-complete sweep reads the entitlement and leaves a plan with sessions left `APPROVED`, the two expiry sweeps skip any plan holding one delivered session, and the consultee is told a cycle closed through the `subscription-renewed` outbox row staged in the completing transaction and deduped on `sub:<id>:cycle:<n>`.
-
-Special sets:
-
-- `ALLOCATION_APPROVABLE_FROM = [PENDING, APPROVED_PENDING_PAYMENT, APPROVED]`
-  — allocation re-stamps APPROVED with the self-edge legal there only; for a plan only `PENDING` and `APPROVED` can occur.
-- The sponsoring-organisation allocate route passes `approvableFrom: [APPROVED]` to the allocator, which narrows the approval compare-and-swap for that call only. `ALLOCATION_APPROVABLE_FROM` itself is unchanged, so a sponsor can place times on a booking the expert has already approved but can never move a `PENDING` or `APPROVED_PENDING_PAYMENT` request to `APPROVED`. The host allocate route (`lib/scheduling/allocate-route.ts`) refuses a caller who is not the expert, a host-organisation operator or staff with 403 `ALLOCATE_FORBIDDEN`, so a consultee can no longer approve their own request.
-- `RESCHEDULABLE_FROM = [PENDING, APPROVED, APPROVED_PENDING_PAYMENT]` — which bookings may open a reschedule.
-- `CANCELLABLE_FROM = REQUEST_ALLOWED_FROM.CANCELLED`.
-
-## Event lifecycle (Webinar, Class)
-
-`EVENT_ALLOWED_FROM` (one map for the shared `ScheduledEventStatus` enum), via
-`transitionWebinarEvent` / `transitionClassEvent`:
-
-| To ↓ From →   | DRAFT                                                              | SCHEDULED                       | COMPLETED | CANCELLED |
-| ------------- | ------------------------------------------------------------------ | ------------------------------- | --------- | --------- |
-| **SCHEDULED** | — (publishing is its own edge: `EVENT_PUBLISHABLE_FROM = [DRAFT]`) | ✓ self (re-allocation re-stamp) |           |           |
-| **COMPLETED** |                                                                    | ✓                               |           |           |
-| **CANCELLED** | ✓ (a draft with placed sessions is cancellable)                    | ✓                               |           |           |
-
-A class that moves to `CANCELLED` takes its extra sessions still ahead with it: `transitionClassEvent` moves each from `SCHEDULED` to `CANCELLED` in the same transaction, with a history row. A class that moves to `COMPLETED` leaves them alone.
-
-A published event stays `SCHEDULED` while its sessions run, and the auto-complete pass moves it to `COMPLETED` once every placed session ended more than an hour ago. A class has one more condition: every sold session is placed (counted by ordinal; a host-cancelled session counts as answered for), or its scheduling period has ended. `classIsFinished` (`lib/booking/class-completion.ts`) checks it inside the completing transaction, after the status compare-and-set, and a class between batches stays `SCHEDULED`.
-
-DRAFT keeps its status through allocation (B2/#1060): "add a session, then
-publish" is the editor flow. A draft is cancellable (`DRAFT → CANCELLED`) so a host with placed sessions is never stuck with it; `SCHEDULED` stays unreachable from `DRAFT` except by publishing, because a reschedule re-stamp must never publish an offering as a side effect.
-
-No route other than the transition helpers writes an event status after creation. The `crud-with-plan` create body accepts `status` only as `DRAFT` or `SCHEDULED` (`EventEditorStatusSchema` in `schemas/event-instance.ts`); the webinar and class `PUT` bodies are parsed by a Zod schema in the same file, and a body carrying `status` is refused with 409 `USE_CANCEL_ROUTE`, so cancelling always goes through the cancel route, which refunds and writes history. The allocator's own status writes go through `transitionWebinarEvent` and `transitionClassEvent`, which write history rows.
-
-## Class batch enrolment (#1819)
-
-A class batch's enrolment state is derived, not stored, by `classEnrolmentFrom` in `lib/booking/class-enrolment.ts`. The derivation (`classSessionsSold`) counts the session numbers gone for a new seat (a row that ran, and a past miss already settled with no make-up ahead), and `remaining` is the sessions sold now, at most the plan's `totalSessions` minus that count. The batch is open while `remaining` is above zero and the next session to run (one more than the session numbers a row ran; a miss, owed or settled, has not run) is at most the host's cutoff, `lateJoinUntilSession`, which defaults to 1. Otherwise the batch is closed, and a batch with no live sessions at all is unscheduled. Checkout evaluates this twice, once when it prices the order and again inside the booking transaction, and a change in `remaining` between the two refuses with the typed 409 `CLASS_PRICE_CHANGED` so the buyer re-checks out at the new price; its text says a session started, or, when the latest change was a settled miss, that the quote's sessions changed. The transaction also compares the session numbers on sale with the ones the buyer's page showed (`classSessionsShown`) and refuses with the same code when the sets differ, even at the same count; that text says the sessions on offer changed.
-
-## Trials
-
-`TrialStatus` has five values, guarded by `TRIAL_ALLOWED_FROM` through `transitionTrial`:
-
-| To ↓ From →   | AWAITING_PAYMENT | SCHEDULED | COMPLETED |
-| ------------- | ---------------- | --------- | --------- |
-| **SCHEDULED** | ✓ (capture)      |           |           |
-| **COMPLETED** |                  | ✓         |           |
-| **CONVERTED** |                  |           | ✓         |
-| **CANCELLED** | ✓                | ✓         |           |
-
-The learner picks the time at request and the expert is never asked: `bookTrialInTx` (`lib/trials/book-trial.ts`) creates the row directly in its final state with one creation history row, `SCHEDULED` with a confirmed session for a free trial, or `AWAITING_PAYMENT` with a tentative session and a `paymentDueAt` 15 minutes before the start at the latest for a paid one. `AWAITING_PAYMENT` therefore has no edge into it. The capture webhook moves `AWAITING_PAYMENT → SCHEDULED`. A reschedule leaves the trial `SCHEDULED` and moves only its session (a booking with a live `PENDING` payment cannot be rescheduled, 409 `PAY_LINK_LIVE`). Every door that ends a held trial (`DELETE`, the `PATCH` cancel, the expire-unpaid-trials sweep) expires its `PENDING` payment in the same transaction before the trial moves; the `PATCH` cancels only an unpaid trial, and trial `DELETE` is the one door from `SCHEDULED` to `CANCELLED`. An unpaid trial past its pay window moves `AWAITING_PAYMENT → CANCELLED` with `paymentId` null repeated in the CAS WHERE, and no money moves.
-
-## Class sessions the host cancels (#1780 row 4)
-
-A class session is one `AppointmentOccurrence` row, and since #1780 the host may cancel just one of them. `POST /api/appointments/[id]/occurrences/[occurrenceId]/cancel` moves a future `SCHEDULED` session to `CANCELLED` through `transitionOccurrenceCompletion` (`fromIn: [SCHEDULED]`, reason `HOST_CANCELLED_SESSION`) and stamps `hostCancelledAt`, but never `deletedAt`, so the session stays countable. The host then has 14 days: a make-up is a new occurrence with the same ordinal that must be held by the fourteenth day, and the partial unique on live ordinals makes a second make-up impossible. If no make-up exists when the 14 days are up, the `settle-cancelled-sessions` sweep refunds every seat that held the session one unit under the key `occ:<occurrence>:pay:<payment>` and stamps `seatsSettledAt`; a learner who cannot attend a make-up may take the same unit back earlier under the same key, so the two paths never both refund it.
-
-A moved session stays `SCHEDULED`: neither the series move nor the move of one session is a miss, and the latter leaves only a `SCHEDULED` → `SCHEDULED` history row that carries the old start.
-
-Every host-cancelled session counts as a miss, made up or not, and since #1569 so does every voided session (see "Session outcomes" below). The exit right (`exitRightFor` in `lib/booking/class-series.ts`) opens at 3 host misses (a host cancellation, or a `CUT_SHORT` or `HOST_ABSENT` void, dated by its `hostCancelledAt` or `voidedAt`) inside any rolling 30 days, or once total misses reach max(3, ceil(15 % of N)): 3 for a 12-session class, 15 for a 100-session one. The window is any 30 days in the class's history, not the last 30 days. Misses only accumulate, so the right does not lapse with time; the one exception is an ops correction (an un-void, or a relabel of a miss that was not the host's fault), which can withdraw a right the learner has not used yet. Once the learner has left with the refund, it is final. A learner holding a seat may then leave with every undelivered session refunded at 100 %, through `DELETE /api/participants/class/[classId]?mode=exit`, which recomputes the ledger inside its transaction and refuses with `EXIT_NOT_AVAILABLE` without the right, and with `EXIT_WAITS_FOR_VERDICT` while any void of the series has an unconfirmed negative verdict (the booking page shows the same sentence instead of the exit). Every class remedy reads the same gate (`pendingVoidRefusal` in `lib/booking/pending-void-gate.ts`): an ordinary leave refuses with `EXIT_WAITS_FOR_VERDICT`, the host's whole-class cancel with `CANCEL_WAITS_FOR_VERDICT`, and a make-up skip's refund with `MAKEUP_SKIP_WAITS_FOR_VERDICT`, each naming the pending session and its report window's close. A paid consultation's or plan's cancel waits on the same gate and refuses with `CANCEL_WAITS_FOR_VERDICT` for the learner, the expert and staff. Delivered sessions are never clawed back.
-
-The reliability flag is not a once-ever write. Since #1569 only a host-attributed miss can raise it: a host cancellation, or a void whose outcome is `CUT_SHORT` or `HOST_ABSENT`. The flag uses the exit-right rule over host misses alone (`reliabilityThresholdMet`). A `PLATFORM_OUTAGE` void still counts toward the learner's exit-right total but never toward the 30-day window or the flag. `reliabilityFlagDue` (`lib/booking/class-sessions.ts`) reads the latest `class-reliability:<classId>` `SystemEvent` and asks whether it is due: never flagged, due; an active flag (the latest event is not a cleared one), not due; a flag an operator has cleared through the ops door, due again only once a further host-attributed miss lands after that clear. Every host-attributed miss past the threshold re-runs this check, whether a host cancellation or a `CUT_SHORT` or `HOST_ABSENT` void (including an ops relabel to one), so a class can flag, get cleared from the money console, and flag again on new misses. The learners' exit-right notification bell, by contrast, still goes out exactly once — on the miss (a host cancellation, a void, or an ops relabel that blames an existing void on the host) that first trips the rule — regardless of how many times the flag itself is later written. `seriesLedgerAfterMiss` takes the class wrapper's row lock (`SELECT … FOR NO KEY UPDATE` on its `Appointment`: it conflicts with itself but not with the key-share lock each miss's history row takes through its foreign key, so concurrent misses queue instead of deadlocking) and reads the ledger with and without that one miss, so the first trip is exact whichever half of the rule trips, and a host cancel and an outcome sweep landing together cannot both send the bell and the email.
-
-## Session outcomes (#1569)
-
-Every past session that the outcome pass decides receives exactly one automatic verdict, written by one job, and ops may later override it through `session.set-outcome` or, for a negative verdict, confirm it as it stands through `session.confirm-outcome`. A consultation's `HOST_ABSENT` is written by `detect-consultant-no-shows` as a proposal only when every judged session of the booking is `HOST_ABSENT` (each moves to `UNVERIFIED`, unconfirmed); the pass defers it until the no-show handoff and then parks the same proposal itself, so either way the booking's refund waits for the confirmation below. A booking with a session of any other outcome (nobody joined, no room, held, learner absent, inconclusive) is never proposed or claimed automatically: its sessions park and an operator decides it. The `auto-complete-appointments` slot pass (every 30 minutes) reads each `SCHEDULED` session whose booked end is more than an hour old. A declared incident voids it before any read. Otherwise the pass stores Stream's settled participant record of every call id and session the occurrence used (`settleOccurrenceAttendance` in `lib/meetings/settle-attendance.ts`, one compare-and-set on `Meeting.attendanceSettledAt` with the `MeetingPresence` rows), then passes those intervals, the host side the session had (the plan's consultant plus every collaborator whose accepted period, `Collaborator.acceptedAt` to `endedAt`, overlaps the booked time at all, so a removal after the session does not change who delivered it; `sessionHostUserIds` in `lib/booking/session-hosts.ts`) and any maintenance window or declared incident (`readOutageWindows()`, each window tagged `source`) to `classifySessionOutcome` (`lib/booking/session-outcome.ts`), and writes the result through `transitionOccurrenceCompletion` with `fromIn: [SCHEDULED]` and `voidedAt: null` in the WHERE. The Stream end webhooks and the orphan reconciler only stamp `Meeting.endedAt` and `endedReason`; no webhook writes attendance ([Session outcomes from Stream's settled record](../decisions/2026-11-22-session-outcomes-from-settled-stream-record.md)).
-
-The verdict decides the completion status. The table below lists every outcome and the status it writes.
-
-| Outcome           | Status       | Meaning                                                                                                                                                                                                                                                                                                                                          |
-| ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `HELD`            | `COMPLETED`  | Both sides were present and the void rule did not fire.                                                                                                                                                                                                                                                                                          |
-| `LEARNER_ABSENT`  | `COMPLETED`  | The host was present and no learner joined; the session is forfeit and no refund is owed. The expert's earning waits for the verdict's confirmation (see "Confirming a negative verdict" below).                                                                                                                                                 |
-| `CUT_SHORT`       | `VOIDED`     | The host side dropped while learners stayed, for at least min(15, booked / 2) minutes.                                                                                                                                                                                                                                                           |
-| `PLATFORM_OUTAGE` | `VOIDED`     | The session overlaps an ops-declared incident window (no loss threshold), or the net loss reached the void line and the platform's share was larger than the host's: maintenance minutes, and minutes after everyone left within five minutes (`RECONNECT_GRACE_MINUTES`) of each other without a host's deliberate end, count as platform loss. |
-| `HOST_ABSENT`     | `VOIDED`     | A learner waited and no host-side person ever joined.                                                                                                                                                                                                                                                                                            |
-| `NOBODY_JOINED`   | `UNVERIFIED` | A call exists and Stream's settled record affirms nobody joined it.                                                                                                                                                                                                                                                                              |
-| `INCONCLUSIVE`    | `UNVERIFIED` | A guard failed (a maintenance hold, no host side on record), or Stream answered but its record was still not final 72 hours past the booked end (see below); ops decides.                                                                                                                                                                        |
-| `OFFLINE`         | `UNVERIFIED` | There is no call at all, which is what an in-person session looks like.                                                                                                                                                                                                                                                                          |
-
-Three kinds of row are deliberately left `SCHEDULED`. A session whose room has not ended and is still inside its room end plus the 30-minute rejoin grace is a live overrun and waits for the next run. A session whose Stream record cannot be stored yet (its room's last activity, the latest of the room end, the recorded end and the last join, is less than six hours old, Stream is unreachable, a session is still live, or Stream's counts disagree with the rows it returned) is deferred as `attendance-unsettled` with nothing written, and the next run tries again. Only an answer from Stream ages into a park: when Stream answered and the record is still not final 72 hours past the booked end (`ATTENDANCE_SETTLE_WAIT_MS` in `lib/meetings/settle-attendance.ts`), or at once when Stream answers that the record has expired, the sweep writes it `UNVERIFIED` with outcome `INCONCLUSIVE` and no host attribution, so there is no forfeit, no void and no strike, and ops decides. A request that failed (a rate limit, a network fault, an open breaker or missing keys, which `readSettledAttendance` answers as `unavailable`) or that ran past the run's deadline says nothing about the session, so it is retried at any age and never parked. After the first throttled read a run asks Stream nothing more: its remaining unsettled sessions wait for the next run, and the run reports the throttle once. Ops can store the record later with "Read from Stream again" in the queue (`session.reread-attendance`), which answers the verdict the record gives without applying it, until 80 days after the session. Example: Hannah's 1 h consultation with Priya ends at 11:00 IST on Mon 9 Nov 2026 and Stream is down for four days. Every read fails, so the sweep leaves the session `SCHEDULED` at each run and decides it on the first run after Stream answers again. Had Stream answered each time that a session was still live, the sweep would have parked it `UNVERIFIED` as `INCONCLUSIVE` on Thu 12 Nov 2026 at 11:00 IST, 72 hours after the booked end. (`detect-consultant-no-shows` calls the same settle step and skips a booking whose record is not stored, described in [cron jobs](13-cron-jobs-and-background-tasks.md).) The pure classifier `classifySessionOutcome` is unchanged; the wait is `decideSlotOutcome`'s rule. A consultation whose verdict is `HOST_ABSENT` belongs to `detect-consultant-no-shows` until the no-show handoff, which cancels and refunds it in full; the handoff clock pauses for every DEGRADED or OFFLINE maintenance minute (#1746 B), and a host no-show the detector declined is parked `UNVERIFIED` with its outcome for ops.
-
-### Confirming a negative verdict
-
-A negative-money verdict (`HOST_ABSENT`, `CUT_SHORT` or `LEARNER_ABSENT`, listed as `NEGATIVE_MONEY_OUTCOMES` in `lib/booking/misses.ts`) is written by the slot pass as proposed: `AppointmentOccurrence.outcomeConfirmedAt` is null. The stamp is set once, from null, by one of two writers. The window-close pass (`confirmClosedOutcomes` in `lib/booking/session-outcome-sweep.ts`, inside `auto-complete-appointments`) reads each candidate in `confirmableVerdictWhere`: an applied negative verdict whose `outcomeAt` is more than 48 hours old (`OUTCOME_REPORT_WINDOW_HOURS`), one a participant's agreeing report may apply before then (`AGREED_VERDICT`), or a consultation's proposed no-show on the same two terms (`confirmableNoShowWhere`). It first asks `judgeReports` (`lib/booking/outcome-reports.ts`) about the cases linked to the session. A counted dispute from the accused party leaves the verdict unstamped for good, so ops decide. Otherwise a verdict inside its window is stamped only when a counted agreement exists, and a closed one is stamped as it stands. In both cases `judgeOutcomeEvidence` on the stored snapshot must call the evidence strong, and a weak verdict is left for ops. Ops confirm through `session.confirm-outcome` ("Confirm" on the needs-human card; a class or webinar void needs the typed REFUND there and in Set outcome, since it can refund every seat), and any outcome ops write through `session.set-outcome` is stamped at once when it is negative and carries no stamp otherwise. `HOST_ABSENT` on a consultation always records the strike and takes one of two remedies there. When every live session is expert absent the door parks the session as the proposal and runs the no-show claim in the same transaction (the booking `CANCELLED`, refunded in full). Otherwise it voids the one session through the ordinary void path, confirmed as written, with the strike in the same transaction: an unpaid booking, a booking no longer `APPROVED` whose only session this is, or an already voided session, which is relabelled. When that booking is paid and completed or still approved, the same transaction owes its full refund under `expert-absent:<occurrenceId>:pay:<paymentId>` and stamps the void `seatsSettledAt`, so the refund goes out at once and the day-14 sweep never sees the session; a cancelled booking keeps what its cancel paid. It refuses, naming why and what to do, inside a declared outage (`NO_SHOW_DURING_OUTAGE`), while another session is still undecided (`NO_SHOW_SIBLING_SESSION`), and on a paid booking whose other sessions stand (`NO_SHOW_OTHER_SESSIONS_STAND`), because a voided consultation session is refunded as the whole payment. A weak, disputed or reported verdict that nobody confirmed stays unstamped and appears on the needs-human list (`needsHumanWhere` in `lib/booking/misses.ts`), where ops decide and see each counted report as a badge.
-
-Confirming applies each verdict's remedy. A consultation's proposal is confirmed by the no-show claim itself (`claimNoShowTx` in `lib/booking/consultant-no-show.ts`), run by the pass or by ops Confirm only while the booking still meets the detector's rules (paid, and every live session a standing `HOST_ABSENT` proposal), and by ops Set outcome on the operator's own verdict: one transaction moves the consultation `APPROVED` to `CANCELLED`, the strike session `UNVERIFIED` to `CANCELLED` (tombstoned, stamped confirmed) and the other proposed sessions with it, stamps the `consultant-no-show:<paymentId>` owed refund and writes the strike; the refund is driven after the commit. A void becomes refundable by `settle-cancelled-sessions` only once any negative verdict on it is confirmed (`SETTLEABLE_VOID_VERDICT`), and its 14-day make-up window then runs from that confirmation (`makeUpWindowStart` and `voidWindowStartedBefore` in `lib/booking/misses.ts`); the seat holders of a class are told the make-up date when the verdict is confirmed, not at the void. An ops relabel of a void keeps that start, unless the void was still waiting for its confirmation, in which case the 14 days run from the relabel (`relabelStamps` in `lib/backoffice/session-outcomes.ts`). A class void counts toward the series ledger, the exit right and the reliability flag only once confirmed; the stamp's transaction runs `onClassVoidConfirmed` (`lib/booking/class-sessions.ts`).
-
-For a learner absence the stamp gates the earning: `release-earnings` keeps the expert's earning `PENDING` while the session reads `LEARNER_ABSENT` unconfirmed (`UNCONFIRMED_LEARNER_ABSENT` in `RELEASABLE_PAYMENT`). The gate is on the payment, so on a subscription every dated tranche of the plan and the host organisation's earning wait while any one session's learner absence is unconfirmed, the way a session awaiting a human already holds the whole plan; once it is confirmed, or ops overturn it, they release on the next run. Example: Priya never joins Hannah's 1 h consultation on Mon 23 Nov 2026 (10:00 to 11:00 IST), the slot pass writes `LEARNER_ABSENT` at 17:15 IST, and Hannah waited 28 minutes, so the evidence is strong. The earning's 48-hour hold ends on Wed 25 Nov at 11:00 IST, but the earning stays `PENDING` until the first window-close pass after 17:15 IST that day stamps the verdict; the next `release-earnings` run then makes it `READY`. The same example with a report: if Priya says "I was there" on Tue 24 Nov 2026 at 12:00 IST, after the 11:00 IST booked end and before the window closes at 17:15 IST on Wed 25 Nov, the pass counts a dispute and never stamps the verdict, so Hannah's earning stays `PENDING` until ops decide. A report counts when the case is not an organisation operator's, its reporter is on the reason's side (for a learner, with a live seat that held the session: one taken at or after its start counts for nothing, `reportParties`), and its reason was answered (`SupportCase.flowReasonAt`, not the case's `createdAt`) from the booked end to the window close; a counted agreement (only the learner's "the expert never showed up" against `HOST_ABSENT` or `CUT_SHORT`) stamps a strong verdict early, so on a consultation's proposed no-show it runs the claim and its refund before the window closes. The stamp is a compare-and-set that also refuses on a dispute answered since the pass read the row; it matches the reporter by the session's hosts or by a learner seat live at the write that held the session (`disputeSinceReadWhere` in `lib/booking/session-outcome-sweep.ts`), so a seat live again since the read is counted too. No notice tells either side about the window; the notices are **(planned)** in [the report-window record](../decisions/2026-11-23-session-outcome-report-window.md).
-
-`VOIDED` has three edges. The sweep reaches it from `SCHEDULED`, ops may reach it from `UNVERIFIED` or `COMPLETED`, and ops may overturn it to `COMPLETED` through `session.set-outcome` until the void is made up, settled or refunded. No cancel edge leaves `VOIDED`, so a void stays a miss until the make-up machine settles it, unless ops relabels its outcome first. The live-ordinal partial unique ignores `VOIDED` rows, so a make-up can take the voided session's ordinal.
-
-A void is remedied by shape. A class, webinar or consultation void rides the host-cancel make-up machine: a make-up within 14 days of `voidedAt` (of `outcomeConfirmedAt` for a void whose negative verdict waited for a confirmation), or `settle-cancelled-sessions` refunds each seat (one class unit, or a webinar or consultation seat's full refundable balance) under `occ:<occurrence>:pay:<payment>`. A subscription void returns to the plan's allowance. When the void is a confirmed `HOST_ABSENT`, the confirming transaction also reopens a live plan whose money is still held until 7 days after the later of its end and the confirmation (`planNoShowReopens`), writes one `CONSULTANT_NO_SHOW` strike and tells both sides, whatever their switches say (`applyPlanNoShowTx` in `lib/booking/plan-no-show.ts`, run by the window-close pass, ops Confirm and ops Set outcome, once per session; an operator's later overturn undoes neither). On a cancelled or completed plan, ops Set outcome moves a parked `UNVERIFIED` or held `COMPLETED` session to an expert-absent `VOIDED` already stamped `seatsSettledAt`, and owes the learner that session's share under its own `expert-absent:` key in the same transaction (`oweLateNoShowRefundTx`), so neither `settleVoidsOfEndedPlans` nor `settleVoidsOfCompletedPlans` pays it a second time; every other voiding outcome there is refused (`PLAN_SETTLED`). A void still unused when the plan ends is paid back by plan-end settlement as part of the undelivered share, under the plan's own `plan-end:<subscriptionId>:pay:<paymentId>` marker (`settleVoidsOfEndedPlans` and `settleVoidsOfCompletedPlans` in `scripts/appointments/settle-cancelled-sessions.ts`); there is no per-void refund key. A free trial's void is a record only, and a paid trial's void waits on the ops queue. A booking with an unsettled miss neither completes nor releases its earnings. A void that a declared incident caused takes the incident remedy below instead, and a session whose incident refunds are all done is stamped `seatsSettledAt`, which takes it out of the day-14 sweep.
-
-### Platform incident voiding
-
-An operator declares a platform incident (a window that has already ended, ended within the last 7 days and is at most 24 hours long) and every booked session that overlaps it is the platform's miss. Three rules hold, and each has a named enforcer:
-
-1. **An incident window classifies before any absence verdict.** `classifySessionOutcome()` returns `PLATFORM_OUTAGE` first when the booked interval overlaps a declared incident at all (`overlapsDeclaredIncident()` in `lib/booking/session-outcome.ts`). A maintenance window is weaker: its minutes count as platform loss rather than host loss, so a void is `PLATFORM_OUTAGE` only when platform loss exceeds host loss, and when no host-side person ever joined the overlap turns a possible `HOST_ABSENT` into `INCONCLUSIVE`.
-2. **No strike inside a declared window.** The no-show detector claims only `HOST_ABSENT` verdicts, and `isPastNoShowHandoff()` pauses for incident windows as it does for maintenance. `countExpertStrikes()` and `readExpertStrikeReview()` (`lib/booking/expert-reliability.ts`) drop any strike on an appointment that has a session overlapping a declared incident, so a no-show the detector claimed before the declaration stops counting too.
-3. **A retroactive pass voids what already ran.** The `settle-platform-incidents` sweep (`scripts/appointments/settle-platform-incidents.ts`) walks each unsettled incident's overlapping sessions by id and moves `COMPLETED`, `UNVERIFIED` and past `SCHEDULED` sessions to `VOIDED` with outcome `PLATFORM_OUTAGE` through `transitionOccurrenceCompletion()`, with the status it read as `fromIn`. A `SCHEDULED` session is voided only once it is an hour past its end, with the same `fromIn: [SCHEDULED]` and `voidedAt: null` guard as the outcome sweep, so when both reach a still-`SCHEDULED` row, whichever runs first wins and the other moves zero rows. A `COMPLETED` session the outcome pass already decided is voided by the incident pass afterwards. A session already `VOIDED` for another reason is relabelled to `PLATFORM_OUTAGE` by compare-and-swap on its previous outcome. A void that was refunded or settled before the incident is judged seat by seat on a class: a live seat refunded for that session keeps its refund and gets no remedy, the other live seats keep their make-up, and each released seat is priced on its own payment, so one seat's refund never answers for another (`answeredSeats` in `lib/booking/platform-incidents.ts`). A webinar's unsettled void returns each seat its remaining balance. On every other booking, which has one payer, a void that already carries a refund or is settled is skipped, and so is a settled webinar. `RESCHEDULED` sessions are skipped, and so are `CANCELLED` ones, except a session that had ended with no verdict when the learner cancelled its plan: it stays `CANCELLED`, takes the outcome `PLATFORM_OUTAGE` and is owed what the cancel left of its share (`commitCancelledOutage`). A session of a plan that can no longer be extended (closed, or still approved past its end: `planIsExtendable`) is owed its unit in cash, stamped as a refund marker in the void's own transaction (`stampSettledPlanRefunds` in `lib/booking/platform-incidents.ts`), and so is a session of a cancelled class, whose every seat was released by the cancel (`releasedSeatsOwed` in `lib/booking/released-seat-outage.ts`). On a closed plan a credit-funded seat keeps the session for a human with no marker written; on a class it is queued for an operator and the other seats are paid. A void that loses its compare-and-swap rolls its markers back. An approved plan past its end is not settled yet: its plan-end settlement takes the incident's refund off what it pays, and returns the credit of a credit-funded one, so that session is voided with no cash. A session refunded in cash on a plan still approved leaves the plan in the same commit (`takeRefundedSessionOff` adds one to `sessionsRefunded`), so a later reopening (a confirmed no-show, a dispute won) never offers it again, and a plan whose undelivered sessions were all taken off and refunded already owes nothing. A session voided before its plan closed is owed nothing more when the plan end or an expert-side cancel returned its full share (`closePricedVoid`), whether the worker had put the session back on the plan yet or not; after a learner's cancel it is owed what that cancel left short ([cancellation flow](08-cancellation-flow.md)). The worker asks the same questions when it applies a recorded extension, so a plan that expires or closes in between ends in the same place. A class session also runs `onClassSessionVoided()`, so its learners get the existing make-up window.
-
-The remedy rows are written in the same transaction as the void, one per live seat that held the session (a seat bought after the session started is not owed). The table of what each product owes is in [the booking HLD](../start-here/01-booking-system-hld.md#7-session-outcomes); the refund mechanics are in [the refunds architecture](../finance/30-refunds-disputes/01-refunds.md#refund-front-doors-and-durability). The database guards the window itself: `platform_incident_time_order` in `prisma/sql/check-constraints.sql` refuses an incident that does not start before it ends, and `@@unique([startsAt, endsAt])` makes an exact duplicate declaration return the first incident.
-
-#### Who may take the free rebook
-
-A one-to-one session voided by a declared platform incident may be rebooked free while its booking is confirmed or completed, judged per kind by `isRebookableParent` (`lib/booking/incident-keys.ts`): a consultation while `APPROVED` or `COMPLETED`, a trial while `SCHEDULED` or `COMPLETED`. The rebook leaves a consultation `APPROVED`: from `COMPLETED` it writes `APPROVED`, from `APPROVED` it writes nothing, so a rebooked session that is voided again can be rebooked again. A trial reopens from `COMPLETED` to `SCHEDULED`. The open remedy row still gates who may rebook (`assertOpenFor`, and the refund-marker check that answers 409 `INCIDENT_REMEDY_CLOSED`), and the same rule decides whether the incident notice offers the rebook (`platform-incident-notices.ts`).
-
-## Backup interest in a held window (#1778)
-
-`WindowBackupInterest.status` has four states. A row starts `WAITING` when a learner asks to hear about a held window. It moves to `NOTIFIED` when a release path frees an overlapping window (the CAS carries `status: WAITING`), to `BOOKED` when the same learner's capture confirms an overlapping booking (from `WAITING` or `NOTIFIED`), and to `EXPIRED` when the learner withdraws it or the stale-request sweep finds its window has passed. `BOOKED` and `EXPIRED` are terminal; re-registering the same window revives the row to `WAITING`.
-
-## A payment dispute on the booking
-
-A live dispute on one of a booking's payments freezes it, and so does one decided against the platform whose deducted figure is not known yet; nothing stores the freeze (`bookingIsFrozen`, `lib/payments/dispute-guard.ts`, reading `BOOKING_FROZEN_DISPUTE_WHERE`). The booking's verdict runs only once the figure is known: above 0 it is the verdict against the platform below, 0 the verdict in its favour. It moves three machines, each through its own guarded helper:
-
-- **Occurrences.** When the dispute opens on a plan, every `SCHEDULED` session in the future and every `RESCHEDULED` one an open proposal had released moves to `CANCELLED` with reason `PAYMENT_DISPUTE_OPENED`, so it returns to the entitlement. While the dispute is live no door places a session (409 `DISPUTE_ACTIVE`), and a reschedule that ends moves its released rows to `CANCELLED` instead of back to `SCHEDULED`. A verdict against the platform makes the same move on whatever is still placed, whether or not the plan was paused.
-- **Reschedule requests.** An open proposal moves `PENDING_REVIEW` → `EXPIRED` with `resolutionNote` `PAYMENT_DISPUTE_OPENED`; `countedReleases` skips that note, so the close counts against neither cap. A verdict against the platform closes an open proposal the same way.
-- **Participants.** A class or webinar seat whose dispute is settled against the platform moves to `CANCELLED` with seat-history reason `payment_dispute_lost`. Until the verdict the seat keeps its status and is refused at the room door.
-
-The subscription's own status does not move for a dispute. The freeze writes a history row on the subscription with the same status on both sides and reason `PAYMENT_DISPUTE_PAUSED` the first time it is applied; the verdict closes it with `PAYMENT_DISPUTE_RESUMED` or `PAYMENT_DISPUTE_ENDED`. The plan is paused while its latest such row is the pause, and the freeze can be applied any number of times without a second row or a second notice. A verdict in the platform's favour moves `planEndsAt` out by the time since the pause row, and does nothing to a plan with none; one against it writes no pause row, returns what is still placed, and sets `planEndsAt` to the verdict time by a write that asks only that the plan is still live (closing a whole-plan proposal moves it off `PENDING`); the plan-end settlement then completes the plan as it does any ended plan. The plan-end settlement waits while the dispute is live or its figure is missing.
-
-## Participants (#1846)
-
-`ParticipantStatus` on `AppointmentParticipant`, guarded by `PARTICIPANT_ALLOWED_FROM` through `transitionParticipant` in `lib/booking/participants.ts`, which replaced `setParticipantStatus`. The map is keyed by target, like every map in `lib/booking/transitions.ts`, and it reads as follows in the code.
-
-```typescript
-export const PARTICIPANT_ALLOWED_FROM: Record<
-  ParticipantStatus,
-  ParticipantStatus[]
-> = {
-  HELD: [],
-  CONFIRMED: ["HELD"],
-  ATTENDED: ["CONFIRMED"],
-  CANCELLED: LIVE_PARTICIPANT_STATUSES,
-  REFUNDED: [...LIVE_PARTICIPANT_STATUSES, "CANCELLED"],
-};
+---
+title: Booking state machines
+type: reference
+audience: engineers who write or read a booking status
+status: live
+last-reviewed: 2026-12-24
+---
+
+# Booking state machines
+
+Which status may become which, and who moves it? The maps in the code are the only source of legality, and this page is a reading of them: where the two disagree, the code is right. What each screen calls a booking is a separate, smaller set of words ([lifecycle](./06-booking-lifecycle.md#5-what-each-side-reads)).
+
+## 1. How a status moves
+
+A map is keyed by the **target** state: `ALLOWED_FROM[to]` lists the only states a row may be in. The move is one `updateMany` whose `WHERE` carries that list, so a capture racing a cancel changes no row instead of corrupting it. The same transaction appends one `BookingStatusHistory` row ([why](./00-architecture-decisions.md#adr-a12-the-transition-helpers-write-the-history)).
+
+| Machine              | Column                                   | Map                                                           | Helper                                                | History entity               |
+| -------------------- | ---------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------- |
+| Consultation request | `Consultation.status`                    | `REQUEST_ALLOWED_FROM`                                        | `transitionConsultationRequest`                       | `CONSULTATION`               |
+| Plan request         | `Mentorship.status`                      | `MENTORSHIP_ALLOWED_FROM`                                     | `transitionMentorshipRequest`                         | `MENTORSHIP`                 |
+| Event                | `Webinar.status`, `Class.status`         | `EVENT_ALLOWED_FROM`                                          | `transitionWebinarEvent`, `transitionClassEvent`      | `WEBINAR`, `CLASS`           |
+| Session              | `AppointmentOccurrence.completionStatus` | `OCCURRENCE_COMPLETION_ALLOWED_FROM`                          | `transitionOccurrenceCompletion`                      | `OCCURRENCE`                 |
+| Trial                | `Trial.status`                           | `TRIAL_ALLOWED_FROM`                                          | `transitionTrial`                                     | `TRIAL`                      |
+| Move proposal        | `RescheduleRequest.status`               | `RESCHEDULE_ALLOWED_FROM`                                     | `transitionRescheduleRequest`                         | `RESCHEDULE_REQUEST`         |
+| Seat                 | `AppointmentParticipant.status`          | `PARTICIPANT_ALLOWED_FROM`                                    | `transitionParticipant`                               | `SEAT` (event learners only) |
+| Waiting lists        | `status` on both interest tables         | none: each write names its from-set (`interest/lifecycle.ts`) | `lib/booking/backup-interest.ts`, `event-waitlist.ts` | none                         |
+
+The booking maps and helpers are in `lib/booking/transitions.ts`, and no other door writes these statuses after creation. A caller may narrow or widen one call's from-set with `fromIn`, and may add predicates to the `WHERE` (a payment state, an age, no parked session).
+
+A move that matches no row throws `IllegalTransitionError`, answered 409 `ILLEGAL_TRANSITION`, and rolls the transaction back. Two helpers treat zero rows as normal: a session sweep that passes `allowZero`, and `transitionParticipant`, which returns a count. A new booking's first history row reads `CREATED`, because creating moves nothing.
+
+## 2. Consultation and plan requests
+
+One enum, `AppointmentStatus`, and two maps. Read a row as "to reach this state, the request must be in one of these".
+
+| To                         | Consultation may come from                        | Mentorship may come from |
+| -------------------------- | ------------------------------------------------- | ------------------------ |
+| `PENDING`                  | `APPROVED_PENDING_PAYMENT`                        | nothing                  |
+| `APPROVED`                 | `PENDING`, `APPROVED_PENDING_PAYMENT`             | `PENDING`                |
+| `APPROVED_PENDING_PAYMENT` | `PENDING`, `APPROVED`                             | never                    |
+| `COMPLETED`                | `APPROVED`                                        | `APPROVED`               |
+| `REJECTED`                 | `PENDING`, `APPROVED_PENDING_PAYMENT`             | `PENDING`                |
+| `CANCELLED`                | `PENDING`, `APPROVED`, `APPROVED_PENDING_PAYMENT` | `PENDING`, `APPROVED`    |
+| `EXPIRED`                  | `PENDING`, `APPROVED_PENDING_PAYMENT`, `APPROVED` | `PENDING`, `APPROVED`    |
+
+The consultation picture is on [requests and approval](./11-requests-and-approval.md#3-the-requests-states), and the plan picture on [plans and classes](./16-recurring-events-journey.md#how-a-plan-ends). A plan is paid at checkout, so it never awaits payment: the expert's answer door and the allocator refuse an unpaid one with 409 `MENTORSHIP_UNPAID`.
+
+Some doors widen or narrow the map:
+
+| From-set                                                                                     | Who uses it                                                                                                                        |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ALLOCATION_APPROVABLE_FROM` (`PENDING`, `APPROVED_PENDING_PAYMENT`, `APPROVED`)             | The allocator, because placing times approves. The `APPROVED` self-edge is legal only here, and each later plan week takes it      |
+| `[APPROVED]`                                                                                 | The sponsoring organisation's allocate route, so a sponsor can never approve a request                                             |
+| The status just read, to `PENDING`                                                           | The reschedule route, for a consultation or a whole plan release. A release of single plan sessions leaves the plan's status alone |
+| `[PENDING]`, back to the status recorded at release                                          | `restoreRescheduledBooking`, on decline, withdrawal or expiry                                                                      |
+| `[COMPLETED]` to `APPROVED`                                                                  | The free rebook after a [declared platform incident](./26-session-outcomes.md)                                                     |
+| `RESCHEDULABLE_FROM` (`PENDING`, `APPROVED`, `APPROVED_PENDING_PAYMENT`), `CANCELLABLE_FROM` | Which bookings may be moved or cancelled                                                                                           |
+
+A restore with no recorded origin status writes nothing rather than guess `APPROVED`, which could confirm an unpaid booking.
+
+### Who moves a request
+
+| To                         | Written by                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `APPROVED`                 | The capture of a consultation, the expert's approval, the allocator                                                                                                                                    |
+| `APPROVED_PENDING_PAYMENT` | Approval of an unpaid consultation, by the expert or the allocator                                                                                                                                     |
+| `REJECTED`                 | The expert's decline, and a moderation reject for the expert's unpaid sales                                                                                                                            |
+| `CANCELLED`                | The cancel and abandon doors, a newer checkout replacing an order, a moderation cancel, the maintenance freeze, the expert withdrawing an approval, the parked-consultation sweep, a confirmed no-show |
+| `EXPIRED`                  | `expire-stale-requests`, the unpaid-approval writers below, the abandoned-payments sweep, a failed payment that leaves no live session, a capture after the first session started                      |
+| `COMPLETED`                | `auto-complete-appointments` (every 30 minutes), and a plan's end settlement                                                                                                                           |
+
+The deadlines are [on the requests page](./11-requests-and-approval.md#5-expiry). A plan moves to `APPROVED` only when its sessions are placed, not at capture.
+
+### Who can expire an unpaid approval
+
+Most doors share one body, `lapseApprovedRequest`. Its `WHERE` carries the unpaid predicate, it expires the open order and returns what that order consumed, and it releases the tentative times. The reason picks the ending.
+
+| Door                                     | History reason        | Ends as     | Extra guard                                                                                          |
+| ---------------------------------------- | --------------------- | ----------- | ---------------------------------------------------------------------------------------------------- |
+| 24 h pay-link sweep                      | `PAYMENT_LAPSED`      | `EXPIRED`   | Asks Razorpay first, and no order may still be live at the write, so a reissued link stays payable   |
+| 7-day backstop                           | `PAYMENT_LAPSED`      | `EXPIRED`   | The row has not been written for 7 days, repeated in the `WHERE`                                     |
+| Pay window too close to open             | `TOO_CLOSE_TO_PAY`    | `EXPIRED`   | None beyond the shared one                                                                           |
+| "Request again"                          | `REQUESTED_AGAIN`     | `EXPIRED`   | The learner's order is expired first, once the gateway holds no live payment; no notice              |
+| Moderation: the expert takes no bookings | `EXPERT_UNAVAILABLE`  | `EXPIRED`   | The open order must be safe to close                                                                 |
+| Expert withdraws the approval            | `WITHDRAWN_BY_EXPERT` | `CANCELLED` | `CANCELLED`, because a party ended a link that was still payable. `EXPIRED` is a window that ran out |
+
+Three other writers use their own compare-and-set with a different payment outcome:
+
+| Writer                                                        | What differs                                                                                                                                              |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cleanupAbandonedPayments`                                    | Acts only with no confirmed session and no successful payment on the wrapper                                                                              |
+| `closeStartedBeforePayment` (`payments/webhooks/handlers.ts`) | No money predicate, because the capture is refunded in full after the commit. Reason `PAID_AFTER_SESSION_STARTED`                                         |
+| `cleanupFailedPaymentAppointment` (same file)                 | Moves a `PENDING`, unpaid or `APPROVED` request only when no live session remains, after the failure handler has returned credit, code use and engagement |
+
+A referral credit returned without a refund stays spent if it had already expired ([referral credits](../finance/20-ledger/07-referral-credits.md)).
+
+## 3. Webinar and class events
+
+`ScheduledEventStatus`. Look for the one way out of `DRAFT` that is not a cancel.
+
+```mermaid
+stateDiagram-v2
+  accTitle: Webinar and class event states
+  accDescr: A draft is published once to scheduled, or cancelled. A scheduled event completes or is cancelled.
+  [*] --> DRAFT: created
+  [*] --> SCHEDULED: created published
+  DRAFT --> SCHEDULED: publish
+  DRAFT --> CANCELLED: cancel
+  SCHEDULED --> COMPLETED: sessions over
+  SCHEDULED --> CANCELLED: cancel
 ```
 
-`LIVE_PARTICIPANT_STATUSES` is `HELD`, `CONFIRMED` and `ATTENDED`. The from-set is ANDed with the caller's WHERE and never merged into it, so a caller that already narrows keeps its narrower set, and a caller that forgot to narrow still cannot make an illegal move. `REFUNDED` is terminal, and because a refund may land after a cancel released the seat, `CANCELLED → REFUNDED` is legal while the reverse is not. `HELD` is entry-only: a released seat bought again is revived by `recordParticipants`, which widens the from-set explicitly to the released statuses and stamps the new purchase's payer org on the seat (#1852). A zero-row match is a normal answer, so the helper returns the count and never throws. A learner seat on a webinar or class writes a `SEAT` history row in the same transaction when its caller passes a reason (`registered`, `self_leave`, `organiser_removal`, `conduct_removal`, `block_lifted`, `rejoined`, `refunded`; `lib/booking/seat-history.ts`); a 1:1 seat writes none. A removed seat (`removedByUserId` set) is never revived. `ATTENDED` is read but not yet written anywhere, because writing it needs the attendance pipeline.
+| Move                      | Rule                                                                                                                                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Publish                   | `EVENT_PUBLISHABLE_FROM` (`DRAFT`), and only from the editor. Publishing is one-way; withdrawing is `archivedAt`, so anything once buyable keeps a stable identity                                                |
+| `SCHEDULED` self-edge     | Re-time and allocation re-stamp it. It is deliberately not reachable from `DRAFT`, so a re-stamp can never publish an offering. The allocator leaves a draft a draft                                              |
+| `COMPLETED`               | Once every placed session ended more than an hour ago. A class must also pass `classIsFinished` ([plans and classes](./16-recurring-events-journey.md#missed-sessions-and-completion)), or be ended early by host |
+| `CANCELLED`               | The cancel route, a moderation cancel or the maintenance freeze. A draft with placed sessions is cancellable, so its host is never stuck                                                                          |
+| Any write outside helpers | Refused. The detail `PUT` routes answer 409 `USE_CANCEL_ROUTE` to a body carrying `status`, so cancelling always refunds and writes history                                                                       |
 
-## Reschedule requests
+A class that is cancelled takes its extra sessions still ahead with it, in the same transaction; a completed class keeps them. A plan does the same when it ends `CANCELLED`, `EXPIRED` or `REJECTED`.
 
-`RescheduleRequestStatus` via `transitionRescheduleRequest`:
+## 4. Sessions
 
-- Open state: `PENDING_REVIEW`, and it is the only one. `COUNTERED` (the
-  round-2 counter-offer) was removed from the enum, from
-  `RESCHEDULE_ALLOWED_FROM`, from the operator badge and from the seed. It was
-  specified and never built — `lib/booking/reschedule-proposals.ts` documents
-  the removal — and the only writer in the whole repo was
-  `prisma/seedFiles/6c-create-reschedule-proposals.ts`, so the seed was keeping
-  a dev database full of rows the respond route had no code for. The six read
-  surfaces that filtered on `["PENDING_REVIEW", "COUNTERED"]` now use
-  `RESCHEDULE_OPEN_STATUSES`, so a future open state is added in one place.
-- `AUTO_ACCEPTED` is a second terminal-acceptance state alongside `ACCEPTED`.
-  `tryAutoConfirmProposal` (`lib/booking/reschedule-auto-confirm.ts`) writes
-  it right after the reschedule route opens a consultee's proposal, when the
-  proposed times sit inside the consultant's published availability and both
-  calendars are free; nothing waits for a reply, and a consultant's proposal
-  never auto-confirms. Nor does a proposal about a session, or naming a time,
-  less than 24 hours away: it answers `NEEDS_ACCEPTANCE` and waits for the
-  other side (`needsOtherSideAcceptance`). Its map entry is empty
-  (`AUTO_ACCEPTED: []`) because the confirming hook (`closeConfirmedProposal`)
-  is its one writer.
-- `ACCEPTED ← [PENDING_REVIEW]`; `DECLINED ←` open state; `WITHDRAWN ←` open
-  state (the initiator, or for a move an organisation actor opened, anyone
-  acting for that same side: `rescheduleWithdrawAuthority` in
-  `lib/booking/reschedule-withdraw.ts`); `EXPIRED ← [PENDING_REVIEW]` (reschedule-proposals sweep, every 15 minutes).
-  `openForAppointmentId @unique` enforces at most one live reschedule per
-  appointment. `expiresAt` is stored at creation (`computeProposalExpiry`):
-  the earlier of 72 hours and 24 hours before the earliest released session,
-  or 15 minutes before that session's start (when its join window opens) for a request opened inside those 24 hours.
-  An accept after `expiresAt` is refused (`PROPOSAL_EXPIRED`).
-- An expert's request with no proposed times on a paid booking is never
-  answered by a placement: the allocator refuses it with 409
-  `PROPOSE_TIMES_REQUIRED`, and the request ends by withdrawal or expiry.
-- Decline, withdrawal, and expiry all restore the released slots (each as
-  the release found it: firm, or an unpaid hold left tentative, read from
-  `releasedSessions[i].tentative`) and the
-  parent's origin status through the shared `restoreRescheduledBooking` in
-  `lib/booking/reschedule-restore.ts` inside the same `Serializable`
-  transaction under the appointment lock. If the original time was booked while
-  the proposal was open, the restore meets the overlap constraint and rolls
-  back; the terminal transition (`DECLINED` or `EXPIRED`) then commits alongside
-  `parkParentForUnrestoredEnding` in a single `Serializable` transaction so a
-  whole-booking parent that entered `PENDING` for the reschedule is atomically
-  parked in `APPROVED` (never left in `PENDING` where the 48-hour unpaid-request
-  sweeper could expire a paid booking) and surfaces in the consultant's
-  **Requests** inbox under `answer-today` until new occurrences are placed. A
-  paid consultation parked this way is cancelled with a full refund if nobody
-  places a time within 7 days, or by 48 hours after the released session's
-  original start (`cancelAgedParkedConsultations` in
-  `lib/booking/parked-consultation-sweep.ts`).
-- A confirmation is one transaction. The allocator commits the new times and, through its `inTx(tx)` hook, which runs after the allocator's status compare-and-swap, flips the proposal to `ACCEPTED` or `AUTO_ACCEPTED` in the same commit (`closeConfirmedProposal` in `lib/booking/reschedule-confirm.ts`). If the proposal is no longer `PENDING_REVIEW`, the hook throws 409 `RESCHEDULE_NO_LONGER_OPEN` and the whole move rolls back, so a booking can never move while its proposal says otherwise. Because the allocator closes every other open request on the same released slots when it places times (`ACCEPTED` for a request that named no times, "Any time works" with or without a stated preference; `DECLINED` for one that named times and got different ones), a confirming caller passes `excludeRescheduleRequestId` to keep its own row out of that set.
+One `AppointmentOccurrence` row is one session. `isTentative` is a separate flag: a tentative row holds a time that is not confirmed. A row freed by status also takes `deletedAt`.
 
-## Raw status writers: none remain
+```mermaid
+stateDiagram-v2
+  accTitle: Session completion states
+  accDescr: A scheduled session can be released by a move proposal and restored, cancelled, completed, voided or left unverified. Operators can change unverified, completed and voided sessions.
+  [*] --> SCHEDULED: placed
+  SCHEDULED --> RESCHEDULED: released
+  RESCHEDULED --> SCHEDULED: restored or moved
+  SCHEDULED --> COMPLETED: held
+  SCHEDULED --> VOIDED: missed
+  SCHEDULED --> UNVERIFIED: unclear
+  SCHEDULED --> CANCELLED: cancelled
+  RESCHEDULED --> CANCELLED: replaced
+  UNVERIFIED --> COMPLETED: operator
+  UNVERIFIED --> VOIDED: operator
+  UNVERIFIED --> CANCELLED: no-show claim
+  COMPLETED --> UNVERIFIED: maintenance drain
+  COMPLETED --> VOIDED: incident or operator
+  VOIDED --> COMPLETED: operator
+```
 
-Every booking status write goes through a `transition*` helper or `transitionParticipant`, and adding a raw writer needs doctrine review. The cancel route moves every parent to `CANCELLED` through its helper with `CANCELLABLE_FROM` pinned to the status it read; the reschedule route moves a consultation or a whole subscription to `PENDING` through its helper with `fromIn: [parentStatus]`, and a per-session subscription release only touches `updatedAt` by CAS to hold the parent row; `expire-stale-requests` expires every cohort through `transitionConsultationRequest` or `transitionSubscriptionRequest` with its subset of `REQUEST_ALLOWED_FROM.EXPIRED`; auto-complete, moderation, the no-show detector, the capture webhook and the maintenance freeze go through their helpers too.
+| Edge                                               | Written by                                                                                                                       |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `SCHEDULED` to `RESCHEDULED`                       | The reschedule route (a party releases only `SCHEDULED`; an operator may release a `RESCHEDULED` row again), a planner time edit |
+| `RESCHEDULED` to `SCHEDULED`                       | The restore of a lapsed or refused proposal, and a trial move confirmed in place                                                 |
+| `SCHEDULED` to `SCHEDULED` (moved in place)        | Webinar re-time, class move, extra-session move. These pass their own `fromIn`; the map has no self-edge                         |
+| `SCHEDULED` to `COMPLETED`, `VOIDED`, `UNVERIFIED` | The outcome pass, once, plus `detect-expert-no-shows`, which parks a consultation's expert no-show as a proposal                 |
+| Any live state to `CANCELLED`                      | Cancels, sweeps, lapses, the dispute freeze. A host's single class cancel sets `hostCancelledAt` and no `deletedAt`              |
+| `VOIDED` to `CANCELLED`                            | Only a missed webinar's new date (`placeNewDate`)                                                                                |
+| `COMPLETED` to `VOIDED`, `UNVERIFIED` to `VOIDED`  | The platform incident pass, or an operator                                                                                       |
+| `VOIDED` to `COMPLETED`                            | An operator overturning a void, until it is made up, settled or refunded                                                         |
 
-### Withdraw and expiry restore the ORIGIN status, not always APPROVED
+No cancel edge leaves `VOIDED`, so a void stays a miss until it is made up or paid. The outcome decides the status, and [session outcomes](./26-session-outcomes.md) says who may confirm it:
 
-`lib/booking/reschedule-withdraw.ts` runs the whole withdraw inside `withAppointmentLock`, and the expiry sweep runs each expiry the same way. Both call `restoreRescheduledBooking` in `lib/booking/reschedule-restore.ts`. The origin is `RescheduleRequest.originStatus`, which the release writes in its own transaction (`readRescheduleOrigin`); only a legacy row with no `originStatus` falls back to the `BookingStatusHistory` row the release wrote, the one whose `toStatus` is `"PENDING"` within five seconds of the request's `createdAt`. The restore then follows the origin, not a hard-coded target:
+| Outcome                                       | Status       |
+| --------------------------------------------- | ------------ |
+| `HELD`, `LEARNER_ABSENT`                      | `COMPLETED`  |
+| `CUT_SHORT`, `PLATFORM_OUTAGE`, `HOST_ABSENT` | `VOIDED`     |
+| `NOBODY_JOINED`, `INCONCLUSIVE`, `OFFLINE`    | `UNVERIFIED` |
 
-- Origin `PENDING` — the parent never left PENDING, so withdraw writes nothing.
-- Origin `APPROVED_PENDING_PAYMENT` — restores to `APPROVED_PENDING_PAYMENT`, so the pay-link expiry cohort keeps the row rather than seeing an unpaid booking that looks paid-for.
-- Origin `APPROVED` — restores to `APPROVED`.
-- Origin missing (no `originStatus` and no history entry, or `readRescheduleOrigin`'s own `"UNKNOWN"` fallback) — the restore refuses to guess. A consultation writes nothing, exactly like the subscription arm, and reports once through `reportSentryMessage` with `expected: true`. The booking stays where it is until an operator or a new allocation settles it; it is never restored to `APPROVED` on a guess, because that could confirm an unpaid booking.
+### What a session counts as
 
-All restores keep `fromIn: ["PENDING"]`, so a parent that moved out of PENDING under the withdraw (a concurrent answer) throws `IllegalTransitionError` rather than being re-stamped.
+"Used" decides what a cancel's quote and the expert's earning treat as delivered (`isCompletedOccurrence`). Money is in [cancellation](./08-cancellation-flow.md) and [leaving and freezes](./27-leaving-removal-and-freezes.md).
 
-Deliberately NOT migrated: payout/dispute/ledger state machines live under
-`lib/payments/**` and have their own transition helpers where applicable.
+| Word                | In the data                                                                         | Used?                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Booked              | `SCHEDULED`, not tentative                                                          | No                                                                             |
+| Not booked          | Plan allowance with no row yet                                                      | No                                                                             |
+| Held                | `COMPLETED`, outcome `HELD` or `LEARNER_ABSENT`                                     | Yes                                                                            |
+| Unverified          | `UNVERIFIED`                                                                        | Yes for a cancel quote and earnings; the plan end waits for the ruling instead |
+| Void                | `VOIDED`; proposed until `outcomeConfirmedAt` is set                                | No                                                                             |
+| Returned or dropped | `CANCELLED`, history reason `RETURNED_TO_PLAN` or `DROPPED_BY_EXPERT`, no tombstone | No: it goes back to the plan's allowance                                       |
+
+### A parked session holds its booking
+
+A past session is **parked** when it is `UNVERIFIED` and waits for a person (`AWAITING_HUMAN` in `lib/booking/misses.ts`): its outcome is `INCONCLUSIVE` or `HOST_ABSENT`, its room was cut by maintenance, or nobody joined a paid booking. A free booking's no-join is not parked and completes.
+
+**Every write that completes a booking repeats the guard** (no `AWAITING_HUMAN` session) in its `WHERE`, for webinar, class, consultation, plan and trial, and runs under the appointment lock the operator's outcome door also holds. A session parked between the sweep's read and its write therefore leaves the booking open for the next run, and no completion notice is staged. A busy lock does the same. The staff Completed tab leaves such bookings out (`buildStatusWhere`). While it waits, the booking page does not prompt for a rating (that prompt comes with a completed booking, though a session that counts as held keeps its rating row), its timeline ends in "Our team decides what happened" and its completed count leaves out the parked sessions.
+
+**Why the lock as well as the `WHERE`.** Under READ COMMITTED a compare-and-set reads the snapshot taken when it started, so a park committing while it runs is invisible to it. **Why not a row lock on the sessions:** it would lock sessions before the parent, the reverse of the cancel doors, and a job and a user request could deadlock.
+
+**Example.** Priya pays ₹1,500.00 (150,000 paise) for a consultation on Monday 23 November 2026, 10:00 to 11:00 IST. Nobody joins. At 17:15 IST the outcome pass parks the session `UNVERIFIED`, outcome `NOBODY_JOINED`, so a completion run that had read the booking earlier writes nothing, and the booking reads "Waiting on a decision" until an operator sets the outcome.
+
+## 5. Trials
+
+The picture and the two doors with their own edges (`COMPLETED` back to `SCHEDULED` after an incident, `COMPLETED` or `SCHEDULED` to `CANCELLED` when a free trial never happened) are on [trials](./09-trials.md#2-the-states).
+
+| To          | Map allows from                 |
+| ----------- | ------------------------------- |
+| `SCHEDULED` | `AWAITING_PAYMENT`              |
+| `COMPLETED` | `SCHEDULED`                     |
+| `CONVERTED` | `COMPLETED`                     |
+| `CANCELLED` | `AWAITING_PAYMENT`, `SCHEDULED` |
+
+`AWAITING_PAYMENT` has no edge into it. Moving a trial leaves it `SCHEDULED` and moves only its session.
+
+## 6. Move proposals
+
+A proposal is one question with one answer: there is no counter-round.
+
+```mermaid
+stateDiagram-v2
+  accTitle: Reschedule proposal states
+  accDescr: A proposal opens awaiting review. It is accepted automatically, accepted or declined by the other side, withdrawn by its opener, or expires.
+  [*] --> PENDING_REVIEW: opened
+  PENDING_REVIEW --> AUTO_ACCEPTED: times already free
+  PENDING_REVIEW --> ACCEPTED
+  PENDING_REVIEW --> DECLINED
+  PENDING_REVIEW --> WITHDRAWN
+  PENDING_REVIEW --> EXPIRED
+```
+
+- `PENDING_REVIEW` is the only open state (`RESCHEDULE_OPEN_STATUSES`). Every other state is terminal.
+- `AUTO_ACCEPTED` has an empty from-set in the map, because one door writes it: when a learner's proposed times sit in the expert's published hours and both calendars are free, the confirming move closes the new proposal from `PENDING_REVIEW` (`closeConfirmedProposal`; [rescheduling](./07-rescheduling-flow.md) has the notice rule).
+- Reaching a terminal state clears `openForAppointmentId`, which is unique, so one booking has at most one open proposal.
+- A confirming move and the proposal's close commit together: the allocator flips the row inside its own transaction, and if it is no longer open the whole move rolls back with 409 `RESCHEDULE_NO_LONGER_OPEN`. Placing times also closes every other open request on the same sessions: `ACCEPTED` if it named no times, `DECLINED` if it named other ones.
+- `expiresAt` is fixed when the proposal opens. An accept after it is refused (`PROPOSAL_EXPIRED`), and `reschedule-proposals` (every 15 minutes) expires the row.
+
+## 7. Seats
+
+`ParticipantStatus` on the roster row. Look for the one way a released seat comes back.
+
+```mermaid
+stateDiagram-v2
+  accTitle: Participant seat states
+  accDescr: A seat is held or confirmed at entry. A held seat is confirmed, a confirmed one is marked attended, live seats can be cancelled or refunded, and a cancelled seat can be refunded or bought again.
+  [*] --> HELD: checkout
+  [*] --> CONFIRMED: free or settled
+  HELD --> CONFIRMED: capture
+  CONFIRMED --> ATTENDED: seen in a held session
+  HELD --> CANCELLED
+  CONFIRMED --> CANCELLED
+  ATTENDED --> CANCELLED
+  HELD --> REFUNDED
+  CONFIRMED --> REFUNDED
+  ATTENDED --> REFUNDED
+  CANCELLED --> REFUNDED
+  CANCELLED --> HELD: bought again
+  REFUNDED --> HELD: bought again
+```
+
+- `HELD`, `CONFIRMED` and `ATTENDED` are live (`LIVE_PARTICIPANT_STATUSES`). `ATTENDED` means at least one completed session, and the outcome pass writes it for each learner Stream saw.
+- The helper ANDs the from-set onto the caller's `WHERE` and never merges it, so a sweep cannot rewrite a `REFUNDED` seat back to `CANCELLED`. `REFUNDED` is terminal in the map; `CANCELLED` to `REFUNDED` is legal, because a refund can land after a cancel.
+- A released seat bought again is revived by `recordParticipants`, to `HELD` or, when the purchase settles at once, to `CONFIRMED`. It widens the from-set itself and takes the new payment and payer organisation. A removed seat (`removedByUserId` set) is never revived ([late joiners](./24-late-joiners.md), [leaving](./27-leaving-removal-and-freezes.md)).
+- A webinar or class learner seat writes a `SEAT` history row with a reason (`registered`, `self_leave`, `organiser_removal`, `conduct_removal`, `rejoined`, `refunded` and the rest in `lib/booking/seat-history.ts`). A 1:1 seat writes none. `SEAT` rows stay out of booking-level history reads (`BOOKING_HISTORY_ENTITIES`), so one attendee leaving never reads as the booking ending.
+
+## 8. Waiting lists
+
+"Notify me" on a sold-out event (`AppointmentWaitlist`) and backup interest in a held 1:1 window (`WindowBackupInterest`) share one lifecycle. Neither reserves anything.
+
+```mermaid
+stateDiagram-v2
+  accTitle: Waiting list row states
+  accDescr: A row waits, is notified when space frees, is marked booked by the learner's own capture, or expires. Registering again revives a settled row.
+  [*] --> WAITING: register
+  WAITING --> NOTIFIED: space freed
+  WAITING --> BOOKED: own capture
+  NOTIFIED --> BOOKED: own capture
+  WAITING --> EXPIRED
+  NOTIFIED --> EXPIRED
+  EXPIRED --> WAITING: register again
+  BOOKED --> WAITING: register again
+```
+
+A release path stages the notice inside its own transaction. A `NOTIFIED` row can be notified again, and the claim repeats the status and cooldown test, so a row hears at most once per 12 hours. A row expires when the learner leaves it, when its window has passed (backup interest) or when the event has ended, been cancelled or has no session ahead (waitlist). A published class still waiting for its dates is not expired. `expire-stale-requests` does the expiry and deletes settled rows 30 days later. The caps are 3 open windows and 5 open events per learner.
+
+## Where in code
+
+- `lib/booking/transitions.ts`, `lib/booking/participants.ts`, `lib/booking/seat-history.ts`
+- `lib/booking/interest/lifecycle.ts`, `lib/booking/backup-interest.ts`, `lib/booking/event-waitlist.ts`
+- `lib/booking/lapse-approved-request.ts`, `lib/booking/misses.ts`, `scripts/appointments/auto-complete-appointments.ts`
+- `lib/enterprise/transitions.ts` (`IllegalTransitionError`)
+- Tests: `__tests__/db/booking/awaiting-decision.db.test.ts`, `__tests__/appointments/booking-status-surfaces.test.ts`
 
 ## Deprecated & Superseded Approaches
 
-1. **A consultee-callable allocate route.** Removed: allocation is host-side only.
-2. **An event `PUT` that could write `status`.** Replaced by `USE_CANCEL_ROUTE` and the transition helpers.
-3. **Closing a reschedule proposal in a second transaction after the move.** Replaced by the in-transaction hook above.
-4. **Restoring an unknown origin to `APPROVED`.** Replaced by refusing to write.
-5. **`COUNTERED`** as a reschedule state was removed from the enum because nothing ever built the round-two counter-offer.
-6. **Removed stored values.** `IN_PROGRESS` on webinars and classes (nothing set it; the create body could), the trial's `PENDING` "awaiting the expert" state with its accept, decline (`REJECTED`) and 48-hour `TRIAL_UNANSWERED` sweep arm, and the plan's edges into and out of `APPROVED_PENDING_PAYMENT`. `AppointmentStatus.SCHEDULED`, which only the incident rebook wrote; a rebooked consultation now stays `APPROVED`.
-7. **Classifying an outage with no presence evidence as a learner absence.** The classifier used to run its absence verdicts before any outage rule, so a platform-wide outage could forfeit a learner's session. A declared incident window now wins first.
-8. **A raw-status-writer inventory.** The cancel route, the reschedule route and `expire-stale-requests` were once listed as CAS-guarded raw writers; all of them go through the transition helpers now.
-9. **A per-void `void-unused:` refund at the scheduling period's end.** A subscription void is settled inside the plan-end refund.
-10. **Deciding attendance from a webhook mirror.** Presence rows were built from Stream's join and leave webhooks, which Stream does not promise to deliver in order or at all, and a one-sided set of rows could settle at once as `LEARNER_ABSENT` or `HOST_ABSENT`. A later patch waited up to 24 hours for Stream before parking. Replaced by Stream's settled participant record, stored once by `settleOccurrenceAttendance`, with a 72-hour park.
-11. **Completing a class one hour after its last placed session.** It closed a class whose later sessions were not placed yet and refunded them. Replaced by `classIsFinished`.
-12. **A preference-only move closed `DECLINED`.** "Any time works" with no stated preference used to close `DECLINED` when the expert placed the new time. It now closes `ACCEPTED`; only a request that named times and got different ones closes `DECLINED`.
+- A `COUNTERED` proposal state for a counter-offer that nothing ever built.
+- Stored values `IN_PROGRESS` on events, a trial awaiting the expert's answer, and `AppointmentStatus.SCHEDULED`.
+- A learner-callable allocate route, and an event `PUT` that could write `status`.
+- Closing a proposal in a second transaction after the move, and restoring an unknown origin to `APPROVED`.
+- Attendance judged from Stream join and leave webhooks, and a class completed one hour after its last placed session.
+- Guarding parked sessions in the completion job's cohort read only.

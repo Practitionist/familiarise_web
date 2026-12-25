@@ -19,14 +19,18 @@
  * settle instantly via a parent-linked side-Payment.
  */
 import type { OverageBehavior, ProgramType } from "@prisma/client";
-import { determineTax } from "@/lib/payments/tax/tax-engine";
+import {
+  CONSUMER_TAX_COUNTRY,
+  determineTax,
+} from "@/lib/payments/tax/tax-engine";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { prorate } from "@/lib/payments/utils/money";
 
 /**
  * GST on the surcharge, by the payer's place of supply. The surcharge is the one
  * part of an overage no taxed booking price already holds: `basePaise` is a
- * slice of the parent's tax-inclusive price, whose GST the parent journal posts.
+ * slice of the parent's tax-inclusive price, whose GST the parent journal posts
+ * (a licensed parent posts none; see `includedTaxPaise`).
  */
 export function surchargeTaxPaise(
   surchargePaise: number,
@@ -38,6 +42,17 @@ export function surchargeTaxPaise(
     buyerCountry,
     gstRegistered: currentGstRegime() === "REGISTERED",
   }).taxAmount;
+}
+
+/** The GST already inside a slice of a consumer booking's tax-inclusive price. */
+export function includedTaxPaise(inclusivePaise: number): number {
+  if (inclusivePaise <= 0) return 0;
+  const { taxRate } = determineTax({
+    baseAmountPaise: inclusivePaise,
+    buyerCountry: CONSUMER_TAX_COUNTRY,
+    gstRegistered: currentGstRegime() === "REGISTERED",
+  });
+  return inclusivePaise - prorate(inclusivePaise, 100, 100 + taxRate, "round");
 }
 
 export interface OverageInput {

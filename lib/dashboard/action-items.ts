@@ -2,7 +2,7 @@ import { caseKeyOf } from "@/lib/support/case-key";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { ActionItem } from "@/lib/enterprise/org-activation";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
   getOccurrenceJoinState,
   liveOccurrencesOf,
@@ -14,8 +14,8 @@ import {
  *
  * Pure functions over data those pages already fetch — no new endpoints. The
  * org dashboard has had this since #1019 (`deriveActionItems` in
- * lib/enterprise/org-activation.ts); this is the same idea for consultants
- * and consultees, and reuses that module's `ActionItem` shape so one panel
+ * lib/enterprise/org-activation.ts); this is the same idea for experts
+ * and learners, and reuses that module's `ActionItem` shape so one panel
  * component renders all three.
  *
  * The bar for inclusion is deliberately high: an item earns a place here only
@@ -71,7 +71,7 @@ export function imminentSessionItem(
 
   for (const run of liveOccurrencesOf(rows)) {
     const state = getOccurrenceJoinState(run, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       rejoinGraceMs: REJOIN_GRACE_MS,
       now,
     });
@@ -111,13 +111,15 @@ export function imminentSessionItem(
   return null;
 }
 
-export interface ConsultantActionInput {
+export interface ExpertActionInput {
   /** The Requests badge's number: everything in the inbox waiting on them. */
   pendingApprovals: number;
-  /** Documents uploaded by consultees and awaiting this consultant's review. */
+  /** Documents uploaded by learners and awaiting this expert's review. */
   documentsAwaitingReview?: number;
-  /** #1527 — a learner proposed new times; the consultant answers. */
+  /** a learner proposed new times; the expert answers. */
   rescheduleReplies?: { appointmentId: string; counterpartName: string }[];
+  /** Webinars this expert missed, each with the last moment to set its new date. */
+  missedWebinars?: { appointmentId: string; title: string; deadline: string }[];
   /** #1569 — missed class sessions still owed a make-up, with the deadline. */
   owedMakeUps?: {
     appointmentId: string;
@@ -125,9 +127,9 @@ export interface ConsultantActionInput {
     title: string;
     deadline: string;
   }[];
-  /** Collaboration invitations still PENDING for this consultant. */
+  /** Collaboration invitations still PENDING for this expert. */
   collabInvites?: number;
-  /** Live reviews with no reply from this consultant. */
+  /** Live reviews with no reply from this expert. */
   reviewsToReply?: number;
   upcomingSessions: ImminentSession[];
   basePath: string;
@@ -137,11 +139,12 @@ export interface ConsultantActionInput {
   now?: Date;
 }
 
-export function deriveConsultantActionItems({
+export function deriveExpertActionItems({
   pendingApprovals,
   documentsAwaitingReview = 0,
   rescheduleReplies = [],
   owedMakeUps = [],
+  missedWebinars = [],
   collabInvites = 0,
   reviewsToReply = 0,
   upcomingSessions,
@@ -150,7 +153,7 @@ export function deriveConsultantActionItems({
   livePayoutsEnabled = true,
   viewerTimezone,
   now,
-}: ConsultantActionInput): ActionItem[] {
+}: ExpertActionInput): ActionItem[] {
   const items: ActionItem[] = [];
 
   const imminent = imminentSessionItem(
@@ -195,6 +198,24 @@ export function deriveConsultantActionItems({
       body: "Accept one of their times or decline to keep the booking as it is.",
       ctaLabel: "Reply",
       ctaHref: `${basePath}/appointments/${reply.appointmentId}`,
+    });
+  }
+
+  for (const missed of missedWebinars) {
+    const by = new Date(missed.deadline).toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: viewerTimezone || "Asia/Kolkata",
+    });
+    items.push({
+      key: `missed-webinar:${missed.appointmentId}`,
+      severity: "warning",
+      title: `Set a new date for ${missed.title}`,
+      body: `Set it by ${by}, or everyone who bought a seat is refunded in full.`,
+      ctaLabel: "Set a date",
+      ctaHref: `${basePath}/appointments/${missed.appointmentId}`,
     });
   }
 
@@ -250,14 +271,14 @@ export function deriveConsultantActionItems({
   return items;
 }
 
-export interface ConsulteeActionInput {
+export interface LearnerActionInput {
   /** Charges the learner still owes — blocks or risks their booking. */
   pendingPaymentCount: number;
   pendingPaymentTotalPaise?: number;
   upcomingSessions: ImminentSession[];
   basePath: string;
   /** #1527 — pay links that lapsed recently; the fix is asking again. */
-  lapsedPayLinks?: { id: string; consultantName: string; href: string }[];
+  lapsedPayLinks?: { id: string; expertName: string; href: string }[];
   /** #1527 — an expert proposed new times and is waiting on this learner. */
   rescheduleProposals?: {
     appointmentId: string;
@@ -267,7 +288,7 @@ export interface ConsulteeActionInput {
   /** #1300 — held sessions with no review yet; the prompt lives here, not in the room. */
   sessionsToRate?: {
     appointmentId: string;
-    consultantName: string;
+    expertName: string;
     profileIsPublic: boolean;
   }[];
   /** The expert asked for a revised upload (review status NEEDS_REVISION). */
@@ -280,11 +301,11 @@ export interface ConsulteeActionInput {
 }
 
 /**
- * The consultee's "Needs you" inbox (#1527 §7.1). A request still waiting on
+ * The learner's "Needs you" inbox. A request still waiting on
  * the expert (PENDING_APPROVAL) is deliberately absent: the learner cannot
  * move it, and Appointments › Waiting on expert already lists it.
  */
-export function deriveConsulteeActionItems({
+export function deriveLearnerActionItems({
   pendingPaymentCount,
   pendingPaymentTotalPaise = 0,
   upcomingSessions,
@@ -296,7 +317,7 @@ export function deriveConsulteeActionItems({
   failedRefunds = [],
   removalReviews = [],
   now,
-}: ConsulteeActionInput): ActionItem[] {
+}: LearnerActionInput): ActionItem[] {
   const items: ActionItem[] = [];
 
   for (const review of removalReviews) {
@@ -369,7 +390,7 @@ export function deriveConsulteeActionItems({
     items.push({
       key: `lapsed:${link.id}`,
       severity: "info",
-      title: `Your payment link for ${link.consultantName} expired`,
+      title: `Your payment link for ${link.expertName} expired`,
       body: "Ask for a new link, or book another time.",
       ctaLabel: "Request again",
       ctaHref: link.href,
@@ -380,7 +401,7 @@ export function deriveConsulteeActionItems({
     items.push({
       key: `rate:${session.appointmentId}`,
       severity: "info",
-      title: `How was your session with ${session.consultantName}?`,
+      title: `How was your session with ${session.expertName}?`,
       body: session.profileIsPublic
         ? "A short review helps other learners choose."
         : "Your review will appear on their profile once it is live.",

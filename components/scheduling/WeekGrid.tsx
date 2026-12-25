@@ -629,7 +629,7 @@ const BUSY_NOTES: Partial<Record<SlotStatusKey, string>> = {
 function draftNote(overlapping: OverlapDetail[]): string | null {
   const label = draftEventLabel(overlapping);
   return label
-    ? `${label}: not published yet, and its sessions hold your time. Move them from its Timings page, or delete the draft under Group programs.`
+    ? `${label}: not published yet, and its sessions hold your time. Change them with Set times, or delete the draft under Group programs.`
     : null;
 }
 

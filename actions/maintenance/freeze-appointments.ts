@@ -15,7 +15,7 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
   transitionClassEvent,
   transitionOccurrenceCompletion,
@@ -58,22 +58,19 @@ function buildCancellationNotification(params: {
   appointmentType: string;
   /** ADR 23 — routes the notification to the dashboard owning the session. */
   organizationId: string | null;
-  consultantUser: { id: string; name: string | null } | null | undefined;
+  expertUser: { id: string; name: string | null } | null | undefined;
   participantIds: string[];
   /** The learners among them: the cancellation email is required only for these. */
   learnerIds: string[];
   planTitle: string;
   dateTime: string;
-  consulteeName?: string;
-  /** The class's extra sessions end with it. */
+  learnerName?: string;
+  /** The class's or mentorship's extra sessions end with it. */
   hadExtras?: boolean;
 }): NotificationPayload | null {
   const userIds = [...params.participantIds];
-  if (
-    params.consultantUser?.id &&
-    !userIds.includes(params.consultantUser.id)
-  ) {
-    userIds.push(params.consultantUser.id);
+  if (params.expertUser?.id && !userIds.includes(params.expertUser.id)) {
+    userIds.push(params.expertUser.id);
   }
   if (userIds.length === 0) return null;
   return {
@@ -85,8 +82,8 @@ function buildCancellationNotification(params: {
         notificationHref(params.organizationId, "appointments"),
       ),
       appointmentType: params.appointmentType,
-      consultantName: params.consultantUser?.name || "Consultant",
-      consulteeName: params.consulteeName || "Participants",
+      expertName: params.expertUser?.name || "Expert",
+      learnerName: params.learnerName || "Participants",
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
@@ -313,7 +310,7 @@ async function freezeConsultation(
       openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CONSULTATION",
-      consultantUser: consultation.consultationPlan?.expertProfile?.user,
+      expertUser: consultation.consultationPlan?.expertProfile?.user,
       participantIds: consultation.requestedBy?.user?.id
         ? [consultation.requestedBy.user.id]
         : [],
@@ -322,22 +319,23 @@ async function freezeConsultation(
         : [],
       planTitle: consultation.consultationPlan?.title || "Consultation",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: consultation.requestedBy?.user?.name || "User",
+      learnerName: consultation.requestedBy?.user?.name || "User",
     }),
   );
 }
 
-// Cancel subscription appointment if applicable — CAS-guarded.
-async function freezeSubscription(
+// Cancel mentorship appointment if applicable — CAS-guarded.
+async function freezeMentorship(
   tx: Tx,
   ctx: FreezeContext,
 ): Promise<FreezeStepResult> {
-  const subscription = ctx.appointment.mentorship;
-  if (!subscription) return noEffects();
+  const mentorship = ctx.appointment.mentorship;
+  if (!mentorship) return noEffects();
+  const hadExtras = await hasExtrasAhead(tx, ctx.appointment.id);
 
   try {
-    await transitionSubscriptionRequest(tx, {
-      where: { id: subscription.id },
+    await transitionMentorshipRequest(tx, {
+      where: { id: mentorship.id },
       to: "CANCELLED",
       data: {
         cancellationReason: "TECHNICAL_ISSUE",
@@ -354,16 +352,17 @@ async function freezeSubscription(
       openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "MENTORSHIP",
-      consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
-      participantIds: subscription.requestedBy?.user?.id
-        ? [subscription.requestedBy.user.id]
+      expertUser: mentorship.mentorshipPlan?.expertProfile?.user,
+      participantIds: mentorship.requestedBy?.user?.id
+        ? [mentorship.requestedBy.user.id]
         : [],
-      learnerIds: subscription.requestedBy?.user?.id
-        ? [subscription.requestedBy.user.id]
+      learnerIds: mentorship.requestedBy?.user?.id
+        ? [mentorship.requestedBy.user.id]
         : [],
-      planTitle: subscription.mentorshipPlan?.title || "Subscription",
+      planTitle: mentorship.mentorshipPlan?.title || "Mentorship",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: subscription.requestedBy?.user?.name || "User",
+      learnerName: mentorship.requestedBy?.user?.name || "User",
+      hadExtras,
     }),
   );
   return effects;
@@ -404,7 +403,7 @@ async function freezeWebinar(
       openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "WEBINAR",
-      consultantUser: webinar.webinarPlan?.expertProfile?.user,
+      expertUser: webinar.webinarPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: webinar.webinarPlan?.title || "Webinar",
@@ -437,7 +436,7 @@ async function freezeClass(
       openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CLASS",
-      consultantUser: classEvent.classPlan?.expertProfile?.user,
+      expertUser: classEvent.classPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: classEvent.classPlan?.title || "Class",
@@ -474,7 +473,7 @@ async function freezeTrial(
       openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
-      consultantUser: trial.expertProfile?.user,
+      expertUser: trial.expertProfile?.user,
       participantIds: trial.learnerProfile?.user?.id
         ? [trial.learnerProfile.user.id]
         : [],
@@ -483,7 +482,7 @@ async function freezeTrial(
         : [],
       planTitle: trial.mentorshipPlan?.title || "Trial Session",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: trial.learnerProfile?.user?.name || "User",
+      learnerName: trial.learnerProfile?.user?.name || "User",
     }),
   );
   // #1074 — tombstone via the trials-domain helper AFTER the tx; it owns the
@@ -507,7 +506,7 @@ async function freezeExtra(
       openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "EXTRA_SESSION",
-      consultantUser: plan.expertProfile?.user,
+      expertUser: plan.expertProfile?.user,
       participantIds: idsOf(parent.participants),
       learnerIds: idsOf(
         parent.participants.filter((p) => p.role === ParticipantRole.LEARNER),
@@ -528,7 +527,7 @@ async function freezeExtra(
  */
 const FREEZE_STEPS = [
   freezeConsultation,
-  freezeSubscription,
+  freezeMentorship,
   freezeWebinar,
   freezeClass,
   freezeTrial,
@@ -586,7 +585,7 @@ async function closeFrozenSlots(tx: Tx, ctx: FreezeContext): Promise<void> {
   // #1846 SM-B13 — through the helper, so each slot writes its history row.
   // The tombstone is half of the soft-cancel, as on every other cancel path:
   // since #1694 the overlap constraint exempts only `deletedAt IS NOT NULL`, so
-  // a CANCELLED row without it kept blocking the consultant's time.
+  // a CANCELLED row without it kept blocking the expert's time.
   await transitionOccurrenceCompletion(tx, {
     reason: MAINTENANCE_REASON,
     where: { id: { in: ctx.slots.map((s) => s.id) } },

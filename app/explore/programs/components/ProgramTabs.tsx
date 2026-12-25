@@ -1,53 +1,32 @@
 "use client";
 
 import { memo } from "react";
-import { GraduationCap, Layers, Video } from "lucide-react";
-import { ProgramType } from "@/lib/explore/programs";
+
+import { PickerTabs } from "@/components/marketing/PickerTabs";
+import type { ProgramType } from "@/lib/explore/programs";
 
 interface ProgramTabsProps {
   activeTab: ProgramType;
   onTabChange: (tab: ProgramType) => void;
 }
 
-const tabs: { value: ProgramType; label: string; icon: React.ReactNode }[] = [
-  {
-    value: "all",
-    label: "All",
-    icon: <Layers className="w-4 h-4" />,
-  },
-  {
-    value: "class",
-    label: "Classes",
-    icon: <GraduationCap className="w-4 h-4" />,
-  },
-  {
-    value: "webinar",
-    label: "Webinars",
-    icon: <Video className="w-4 h-4" />,
-  },
+const TABS: { value: ProgramType; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "class", label: "Classes" },
+  { value: "webinar", label: "Webinars" },
 ];
 
 function ProgramTabsImpl({ activeTab, onTabChange }: ProgramTabsProps) {
   return (
-    <div className="flex items-center gap-2 p-1.5 bg-muted rounded-xl w-fit">
-      {tabs.map((tab) => {
-        const isActive = activeTab === tab.value;
-        return (
-          <button
-            key={tab.value}
-            onClick={() => onTabChange(tab.value)}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
-              isActive
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted-foreground/10"
-            }`}
-          >
-            {tab.icon}
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
+    <PickerTabs
+      label="Program type"
+      options={TABS.map((tab) => tab.label)}
+      selected={TABS.findIndex((tab) => tab.value === activeTab)}
+      onSelect={(i) => onTabChange(TABS[i].value)}
+      className="flex flex-wrap gap-2"
+      optionClassName="min-h-12 rounded-full border-2 border-page-deep px-5 py-2 text-center font-semibold"
+      selectedClassName="bg-page-deep text-white"
+    />
   );
 }
 

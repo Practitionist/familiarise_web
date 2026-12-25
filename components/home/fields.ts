@@ -1,11 +1,3 @@
-import {
-  FileText,
-  MessagesSquare,
-  Repeat,
-  Rocket,
-  type LucideIcon,
-} from "lucide-react";
-
 export interface FieldPhoto {
   /** A file under public/, optimised by next/image. */
   src: string;
@@ -130,7 +122,7 @@ export interface FieldGroup {
   photo: FieldPhoto;
 }
 
-/** The landing page's four field tiles, in demand order. Domains outside these groups never get a tile. */
+/** The landing page's field tiles, in demand order. Domains outside these groups never get a tile. */
 export const FIELD_GROUPS: FieldGroup[] = [
   {
     title: "Technology",
@@ -139,37 +131,51 @@ export const FIELD_GROUPS: FieldGroup[] = [
     photo: PHOTOS.technology,
   },
   {
-    title: "Business & finance",
+    title: "Business and finance",
     benefit: "Product, growth and money advice from people who run them.",
     domains: ["Business", "Finance"],
     photo: PHOTOS.business,
   },
   {
-    title: "Creative Arts",
+    title: "Creative arts",
     benefit: "Honest feedback on your work from practising creatives.",
     domains: ["Creative Arts"],
     photo: PHOTOS.creativeArts,
   },
   {
-    title: "Health & personal growth",
-    benefit: "Coaching for body and mind, one session at a time.",
-    domains: ["Health", "Personal Development"],
+    title: "Health",
+    benefit: "Fitness, nutrition and wellbeing coaching from practitioners.",
+    domains: ["Health"],
     photo: PHOTOS.health,
+  },
+  {
+    title: "Personal development",
+    benefit: "Grow how you speak, lead and work, one session at a time.",
+    domains: ["Personal Development"],
+    photo: PHOTOS.personalDevelopment,
   },
 ];
 
 /** Goals that cut across every field, so they sit below the field tiles rather than among them. */
-export const GOAL_LINKS: { label: string; href: string; icon: LucideIcon }[] = [
+export const GOAL_LINKS: { label: string; line: string; href: string }[] = [
   {
     label: "Interview prep",
+    line: "Practise the questions out loud",
     href: "/explore/experts?search=interview",
-    icon: MessagesSquare,
   },
   {
     label: "Resume review",
+    line: "Hear how a recruiter reads it",
     href: "/explore/experts?search=resume",
-    icon: FileText,
   },
-  { label: "Career switch", href: "/use-cases/career-switchers", icon: Repeat },
-  { label: "First job", href: "/use-cases/early-career", icon: Rocket },
+  {
+    label: "Career switch",
+    line: "Talk to someone who moved",
+    href: "/use-cases/career-switchers",
+  },
+  {
+    label: "First job",
+    line: "Know what to expect",
+    href: "/use-cases/early-career",
+  },
 ];

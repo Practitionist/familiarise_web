@@ -56,7 +56,7 @@ export function parsePlanClientLimitInput(
     : { ok: false, error: parsed.error.issues[0]?.message ?? LIMIT_RULE };
 }
 
-/** The owner-only read behind "3 of 5 active plan clients" (`GET /api/user/consultants/[id]/plan-clients`). */
+/** The owner-only read behind "3 of 5 active plan clients" (`GET /api/user/experts/[id]/plan-clients`). */
 export const planClientsReadSchema = z.object({
   activePlanClients: z.number().int().nonnegative(),
   maxActivePlanClients: maxActivePlanClientsSchema,

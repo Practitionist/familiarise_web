@@ -23,7 +23,7 @@ export function futureAt(days: number, hourUtc: number, minute = 0): Date {
 
 /** A verified expert: only a verified expert takes a new booking or payment. */
 export async function seedHost() {
-  const { userId } = await seedUser("USER", "consultant");
+  const { userId } = await seedUser("USER", "expert");
   const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
@@ -39,12 +39,12 @@ export async function seedHost() {
 }
 export type SeededHost = Awaited<ReturnType<typeof seedHost>>;
 
-export async function seedConsultee() {
+export async function seedLearner() {
   const { userId } = await seedUser("USER", "learner");
   const profile = await prisma.learnerProfile.create({ data: { userId } });
   return { userId, learnerProfileId: profile.id };
 }
-export type SeededConsultee = Awaited<ReturnType<typeof seedConsultee>>;
+export type SeededLearner = Awaited<ReturnType<typeof seedLearner>>;
 
 /** A dual-role user: an expert who also books other experts as a client. */
 export async function seedDualRole() {
@@ -66,19 +66,19 @@ type HoldShape = {
 };
 
 /**
- * One consultation (or subscription) with one occurrence on the host's
+ * One consultation (or mentorship) with one occurrence on the host's
  * calendar, both parties seated, and an optional payment.
  */
 export async function seedOneToOne(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   host: SeededHost,
-  consultee: SeededConsultee,
+  learner: SeededLearner,
   window: { startsAt: Date; endsAt: Date },
   shape: HoldShape,
 ) {
   const price = BigInt(shape.payment?.amount ?? 100_000);
   let consultationId: string | null = null;
-  let subscriptionId: string | null = null;
+  let mentorshipId: string | null = null;
   let planId: string;
   if (kind === "consultation") {
     const plan = await prisma.consultationPlan.create({
@@ -92,7 +92,7 @@ export async function seedOneToOne(
     const row = await prisma.consultation.create({
       data: {
         consultationPlanId: plan.id,
-        requestedById: consultee.learnerProfileId,
+        requestedById: learner.learnerProfileId,
         status: shape.status,
         bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
       },
@@ -110,7 +110,7 @@ export async function seedOneToOne(
     const row = await prisma.mentorship.create({
       data: {
         mentorshipPlanId: plan.id,
-        requestedById: consultee.learnerProfileId,
+        requestedById: learner.learnerProfileId,
         status: shape.status,
         bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
         schedulingPeriodStartsAt: new Date(window.startsAt.getTime() - HOUR_MS),
@@ -119,13 +119,13 @@ export async function seedOneToOne(
         ),
       },
     });
-    subscriptionId = row.id;
+    mentorshipId = row.id;
   }
   const appointment = await prisma.appointment.create({
     data: {
       appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       consultationId,
-      mentorshipId: subscriptionId,
+      mentorshipId,
     },
   });
   const occurrence = await prisma.appointmentOccurrence.create({
@@ -158,7 +158,7 @@ export async function seedOneToOne(
       },
       {
         appointmentId: appointment.id,
-        userId: consultee.userId,
+        userId: learner.userId,
         role: "LEARNER",
         status: seat,
         createdAt: bookedAt,
@@ -174,7 +174,7 @@ export async function seedOneToOne(
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: shape.payment.status,
-          userId: consultee.userId,
+          userId: learner.userId,
           appointmentId: appointment.id,
           isMockPayment: true,
           // The legs trigger needs the funding split in the same commit.
@@ -190,13 +190,13 @@ export async function seedOneToOne(
     appointmentId: appointment.id,
     occurrenceId: occurrence.id,
     consultationId,
-    mentorshipId: subscriptionId,
+    mentorshipId,
     planId,
     payment,
     /** The metadata the gateway order carries, as the capture reads it. */
     captureMetadata: {
       appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
-      userId: consultee.userId,
+      userId: learner.userId,
       planId,
       startsAt: window.startsAt.toISOString(),
       endsAt: window.endsAt.toISOString(),
@@ -205,13 +205,13 @@ export async function seedOneToOne(
 }
 
 /**
- * A paid subscription (by default 2 sessions a week for a month) whose first
+ * A paid mentorship (by default 2 sessions a week for a month) whose first
  * cycle is not placed yet: the plan, the wrapper with both participants, and
  * a captured card payment.
  */
-export async function seedPaidSubscription(
+export async function seedPaidMentorship(
   host: SeededHost,
-  subscriber: SeededConsultee,
+  subscriber: SeededLearner,
   periodStart: Date,
   shape: {
     sessionsPerWeek?: number;
@@ -232,7 +232,7 @@ export async function seedPaidSubscription(
       totalSessions,
     },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: subscriber.learnerProfileId,
@@ -248,7 +248,7 @@ export async function seedPaidSubscription(
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
   });
   await prisma.appointmentParticipant.createMany({
     data: [
@@ -280,7 +280,7 @@ export async function seedPaidSubscription(
       legs: { create: [{ source: "CARD", amountPaise: price }] },
     },
   });
-  return { mentorshipId: subscription.id, appointmentId: appointment.id };
+  return { mentorshipId: mentorship.id, appointmentId: appointment.id };
 }
 
 /**
@@ -293,8 +293,8 @@ export async function seedApprovedPlan(
 ) {
   const { sessionsPerWeek = 1, totalSessions = 2 } = shape;
   const host = await seedHost();
-  const buyer = await seedConsultee();
-  const { mentorshipId, appointmentId } = await seedPaidSubscription(
+  const buyer = await seedLearner();
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
     host,
     buyer,
     periodStart,
@@ -350,7 +350,7 @@ export async function seedApprovedPlan(
  * race test ends on (tentative holds included, unlike the exclusion constraint).
  */
 export async function overlappingOccupyingPairs(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<number> {
   const [{ pairs }] = await prisma.$queryRaw<{ pairs: number }[]>(Prisma.sql`
     SELECT count(*)::int AS pairs
@@ -359,7 +359,7 @@ export async function overlappingOccupyingPairs(
       ON a."expertProfileId" = b."expertProfileId"
      AND a.id < b.id
      AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
-    WHERE a."expertProfileId" = ${consultantProfileId}
+    WHERE a."expertProfileId" = ${expertProfileId}
       AND a."deletedAt" IS NULL AND b."deletedAt" IS NULL
       AND a."hostCancelledAt" IS NULL AND b."hostCancelledAt" IS NULL
       AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'`);

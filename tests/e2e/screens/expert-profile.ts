@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 /** `/explore/experts/<id>`: the expert's own words, the booking card and its dialog. */
 export function expertProfileScreen(page: Page) {
-  const card = page.getByRole("region", { name: "Book a Session" });
+  const card = page.getByRole("complementary", { name: "Book a session" });
   const dialogFor = (planTitle: string) =>
     page.getByRole("dialog", { name: `Book ${planTitle}` });
   const times = page.getByRole("dialog").getByRole("region", { name: "Times" });
@@ -16,8 +16,10 @@ export function expertProfileScreen(page: Page) {
     page.getByRole("dialog", { name: `Book a trial with ${expertName}` });
   /** Opens the plan's date and time dialog on next month. */
   async function openNextMonth(planTitle: string) {
-    await card.getByRole("tab", { name: planTitle }).click();
-    await card.getByRole("button", { name: "Book Now" }).click();
+    await card.getByRole("radio", { name: planTitle }).click();
+    await card
+      .getByRole("button", { name: /^(Book now|Request to book)$/ })
+      .click();
     await dialogFor(planTitle)
       .getByRole("button", { name: "Next month" })
       .click();
@@ -46,11 +48,11 @@ export function expertProfileScreen(page: Page) {
     openNextMonth,
     day,
     /** The card's trial button, and the one in the mentorship's start-date step. */
-    trialOffers: page.getByRole("button", { name: /^Book Trial \(/ }),
-    trialTaken: card.getByRole("button", { name: "Trial Already Requested" }),
+    trialOffers: page.getByRole("button", { name: /^Book trial \(/ }),
+    trialTaken: card.getByRole("button", { name: "Trial already requested" }),
     /** Books the mentorship's free trial at the first free time next month. */
     async bookFreeTrial(expertName: string) {
-      await card.getByRole("button", { name: /^Book Trial \(Free/ }).click();
+      await card.getByRole("button", { name: /^Book trial \(Free/ }).click();
       const dialog = trialDialog(expertName);
       await dialog.getByRole("button", { name: "Next month" }).click();
       await dialog

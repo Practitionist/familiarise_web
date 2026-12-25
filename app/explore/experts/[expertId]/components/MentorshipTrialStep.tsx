@@ -1,0 +1,334 @@
+"use client";
+
+import * as Sentry from "@sentry/nextjs";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { CheckCircle, Loader2 } from "lucide-react";
+import { z } from "zod";
+
+import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
+import {
+  SingleTimePicker,
+  type SingleTimeValue,
+} from "@/components/scheduling/SingleTimePicker";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+import { FREE_TRIAL_LABEL } from "@/lib/appointments/trial-labels";
+import { useSession } from "@/lib/auth-client";
+import { trialCreateBody } from "@/lib/booking/picked-time";
+import {
+  isExpectedRefusal,
+  userMessageFrom,
+} from "@/lib/errors/client-refusal";
+import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
+import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
+import { formatDateTimeLabel } from "@/lib/time/display";
+import { cn } from "@/utils/tailwind";
+import { DIALOG_FOOTER, DIALOG_OUTLINE, DIALOG_PRIMARY } from "./dialog-theme";
+
+const profileAnswerSchema = z.object({
+  data: z.object({ id: z.string() }).nullish(),
+});
+const eligibilityAnswerSchema = z.object({
+  data: z.object({
+    isEligible: z.boolean(),
+    reason: z.string().nullish(),
+  }),
+});
+const createdAnswerSchema = z.object({
+  checkoutUrl: z.string().nullish(),
+});
+const rateLimitedBodySchema = z.object({ retryAt: z.string().datetime() });
+
+/** When a 429 lets the buyer try again: the body's `retryAt`, else `Retry-After`. */
+function retryInstantOf(error: ApiResponseError): Date | null {
+  const parsed = rateLimitedBodySchema.safeParse(error.body);
+  if (parsed.success) return new Date(parsed.data.retryAt);
+  return error.retryAfterMs === undefined
+    ? null
+    : new Date(Date.now() + error.retryAfterMs);
+}
+
+export interface MentorshipTrialStepProps {
+  expertProfileId: string;
+  expertName: string;
+  mentorshipPlanId: string;
+  planTitle: string;
+  trialDurationMinutes: number;
+  /** 0 is a free trial; anything above is charged. */
+  trialPricePaise: number;
+  /** The viewer's zone, which every time is drawn in. */
+  zone: string;
+  onBack: () => void;
+  onDone: () => void;
+}
+
+/**
+ * Step two of the mentorship dialog: pick the trial's time, add a note, and
+ * book it. A free trial is confirmed at once; a paid one holds the time and
+ * goes to checkout.
+ */
+export function MentorshipTrialStep({
+  expertProfileId,
+  expertName,
+  mentorshipPlanId,
+  planTitle,
+  trialDurationMinutes,
+  trialPricePaise,
+  zone,
+  onBack,
+  onDone,
+}: Readonly<MentorshipTrialStepProps>) {
+  const isPaidTrial = trialPricePaise > 0;
+  const { formatBuyerPriceLabel } = useBuyerPrice();
+  const priceLabel = isPaidTrial
+    ? formatBuyerPriceLabel(trialPricePaise)
+    : FREE_TRIAL_LABEL;
+  const { data: session } = useSession();
+  const router = useRouter();
+  const pathname = usePathname();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [notes, setNotes] = useState("");
+  const [pick, setPick] = useState<SingleTimeValue | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+
+  // Back on this expert with this plan's trial step open after sign-in.
+  const signInHref = useMemo(() => {
+    const returnTo = `${pathname}?${new URLSearchParams({ action: "trial", plan: mentorshipPlanId }).toString()}`;
+    return `/auth/signin?callbackUrl=${encodeURIComponent(returnTo)}`;
+  }, [pathname, mentorshipPlanId]);
+
+  const handleSubmit = async () => {
+    if (!session?.user?.id) {
+      router.push(signInHref);
+      return;
+    }
+    if (!pick) {
+      toast({ title: "Pick a time first", variant: "destructive" });
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      // A 404 is the modelled "no learner profile yet" answer: the trial
+      // request creates it, and with no profile there is no earlier trial.
+      const profileResponse = await fetch(
+        `/api/profiles/learner?userId=${session.user.id}`,
+      );
+      const learnerProfileId =
+        profileResponse.status === 404
+          ? undefined
+          : (profileAnswerSchema.parse(
+              await requireJsonResponse(
+                profileResponse,
+                "Profile lookup failed",
+              ),
+            ).data?.id ?? undefined);
+
+      if (learnerProfileId) {
+        const eligibility = eligibilityAnswerSchema.parse(
+          await requireJsonResponse(
+            await fetch(
+              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&expertProfileId=${expertProfileId}&mentorshipPlanId=${mentorshipPlanId}`,
+            ),
+            "Eligibility check failed",
+          ),
+        ).data;
+        if (!eligibility.isEligible) {
+          toast({
+            title: "Not eligible",
+            description:
+              eligibility.reason ||
+              "You are not eligible for a trial with this expert",
+            variant: "destructive",
+          });
+          return;
+        }
+      }
+
+      const response = await fetch("/api/trials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          trialCreateBody({
+            learnerProfileId,
+            expertProfileId,
+            mentorshipPlanId,
+            notes: notes.trim() || undefined,
+            pick,
+          }),
+        ),
+      });
+      // A paid trial holds the time while the buyer pays: straight to checkout.
+      const createdBody = createdAnswerSchema.safeParse(
+        await requireJsonResponse(response, "Trial request failed"),
+      );
+      const checkoutUrl = createdBody.success
+        ? createdBody.data.checkoutUrl
+        : null;
+      if (checkoutUrl) {
+        router.push(checkoutUrl);
+        return;
+      }
+
+      setIsSuccess(true);
+      toast({
+        title: "Trial booked",
+        description: `Your trial with ${expertName} is confirmed. It's in your appointments.`,
+      });
+      void invalidateAvailability(queryClient, expertProfileId);
+    } catch (error) {
+      console.warn("Trial request failed", error);
+      // A modelled refusal is an answer, not a fault: it carries a sentence
+      // written for the buyer and is not a Sentry event.
+      const expected = isExpectedRefusal(error);
+      // The time went while the buyer was choosing: drop it and re-read.
+      if (
+        error instanceof ApiResponseError &&
+        (error.status === 409 || error.status === 423 || error.status === 400)
+      ) {
+        setPick(null);
+        void invalidateAvailability(queryClient, expertProfileId);
+      }
+      if (!expected) {
+        Sentry.captureException(
+          error instanceof Error ? error : new Error(String(error)),
+          { tags: { subsystem: "client", flow: "trial-request" } },
+        );
+      }
+      if (error instanceof ApiResponseError && error.status === 429) {
+        const retryAt = retryInstantOf(error);
+        toast({
+          title: "Too many trial requests",
+          description: retryAt
+            ? `You can request another trial from ${formatDateTimeLabel(retryAt, { zone })}.`
+            : "Please try again later.",
+          variant: "destructive",
+        });
+        return;
+      }
+      toast({
+        title: "Couldn't book the trial",
+        description:
+          expected && error instanceof ApiResponseError && error.code
+            ? userMessageFrom(error)
+            : "Please try again in a moment.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (isSuccess) {
+    return (
+      <div className="space-y-4 p-6 text-center sm:p-8">
+        <CheckCircle
+          aria-hidden="true"
+          className="mx-auto h-12 w-12 text-page-deep"
+        />
+        <h3 className="font-headline text-2xl font-extrabold">Trial booked</h3>
+        <p className="text-zinc-400">
+          Your trial with {expertName} is confirmed. Find it in your
+          appointments.
+        </p>
+        <button type="button" onClick={onDone} className={DIALOG_PRIMARY}>
+          Done
+        </button>
+      </div>
+    );
+  }
+
+  const submitLabel = isPaidTrial ? "Continue to payment" : "Book trial";
+
+  return (
+    <>
+      <div className="space-y-5 p-4 sm:p-6">
+        {/* The price is the first thing shown, so a paid trial never reads as free. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl bg-page-soft p-4">
+          <div className="min-w-0">
+            <p className="break-words font-bold">{planTitle}</p>
+            <p className="text-sm">{trialDurationMinutes} minute trial</p>
+          </div>
+          <span className="whitespace-nowrap font-headline text-2xl font-extrabold">
+            {priceLabel}
+          </span>
+        </div>
+        {session?.user?.id ? (
+          <>
+            <SingleTimePicker
+              expertId={expertProfileId}
+              sessionMinutes={trialDurationMinutes}
+              zone={zone}
+              theme="dark"
+              audience="buyer"
+              purpose="request"
+              settled={!isPaidTrial}
+              learnerUserId={session.user.id}
+              value={pick}
+              onChange={setPick}
+            />
+            <div className="space-y-2">
+              <label htmlFor="trial-notes" className="font-semibold">
+                Notes for your expert (optional)
+              </label>
+              <Textarea
+                id="trial-notes"
+                placeholder="Share your goals, questions, or topics you'd like to cover in the trial session..."
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="min-h-[96px]"
+              />
+            </div>
+            <p className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
+              {isPaidTrial
+                ? `You pay ${priceLabel} next. The time is held for you while you pay, and confirmed as soon as the payment goes through.`
+                : "Your trial is confirmed as soon as you book it."}
+            </p>
+          </>
+        ) : (
+          <div className="space-y-4 py-6 text-center">
+            <p>Sign in to pick a time for a trial with {expertName}.</p>
+            <Link href={signInHref} prefetch className={DIALOG_PRIMARY}>
+              Sign in to continue
+            </Link>
+          </div>
+        )}
+      </div>
+      <div className={cn(DIALOG_FOOTER, "sm:justify-between")}>
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={isSubmitting}
+          className={DIALOG_OUTLINE}
+        >
+          Back
+        </button>
+        {session?.user?.id && (
+          <button
+            type="button"
+            onClick={() => void handleSubmit()}
+            disabled={isSubmitting || !pick}
+            className={DIALOG_PRIMARY}
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2
+                  aria-hidden="true"
+                  className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                />
+                Booking...
+              </>
+            ) : (
+              submitLabel
+            )}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}

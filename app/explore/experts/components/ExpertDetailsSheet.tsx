@@ -1,25 +1,18 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { BadgeCheck } from "lucide-react";
+
 import {
-  ArrowRight,
-  BadgeCheck,
-  Briefcase,
-  Building2,
-  CalendarDays,
-  Check,
-  Clock,
-  Globe,
-  Share2,
-  Star,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+  ExpertFace,
+  jobLine,
+  sessionLength,
+} from "@/components/explore/ExpertMiniCard";
 import { useToast } from "@/hooks/use-toast";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -30,11 +23,15 @@ import {
   BuyerPrice,
   useBuyerPrice,
 } from "@/components/pricing/BuyerPriceProvider";
-import type { IConsultantCardData } from "@/types/consultant";
-import { publicScoreCaption } from "@/lib/reviews-display";
+import type { IExpertCardData } from "@/types/expert";
+import { reviewerCountLabel } from "@/lib/reviews-display";
+import { cn } from "@/utils/tailwind";
+
+import { SHEET_THEME } from "./sheet-theme";
+import { FOCUS, TEXT_BUTTON } from "./theme";
 
 interface ExpertDetailsSheetProps {
-  consultant: IConsultantCardData | null;
+  expert: IExpertCardData | null;
   onClose: () => void;
 }
 
@@ -48,19 +45,19 @@ interface ExpertDetailsSheetProps {
  * with a sticky footer for View Profile / Trial / Book deep-links.
  */
 export default function ExpertDetailsSheet({
-  consultant,
+  expert,
   onClose,
 }: Readonly<ExpertDetailsSheetProps>) {
   const { formatBuyerPriceLabel } = useBuyerPrice();
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
-  const profileHref = consultant ? `/explore/experts/${consultant.id}` : "#";
+  const profileHref = expert ? `/explore/experts/${expert.id}` : "#";
 
   // Copies the absolute profile URL — the drawer is a quick-view, so Share
   // (pass this expert along) earns its slot; Book session only duplicated
   // the card CTA and the profile page.
   const shareProfile = () => {
-    if (!consultant) return;
+    if (!expert) return;
     const url = `${window.location.origin}${profileHref}`;
     navigator.clipboard.writeText(url).then(
       () => {
@@ -77,7 +74,7 @@ export default function ExpertDetailsSheet({
       },
     );
   };
-  const plans = consultant?.mentorshipPlans ?? [];
+  const plans = expert?.mentorshipPlans ?? [];
   const cheapest =
     plans.length > 0
       ? [...plans].sort((a, b) => a.pricePaise - b.pricePaise)[0]
@@ -85,21 +82,21 @@ export default function ExpertDetailsSheet({
   // Cheapest 1:1 session — one headline line so the drawer answers "what does
   // a single session cost" where the Book button lives. Full 1:1 catalog
   // stays on the profile page.
-  const oneOnOne = consultant?.consultationPlans ?? [];
+  const oneOnOne = expert?.consultationPlans ?? [];
   const cheapestOneOnOne =
     oneOnOne.length > 0
       ? [...oneOnOne].sort((a, b) => a.pricePaise - b.pricePaise)[0]
       : null;
-  // Cheapest trial across plans (mirrors ConsultantCard's trialOffer) — first
+  // Cheapest trial across plans (mirrors ExpertCard's trialOffer) — first
   // in array order is not the headline offer when plans are unsorted.
   const trialPlan =
     [...plans]
       .filter((p) => p.trialEnabled)
       .sort((a, b) => a.trialPricePaise - b.trialPricePaise)[0] ?? null;
-  const experiences = consultant?.user.workExperiences ?? [];
+  const experiences = expert?.user.workExperiences ?? [];
   // Recent-review sample (card query takes up to 10 ratings, no text) — an
   // average + distribution, honestly labelled as a sample.
-  const sampledRatings = consultant?.reviews?.map((r) => r.rating) ?? [];
+  const sampledRatings = expert?.reviews?.map((r) => r.rating) ?? [];
   const reviewAvg =
     sampledRatings.length > 0
       ? sampledRatings.reduce((s, r) => s + r, 0) / sampledRatings.length
@@ -108,321 +105,252 @@ export default function ExpertDetailsSheet({
     (star) => sampledRatings.filter((r) => Math.round(r) === star).length,
   );
 
+  const heading = "mb-2 mt-6 text-[1.0625rem] font-bold";
+  const pill = "rounded-full bg-page-soft px-3 py-1 text-sm font-semibold";
+  const action = cn(
+    "inline-flex min-h-12 w-full items-center justify-center rounded-xl border-2 border-page-deep px-4 font-bold text-page-deep hover:bg-page-soft",
+    FOCUS,
+  );
+  const job = experiences[0];
+
   return (
-    <Sheet open={!!consultant} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={!!expert} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col overflow-hidden p-0 sm:max-w-lg lg:max-w-xl"
+        hideClose
+        style={SHEET_THEME.style}
+        className={cn(
+          SHEET_THEME.className,
+          "flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]",
+        )}
       >
-        {consultant && (
+        {expert && (
           <>
-            <SheetHeader className="border-b border-border p-6 pb-4 text-left">
-              <div className="flex items-start gap-4 pr-8">
-                <div className="relative h-16 w-16 shrink-0">
-                  <Image
-                    alt={`Portrait of ${consultant.user.name}`}
-                    src={consultant.user.image || "/placeholder-user.jpg"}
-                    fill
-                    sizes="64px"
-                    className="rounded-2xl object-cover ring-2 ring-muted"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <SheetTitle className="flex items-center gap-1.5 text-lg">
-                    <span className="truncate">{consultant.user.name}</span>
-                    {consultant.isVerified && (
+            <SheetHeader className="border-b border-zinc-200 p-6 pb-4 text-left">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold">Quick view</p>
+                <SheetClose className={TEXT_BUTTON}>Close</SheetClose>
+              </div>
+              <div className="flex items-center gap-4">
+                <ExpertFace
+                  name={expert.user.name}
+                  image={expert.user.image}
+                  className="text-2xl"
+                />
+                <div className="min-w-0">
+                  <SheetTitle className="flex items-center gap-1.5 font-headline text-[2rem] font-extrabold leading-tight tracking-[-0.035em]">
+                    <span className="min-w-0 break-words">
+                      {expert.user.name}
+                    </span>
+                    {expert.isVerified && (
                       <BadgeCheck
-                        className="h-5 w-5 shrink-0 text-foreground"
+                        className="h-5 w-5 shrink-0 text-page-deep"
                         aria-label="Verified by Familiarise"
                       />
                     )}
                   </SheetTitle>
-                  <SheetDescription className="mt-1 line-clamp-2">
-                    {consultant.headline || consultant.description || "Expert"}
+                  <SheetDescription
+                    className={cn("text-base text-zinc-700", !job && "sr-only")}
+                  >
+                    {job ? jobLine(job) : "Expert profile summary"}
                   </SheetDescription>
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    {consultant.rating !== null && (
-                      <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-                        <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                        {consultant.rating.toFixed(1)}
-                      </span>
-                    )}
-                    <span className="text-muted-foreground">
-                      {publicScoreCaption(
-                        consultant.rating,
-                        consultant.reviewCount ?? 0,
+                  {expert.organizationBadge && (
+                    <Link
+                      href={`/explore/enterprise/organisations/${expert.organizationBadge.slug}`}
+                      className={cn(
+                        "inline-flex min-h-11 items-center text-sm underline underline-offset-4",
+                        FOCUS,
                       )}
-                    </span>
-                    {consultant.organizationBadge && (
-                      <Link
-                        href={`/explore/enterprise/organisations/${consultant.organizationBadge.slug}`}
-                        className="min-w-0"
-                      >
-                        <Badge
-                          variant="outline"
-                          className="max-w-[200px] whitespace-nowrap text-[10px]"
-                        >
-                          <Building2 className="mr-0.5 h-3 w-3 shrink-0" />
-                          <span className="truncate">
-                            {consultant.organizationBadge.name}
-                          </span>
-                        </Badge>
-                      </Link>
-                    )}
-                  </div>
+                    >
+                      With {expert.organizationBadge.name}
+                    </Link>
+                  )}
                 </div>
               </div>
             </SheetHeader>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-6 pt-4">
-              <dl className="space-y-3 text-sm">
-                {consultant.experience !== null &&
-                  consultant.experience !== undefined && (
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-muted-foreground/70" />
-                      <dt className="text-muted-foreground">Experience:</dt>
-                      <dd className="font-medium text-foreground">
-                        {consultant.experience} years
-                      </dd>
-                    </div>
-                  )}
-                {consultant.languages && consultant.languages.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <Globe className="h-4 w-4 text-muted-foreground/70" />
-                    <dt className="text-muted-foreground">Languages:</dt>
-                    <dd className="font-medium text-foreground">
-                      {consultant.languages.join(", ")}
-                    </dd>
-                  </div>
-                )}
-                {consultant.headline && (
-                  <div className="flex items-center gap-2">
-                    <Briefcase className="h-4 w-4 text-muted-foreground/70" />
-                    <dt className="text-muted-foreground">Headline:</dt>
-                    <dd className="font-medium text-foreground">
-                      {consultant.headline}
-                    </dd>
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <CalendarDays className="h-4 w-4 text-muted-foreground/70" />
-                  <dt className="text-muted-foreground">Member since:</dt>
-                  <dd className="font-medium text-foreground">
-                    {new Date(consultant.createdAt).getFullYear()}
-                  </dd>
-                </div>
-              </dl>
+              {expert.headline && (
+                <p className="mb-4 font-headline text-[1.375rem] leading-snug">
+                  “{expert.headline}”
+                </p>
+              )}
+              <p className="text-[0.9375rem]">
+                {[
+                  expert.experience
+                    ? `${expert.experience} years’ experience`
+                    : null,
+                  expert.languages?.length
+                    ? `Speaks ${expert.languages.join(", ")}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              <p className="text-[0.9375rem] text-zinc-600">
+                Member since {new Date(expert.createdAt).getFullYear()}
+              </p>
 
               {experiences.length > 0 && (
-                <div className="mt-6">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Work experience
-                  </p>
-                  <ul className="space-y-2">
+                <>
+                  <h3 className={heading}>Work history</h3>
+                  <ul>
                     {experiences.map((exp, i) => (
                       <li
-                        key={`${consultant.id}-drawer-company-${i}`}
-                        className="flex items-center gap-3 rounded-xl border border-border bg-card p-2.5"
+                        key={`${expert.id}-drawer-company-${i}`}
+                        className="flex items-center gap-3 border-t border-page-line py-2.5"
                       >
                         <CompanyLogo
                           companyName={exp.company}
                           companyDomain={exp.companyDomain ?? undefined}
                           size={32}
-                          className="shrink-0 border-border"
                         />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                          {exp.company}
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold">
+                            {exp.company}
+                          </span>
+                          <span className="block text-sm text-zinc-600">
+                            {exp.title}
+                          </span>
                         </span>
-                        {exp.isCurrent && (
-                          <Badge
-                            variant="outline"
-                            className="shrink-0 text-[10px]"
-                          >
-                            Current
-                          </Badge>
-                        )}
+                        {exp.isCurrent && <span className={pill}>Current</span>}
                       </li>
                     ))}
                   </ul>
-                </div>
+                </>
               )}
 
-              {(consultant.domain?.name ||
-                consultant.subDomains.length > 0) && (
-                <div className="mt-4">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Field
+              {(expert.domain?.name || expert.subDomains.length > 0) && (
+                <>
+                  <h3 className={heading}>Field</h3>
+                  <p>
+                    {[
+                      expert.domain?.name,
+                      expert.subDomains
+                        .slice(0, 4)
+                        .map((sd) => sd.name)
+                        .join(", "),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    {consultant.domain?.name && (
-                      <Badge className="bg-primary px-3 py-1 text-primary-foreground">
-                        {consultant.domain.name}
-                      </Badge>
-                    )}
-                    {consultant.subDomains.slice(0, 4).map((sd) => (
-                      <Badge
-                        key={sd.id}
-                        variant="outline"
-                        className="px-3 py-1"
-                      >
-                        {sd.name}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
+                </>
               )}
 
-              {consultant.tags.length > 0 && (
-                <div className="mt-4">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Skills
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {consultant.tags.slice(0, 8).map((t) => (
-                      <Badge
-                        key={t.id}
-                        className="bg-muted px-3 py-1 text-muted-foreground"
-                      >
+              {expert.tags.length > 0 && (
+                <>
+                  <h3 className={heading}>Skills</h3>
+                  <ul className="flex flex-wrap gap-1.5">
+                    {expert.tags.slice(0, 8).map((t) => (
+                      <li key={t.id} className={pill}>
                         {t.name}
-                      </Badge>
+                      </li>
                     ))}
-                  </div>
-                </div>
+                  </ul>
+                </>
               )}
 
               {reviewAvg !== null && (
-                <div className="mt-6">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Recent reviews
-                  </p>
-                  <div className="rounded-xl border border-border bg-card p-3.5">
-                    <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                      <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                <>
+                  <h3 className={heading}>Recent reviews</h3>
+                  <p>
+                    <b className="font-headline text-4xl">
                       {reviewAvg.toFixed(1)}
-                      <span className="font-normal text-muted-foreground">
-                        · {sampledRatings.length}-review sample
-                      </span>
+                    </b>{" "}
+                    <span className="text-zinc-600">
+                      {sampledRatings.length}-review sample
+                    </span>
+                  </p>
+                  {expert.rating !== null && (
+                    <p className="text-sm text-zinc-600">
+                      Overall {expert.rating.toFixed(1)} from{" "}
+                      {reviewerCountLabel(expert.reviewCount ?? 0)}
                     </p>
-                    <div className="mt-2 space-y-1">
-                      {reviewDist.map((count, i) => {
-                        const star = 5 - i;
-                        const pct =
-                          sampledRatings.length > 0
-                            ? (count / sampledRatings.length) * 100
-                            : 0;
-                        return (
-                          <div
-                            key={star}
-                            className="flex items-center gap-2 text-xs text-muted-foreground"
-                          >
-                            <span className="w-3 shrink-0 tabular-nums">
-                              {star}
-                            </span>
-                            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
-                              <div
-                                className="h-full rounded-full bg-amber-400"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                            <span className="w-4 shrink-0 tabular-nums">
-                              {count}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
+                  )}
+                  <ul className="mt-2 space-y-1.5">
+                    {reviewDist.map((count, i) => (
+                      <li
+                        key={5 - i}
+                        className="grid grid-cols-[3.5rem_minmax(0,1fr)_2rem] items-center gap-2.5 text-sm"
+                      >
+                        <span>{5 - i} star</span>
+                        <span className="block h-2 overflow-hidden rounded-full bg-page-soft">
+                          <span
+                            className="block h-full bg-page-deep"
+                            style={{
+                              width: `${(count / sampledRatings.length) * 100}%`,
+                            }}
+                          />
+                        </span>
+                        <span className="tabular-nums">{count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
 
-              {consultant.description && (
-                <div className="mt-6">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    About
-                  </p>
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    {consultant.description}
-                  </p>
-                </div>
+              {expert.description && (
+                <>
+                  <h3 className={heading}>About</h3>
+                  <p className="leading-relaxed">{expert.description}</p>
+                </>
               )}
 
-              <div className="mt-6 space-y-2 rounded-xl border border-border bg-muted p-4">
-                <p className="text-sm text-muted-foreground">
-                  Consultation plans start from{" "}
-                  {cheapestOneOnOne ? (
-                    <>
-                      <span className="font-semibold text-foreground">
+              {(cheapestOneOnOne || cheapest || trialPlan) && (
+                <>
+                  <h3 className={heading}>Prices</h3>
+                  {cheapestOneOnOne && (
+                    <p>
+                      <b className="whitespace-nowrap">
                         <BuyerPrice paise={cheapestOneOnOne.pricePaise} />
-                      </span>{" "}
-                      / {cheapestOneOnOne.durationInHours}h
-                    </>
-                  ) : (
-                    <span className="font-medium text-foreground">
-                      — none listed
-                    </span>
+                      </b>{" "}
+                      for a {sessionLength(cheapestOneOnOne.durationInHours)}{" "}
+                      1:1 call
+                    </p>
                   )}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  Mentorship plans start from{" "}
-                  {cheapest ? (
-                    <>
-                      <span className="font-semibold text-foreground">
+                  {cheapest && (
+                    <p>
+                      Mentorship from{" "}
+                      <b className="whitespace-nowrap">
                         <BuyerPrice paise={cheapest.pricePaise} />
-                      </span>{" "}
+                      </b>{" "}
                       / {cheapest.durationInMonths} mo
-                    </>
-                  ) : (
-                    <span className="font-medium text-foreground">
-                      — none listed
-                    </span>
+                    </p>
                   )}
-                </p>
-                {trialPlan && (
-                  <p className="border-t border-border pt-2 text-sm text-muted-foreground">
-                    {trialPlan.trialPricePaise > 0
-                      ? `Trial available · ${formatBuyerPriceLabel(trialPlan.trialPricePaise)}`
-                      : "Free intro call available"}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-2 border-t border-border bg-card p-4">
-              <Button asChild className="h-12 w-full rounded-xl font-medium">
-                <Link href={profileHref}>
-                  <span>View full profile</span>
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-              <div
-                className={`grid gap-2 ${trialPlan ? "grid-cols-2" : "grid-cols-1"}`}
-              >
-                {trialPlan && (
-                  <Button
-                    asChild
-                    variant="outline"
-                    className="h-10 rounded-xl text-sm"
-                  >
-                    <Link href={`${profileHref}?action=trial`}>
+                  {trialPlan && (
+                    <p className="text-zinc-600">
                       {trialPlan.trialPricePaise > 0
-                        ? `Trial · ${formatBuyerPriceLabel(trialPlan.trialPricePaise)}`
-                        : "Free intro call"}
-                    </Link>
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={shareProfile}
-                  className="h-10 rounded-xl text-sm"
-                >
-                  {copied ? (
-                    <Check className="mr-1.5 h-4 w-4" />
-                  ) : (
-                    <Share2 className="mr-1.5 h-4 w-4" />
+                        ? `Trial available · ${formatBuyerPriceLabel(trialPlan.trialPricePaise)}`
+                        : "Free intro call available"}
+                    </p>
                   )}
+                </>
+              )}
+
+              <div className="mt-6 grid gap-2">
+                <Link
+                  href={profileHref}
+                  className={cn(
+                    action,
+                    "bg-page-deep text-white hover:bg-page-deep hover:opacity-90",
+                  )}
+                >
+                  View full profile
+                </Link>
+                {trialPlan && (
+                  <Link href={`${profileHref}?action=trial`} className={action}>
+                    {trialPlan.trialPricePaise > 0
+                      ? `Trial · ${formatBuyerPriceLabel(trialPlan.trialPricePaise)}`
+                      : "Free intro call"}
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={shareProfile}
+                  className={cn(TEXT_BUTTON, "justify-center")}
+                >
                   {copied ? "Copied!" : "Share profile"}
-                </Button>
+                </button>
               </div>
             </div>
           </>

@@ -1,11 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Db } from "@/lib/prisma";
-import type {
-  CompletionRequirement,
-  JobCompletion,
-  SloTier,
+import {
+  assessOperationalCompletions,
+  OPERATIONAL_COMPLETION_REQUIREMENTS,
+  type CompletionRequirement,
+  type JobCompletion,
+  type SloTier,
 } from "@/lib/cron/operational-health";
+import { readNewJobs } from "@/lib/cron/new-jobs";
 
 const MINUTE_MS = 60_000;
 /** Finished runs other than no-op completions are kept this long by the job-history prune. */
@@ -95,6 +98,34 @@ export async function readCompletionEvidence(
     idleSkips: idle.map(({ jobName, endedAt }) => ({ jobName, endedAt })),
     configSkips: ofStatus("CANCELLED"),
   };
+}
+
+/** One tier's freshness report; only a job that looks overdue costs the new-job read. */
+export async function readFreshnessReport(
+  db: Db,
+  environment: string,
+  tier: SloTier,
+  now: Date,
+) {
+  const requirements = OPERATIONAL_COMPLETION_REQUIREMENTS.filter(
+    (job) => job.tier === tier,
+  );
+  const evidence = await readCompletionEvidence(
+    db,
+    environment,
+    requirements,
+    now,
+  );
+  const report = assessOperationalCompletions({ ...evidence, now, tier });
+  const newJobs = await readNewJobs(
+    db,
+    environment,
+    report.jobs.filter((job) => job.overdue && job.lastActivityAt === null),
+    now,
+  );
+  return newJobs.size === 0
+    ? report
+    : assessOperationalCompletions({ ...evidence, newJobs, now, tier });
 }
 
 export interface StandingConfigSkip {

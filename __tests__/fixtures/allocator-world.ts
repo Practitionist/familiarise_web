@@ -4,39 +4,50 @@
  * @upstash/redis, which is ESM, in). The exports are the validator's two
  * entry points a suite scripts, and the Sentry double.
  */
-export const mockValidateFn = jest.fn();
-export const mockRevalidateConflictsFn = jest.fn();
+import { vi, type Mock } from "vitest";
+const mockValidateFn = vi.hoisted(() => vi.fn());
+export { mockValidateFn };
+const mockRevalidateConflictsFn = vi.hoisted(() => vi.fn());
+export { mockRevalidateConflictsFn };
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator counts what the event already holds to record how it was scheduled.
     appointmentOccurrence: {
-      count: jest.fn().mockResolvedValue(0),
-      findFirst: jest.fn(),
-      updateManyAndReturn: jest.fn(),
+      count: vi.fn().mockResolvedValue(0),
+      findFirst: vi.fn(),
+      updateManyAndReturn: vi.fn(),
     },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
+    // The allocator's slot batch reads co-host seats and an expert learner's own profile.
+    expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    collaborator: { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: vi.fn(),
+    consultation: { findUnique: vi.fn() },
+    mentorship: { findUnique: vi.fn() },
+    webinar: { findUnique: vi.fn() },
+    class: { findUnique: vi.fn() },
     appointment: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
     },
-    rescheduleRequest: { findFirst: jest.fn() },
+    rescheduleRequest: { findFirst: vi.fn() },
   },
   ALLOCATION_TX_MAX_WAIT_MS: 8000,
   ALLOCATION_TX_TIMEOUT_MS: 30000,
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).lockDoubles(),
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  REQUEST_PATH_RETRY_CONFIG: undefined,
+  byCodeUnit: undefined,
+  slotBatchKeys: undefined,
   // allocate() takes a webinar's or class's checkout key, then an existing booking's appointment lock.
   withEventCheckoutLock: (
     _key: unknown,
@@ -45,43 +56,48 @@ jest.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
     fn({ key: "appointment-lock" }),
   renewAppointmentLock: async () => true,
-  lockAutoAllocate: jest
+  lockAutoAllocate: vi
     .fn()
     .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockManualAllocate: jest
+  unlockAutoAllocate: vi.fn().mockResolvedValue(undefined),
+  lockManualAllocate: vi
     .fn()
     .mockResolvedValue({ key: "mock-manual-key", value: "mock-value" }),
-  unlockManualAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
+  unlockManualAllocate: vi.fn().mockResolvedValue(undefined),
+  lockLearnerBooking: vi
     .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
+    .mockResolvedValue({ key: "mock-learner-key", value: "mock-value" }),
+  unlockLearnerBooking: vi.fn().mockResolvedValue(undefined),
+  tryLockSlotBatch: vi.fn().mockResolvedValue({ ok: true, grant: [] }),
+  extendSlotInterval: vi.fn().mockResolvedValue(true),
+  unlockSlotInterval: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
+vi.mock(
+  "../../utils/scheduling-engine/ScheduleValidationService",
+  async () => ({
+    ...(await vi.importActual<
+      typeof import("../../utils/scheduling-engine/ScheduleValidationService")
+    >("../../utils/scheduling-engine/ScheduleValidationService")),
+    ScheduleValidationService: vi.fn().mockImplementation(function () {
+      return {
+        validate: mockValidateFn,
+        revalidateConflicts: mockRevalidateConflictsFn,
+      };
+    }),
+  }),
+);
 
 /** `@sentry/nextjs` with every call a spy; `addBreadcrumb` is the one a suite asserts on, read when called so the suite may declare it after its imports. */
 export function allocatorSentryModule(
-  addBreadcrumb: () => jest.Mock = () => jest.fn(),
+  addBreadcrumb: () => Mock = () => vi.fn(),
 ) {
   return {
     __esModule: true,
     addBreadcrumb: (...args: unknown[]) => addBreadcrumb()(...args),
-    captureException: jest.fn(),
-    captureMessage: jest.fn(),
-    withScope: jest.fn(),
-    logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    captureException: vi.fn(),
+    captureMessage: vi.fn(),
+    withScope: vi.fn(),
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   };
 }

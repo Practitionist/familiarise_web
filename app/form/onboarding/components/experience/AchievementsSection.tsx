@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Plus, Pencil, Trash2, ExternalLink } from "lucide-react";
 import { AddAchievementModal } from "./AddAchievementModal";
 import { AchievementType } from "@prisma/client";
+import { ACHIEVEMENT_TYPE_LABELS } from "@/lib/labels/achievement-labels";
 
 export interface Achievement {
   id: string;
@@ -19,15 +20,6 @@ interface AchievementsSectionProps {
   achievements: Achievement[];
   onUpdate: (achievements: Achievement[]) => void;
 }
-
-const ACHIEVEMENT_TYPE_LABELS: Record<string, string> = {
-  AWARD: "Award",
-  PUBLICATION: "Publication",
-  PROJECT: "Project",
-  TALK: "Talk / Conference",
-  OPEN_SOURCE: "Open Source",
-  OTHER: "Other",
-};
 
 export default function AchievementsSection({
   achievements,

@@ -165,7 +165,7 @@ export const allSessionsSelected = (): AllocationToast => ({
   variant: "destructive",
   title: "All sessions selected",
   description:
-    "You've selected all the required time slots. Click 'Allocate' to confirm.",
+    "You've selected all the required time slots. Save them to confirm.",
 });
 
 export const completeSessionFirst = (): AllocationToast => ({
@@ -350,7 +350,7 @@ export const timesConfirmed = (): AllocationToast => ({
 });
 
 /**
- * #1206 — the consultant asked for a partial placement and got one. Says how
+ * the expert asked for a partial placement and got one. Says how
  * many sessions are still unscheduled, because "scheduled" on its own would
  * read as the whole plan.
  */
@@ -360,7 +360,7 @@ export const partiallyScheduled = (
 ): AllocationToast => {
   // The remainder needs its own noun and its own agreement: a shortfall of one
   // is the common near-complete case, and "The remaining 1 stay unscheduled"
-  // is what the consultant read there.
+  // is what the expert read there.
   const remaining = Math.max(0, required - placed);
   return {
     variant: "default",
@@ -374,7 +374,7 @@ export const partiallyScheduled = (
  * has a time, or no free time fits the ones still missing.
  */
 export const nothingScheduled = (
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   counts: { requiredSessions?: number; unplacedSessions?: number },
 ): AllocationToast => {
   const required = counts.requiredSessions ?? 0;
@@ -402,7 +402,7 @@ export const nothingScheduled = (
 
 /** The toast for an auto-schedule the server accepted. */
 export const autoScheduleOutcome = (
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   response: {
     noChange?: boolean;
     partial?: boolean;
@@ -428,7 +428,7 @@ export const savedClassSession = (): AllocationToast => ({
     "That time is one of this class's scheduled sessions. Pick free times for the sessions still missing; to change the scheduled ones, plan the class again from the weekly pattern.",
 });
 
-/** `title` names the action that failed; the Timings page's is the default. */
+/** `title` names the action that failed; the Set times page's is the default. */
 export const allocationFailed = (
   reason: string,
   title = "Couldn't save timings",
@@ -441,7 +441,7 @@ export const allocationFailed = (
 /**
  * PR 2c resilience (audit gap #5) — cause-specific toasts keyed by the
  * server's structured errorCode. The raw message still renders as the
- * description, but the title tells the consultant WHY without parsing
+ * description, but the title tells the expert WHY without parsing
  * internal error strings. Falls back to `allocationFailed` for unknown
  * codes so nothing silently loses its copy.
  */
@@ -493,11 +493,11 @@ const ALLOCATION_ERROR_TOASTS: Record<
   },
   // #1583 E-P1-03 — the client's own picked start, refused at the Zod edge
   // (schemas/slots.ts → request-for-approval, schemas/checkout.ts → the buy).
-  // These reach the allocate dialog too, because a consultant re-submitting a
-  // consultee's requested time hits the same edge. The server's sentence is the
+  // These reach the allocate dialog too, because an expert re-submitting a
+  // learner's requested time hits the same edge. The server's sentence is the
   // good one (it names the minutes left, or the :00/:30 grid), so it rides as
   // the description and only the title is added — "Couldn't save timings" under
-  // "that time is now too close" would send the consultant hunting for a
+  // "that time is now too close" would send the expert hunting for a
   // permissions problem they do not have.
   SLOT_TOO_SOON: {
     title: "That time is now too close",
@@ -542,7 +542,7 @@ export const allocationFailedWithCode = (
 };
 
 /**
- * Why a sold webinar or class is not re-planned on Timings, and what moves it:
+ * Why a sold webinar or class is not planned again there, and what moves it:
  * the event page's move control, which is not offered inside the reschedule lead.
  */
 export function soldEventMoveCopy(
@@ -556,15 +556,17 @@ export function soldEventMoveCopy(
     liveSeats === undefined
       ? "booked seats"
       : `${liveSeats} booked seat${plural}`;
-  const control =
-    eventType === "class" ? "Move upcoming sessions" : "Move to a new date";
+  const one =
+    eventType === "class"
+      ? '"Move this session" beside a session moves just that one. '
+      : "";
   const inside =
     eventType === "class"
       ? `A session that starts within ${leadHours} hours can't be moved: cancel that session and schedule a make-up instead.`
       : `Inside ${leadHours} hours of the start it can't be moved at all: cancel it instead, and everyone is refunded in full.`;
   return (
-    `This ${eventType} already has ${seats}, so its times can't be re-planned here. ` +
-    `Use "${control}" on the event page: attendees are told and may leave with a full refund. ${inside}`
+    `This ${eventType} already has ${seats}, so its times can't be set again here. ` +
+    `Use "Move" on the event page: attendees are told and may leave with a full refund. ${one}${inside}`
   );
 }
 
@@ -665,7 +667,7 @@ export const planConfigIncomplete = (): AllocationToast => ({
 
 export const SIGN_IN_PATH = "/auth/signin";
 
-/** Sign-in with the current page as callbackUrl, so the consultant lands
+/** Sign-in with the current page as callbackUrl, so the expert lands
  * back on the request they were confirming. */
 export function signInHref(currentPath: string): string {
   return `${SIGN_IN_PATH}?callbackUrl=${encodeURIComponent(currentPath)}`;

@@ -1,109 +1,130 @@
 ---
 title: Razorpay gateway and currency
 type: reference
-audience: engineers and operators configuring or debugging the payment gateway
+audience: engineers and operators configuring or debugging the gateway
 status: live
-last-reviewed: 2026-12-06
+last-reviewed: 2026-12-24
 ---
 
 # Razorpay gateway and currency
 
-This page states which payment gateway the platform runs, what is enforced about currency, which country's tax a buyer pays, how prices are shown, and what environment variables configure the gateway. The short version is that Razorpay is the only gateway with code behind it, every charge is an INR order, and every price on screen is that INR amount.
+Razorpay collects, RazorpayX pays out, and every charge is in INR.
 
-## 1. One gateway, INR only
+## 1. One gateway
 
-`paymentGatewaySchema` (`schemas/checkout.ts`) accepts only `RAZORPAY`, so a client cannot ask for anything else, and every order is in INR. A buyer who pays with an overseas card pays the same INR order; their issuer converts at its own rate. `assertGatewayUsable` guards the same value again at order creation.
+`checkoutSchema` accepts only `RAZORPAY`. `PaymentGateway` still has a `STRIPE` value, listed in `UNIMPLEMENTED_GATEWAYS` (`lib/payments/constants.ts`), so `assertGatewayUsable` refuses it on any money path.
 
-`PaymentGateway` has two enum values (`STRIPE`, `RAZORPAY`), but `UNIMPLEMENTED_GATEWAYS` in `lib/payments/constants.ts` lists `STRIPE`, and every money path refuses it with `UnsupportedGatewayError`. Searching the application code for Cashfree, Tazapay or Xflow finds one comment and an unused `PayoutRailProvider.CASHFREE_PAYOUTS` value; those gateways have been researched and parked, not built.
+### Why Razorpay and RazorpayX only
 
-Settlement being INR-only is enforced at four independent points, so no single mistake can charge in the wrong currency.
+**Decided** 9 November 2026 by the owner. **Enforced by** `assertGatewayUsable` and `assertInrSettlement`.
 
-| Point                 | Enforcer                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Order creation        | `assertInrSettlement` (`lib/payments/validation/currency-guards.ts`) is the first statement of `createRazorpayOrder` and throws `NON_INR_SETTLEMENT` (422)                                                                                                                                                                                                    |
-| Inbound gateway data  | `toSettlementCurrency` throws on a blank code or any code but `INR`, so a refund or dispute webhook in another currency dead-letters. A capture in another currency is parked instead (section 3)                                                                                                                                                             |
-| Administrative inputs | The billing-account patch accepts only `currency: "INR"` (`z.literal`) and stores nothing; organisation creation and purchase-order bodies carry no currency                                                                                                                                                                                                  |
-| Storage (convention)  | No settled money row has a currency column and every amount is named `…Paise`. Postgres cannot check a denomination, so this is a naming convention that the three points above enforce, not a database guard; the six `*_currency_inr` CHECKs went with the columns at the cutover baseline (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`) |
+Razorpay takes UPI and cards and settles in INR. It is also what the regulatory position rests on: a plain gateway relationship that settles into the platform's account, with experts paid from that account through RazorpayX, so the platform is not a payment aggregator ([payment-aggregator conditions](../../enterprise/40-compliance-and-data/01-compliance-dpdp-gst-tds-msme.md)). A learner abroad pays the same INR order with an international card.
 
-A 100x charge was once possible because an organisation could be created with a USD billing currency and its INR paise were sent to Razorpay as dollars; the guards above exist so that cannot recur. The `Currency` enum is gone; a future second currency gets a `…Minor` amount column beside its own currency code (`prisma/AGENTS.md` rule 7). [ADR 15](../../enterprise/70-design-decisions/15-currency-as-enum-with-display-fields.md) records the enum it replaced.
+| Rejected                                                                 | Why                                                                                        |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Stripe directly                                                          | Invite-only for new Indian accounts since May 2024, no UPI, high international fees        |
+| A US company using Stripe US                                             | Stripe's cross-border payouts do not reach India, so experts could not be paid that way    |
+| Merchant-of-record platforms (Dodo, Polar, Lemon Squeezy, Paddle, Creem) | Their use policies exclude one-to-one services and marketplaces; none offers split payouts |
 
-## 2. Every buyer is taxed as a buyer in India
+The research is dated 5 October 2026. Its tax and legal side, for a US company and for a merchant of record, is kept in Notion (Familiarise / Tax & CA Working Notes).
 
-Every consumer sale is taxed as a sale to a buyer in India: nothing while the platform is unregistered for GST, and 18 % once it is registered (`determineTax` in [checkout and pricing](01-checkout-and-pricing.md)). No signal about the buyer's country changes that. `CONSUMER_TAX_COUNTRY` (`lib/payments/tax/tax-engine.ts`) is the one place that says so, and every consumer door uses it: checkout, the approval pay link, a digital product and a member's overage charge. The payment stores it as `buyerCountry`. The buyer's state still matters, because it decides CGST and SGST or IGST on the tax invoice ([place of supply](../60-tax/02-gst-invoices-and-credit-notes.md#place-of-supply)).
+| Deferred | What it would be for           | Look again when                                                                                                                                     |
+| -------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cashfree | A second domestic rail         | Resilience or commercial terms require one                                                                                                          |
+| Tazapay  | Paying experts outside India   | Foreign experts are onboarded                                                                                                                       |
+| Xflow    | High-ticket export collections | International packages pass an owner-set value (value kept in Notion (Familiarise / Finance and Pricing)); its minimum fee rules out small bookings |
 
-For example, a learner whose profile says United States books a ₹1,000 session. She pays ₹1,000 while the platform is unregistered and ₹1,180 once it is registered, exactly as a learner in Karnataka does (`__tests__/db/booking/consumer-tax-is-domestic.db.test.ts`).
+Stripe US is revisited only when international sales pass an owner-set value (value kept in Notion (Familiarise / Finance and Pricing)). A new gateway needs one of these triggers and an owner decision first.
 
-An organisation is still billed by its own country (`orgBuyerCountry`): its invoice, and the overage surcharge priced for it before the invoice (`determineTax` with that country), so a foreign organisation's surcharge can be zero-rated under a valid LUT.
+## 2. The currency guards
 
-The owner's decision is in the [launch in India record](../../decisions/2026-12-11-launch-in-india-in-rupees.md).
+Follow where a non-INR code can enter and where it stops.
 
-## 3. Prices read in INR
+```mermaid
+flowchart TB
+  accTitle: Currency guards
+  accDescr: Orders are refused unless INR. A foreign capture is parked for an admin. A foreign refund of a payment the order did not settle is deferred, and other foreign refund, dispute and payout events are dead-lettered.
+  A["Order creation<br/>assertInrSettlement"] --> RZP["Razorpay"]
+  RZP --> K{"what comes<br/>back?"}
+  K -->|"capture"| C{"INR?"}
+  K -->|"refund, dispute,<br/>payout event"| E{"INR?"}
+  C -->|"yes"| S["settle"]
+  C -->|"no"| P["ParkedCapture<br/>NOT_INR"]
+  C -->|"not a code"| N["nothing settled<br/>or parked"]
+  E -->|"yes"| W["apply"]
+  E -->|"no"| X["dead-letter<br/>permanent:"]
+  E -->|"no, refund of an<br/>unsettled payment"| D["defer"]
+```
 
-Every price the site shows is the INR amount the buyer will be charged. There is no currency selector, no stored preference and no exchange-rate feed. Two forms of one formatter in `utils/formatting.ts` print it:
+| Where                     | Rule                                                                                                                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order creation            | `createRazorpayOrder` throws `NON_INR_SETTLEMENT` (422) before calling Razorpay                                                                                                     |
+| Capture, on every rail    | A foreign capture is parked with its own code and minor units, confirms nothing and posts no gateway fee                                                                            |
+| Refund and dispute events | `toSettlementCurrency` runs before the first write. A parked capture's refund must instead match that capture, and a foreign refund of a payment the row did not settle is deferred |
+| Refund read or created    | `refundResultOf` throws, so the reservation stays pending, because money may have moved                                                                                             |
+| Payouts                   | A foreign `payout.*` event is dead-lettered, and a foreign status read holds the payout                                                                                             |
+| Settlement report         | A non-INR line books no fee, and its settlement stays open until a person posts the journal                                                                                         |
 
-- **Browse prices** (plan and product cards, buyer prices through `BuyerPriceProvider`, the expert profile price toggles, the explore filters and chips) use `formatCurrencyAmountDroppingZeroFraction`: a ₹1,500 session reads "₹1,500", and a ₹1,499.50 one reads "₹1,499.50". It never rounds.
-- **Money statements** (checkout totals, payments, refunds, invoices, emails, learner credit balances, back-office figures) use `formatCurrencyAmount` and always show paise: "₹1,500.00".
+A dead-lettered event is never retried by the sweep. The guards exist because an organisation could once be created with a USD billing currency, and its paise would have gone to Razorpay as cents, a charge about a hundred times too large.
 
-The card is charged ₹1,500.00 either way. An overseas card's issuer converts the INR charge at its own rate, outside the platform.
+### Why no row stores a currency but every payload names INR
 
-Plans are priced in INR only and store no currency. The consultation, subscription, webinar and class body schemas in `schemas/plans.ts` strip a `priceCurrency` key that an old client still sends, and `assertInrSettlement` stays as the last gate at the gateway order.
+**Decided** 9 December 2026 by the owner. **Enforced by** the guards above and `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`).
 
-The checkout body has no currency field. A stale page that still sends `displayCurrency` is not refused: `checkoutSchema` (`schemas/checkout.ts`) strips unknown keys, so the field never reaches `handleCheckout`. Neither `Payment` nor `Refund` has a display-currency or exchange-rate column; the cutover baseline dropped all four (`docs/prisma/04-baseline-drops.md`, DR-05).
+Every money column is `BigInt` paise and named `…Paise`, so a per-row currency held no information. The exception is `ParkedCapture.currency`, kept exactly as Razorpay sent it. Outgoing JSON, webhooks, emails and gateway calls still carry `currency: "INR"`, because a receiver such as an integrator's ledger should not have to assume the unit. A row returned whole has lost the key silently, so pass it through `withSettlementCurrency` or `withPlanCurrency`.
 
-A capture in a foreign currency is a different matter and is still handled: the gateway can still capture a non-INR payment, and `lib/payments/webhooks/unapplied-capture.ts` parks it for an operator (reason `NOT_INR`) with its own currency and minor-unit amount (`ParkedCapture.currency`, `amountMinor`), to be refunded from there. It never confirms a booking.
+| Considered                         | Why not                                            |
+| ---------------------------------- | -------------------------------------------------- |
+| Remove the `currency` keys as well | Receivers would have to infer the unit             |
+| Keep a currency column on each row | Every row held INR, and checks existed only for it |
+
+**Example.** A ₹1,000.00 wallet top-up stores `amountPaise = 100000`; the order and the email both say `INR`.
+
+`__tests__/payments/gateway-money-entry-points.test.ts` lists every file that reads Razorpay with its currency check, and fails when a new one appears.
+
+Request bodies no longer take a currency. `displayCurrency` on an organisation invoice is a 400, while `priceCurrency` on plans and `currency` on purchase orders and organisations are stripped. **Look again when** a second currency is really charged: its column is then `…Minor` beside its own code (`prisma/AGENTS.md`).
+
+## 3. Buyer country and displayed prices
+
+Every consumer sale is taxed as a sale to a buyer in India, whatever the profile or network says (`CONSUMER_TAX_COUNTRY`): no GST while unregistered, 18 % once registered. An organisation's invoice uses its own country (`orgBuyerCountry`). The buyer's state still decides CGST and SGST or IGST ([place of supply](../60-tax/02-gst-invoices-and-credit-notes.md#place-of-supply)). The owner's decision is in the [launch in India record](../../decisions/2026-12-11-launch-in-india-in-rupees.md).
+
+Every price shown is the INR amount charged. There is no currency selector or exchange-rate feed. Browse cards drop a zero fraction ("₹1,500"), and money statements always show paise ("₹1,500.00"), both from `utils/formatting.ts`.
 
 ## 4. Environment
 
-Server-side variables are read at runtime. `NEXT_PUBLIC_RAZORPAY_KEY_ID` is inlined into the browser bundle at build time, so changing it needs a rebuild and redeploy. Test and live Razorpay modes have separate keys and separate webhook secrets, so a secret generated in test mode rejects every live delivery.
+`NEXT_PUBLIC_RAZORPAY_KEY_ID` is built into the browser bundle, so changing it needs a redeploy. Test and live modes have separate keys and webhook secrets.
 
-| Variable                                    | Purpose                                                                                                                              |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_SECRET`        | Server API credentials for orders, fetches and refunds. The secret is also the key for client signatures.                            |
-| `NEXT_PUBLIC_RAZORPAY_KEY_ID`               | The publishable key the checkout sheet uses; it must be the same account as `RAZORPAY_KEY_ID`.                                       |
-| `RAZORPAY_WEBHOOK_SECRET`                   | HMAC secret for payment webhooks. Distinct from the API secret. Missing means the route answers 500.                                 |
-| `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`          | Set only during a rotation; accepted and reported as a warning while set.                                                            |
-| `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION`    | Pre-launch override that downgrades the test-key boot guard to a log line. Delete it when live keys go in.                           |
-| `RAZORPAYX_KEY_ID`, `RAZORPAYX_KEY_SECRET`  | RazorpayX credentials; outside production they fall back to the Razorpay keys.                                                       |
-| `RAZORPAYX_ACCOUNT_NUMBER`                  | The RazorpayX account payouts are debited from.                                                                                      |
-| `RAZORPAYX_WEBHOOK_SECRET` and `_PREVIOUS`  | Secret for `payout.*` and `fund_account.*` events only.                                                                              |
-| `RAZORPAYX_EGRESS_PROXY_URL`                | Static-egress proxy; a live RazorpayX key without it makes each payout call refuse (see [RazorpayX](../40-payouts/04-razorpayx.md)). |
-| `ENABLE_LIVE_PAYOUTS`                       | Gates real payout submission and the live-key guard for the payouts client.                                                          |
-| `ENABLE_SAVED_CARDS`, `ENABLE_CHECKOUT_EMI` | Opt-in checkout features (section 5).                                                                                                |
+| Variable                                    | Purpose                                                                 |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_SECRET`        | Orders, fetches, refunds; the secret also verifies client signatures    |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID`               | The checkout sheet's key, from the same account                         |
+| `RAZORPAY_WEBHOOK_SECRET`, `_PREVIOUS`      | Payment webhooks; `_PREVIOUS` only during a rotation                    |
+| `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION`    | Pre-launch override of the test-key guard                               |
+| `RAZORPAYX_KEY_ID`, `RAZORPAYX_KEY_SECRET`  | Payouts; fall back to the Razorpay keys only while live payouts are off |
+| `RAZORPAYX_ACCOUNT_NUMBER`                  | The account payouts are debited from                                    |
+| `RAZORPAYX_WEBHOOK_SECRET`, `_PREVIOUS`     | `payout.*` and `fund_account.*` events                                  |
+| `RAZORPAYX_EGRESS_PROXY_URL`                | Static egress; a live RazorpayX key without it refuses every call       |
+| `ENABLE_LIVE_PAYOUTS`                       | Allows real payout submission                                           |
+| `ENABLE_SAVED_CARDS`, `ENABLE_CHECKOUT_EMI` | Optional checkout features                                              |
 
-Mock payments exist only under `next dev` (`shouldEnableMockPayments` in `lib/payments/operations/mock.ts` checks `NODE_ENV` is `development`); no environment variable enables them elsewhere.
+**Test-key guard.** In production, outside `next build`, an `rzp_test_` key throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` when the module loads, unless the override is set. Delete the override with the first live keys. A live RazorpayX key without the proxy also shows in the daily ops digest.
 
-**Test-key guard.** `lib/payments/core/razorpay.ts` runs a check when it loads: a key starting `rzp_test_` with `NODE_ENV=production` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` (pinned by `__tests__/payments/razorpay-test-key-guard.test.ts`). It is skipped during `next build`, because builds run with `NODE_ENV=production` and legitimately hold test keys, and the override variable downgrades it to an error log while the site runs on test keys before launch. A live RazorpayX key without the egress proxy is listed in the daily ops digest, not reported at load.
+**Rotating a webhook secret** is two-sided: save the new secret in Razorpay, deploy it with the old one as `_PREVIOUS`, wait for the warnings to stop, then delete `_PREVIOUS`. A hard cutover loses the events signed in the gap, and Razorpay disables an endpoint that keeps failing for 24 hours ([go-live checklist](../70-operations/07-go-live-checklist.md)).
 
-**Rotating the webhook secret** has to be a two-sided change. Save the new secret in the Razorpay dashboard, set the old value as `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` and the new one as `RAZORPAY_WEBHOOK_SECRET` in the same deploy, wait for the warnings to stop, then delete the previous variable. A hard cutover loses events signed in the gap, and Razorpay disables an endpoint that returns non-2xx for 24 hours.
+## 5. Gateway behaviour
 
-## 5. Gateway behaviour worth knowing
-
-- **Client calls are bounded.** Every SDK call goes through `withRazorpaySdkTimeout` (30 seconds) and a circuit breaker held in Redis. Client errors (4xx other than 429) never trip the breaker; 5xx, 429 and timeouts do. Refunds use raw HTTP with an `AbortSignal` timeout and a required `X-Refund-Idempotency` header, rejected unless it is a valid key, because a repaired key could collide with another refund.
-- **Orders** carry a generated `receipt`, the sanitised notes, `customer_id` when a saved-card customer exists, and a capture window sized to the hold. A stale `customer_id` after a switch from test to live keys is cleared and the order retried without it.
-- **Saved cards** (`ENABLE_SAVED_CARDS`): `ensureRazorpayCustomer` creates the Customer once with `fail_existing: 0` so Razorpay returns the existing one for the same contact, and stores the id by CAS on the null column. Razorpay shows its own tokenisation consent, so the platform keeps no consent table.
-- **EMI** (`ENABLE_CHECKOUT_EMI`): while off, the checkout sheet hides the EMI block; while on, it is offered for gateway-paid totals of at least ₹3,000. The merchant receives the full amount either way, so `Payment.amountPaise` does not change.
-
-## 6. Vendor facts to confirm
-
-Razorpay's fees, settlement cycle and international card availability are commercial terms outside the code. Razorpay has charged roughly 2 % plus GST for domestic cards and roughly 3 % plus GST for international ones, and the platform reconciles the real fee per capture (`postGatewayFee`) and per settlement ([gateway clearing](../20-ledger/05-gateway-clearing-and-settlement.md)); read those journals, not this page, for what Razorpay actually charged.
+- **Bounded calls.** SDK calls time out after 30 s behind a circuit breaker; checkout gives the order [much less](06-holds-retries-and-deadlines.md#3-one-deadline-per-request). A 4xx other than 429 never opens the breaker.
+- **Refunds** always ask for normal speed and require an idempotency key. An invalid key is refused rather than cleaned up, since two cleaned keys could collide and the second refund would return the first.
+- **Saved cards** are offered only with `ENABLE_SAVED_CARDS`; if the customer call fails, checkout goes on without the offer. A customer id from the other key mode is cleared and the order retried. Razorpay takes the card consent, so we keep no consent table.
+- **EMI** shows only with `ENABLE_CHECKOUT_EMI`, from ₹3,000.00. The amount charged does not change.
+- **Mock payments** exist only under `next dev`.
+- **Fees** are Razorpay's commercial terms. Read what was really charged from [gateway clearing](../20-ledger/05-gateway-clearing-and-settlement.md).
 
 ## Where in code
 
-- `lib/payments/constants.ts`, `lib/payments/validation/currency-guards.ts`, `lib/payments/validation/gateway-guards.ts`.
-- `lib/payments/core/razorpay.ts`: client, breaker, orders, customers, refunds.
-- `lib/payments/tax/tax-engine.ts`.
-- `utils/formatting.ts`: `formatCurrencyAmount`, the one money formatter.
-
-## Related
-
-- [Checkout and pricing](01-checkout-and-pricing.md).
-- [Go-live checklist](../70-operations/07-go-live-checklist.md) for switching to live keys.
-- [Money decisions](../90-decisions/README.md) for why Stripe was removed.
+- `lib/payments/core/razorpay.ts`, `lib/payments/validation/`, `lib/payments/webhooks/unapplied-capture.ts`, `lib/payments/tax/tax-engine.ts`.
+- Tests: `__tests__/payments/currency-and-tax-gates.test.ts`, `gateway-money-entry-points.test.ts`, `razorpay-test-key-guard.test.ts`, `__tests__/db/booking/non-inr-gateway-events.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 
-Stripe was a live fallback gateway until it was removed in October 2026; its checkout-session code, webhook handler, forex-fee table and `createStripeCheckoutSession` guard call are gone, and the `STRIPE` enum value remains only as a refused label. International buyers were once described as routed to a separate rail at one percent with zero forex markup; that was a different Razorpay product the code never used. A "Future Phases" plan for multi-currency pricing, Wise payouts, EU VAT and Australian GST is not scheduled and is not code. Documents that listed `assertNoTestKeysInLiveProduction` as a function describe a guard that is now a module-load block. Delete any of these if found.
-
-- **`ENABLE_MOCK_PAYMENTS` and `EXCHANGE_RATE_API_URL`**: both env keys were removed. Mock payments follow `NODE_ENV=development` alone.
-- **Display currencies**: until December 2026 the navbar offered nine display currencies (INR, USD, EUR, GBP, AUD, CAD, SGD, AED, JPY). A choice was stored in the browser under `preferred-currency`, `useCurrency` converted INR paise with a rate from `/api/currency` (ExchangeRate-API's open endpoint, cached in `lib/currency.ts`, flushed by `/api/admin/exchange-rates`), checkout added an "Estimated in USD" note with the provider's attribution (`FxEstimateNote`), and the server recorded the shown currency and rate on the Payment and copied them to each Refund. It was removed for the India launch because the currency shown differed from the currency charged. Multi-currency may return as real charging in the gateway's international payments, which is a different feature. Delete any of `useCurrency`, `SUPPORTED_CURRENCY_CODES`, `RATE_PROVIDER_*`, `getExchangeRates`, `currencyLimiter` or a `displayCurrency` checkout field if found.
-- **Inferring the buyer's country**: checkout once read a two-letter country from the profile or a geo-IP header, and before that the browser language, and zero-rated a sale as an export on it. A sale settled in rupees on an inferred country is not evidence of an export, so the signal and the gateway router that read it were removed.
+Stripe was a live fallback until October 2026; only its refused enum label remains. A `Currency` enum with per-row currency and display-currency fields, a navbar currency selector with an exchange-rate feed, inferring the buyer's country to zero-rate a sale, `ENABLE_MOCK_PAYMENTS` and `EXCHANGE_RATE_API_URL` are all gone. A parked capture alone keeps the gateway's own code. Delete any of these if found.

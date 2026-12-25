@@ -11,7 +11,7 @@ export interface CatalogRow {
   /** A webinar's or class's seats; a 1:1 plan has none. */
   maxParticipants?: number;
   expertProfileId: string | null;
-  consultantName?: string | null;
+  expertName?: string | null;
   expertProfile?: {
     id: string;
     userId?: string;
@@ -23,7 +23,7 @@ export interface CatalogRow {
   isDraft?: boolean;
   status?: string | null;
   webinars?: Array<{ status?: string | null }>;
-  classes?: Array<{ status?: string | null }>;
+  classes?: Array<{ id?: string; status?: string | null; sold?: boolean }>;
   archivedAt: string | null;
 }
 

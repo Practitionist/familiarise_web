@@ -1,12 +1,12 @@
 /**
- * #698 OB-1 — `ConsultantProfile.profileCompletionPercentage` was read in four
+ * #698 OB-1 — `ExpertProfile.profileCompletionPercentage` was read in four
  * places and computed nowhere (the seed filled it with random values). One pure
  * function decides the score; `recomputeProfileCompletion` loads the inputs
  * and writes it, and is called wherever an input changes: onboarding, the
  * settings PUT, availability writes, and a verification decision.
  *
  * Weights are a product choice, pinned by a test so they only move on purpose.
- * See docs/onboarding/01-system-reference.md §11.
+ * See docs/onboarding/01-system-reference.md, section 8.
  */
 
 import type { Tx } from "@/lib/prisma";
@@ -62,12 +62,12 @@ type CompletionDb = Pick<Tx, "expertProfile">;
 /** Load the inputs, score them, write the column. Returns the score; -1 if no profile. */
 export async function recomputeProfileCompletion(
   db: CompletionDb,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date = new Date(),
 ): Promise<number> {
-  // join-loading: allow read inside the consultant-experience write transaction; joining a write-path read is a separate, named decision
+  // join-loading: allow read inside the expert-experience write transaction; joining a write-path read is a separate, named decision
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       description: true,
       headline: true,
@@ -113,7 +113,7 @@ export async function recomputeProfileCompletion(
     isVerified: profile.verificationStatus === "VERIFIED",
   });
   await db.expertProfile.update({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     data: { profileCompletionPercentage: score },
   });
   return score;

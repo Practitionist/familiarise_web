@@ -1,10 +1,11 @@
 /**
  * The Requests inbox fixture: one PENDING consultation, one
- * APPROVED_PENDING_PAYMENT consultation, one next-cycle subscription and one
+ * APPROVED_PENDING_PAYMENT consultation, one next-cycle mentorship and one
  * AWAITING_PAYMENT trial, plus a where-aware prisma mock that serves them.
  * Shared by the read pin (.test.ts) and the render pin (.test.tsx).
  */
 
+import { type Mock } from "vitest";
 export const NOW = new Date("2026-09-20T12:00:00Z");
 export const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
 export const hoursAhead = (h: number) =>
@@ -15,7 +16,7 @@ const profile = (id: string, name: string) => ({
   id,
   user: { id: `u-${id}`, name, image: null, email: `${id}@example.test` },
 });
-const consultant = profile("cp-1", "Asha Rao");
+const expert = profile("cp-1", "Asha Rao");
 
 /** One wrapper shape for every row; the factory varies only what a case needs. */
 function wrapper(
@@ -75,7 +76,7 @@ export const pendingConsultation = {
     title: "Career chat",
     durationInHours: 1,
     pricePaise: 150000,
-    expertProfile: consultant,
+    expertProfile: expert,
   },
   requestedBy: profile("ce-1", "Priya Nair"),
   appointment: wrapper("a-c", {
@@ -94,7 +95,7 @@ export const pendingConsultation = {
   }),
 };
 
-const subscriptionPlan = {
+const mentorshipPlan = {
   id: "plan-s",
   title: "Weekly coaching",
   sessionsPerWeek: 2,
@@ -102,10 +103,10 @@ const subscriptionPlan = {
   sessionDurationInHours: 1,
   totalSessions: 24,
   pricePaise: 2400000,
-  expertProfile: consultant,
+  expertProfile: expert,
 };
 
-const subscriptionBase = {
+const mentorshipBase = {
   bookingSource: "DIRECT_CHECKOUT",
   requestNotes: null,
   schedulingPeriodStartsAt: hoursAgo(24 * 30),
@@ -113,7 +114,7 @@ const subscriptionBase = {
   schedulingTimezone: "Asia/Kolkata",
   sessionsTotal: 24,
   sessionsRefunded: 0,
-  mentorshipPlan: subscriptionPlan,
+  mentorshipPlan,
   requestedBy: profile("ce-2", "Rahul Sen"),
 };
 
@@ -143,8 +144,8 @@ export const awaitingConsultation = {
   }),
 };
 
-const nextCycleSubscription = {
-  ...subscriptionBase,
+const nextCycleMentorship = {
+  ...mentorshipBase,
   id: "s-next",
   status: "APPROVED",
   requestedAt: hoursAgo(24 * 20),
@@ -175,9 +176,9 @@ const nextCycleSubscription = {
   }),
 };
 
-/** #1775 C-5 — paid at purchase, nothing placed yet: the 48 h allocate clock. */
-export const paidUnallocatedSubscription = {
-  ...subscriptionBase,
+/** Paid at purchase, nothing placed yet: the 48 h allocate clock. */
+export const paidUnallocatedMentorship = {
+  ...mentorshipBase,
   id: "s-paid",
   status: "PENDING",
   requestedAt: hoursAgo(2),
@@ -198,7 +199,7 @@ export const awaitingTrial = {
     title: "Weekly coaching",
     trialDurationMinutes: 30,
     trialPricePaise: 50000,
-    expertProfile: consultant,
+    expertProfile: expert,
   },
   appointment: wrapper("a-t", {
     occurrences: [
@@ -281,17 +282,17 @@ export function serve<T extends Row>(rows: T[]) {
   };
 }
 
-type MockModel = { findMany: jest.Mock; count: jest.Mock };
+type MockModel = { findMany: Mock; count: Mock };
 
 /** Point a mocked prisma at the fixture; call it in `beforeEach`. */
 export function serveInboxFixture(prisma: {
   consultation: MockModel;
   mentorship: MockModel;
   trial: MockModel;
-  orgMembership: { findMany: jest.Mock };
+  orgMembership: { findMany: Mock };
 }) {
   const c = serve([pendingConsultation, awaitingConsultation]);
-  const s = serve([nextCycleSubscription]);
+  const s = serve([nextCycleMentorship]);
   const t = serve([awaitingTrial]);
   prisma.consultation.findMany.mockImplementation(c.findMany);
   prisma.consultation.count.mockImplementation(c.count);

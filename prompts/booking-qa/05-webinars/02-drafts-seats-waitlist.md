@@ -2,9 +2,9 @@
 
 **Needs:** `qa-WE-05` (H2, 90 min, ₹500, capacity 5, next Wednesday 18:00 IST) from 05-a; F-PL2 free 60-minute webinar. **[local]** for paid seats.
 **Personas:** H2 (IST) host; buyers B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), DR (Australia/Sydney), B4 (IST); ST.
-**Docs under test:** `docs/booking/02-event-types-and-validation.md` (capacity), `lib/payments/checkout/handlers/webinar.ts`, `lib/booking/event-waitlist.ts`, `components/booking/CancellationPolicyNote.tsx`, `docs/decisions/2026-09-27-offering-plan-draft-status.md`.
+**Docs under test:** `docs/booking/02-event-types-and-validation.md` (capacity), `lib/payments/checkout/handlers/webinar.ts`, `lib/booking/event-waitlist.ts`, `components/booking/CancellationPolicyNote.tsx`, `docs/booking/02-event-types-and-validation.md`.
 
-Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars/[planId]`, then `/checkout/plans/webinar/[planId]?eventId=<webinarId>`. A seat is an `AppointmentParticipant` (`role = CONSULTEE`) on the webinar's one shared appointment: `HELD` while a card payment is pending, `CONFIRMED` once paid (or at once for a free webinar). Races on the last seat in depth are 09's (`CC-`).
+Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars/[planId]`, then `/checkout/plans/webinar/[planId]?eventId=<webinarId>`. A seat is an `AppointmentParticipant` (`role = LEARNER`) on the webinar's one shared appointment: `HELD` while a card payment is pending, `CONFIRMED` once paid (or at once for a free webinar). Races on the last seat in depth are 09's (`CC-`).
 
 ## WE-15 — A webinar without a time is a draft
 
@@ -36,14 +36,14 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 
 **Expect:**
 
-- URL `/dashboard/consultant/[cid]/appointments/unscheduled-webinar-<id>/timings`; the grid (desktop) for one session.
+- URL `/dashboard/expert/[cid]/appointments/unscheduled-webinar-<id>/timings`; the grid (desktop) for one session.
 - After save: an appointment with one occurrence (13:30Z–14:30Z); record `Webinar.status` (it should become `SCHEDULED` or stay `DRAFT` until published; report what the card says).
 - B2 sees Friday 13:30–14:30 London if published.
 
 **Probe further:**
 
 - This path uses the week grid, not the `SingleTimePicker` the editor uses. Same rules? Try an off-hours cell (grid) vs Outside your hours (picker): do they agree that a host may run a webinar outside hours?
-- At 390×844 the grid shows the desktop-only notice. Can a phone host schedule a draft webinar at all? The editor's picker works on a phone; does "Set times" send them to the editor instead?
+- At 390×844 **Set times** shows the month and the day's times, with a full-width **Set times** button at the foot, and no desktop-only notice. Save a time there: the same row and the same length as from the grid.
 
 ## WE-17 — A draft can't be published without a time; status changes only through the editor or cancel
 
@@ -71,7 +71,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 **Expect:**
 
 - Page: "Upcoming", "Next session: <date> at <time> <zone>", a seats line, a register button (record its label).
-- DB: B1 `CONSULTEE` participant `CONFIRMED`; no gateway step; a zero-amount payment row or none (record). R-05 unchanged (seats don't add host time).
+- DB: B1 `LEARNER` participant `CONFIRMED`; no gateway step; a zero-amount payment row or none (record). R-05 unchanged (seats don't add host time).
 - B1's Appointments lists it in IST; H2's Participants lists B1; seats left drops by 1.
 
 **Cross-check:** bells and outbox for B1 (confirmation) and H2 (new registrant, if any).
@@ -89,7 +89,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 **Expect:**
 
 - Checkout note heading "If you cancel this seat", lines "Cancel at least 24 hours before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded." and "You have <N> h of notice left — that is <N − 24> h inside the free-cancellation window." plus the rail line "Any refund for this seat reaches your original payment method in 5–7 working days."
-- DB: each buyer `CONSULTEE` participant `CONFIRMED` after capture (it was `HELD` before), `paymentId` set; R-04 per seat: `Payment` `SUCCEEDED` ₹500 (+ tax as shown), `isMockPayment`; earnings for H2 with a 48 h hold after the session.
+- DB: each buyer `LEARNER` participant `CONFIRMED` after capture (it was `HELD` before), `paymentId` set; R-04 per seat: `Payment` `SUCCEEDED` ₹500 (+ tax as shown), `isMockPayment`; earnings for H2 with a 48 h hold after the session.
 - B2 sees Wed 12:30–14:00 London; B3 sees Wed 04:30–06:00 Los Angeles. Seats left "3 of 5".
 
 **Cross-check:** H2's Participants (2 buyers), H2 Earnings (pending), each buyer's Payments; bells and outbox.

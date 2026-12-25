@@ -57,7 +57,7 @@ import {
   isNegativeMoneyOutcome,
   makeUpWindowStart,
   needsHumanWhere,
-  PROPOSED_CONSULTANT_NO_SHOW,
+  PROPOSED_EXPERT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
@@ -70,8 +70,8 @@ import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
   redateTranchesAfterVoid,
-  settleSubscriptionCycle,
-} from "@/lib/booking/subscription-cycle";
+  settleMentorshipCycle,
+} from "@/lib/booking/mentorship-cycle";
 import {
   claimNoShowTx,
   NoShowDuringOutageError,
@@ -85,7 +85,7 @@ import {
   type NoShowClaimBar,
   type NoShowSibling,
   type SessionNoShowRefund,
-} from "@/lib/booking/consultant-no-show";
+} from "@/lib/booking/expert-no-show";
 import { applyEventHostMissTx } from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { flushPlanSessionNotices } from "@/lib/booking/plan-session-notices";
@@ -385,7 +385,7 @@ async function relabel(
 /** The ruling's cycle settle; a required email that does not render refuses the ruling with nothing written. */
 async function settleRuledCycle(tx: Tx, appointmentId: string, now: Date) {
   try {
-    return await settleSubscriptionCycle(tx, { appointmentId, now });
+    return await settleMentorshipCycle(tx, { appointmentId, now });
   } catch (error) {
     if (!(error instanceof RequiredEmailRenderError)) throw error;
     throw new OpsRefusal(
@@ -661,15 +661,15 @@ async function decideConsultationNoShow(
       refund: SessionNoShowRefund | null;
     }
 > {
-  const consultantProfileId =
+  const expertProfileId =
     occ.appointment.consultation?.consultationPlan.expertProfileId;
-  if (!consultantProfileId) {
+  if (!expertProfileId) {
     throw sessionVoidRefusal({ reason: "BOOKING_MISSING" }, now);
   }
   const strike: SessionStrike = {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     organizationId: occ.appointment.organizationId,
-    cause: "CONSULTANT_NO_SHOW",
+    cause: "EXPERT_NO_SHOW",
     appointmentId: occ.appointmentId,
     occurrenceIds: [occ.id],
   };
@@ -954,7 +954,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
                 {
                   bells: cycle.bells,
                   emails: [
-                    { rows: cycle.emails, emailType: "SUBSCRIPTION_RENEWED" },
+                    { rows: cycle.emails, emailType: "MENTORSHIP_RENEWED" },
                   ],
                 },
                 "session.set-outcome.cycle",
@@ -1066,7 +1066,7 @@ export async function confirmSessionOutcome(
   const proposal =
     outcome === "HOST_ABSENT"
       ? await tx.appointmentOccurrence.findFirst({
-          where: { id: args.occurrenceId, ...PROPOSED_CONSULTANT_NO_SHOW },
+          where: { id: args.occurrenceId, ...PROPOSED_EXPERT_NO_SHOW },
           select: { id: true },
         })
       : null;
@@ -1145,7 +1145,7 @@ export async function confirmSessionOutcome(
   };
 }
 
-/** A consultant no-show proposal: confirming it runs the no-show claim in the door's transaction, the refund after the commit. */
+/** An expert no-show proposal: confirming it runs the no-show claim in the door's transaction, the refund after the commit. */
 async function confirmNoShowProposal(
   tx: Tx,
   occurrenceId: string,

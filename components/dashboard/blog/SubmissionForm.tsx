@@ -30,9 +30,14 @@ import {
   type DraftErrors,
   type SubmissionDraft,
 } from "@/lib/blog-submissions/form";
+import { blogFileRefusal } from "@/lib/blog-submissions/upload-client";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 
 import { FilePicker } from "./FilePicker";
+
+/** An invalid control, or the first control of a file picker with an error. */
+const FIRST_PROBLEM =
+  '[aria-invalid="true"], fieldset[aria-describedby] button, fieldset[aria-describedby] input';
 
 function Field({
   id,
@@ -134,7 +139,7 @@ export function SubmissionForm({
     });
     if (!res.ok) {
       const body: unknown = await res.json().catch(() => null);
-      throw new Error(errorMessageFromBody(body, "The file was not removed."));
+      throw new Error(blogFileRefusal(body, "The file was not removed."));
     }
     await onFilesChanged();
   };
@@ -147,11 +152,11 @@ export function SubmissionForm({
     if (!parsed.ok) {
       setErrors(parsed.errors);
       // Keyboard and screen reader users land on the first problem.
-      requestAnimationFrame(() =>
-        form
-          .querySelector("[data-field-error]")
-          ?.scrollIntoView({ block: "center" }),
-      );
+      requestAnimationFrame(() => {
+        const first = form.querySelector<HTMLElement>(FIRST_PROBLEM);
+        first?.scrollIntoView({ block: "center" });
+        first?.focus({ preventScroll: true });
+      });
       return;
     }
     setErrors({});

@@ -19,14 +19,14 @@ import { AllocationService } from "./allocationService";
  */
 
 export interface AllocationOptions {
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "consultation" | "mentorship" | "webinar" | "class";
   eventId: string;
   durationInMonths?: number;
   sessionsPerWeek?: number;
   sessionDurationInHours?: number;
   durationInHours?: number; // FIXED: Add durationInHours for consultations and webinars
-  startDate?: Date; // Required for subscriptions and classes
-  endDate?: Date; // Required for subscriptions and classes
+  startDate?: Date; // Required for mentorships and classes
+  endDate?: Date; // Required for mentorships and classes
   totalSessions?: number; // Authoritative session count from plan (overrides weeks × sessionsPerWeek)
   requestedSlots?: CalendarInterval[];
   pastConfirmedSlotCount?: number; // For in-progress recurring events
@@ -38,13 +38,13 @@ export interface AllocationOptions {
   /** #1012 — reschedule stale-tab precondition. */
   expectedTentativeSlotCount?: number;
   /**
-   * The consultant explicitly accepting the selected times as-is, outside
+   * The expert explicitly accepting the selected times as-is, outside
    * their published availability. Skips ONLY the availability-window check —
    * conflicts, caps, and period checks still apply. The server re-gates this
-   * on the event consultant, so a consultee sending it is silently downgraded.
+   * on the event expert, so a learner sending it is silently downgraded.
    */
   override?: boolean;
-  /** #1766 — the subscription already holds sessions; append the next cycle. */
+  /** the mentorship already holds sessions; append the next cycle. */
   topUp?: boolean;
   /**
    * The expert confirmed placing fewer sessions than the plan holds (recurring
@@ -178,10 +178,7 @@ export class AllocationAlgorithms {
       }
 
       // BUSINESS RULE: Subscription/Class distribution validation
-      if (
-        options.eventType === "subscription" ||
-        options.eventType === "class"
-      ) {
+      if (options.eventType === "mentorship" || options.eventType === "class") {
         if (!options.sessionsPerWeek) {
           return {
             success: false,
@@ -287,7 +284,7 @@ export class AllocationAlgorithms {
   }
 
   /**
-   * Allocate using the slots the consultee requested (the server's
+   * Allocate using the slots the learner requested (the server's
    * "requested" mode). Formerly named preAllocate.
    */
   static async allocateRequestedSlots(

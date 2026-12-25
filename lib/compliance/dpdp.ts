@@ -96,22 +96,6 @@ import {
   type PurposeCode,
 } from "./purpose-codes";
 
-/**
- * Thrown when a purpose-scoped action is blocked because the user has not
- * granted (or has withdrawn) the required consent. Typed so callers can
- * distinguish a deliberate DPDP gate from an infra failure and degrade
- * gracefully (skip the processing) instead of erroring the whole path —
- * without weakening the gate itself.
- */
-export class ConsentRequiredError extends Error {
-  readonly purposeCode: PurposeCode;
-  constructor(purposeCode: PurposeCode, message: string) {
-    super(message);
-    this.name = "ConsentRequiredError";
-    this.purposeCode = purposeCode;
-  }
-}
-
 export interface ConsentGrantInput {
   userId: string;
   dataFiduciary: string;
@@ -314,7 +298,7 @@ export async function checkConsent(
       userId,
       // #1472 — `hasSome` over the canonical code AND its legacy aliases. An
       // exact `has` made every pre-taxonomy artifact (`session-booking`)
-      // invisible here, so the fail-closed gate denied a consultant who had in
+      // invisible here, so the fail-closed gate denied an expert who had in
       // fact granted consent. See purposeCodeAliases.
       purposeCodes: { hasSome: purposeCodeAliases(purposeCode) },
       withdrawnAt: null,

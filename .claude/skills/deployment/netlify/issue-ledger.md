@@ -38,7 +38,7 @@ The `netlify-vary` header keyed the durable cache on two query parameters, so ot
 
 ## 6. Sub-hourly scheduling and the absence of a queue
 
-Issues: #866 (closed, superseded by #1390 and ADR 27), #1010 (open), #1517 (open, PR #1631), #1411 (closed), #1634 (open).
+Issues: #866 (closed, superseded by #1390 and the state-in-Postgres queue), #1010 (open), #1517 (open, PR #1631), #1411 (closed), #1634 (open).
 
 Found on 2026-09-13 while exercising the twins: `CRON_SECRET` existed on Netlify only in the `deploy-preview` context, so from the day the ticker shipped (2026-09-04) every production tick failed to authenticate and every HTTP twin answered 401 on production; GitHub Actions kept running the jobs directly, so nothing stopped, but the five-minute cadence never existed. The secret was set for `production` and `branch-deploy` and production redeployed the same day; the first live ticks then exposed three routes that fail every tick (`reconcile-refunds` 500, `reconcile-payment-status` 500, `reconcile-orphaned-confirmations` over the 6 s per-route budget with all channel ensures failing), tracked on #1634. A keys-only drift check against production cannot see a preview-only secret; the per-context presence recipe in `.claude/skills/jobs/references/netlify-env-sync.md` can.
 
@@ -53,7 +53,7 @@ Issues: #920 (open), #282 (closed by #284), plus two incidents in `docs/deployme
 
 The build prerenders against the live database, so a slow pooler can fail a deploy; #919 added a 30 s connect budget and #920 asks for the pages to become dynamic. Netlify removed the 4 KB env-var cap on 2026-06-12. A keys-only drift check on 2026-09-12 found nothing actionable. Next action: #920 remains a code change.
 
-**2026-09-19, #1724:** the concrete instance of this — `/explore/experts/[consultantId]` calls `getConsultantDetail`, which selects `ConsultantProfile.bookingMode`/`isAcceptingRequests`, so the build's prerender of that page needs those columns to exist in the database _before_ the branch's build runs, not before its code merges. A schema PR that ships code reading a new column ahead of the column landing on the shared project fails the build at the prerender step, not at review; sequence the DDL first. This is exactly what #1724's first CI run did: `The column \`ConsultantProfile.bookingMode\` does not exist in the current database … Error occurred prerendering page "/explore/experts" … code: 'P2022'`, green again once the columns were applied.
+**2026-09-19, #1724:** the concrete instance of this — `/explore/experts/[expertId]` calls `getExpertDetail`, which selects `ExpertProfile.bookingMode`/`isAcceptingRequests`, so the build's prerender of that page needs those columns to exist in the database _before_ the branch's build runs, not before its code merges. A schema PR that ships code reading a new column ahead of the column landing on the shared project fails the build at the prerender step, not at review; sequence the DDL first. This is exactly what #1724's first CI run did: `The column \`ExpertProfile.bookingMode\` does not exist in the current database … Error occurred prerendering page "/explore/experts" … code: 'P2022'`, green again once the columns were applied.
 
 ## 8. The 250 MB unzipped function cap
 

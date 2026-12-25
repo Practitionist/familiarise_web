@@ -1,7 +1,7 @@
 /**
- * B2C (personal-consultee) tax invoices and credit notes — #1365.
+ * B2C (personal-learner) tax invoices and credit notes.
  *
- * The platform bills as PRINCIPAL supplier for GST (ADR 26): checkout charges
+ * The platform bills as PRINCIPAL supplier for GST: checkout charges
  * 18% on the discounted price and settlement credits GST_PAYABLE. What was
  * missing was the DOCUMENT trail — a consumer paid tax and received nothing
  * that a GST officer, or the buyer's own accountant, would recognise as a tax

@@ -2,51 +2,98 @@
  * The vendor and lock doubles the payout failure, retry and debt suites share: Redis that answers,
  * the cron lease run in place, live payouts on, a RazorpayX balance that always covers the run, and
  * a RazorpayX client whose answers each test sets. A suite installs each with
- * `jest.mock(path, () => jest.requireActual("./harness-payout-mocks").<factory>())`.
+ * `vi.mock(path, async () => (await vi.importActual("./harness-payout-mocks")).<factory>())`.
  */
+import { afterAll, beforeAll, beforeEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
 /** The RazorpayX calls a test answers; `createPayout` answers a fresh payout id by default. */
 export const razorpayX = {
-  createPayout: jest.fn(),
-  fetchPayout: jest.fn(),
-  listPayouts: jest.fn(async () => ({ entity: "collection", items: [] })),
+  createPayout: vi.fn(),
+  fetchPayout: vi.fn(),
+  listPayouts: vi.fn(async function () {
+    return { entity: "collection", items: [] };
+  }),
 };
 
-export function redisOpenMock(): object {
+/** The send gate's reads so far, and what runs once right after the `left`-th read from now: the pause before the write it authorises. */
+export const sendGate = {
+  reads: 0,
+  after: null as { left: number; run: () => Promise<void> } | null,
+};
+
+/** `lib/payments/payouts/shared-lifecycle` with its real gate counted and paused by {@link sendGate}. */
+export async function sendGateMock(): Promise<object> {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/shared-lifecycle")
+  >("../../../lib/payments/payouts/shared-lifecycle");
   return {
-    ...jest.requireActual("../../../lib/redis"),
-    acquireLock: jest.fn(async () => "tok"),
-    releaseLock: jest.fn(async () => undefined),
-    isMockRedis: jest.fn(() => false),
-    checkRedisHealth: jest.fn(async () => true),
+    ...actual,
+    decidePayoutSend: async (
+      ...a: Parameters<typeof actual.decidePayoutSend>
+    ) => {
+      const verdict = await actual.decidePayoutSend(...a);
+      sendGate.reads += 1;
+      const hook = sendGate.after;
+      if (hook && --hook.left === 0) {
+        sendGate.after = null;
+        await hook.run();
+      }
+      return verdict;
+    },
   };
 }
 
-export function cronLeaseMock(): object {
+export async function redisOpenMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-    withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+    ...(await vi.importActual<typeof import("../../../lib/redis")>(
+      "../../../lib/redis",
+    )),
+    acquireLock: vi.fn(async () => "tok"),
+    releaseLock: vi.fn(async () => undefined),
+    isMockRedis: vi.fn(() => false),
+    checkRedisHealth: vi.fn(async () => true),
   };
 }
 
-export function livePayoutsMock(): object {
+export async function cronLeaseMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/feature-flags"),
+    ...(await vi.importActual<
+      typeof import("../../../lib/cron/with-cron-lock")
+    >("../../../lib/cron/with-cron-lock")),
+    withCronLock: (
+      await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+        "../../fixtures/lock-mocks",
+      )
+    ).runWithLease,
+  };
+}
+
+export async function livePayoutsMock(): Promise<object> {
+  return {
+    ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+      "../../../lib/feature-flags",
+    )),
     ENABLE_LIVE_PAYOUTS: true,
   };
 }
 
-export function balanceCoversMock(): object {
+export async function balanceCoversMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
-    assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+    ...(await vi.importActual<
+      typeof import("../../../lib/payments/payouts/balance-preflight")
+    >("../../../lib/payments/payouts/balance-preflight")),
+    assertPayoutBalance: vi.fn(async function () {
+      return { ok: true };
+    }),
   };
 }
 
-export function razorpayXMock(): object {
+export async function razorpayXMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
+    ...(await vi.importActual<
+      typeof import("../../../lib/payments/payouts/razorpay-payouts")
+    >("../../../lib/payments/payouts/razorpay-payouts")),
     isRazorpayPayoutsConfigured: () => true,
     resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
     getRazorpayPayoutsService: () => ({
@@ -74,10 +121,12 @@ export function payoutDoublesForSuite(): void {
     else process.env.RAZORPAYX_ACCOUNT_NUMBER = saved;
   });
   beforeEach(() => {
-    jest.clearAllMocks();
-    razorpayX.createPayout.mockImplementation(async () => ({
-      id: `pout_${randomUUID()}`,
-      status: "processing",
-    }));
+    vi.clearAllMocks();
+    razorpayX.createPayout.mockImplementation(async function () {
+      return {
+        id: `pout_${randomUUID()}`,
+        status: "processing",
+      };
+    });
   });
 }

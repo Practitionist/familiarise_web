@@ -32,7 +32,7 @@ import {
   OfferingInUseError,
   UNTOUCHED_CONSULTATION_PLAN,
 } from "@/lib/booking/offering-delete";
-import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
+import { planExpertSelect } from "@/lib/api/plans/expert-projection";
 import { freezeConsultationPrice } from "@/lib/booking/sold-terms";
 import { canViewPlanById } from "@/lib/data/plan-viewable";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
@@ -56,7 +56,7 @@ export async function GET(
       where: { id: consultationPlanId },
       include: {
         expertProfile: {
-          select: { ...planConsultantSelect, ...publicProfileFacts },
+          select: { ...planExpertSelect, ...publicProfileFacts },
         },
         topics: true,
         faqs: { orderBy: { order: "asc" } },
@@ -191,7 +191,7 @@ export async function PUT(
           ...topicsUpdate,
         },
         include: {
-          expertProfile: { select: planConsultantSelect },
+          expertProfile: { select: planExpertSelect },
           consultations: true,
           topics: true,
           faqs: { orderBy: { order: "asc" } },
@@ -216,7 +216,7 @@ export async function PUT(
 }
 
 /**
- * Sole-owner archive/restore (#1494) — a consultant stops selling a 1:1
+ * Sole-owner archive/restore — an expert stops selling a 1:1
  * offering without the org-catalog bulk-archive path and without the
  * DELETE this plan family refuses once it has associated consultations.
  */
@@ -305,7 +305,7 @@ export async function DELETE(
         const plan = await tx.consultationPlan.findFirst({
           where: ownedPlan,
           include: {
-            expertProfile: { select: planConsultantSelect },
+            expertProfile: { select: planExpertSelect },
             topics: true,
           },
         });

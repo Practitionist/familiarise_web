@@ -10,7 +10,6 @@ import {
 } from "@/components/ui/card";
 
 export default function Error({
-  error,
   reset,
 }: Readonly<{
   error: Error & { digest?: string };
@@ -20,11 +19,11 @@ export default function Error({
     <div className="container mx-auto pt-24 py-8 px-4 min-h-[calc(100vh-400px)]">
       <Card className="max-w-2xl mx-auto text-center">
         <CardHeader>
-          <CardTitle>Something went wrong!</CardTitle>
+          <CardTitle>We couldn’t load the programs</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground">
-            {error.message || "An error occurred while loading the programs."}
+            Something went wrong on our side. Please try again.
           </p>
         </CardContent>
         <CardFooter className="justify-center space-x-4">

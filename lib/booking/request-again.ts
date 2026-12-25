@@ -60,14 +60,14 @@ import {
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
 } from "./transitions";
 
 export type RequestAgainResult =
   { ok: true; closed: number } | { ok: false; code: RequestAgainRefusal };
 
-type RequestKind = "consultation" | "subscription";
+type RequestKind = "consultation" | "mentorship";
 
 /** Which writer ends the booking, chosen from its status in the transaction. */
 type Arm =
@@ -163,7 +163,7 @@ async function readOwnedArm(
   if (appt.consultation)
     return requestArm(appt.consultation, "consultation", userId, moving);
   if (appt.mentorship)
-    return requestArm(appt.mentorship, "subscription", userId, moving);
+    return requestArm(appt.mentorship, "mentorship", userId, moving);
   if (appt.trial) {
     if (appt.trial.learnerProfile.userId !== userId) return null;
     return appt.trial.status === "AWAITING_PAYMENT"
@@ -197,7 +197,7 @@ async function expireHold(
       where: { id: arm.id, appointment: NO_CAPTURE },
     });
   } else {
-    await transitionSubscriptionRequest(tx, {
+    await transitionMentorshipRequest(tx, {
       ...meta,
       where: { id: arm.id, appointment: NO_CAPTURE },
     });

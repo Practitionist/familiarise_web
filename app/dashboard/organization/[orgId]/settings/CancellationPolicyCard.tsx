@@ -33,7 +33,7 @@ type PolicyTerms = {
   source: "PLATFORM" | "ORG";
   version: number;
   tiers: { hoursBefore: number; refundPct: number }[];
-  consultantInitiatedPct: number;
+  expertInitiatedPct: number;
   createdAt?: string;
 };
 

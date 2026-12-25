@@ -7,9 +7,9 @@ import type {
  * Refund reasons keep the cancellation cause, which every later refund notice reads back.
  * `organisation` is the one that owns the plan, cancelling for the host's side.
  */
-export type CancelSide = "consultant" | "consultee" | "organisation" | "staff";
+export type CancelSide = "expert" | "learner" | "organisation" | "staff";
 
-const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
+const HOST_SIDE_CANCEL = /, (expert|organisation)-initiated\)$/;
 
 /**
  * Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can
@@ -90,6 +90,16 @@ export function wholeEventCancelRefundReason(
   return `whole-event ${kind} cancellation${byStaff ? " by staff" : ""} (${reason})`;
 }
 
+const CLASS_ENDED_EARLY =
+  /^class ended early by the host \(\d+ of \d+ sessions held\)$/;
+
+/** The refund reason of a class its host ended before the last session. */
+export const classEndedEarlyRefundReason = (count: {
+  held: number;
+  sold: number;
+}): string =>
+  `class ended early by the host (${count.held} of ${count.sold} sessions held)`;
+
 export function seatRemovalRefundReason(
   kind: "class" | "webinar",
   eventId: string,
@@ -100,7 +110,7 @@ export function seatRemovalRefundReason(
 }
 
 export function rejectionRefundReason(kind: string, refundPct: number): string {
-  return `${kind} request rejected by consultant (${refundPct}%)`;
+  return `${kind} request rejected by expert (${refundPct}%)`;
 }
 
 /** The refund reasons of the staff doors that end bookings: moderation and a maintenance freeze. */
@@ -120,7 +130,7 @@ export const CLASS_SESSION_REFUND_REASON = {
 
 const SEAT_REMOVED_BY_ORGANISER =
   /^removed from (class|webinar) \S+ by the organiser /;
-const REQUEST_REJECTED = / request rejected by consultant \(\d+(\.\d+)?%\)$/;
+const REQUEST_REJECTED = / request rejected by expert \(\d+(\.\d+)?%\)$/;
 
 /** The required notice kind a refund with this reason announces, or null when it stays optional. */
 export function refundNoticeKind(
@@ -144,6 +154,7 @@ export function refundNoticeKind(
       ? "REFUND_FROM_STAFF_CANCEL"
       : "REFUND_FROM_HOST_CANCEL";
   }
+  if (CLASS_ENDED_EARLY.test(reason)) return "REFUND_FROM_HOST_CANCEL";
   if (
     reason === STAFF_CANCEL_REFUND_REASON.MODERATION ||
     reason === STAFF_CANCEL_REFUND_REASON.MAINTENANCE

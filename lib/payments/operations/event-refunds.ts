@@ -1448,11 +1448,39 @@ export async function stampClassEndRefundsOwed(
 }
 
 /**
+ * What a class its host ended early owes, on the ending transaction and before it releases the sessions ahead: every
+ * live paid seat's share of what it was not given, sized as the whole-class cancel sizes it, under the class-end key.
+ */
+export async function stampClassEndedEarlyRefundsOwed(
+  tx: Tx,
+  args: {
+    classId: string;
+    reason: string;
+    endedAt: Date;
+    /** Checks the cash before anything is stamped; a throw rolls the caller's commit back. */
+    assertPlanned: (plannedPaise: number) => void;
+  },
+): Promise<Map<string, EventSeatPlan>> {
+  return stampWholeEventRefundsOwed(
+    tx,
+    {
+      kind: "class",
+      eventId: args.classId,
+      reason: args.reason,
+      ledgers: await classSeriesLedgers(args.classId, tx, args.endedAt),
+      dedupeKeyPrefix: CLASS_END_DEDUPE_PREFIX,
+      releasedAt: args.endedAt,
+    },
+    args.assertPlanned,
+  );
+}
+
+/**
  * Refund ONE attendee's seat when the organiser removes them from a live
  * class/webinar (#1003).
  *
  * The participant-removal endpoints moved the roster and left the money alone:
- * a consultant could pull a paying attendee out of an event and keep the fee,
+ * an expert could pull a paying attendee out of an event and keep the fee,
  * with no refund, no earnings reversal and no notice to the attendee. The
  * moderation bulk-cancel has always refunded a removed attendee in full; the
  * interactive endpoints were the outlier.
@@ -1460,8 +1488,8 @@ export async function stampClassEndRefundsOwed(
  * ## Who initiated the removal matters for the % (#1005)
  *
  * Historically only organisers hit this helper, so it always passed
- * `isConsultantInitiated: true` into `computeRefundPct` (full
- * `consultantInitiatedPct`, clock ignored). Self-leave reused that path and
+ * `isExpertInitiated: true` into `computeRefundPct` (full
+ * `expertInitiatedPct`, clock ignored). Self-leave reused that path and
  * paid out organiser-fault money even after the session had started — the
  * dialog copy promised "under the event's cancellation policy", which is the
  * attendee notice tiers.
@@ -1480,7 +1508,7 @@ export async function refundRemovedAttendeeSeat(args: {
   attendeeUserId: string;
   initiatedByUserId: string | null;
   /**
-   * Defaults to organiser (full tier). Pass `"attendee"` for consultee
+   * Defaults to organiser (full tier). Pass `"attendee"` for learner
    * self-leave so notice-window tiers apply.
    */
   initiatedBy?: "organiser" | "attendee";

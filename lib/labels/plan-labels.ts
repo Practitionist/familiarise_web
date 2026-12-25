@@ -2,7 +2,7 @@
  * Shared user-facing labels for the offering (plan) vocabulary.
  *
  * `PlanLevel` replaced a free-text `level String` on all four plan models, so
- * every surface that used to print whatever the consultant typed now holds an
+ * every surface that used to print whatever the expert typed now holds an
  * enum member. Rendering those raw would put `ALL_LEVELS` in front of buyers —
  * the raw-enum leak issue #487 catalogues across the dashboard. Everything that
  * shows a level pulls its copy from here instead.
@@ -29,6 +29,13 @@ export const PLAN_EMAIL_SUPPORT_LABEL: Record<PlanEmailSupport, string> = {
   DEDICATED: "Dedicated",
 };
 
+/** A plan's email support as a buyer reads it in a feature list. */
+export const PLAN_EMAIL_SUPPORT_TEXT: Record<PlanEmailSupport, string> = {
+  GENERAL: "Email support",
+  PRIORITY: "Priority email support",
+  DEDICATED: "Dedicated email support",
+};
+
 /** Easiest to hardest, with the catch-all last. */
 export const PLAN_LEVEL_ORDER: PlanLevel[] = [
   "BEGINNER",
@@ -39,7 +46,7 @@ export const PLAN_LEVEL_ORDER: PlanLevel[] = [
 
 const PLAN_TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   CLASS: "Class",
   WEBINAR: "Webinar",
   TRIAL: "Trial session",

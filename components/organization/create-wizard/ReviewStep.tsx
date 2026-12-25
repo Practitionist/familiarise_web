@@ -23,7 +23,6 @@ import {
 import {
   CreateOrganizationPayloadSchema,
   CreateOrganizationResponseSchema,
-  CreateRateCardPayloadSchema,
   CreateInvitationPayloadSchema,
   CreateInvitationResponseSchema,
 } from "@/schemas/organizations";
@@ -124,6 +123,7 @@ export function ReviewStep({
   const canSponsor = initialData.canSponsor ?? true;
   const canHost = initialData.canHost ?? false;
   const capability = deriveCapabilityKind(canSponsor, canHost);
+  const memberPersona = canSponsor ? "LEARNER" : "EXPERT";
 
   const addressBody =
     initialData.registeredAddress &&
@@ -194,35 +194,7 @@ export function ReviewStep({
         createdOrgIdRef.current = orgId;
       }
 
-      // Step 2 — POST rate card for host orgs. Rate-card fields are owned
-      // by /api/organizations/[orgId]/rate-cards, not the org PATCH route.
-      const hasRateCard =
-        canHost &&
-        ((initialData.platformBps ?? null) !== null ||
-          (initialData.orgBps ?? null) !== null ||
-          (initialData.expertBps ?? null) !== null);
-      if (hasRateCard) {
-        const rateCardPayload = validateOutboundPayload(
-          CreateRateCardPayloadSchema,
-          {
-            platformBps: initialData.platformBps ?? 1000,
-            orgBps: initialData.orgBps ?? 1000,
-            expertBps: initialData.expertBps ?? 8000,
-          },
-        );
-        const rcRes = await fetch(`/api/organizations/${orgId}/rate-cards`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(rateCardPayload),
-        });
-        await parseJsonResponse(
-          rcRes,
-          z.object({}).passthrough(),
-          "Failed to save revenue split",
-        );
-      }
-
-      // Step 3 — send invitations in parallel. Individual failures surface
+      // Step 2 — send invitations in parallel. Individual failures surface
       // via the per-row InviteResult without blocking launch.
       if (emails.length > 0) {
         const inviteRoleNarrowed = narrowSelfServiceRole(
@@ -232,11 +204,11 @@ export function ReviewStep({
           emails.map(async (email) => {
             const invitePayload = validateOutboundPayload(
               CreateInvitationPayloadSchema,
-              // A MEMBER invited from the wizard joins as a learner.
+              // A MEMBER joins as a learner, or as an expert where nothing is sponsored.
               {
                 email,
                 role: inviteRoleNarrowed,
-                persona: inviteRoleNarrowed === "MEMBER" ? "LEARNER" : null,
+                persona: inviteRoleNarrowed === "MEMBER" ? memberPersona : null,
               },
             );
             const res = await fetchWithIdentity(
@@ -406,13 +378,14 @@ export function ReviewStep({
             {((initialData.orgBps ?? 1000) / 100).toFixed(2)}%
           </p>
           <p>
-            <strong>Consultant:</strong>{" "}
+            <strong>Expert:</strong>{" "}
             {((initialData.expertBps ?? 8000) / 100).toFixed(2)}%
           </p>
           <p className="text-xs text-zinc-500 mt-2">
-            Stored as basis points (integer math). Rate changes create a new
-            effective rate card so historical earnings keep their original
-            split.
+            This split is not saved at launch. Set it under Payouts, Rate cards
+            &amp; routing once a platform admin approves your organisation.
+            Until you do, the standard split of 10% platform, 10% organisation
+            and 80% expert applies.
           </p>
         </Section>
       )}

@@ -140,7 +140,7 @@ function deducteeOf(
   record: QuarterRecord,
 ): { type: TdsDeducteeType; id: string } | null {
   if (record.expertProfileId) {
-    return { type: "CONSULTANT", id: record.expertProfileId };
+    return { type: "EXPERT", id: record.expertProfileId };
   }
   if (record.organizationId) {
     return { type: "ORGANIZATION", id: record.organizationId };
@@ -231,7 +231,7 @@ function accumulatePositiveRecord(
 
 /**
  * #1481 — Derive each deductee's quarterly `amountCreditedPaise` directly from
- * the sum of linked `COMPLETED` payouts (`ConsultantPayout.amountPaise` and
+ * the sum of linked `COMPLETED` payouts (`ExpertPayout.amountPaise` and
  * `OrganizationPayout.netPayoutPaise`) on non-reversal `TDSRecord`s in the
  * quarter, net of any reversal base reductions.
  *
@@ -282,24 +282,24 @@ export function accumulateByDeductee(
 async function loadQuarterBaselines(
   financialYear: string,
   quarter: number,
-  consultantIds: string[],
+  expertIds: string[],
   organizationIds: string[],
 ): Promise<Map<string, number>> {
   const baselineByDeductee = new Map<string, number>();
-  if (consultantIds.length > 0) {
+  if (expertIds.length > 0) {
     const rows = await prisma.tDSRecord.groupBy({
       by: ["expertProfileId"],
       where: {
         financialYear,
         quarter: { lt: quarter },
-        expertProfileId: { in: consultantIds },
+        expertProfileId: { in: expertIds },
       },
       _max: { cumulativeAmountCreditedPaise: true },
     });
     for (const b of rows) {
       if (!b.expertProfileId) continue;
       baselineByDeductee.set(
-        tdsDeducteeKey("CONSULTANT", b.expertProfileId),
+        tdsDeducteeKey("EXPERT", b.expertProfileId),
         Number(b._max.cumulativeAmountCreditedPaise ?? 0),
       );
     }
@@ -327,14 +327,14 @@ async function loadQuarterBaselines(
 
 /** Deductee identity, resolved from each rail's own tax satellite. */
 async function loadDeducteeIdentities(
-  consultantIds: string[],
+  expertIds: string[],
   organizationIds: string[],
 ): Promise<Map<string, Identity>> {
   const identityByKey = new Map<string, Identity>();
 
-  if (consultantIds.length > 0) {
+  if (expertIds.length > 0) {
     const profiles = await prisma.expertProfile.findMany({
-      where: { id: { in: consultantIds } },
+      where: { id: { in: expertIds } },
       select: {
         id: true,
         user: { select: { name: true } },
@@ -344,7 +344,7 @@ async function loadDeducteeIdentities(
       },
     });
     for (const p of profiles) {
-      identityByKey.set(tdsDeducteeKey("CONSULTANT", p.id), {
+      identityByKey.set(tdsDeducteeKey("EXPERT", p.id), {
         name: p.user?.name ?? null,
         panEncrypted: p.taxInfo?.panEncrypted ?? null,
         panLast4: p.taxInfo?.panLast4 ?? null,
@@ -567,8 +567,8 @@ export async function runTdsReturnDraftExport(
       ).length;
 
       const byDeductee = accumulateByDeductee(records);
-      const consultantIds = [...byDeductee.values()]
-        .filter((a) => a.deducteeType === "CONSULTANT")
+      const expertIds = [...byDeductee.values()]
+        .filter((a) => a.deducteeType === "EXPERT")
         .map((a) => a.deducteeId);
       const organizationIds = [...byDeductee.values()]
         .filter((a) => a.deducteeType === "ORGANIZATION")
@@ -577,11 +577,11 @@ export async function runTdsReturnDraftExport(
       const baselineByDeductee = await loadQuarterBaselines(
         financialYear,
         quarter,
-        consultantIds,
+        expertIds,
         organizationIds,
       );
       const identityByKey = await loadDeducteeIdentities(
-        consultantIds,
+        expertIds,
         organizationIds,
       );
       const sections = [

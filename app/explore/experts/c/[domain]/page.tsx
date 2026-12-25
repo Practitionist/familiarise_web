@@ -4,7 +4,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { Button } from "@/components/ui/button";
+import { LEAD, WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { PALETTES } from "@/components/marketing/palettes";
 import {
   getExpertsMetadata,
   getTopExpertsInDomain,
@@ -12,7 +14,8 @@ import {
 import { domainPath, findDomainBySlug } from "@/lib/explore/domain-slug";
 import { cn } from "@/utils/tailwind";
 import { fieldDetail } from "@/components/home/fields";
-import ExpertMiniCard from "../../components/ExpertMiniCard";
+import ExpertMiniCard from "@/components/explore/ExpertMiniCard";
+import { FOCUS } from "../../components/theme";
 
 // Same cache window as the listing it summarises; the domain list and the
 // expert rows are shared data-cache entries, so a profile edit refreshes both.
@@ -31,9 +34,9 @@ async function loadDomain(slug: string) {
   const domain = findDomainBySlug(metadata.domains, slug);
   if (!domain) return null;
   const count =
-    metadata.consultantMetadata.consultantsByDomain.find(
+    metadata.expertMetadata.expertsByDomain.find(
       (entry) => entry.id === domain.id,
-    )?.consultantCount ?? 0;
+    )?.expertCount ?? 0;
   const subdomains = metadata.subdomains.filter(
     (subdomain) => subdomain.domainId === domain.id,
   );
@@ -47,7 +50,7 @@ export async function generateMetadata({
   const found = await loadDomain(slug).catch(() => null);
   if (!found) return { robots: { index: false } };
   const { domain, count } = found;
-  const title = `${domain.name} experts and mentors | Familiarise`;
+  const title = `${domain.name} experts | Familiarise`;
   const who = count > 0 ? `${count} vetted` : "vetted";
   const description = `Book a session with ${who} ${domain.name.toLowerCase()} experts. Compare ratings, experience and prices.`;
   return {
@@ -101,10 +104,23 @@ export default async function ExpertsByFieldPage({
     },
   };
 
+  const pill = cn(
+    "inline-flex min-h-11 items-center rounded-full border-2 border-page-deep px-4 text-[0.9375rem] font-semibold hover:bg-page-soft",
+    FOCUS,
+  );
+  const subheading =
+    "font-headline text-[clamp(1.875rem,3vw,2.875rem)] font-extrabold leading-none tracking-[-0.045em]";
+
   return (
-    <div className="w-full">
+    <Shell
+      palette={PALETTES.wine}
+      cta={{
+        label: "Find your person",
+        href: `/explore/experts?domain=${domain.id}`,
+      }}
+    >
       <JsonLd data={itemList} />
-      <div className="border-b border-border bg-card px-4 py-4 md:px-8 lg:px-12">
+      <div className={cn(WRAP, "pt-5")}>
         <PublicBreadcrumb
           items={[
             { label: "Experts", href: "/explore/experts" },
@@ -113,57 +129,54 @@ export default async function ExpertsByFieldPage({
         />
       </div>
 
-      <section className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 py-10 space-y-8">
-        <header
-          className={cn(
-            "grid gap-8 overflow-hidden rounded-3xl bg-gradient-to-br p-7 md:p-10 lg:grid-cols-2 lg:items-center",
-            detail?.tint ?? "from-zinc-100 to-zinc-50",
-          )}
-        >
-          <div className="space-y-4">
-            <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-zinc-900">
-              {domain.name} experts and mentors
-            </h1>
-            {detail && (
-              <p className="text-lg text-zinc-700">{detail.tagline}</p>
+      <header
+        className={cn(
+          WRAP,
+          "grid gap-8 py-8 md:py-10",
+          detail?.photo && "lg:grid-cols-2 lg:items-center",
+        )}
+      >
+        <div>
+          <h1 className="text-balance font-headline text-[clamp(2.375rem,4.2vw,5.5rem)] font-extrabold leading-none tracking-[-0.045em]">
+            {domain.name} experts
+          </h1>
+          {detail && <p className={cn(LEAD, "mt-4")}>{detail.tagline}</p>}
+          <p className="mt-2 text-zinc-600">
+            {countSentence}
+            Compare ratings, experience and prices, then book a session.
+          </p>
+          <Link
+            href={`/explore/experts?domain=${domain.id}`}
+            className={cn(
+              "mt-6 inline-flex min-h-12 items-center rounded-[14px] bg-page-deep px-6 font-bold text-white hover:opacity-90",
+              FOCUS,
             )}
-            <p className="text-zinc-600">
-              {countSentence}
-              Compare ratings, experience and prices, then book a session.
-            </p>
-            <Button asChild size="lg">
-              <Link href={`/explore/experts?domain=${domain.id}`}>
-                Filter all {domain.name.toLowerCase()} experts
-              </Link>
-            </Button>
-          </div>
-          {detail?.photo && (
-            <div className="relative h-56 overflow-hidden rounded-2xl shadow-elevation-2 md:h-72">
-              <Image
-                src={detail.photo.src}
-                alt={detail.photo.alt}
-                fill
-                priority
-                sizes="(min-width: 1024px) 45vw, 100vw"
-                className="object-cover"
-              />
-            </div>
-          )}
-        </header>
-
-        {topics.length > 0 && (
-          <nav
-            aria-label={`Popular topics in ${domain.name}`}
-            className="space-y-3"
           >
-            <h2 className="text-lg font-semibold">Popular topics</h2>
-            <ul className="flex flex-wrap gap-2">
+            Filter all {domain.name.toLowerCase()} experts
+          </Link>
+        </div>
+        {detail?.photo && (
+          <div className="relative h-56 overflow-hidden rounded-3xl md:h-80">
+            <Image
+              src={detail.photo.src}
+              alt={detail.photo.alt}
+              fill
+              priority
+              sizes="(min-width: 1024px) 45vw, 100vw"
+              className="object-cover"
+            />
+          </div>
+        )}
+      </header>
+
+      <div className={cn(WRAP, "space-y-10 pb-16")}>
+        {topics.length > 0 && (
+          <nav aria-label={`Popular topics in ${domain.name}`}>
+            <h2 className={subheading}>Popular topics</h2>
+            <ul className="mt-4 flex flex-wrap gap-2">
               {topics.map((topic) => (
                 <li key={topic.label}>
-                  <Link
-                    href={topic.href}
-                    className="inline-flex rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-foreground/30 hover:bg-muted"
-                  >
+                  <Link href={topic.href} className={pill}>
                     {topic.label}
                   </Link>
                 </li>
@@ -172,38 +185,42 @@ export default async function ExpertsByFieldPage({
           </nav>
         )}
 
-        <h2 className="text-lg font-semibold">
-          Top {domain.name.toLowerCase()} experts
-        </h2>
-        {experts.length > 0 ? (
-          <div className="flex flex-wrap gap-4">
-            {experts.map((expert) => (
-              <ExpertMiniCard key={expert.id} expert={expert} />
-            ))}
-          </div>
-        ) : (
-          <p className="text-muted-foreground">
-            No listed experts in this field yet.
-          </p>
-        )}
-
-        {others.length > 0 && (
-          <nav aria-label="Other fields" className="space-y-2">
-            <h2 className="text-sm font-semibold">Other fields</h2>
-            <div className="flex flex-wrap gap-2">
-              {others.map((other) => (
-                <Link
-                  key={other.id}
-                  href={domainPath(other.name)}
-                  className="text-xs px-3 py-1.5 rounded-full bg-muted text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-                >
-                  {other.name}
-                </Link>
+        <section>
+          <h2 className={subheading}>
+            Top {domain.name.toLowerCase()} experts
+          </h2>
+          {experts.length > 0 ? (
+            <div className="mt-5 grid gap-5 sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]">
+              {experts.map((expert) => (
+                <ExpertMiniCard
+                  key={expert.id}
+                  expert={expert}
+                  className="w-auto"
+                />
               ))}
             </div>
+          ) : (
+            <p className="mt-4 text-zinc-600">
+              No listed experts in this field yet.
+            </p>
+          )}
+        </section>
+
+        {others.length > 0 && (
+          <nav aria-label="Other fields">
+            <h2 className="text-lg font-bold">Other fields</h2>
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {others.map((other) => (
+                <li key={other.id}>
+                  <Link href={domainPath(other.name)} className={pill}>
+                    {other.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </nav>
         )}
-      </section>
-    </div>
+      </div>
+    </Shell>
   );
 }

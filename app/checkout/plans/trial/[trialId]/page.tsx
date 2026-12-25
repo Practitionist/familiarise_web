@@ -21,6 +21,9 @@ import {
   remintTrialPayLink,
 } from "@/lib/trials/pay-link";
 
+import { BuyerBusyNotice } from "../../components/BuyerBusyNotice";
+import { clashesOver } from "@/lib/payments/checkout/buyer-clashes";
+import { reportSentryError } from "@/lib/observability/report";
 import { TrialPayButton } from "./TrialPayButton";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { trialBookingHref } from "@/lib/explore/plan-selection";
@@ -31,7 +34,7 @@ import { trialOfferFor, trialOfferPlanSelect } from "@/lib/trials/plan-offer";
 /**
  * Branded checkout page for a paid trial.
  *
- * LINKED as of #1167 from the surfaces that hold a trial id — the consultee
+ * LINKED as of from the surfaces that hold a trial id — the learner
  * dashboard's pending-payments widget and the appointment sheet's "Pay now".
  * `Trial.pendingPaymentUrl` still stores the gateway pay-link (the
  * approval email opens it directly), and this page hands off to it; what
@@ -40,7 +43,7 @@ import { trialOfferFor, trialOfferPlanSelect } from "@/lib/trials/plan-offer";
  *
  * It deliberately does NOT create a payment intent. Unlike the four
  * direct-purchase checkout families, a trial's intent already exists — it was
- * minted when the consultant accepted. Re-creating one here would double-charge
+ * minted when the expert accepted. Re-creating one here would double-charge
  * and would trip the duplicate-payment guard in createApprovalPaymentIntent.
  * This page's job is to authorise the viewer, prove the trial is still payable,
  * and hand off to the gateway.
@@ -95,7 +98,7 @@ async function endedViewOf(
     lapsed: overdue || lapse !== null,
     appointmentHref:
       trial.appointment && !trial.appointment.deletedAt
-        ? `/dashboard/consultee/${trial.learnerProfileId}/appointments/${trial.appointment.id}`
+        ? `/dashboard/learner/${trial.learnerProfileId}/appointments/${trial.appointment.id}`
         : null,
     retryHref:
       offer === "open"
@@ -153,9 +156,9 @@ export default async function TrialCheckoutPage({
               take: 1,
             },
             // The amount the gateway will actually take. `createApprovalPaymentIntent`
-            // froze it onto this row when the consultant accepted, and minted the
-            // pay-link for exactly that figure — while `SubscriptionPlan.trialPricePaise`
-            // stays editable underneath. Quoting the plan meant a consultant who
+            // froze it onto this row when the expert accepted, and minted the
+            // pay-link for exactly that figure — while `MentorshipPlan.trialPricePaise`
+            // stays editable underneath. Quoting the plan meant an expert who
             // repriced after accepting turned this page into a number the charge
             // would not honour.
             payments: {
@@ -222,6 +225,22 @@ export default async function TrialCheckoutPage({
     Boolean(trial.pendingPaymentUrl) &&
     payHref !== null &&
     (!trial.paymentDueAt || trial.paymentDueAt > new Date());
+  // Their other bookings over the held time. The page is shown without them if the read fails.
+  const held = trial.appointment?.occurrences[0];
+  const clashes =
+    isPayable && trial.appointment && held
+      ? await clashesOver(
+          session.user.id,
+          [held],
+          [trial.appointment.id],
+        ).catch((error: unknown) => {
+          reportSentryError(error, {
+            subsystem: "checkout",
+            op: "buyer-clashes",
+          });
+          return [];
+        })
+      : [];
   const ended = isPayable
     ? null
     : await endedViewOf(trial, session.user.expertProfileId ?? null);
@@ -274,6 +293,7 @@ export default async function TrialCheckoutPage({
               </div>
             )}
           </div>
+          <BuyerBusyNotice clashes={clashes} zone={zone} />
 
           {!ended ? (
             <>

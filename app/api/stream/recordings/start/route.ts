@@ -2,7 +2,7 @@
  * Start Recording API Route
  * POST /api/stream/recordings/start
  *
- * Starts recording for a video call. Only consultants can start recordings.
+ * Starts recording for a video call. Only experts can start recordings.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -27,6 +27,8 @@ import {
 } from "@/lib/stream/recording-stop";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { getMeetingOwnershipInfo } from "@/lib/stream/recording-utils";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
+import { RECORDING_PLANS_INCLUDE } from "@/lib/stream/recording-plans";
 import prisma from "@/lib/prisma";
 import { streamLogger } from "@/lib/stream-logger";
 import {
@@ -97,107 +99,34 @@ export async function POST(req: NextRequest) {
     const session = await getSession();
     if (!session?.user) return fileApiError("UNAUTHORIZED");
 
-    // Capability, not PlatformRole (#org-appts): owning a consultantProfile is what
+    // Capability, not PlatformRole (#org-appts): owning an expertProfile is what
     // matters (an org EXPERT counts); the per-appointment ownership check below
     // is the real authz.
     if (!session.user.expertProfileId) return fileApiError("FORBIDDEN");
 
     const { meetingId } = await parseJsonBody(req, startRecordingSchema);
 
-    // Verify the meeting session exists and belongs to consultant's appointment
-    const meeting = await prisma.meeting.findUnique({
+    // Verify the meeting session exists and belongs to expert's appointment
+    const stored = await prisma.meeting.findUnique({
       relationLoadStrategy: "join",
       where: { id: meetingId },
       include: {
         occurrence: {
-          include: {
-            appointment: {
-              include: {
-                webinar: {
-                  include: {
-                    webinarPlan: {
-                      select: {
-                        expertProfileId: true,
-                        organizationId: true,
-                        recordingEnabled: true,
-                        // #1580 C-P1-4 — the accepted co-presenter may record too.
-                        collaborators: {
-                          where: {
-                            status: "ACCEPTED" as const,
-                            expertProfile: { deletedAt: null },
-                          },
-                          select: { expertProfileId: true, role: true },
-                        },
-                      },
-                    },
-                  },
-                },
-                class: {
-                  include: {
-                    classPlan: {
-                      select: {
-                        expertProfileId: true,
-                        organizationId: true,
-                        recordingEnabled: true,
-                        // #1580 C-P1-4 — the accepted co-presenter may record too.
-                        collaborators: {
-                          where: {
-                            status: "ACCEPTED" as const,
-                            expertProfile: { deletedAt: null },
-                          },
-                          select: { expertProfileId: true, role: true },
-                        },
-                      },
-                    },
-                  },
-                },
-                // #1134 P1-6 — without these two the resolver sees no plan for a
-                // 1:1, so the actual owner fails isAppointmentOwner and start
-                // returns 403. Recording a consultation was not disabled, it was
-                // impossible.
-                consultation: {
-                  include: {
-                    consultationPlan: {
-                      select: {
-                        expertProfileId: true,
-                        organizationId: true,
-                        recordingEnabled: true,
-                      },
-                    },
-                  },
-                },
-                mentorship: {
-                  include: {
-                    mentorshipPlan: {
-                      select: {
-                        expertProfileId: true,
-                        organizationId: true,
-                        recordingEnabled: true,
-                      },
-                    },
-                  },
-                },
-                trial: {
-                  include: {
-                    mentorshipPlan: {
-                      select: {
-                        expertProfileId: true,
-                        organizationId: true,
-                        recordingEnabled: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
+          include: { appointment: { include: RECORDING_PLANS_INCLUDE } },
         },
       },
     });
 
-    if (!meeting) return fileApiError("NOT_FOUND");
+    if (!stored) return fileApiError("NOT_FOUND");
+    const meeting = {
+      ...stored,
+      occurrence: {
+        ...stored.occurrence,
+        appointment: withParentPlan(stored.occurrence.appointment),
+      },
+    };
 
-    // Look up consultant profile for the logged-in user
+    // Look up expert profile for the logged-in user
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
@@ -205,7 +134,7 @@ export async function POST(req: NextRequest) {
 
     const normalizedMeeting = normalizeTrialMeeting(meeting);
 
-    // Verify the consultant owns this appointment using helper function
+    // Verify the expert owns this appointment using helper function
     const { isOwner, recordingEnabled } = getMeetingOwnershipInfo(
       normalizedMeeting,
       expertProfile?.id,

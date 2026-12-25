@@ -8,7 +8,7 @@ import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { topUpStatuses } from "@/lib/backoffice/needs-human";
 import { holdsOfUnansweredShares } from "@/lib/backoffice/unrecorded-share";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { splitOnSale, takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";

@@ -44,6 +44,7 @@ import {
 import { consentProvenance } from "@/lib/newsletter/consent-link";
 import { newId } from "@/lib/ids/new-id";
 import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import { webUrlSchema } from "@/schemas/url";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
   REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
@@ -107,7 +108,7 @@ const CreateBodySchema = z
     paymentTermsDays: z.coerce.number().int().min(0).max(180).optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
-    website: z.string().url().nullable().optional(),
+    website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
     dataResidencyRegion: DataRegionSchema.default("IN"),
     // GSTIN / PAN: format-only validation here; live API verification
@@ -186,8 +187,8 @@ export async function POST(req: NextRequest) {
 
   // Only PlatformRole.ORG_OPERATOR (or a platform ADMIN seeding fixtures) creates
   // organizations. A not-yet-onboarded account becomes ORG_OPERATOR only by
-  // sending `onboarding`, committed atomically below; consultants and
-  // consultees join orgs by invitation.
+  // sending `onboarding`, committed atomically below; experts and
+  // learners join orgs by invitation.
   const creatorRole = auth.session.user.role;
   const firstTimeOwner =
     onboarding !== undefined &&
@@ -332,7 +333,7 @@ export async function POST(req: NextRequest) {
               registeredRegion: body.registeredRegion ?? null,
               registeredPostalCode: body.registeredPostalCode ?? null,
               registeredCountryCode: body.registeredCountryCode ?? null,
-              // #768 — PAN stored encrypted (parity with ConsultantTaxInfo).
+              // #768 — PAN stored encrypted (parity with ExpertTaxInfo).
               ...(body.pan
                 ? (() => {
                     const { encrypted, last4 } = encryptPAN(body.pan);

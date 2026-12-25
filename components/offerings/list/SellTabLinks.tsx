@@ -20,14 +20,14 @@ import { cn } from "@/utils/tailwind";
  * render are unchanged, and the new `active` clears the pending tab.
  */
 export function SellTabLinks({
-  consultantId,
+  expertId,
   title,
   page,
   options,
   active,
   children,
 }: Readonly<{
-  consultantId: string;
+  expertId: string;
   title: string;
   page: SellPage;
   options: readonly { value: SellTab; label: string }[];
@@ -44,7 +44,7 @@ export function SellTabLinks({
         {options.map((tab) => (
           <Link
             key={tab.value}
-            href={sellPageHref(consultantId, page, tab.value)}
+            href={sellPageHref(expertId, page, tab.value)}
             aria-current={tab.value === active ? "page" : undefined}
             onClick={onNavClick(tab.value)}
             className={cn(

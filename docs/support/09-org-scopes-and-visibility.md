@@ -84,7 +84,7 @@ Staff file a PERSONAL case for a customer with the customer as submitter, so it 
 
 ## Evidence parties
 
-Staff can ask the other side for evidence. The eligible recipients for a booking (`evidenceRecipientsByAppointment()` in `lib/support/case-actions.ts`) are: confirmed or attended consultant participants, the plan's consultant, ACCEPTED PRESENTER collaborators (crew never), and ACTIVE OWNER, MAINTAINER, MANAGER and SUPPORT members of the host organization of a captured payment on the booking. Banned users are excluded. A recipient who stops being eligible loses the request (404 on read, 403 "Your delivery or organization access has changed" on answer). An evidence request shows the recipient their own prompt and answer and the case's decisions; it never opens the case thread. Details are in [evidence and attachments](04-evidence-and-attachments.md).
+Staff can ask the other side for evidence. The eligible recipients for a booking (`evidenceRecipientsByAppointment()` in `lib/support/case-actions.ts`) are: confirmed or attended expert participants, the plan's expert, ACCEPTED PRESENTER collaborators (crew never), and ACTIVE OWNER, MAINTAINER, MANAGER and SUPPORT members of the host organization of a captured payment on the booking. Banned users are excluded. A recipient who stops being eligible loses the request (404 on read, 403 "Your delivery or organization access has changed" on answer). An evidence request shows the recipient their own prompt and answer and the case's decisions; it never opens the case thread. Details are in [evidence and attachments](04-evidence-and-attachments.md).
 
 ## Worked example
 
@@ -99,12 +99,12 @@ IIT Madras (the seeded hybrid organization) sponsors and hosts a class taught by
 
 Three sibling rails hang off a booking, and each answers a different question. A **rating** is about a conversation, a **review** is about a person, and a **case** is about a problem.
 
-| Rail                      | Model                                          | Visibility                                                                                                             | Reference                                   |
-| ------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Private per-call feedback | `AppointmentFeedback`                          | The rater sees score and note; the rated party sees the score; an organization sees an aggregate above a cohort floor. | [feedback](../feedback/README.md)           |
-| Public review             | `ConsultantReview`, `ConsultantReviewRevision` | Public on the expert's profile; staff moderate through `ModerationAction`.                                             | [reviews](../reviews/README.md)             |
-| Support case              | `SupportCase` and related rows                 | As in the scopes above.                                                                                                | This folder                                 |
-| Support CSAT              | `SupportCase.csatRating`                       | Staff reporting only.                                                                                                  | [case lifecycle](02-case-lifecycle.md#csat) |
+| Rail                      | Model                                  | Visibility                                                                                                             | Reference                                   |
+| ------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Private per-call feedback | `AppointmentFeedback`                  | The rater sees score and note; the rated party sees the score; an organization sees an aggregate above a cohort floor. | [feedback](../feedback/README.md)           |
+| Public review             | `ExpertReview`, `ExpertReviewRevision` | Public on the expert's profile; staff moderate through `ModerationAction`.                                             | [reviews](../reviews/README.md)             |
+| Support case              | `SupportCase` and related rows         | As in the scopes above.                                                                                                | This folder                                 |
+| Support CSAT              | `SupportCase.csatRating`               | Staff reporting only.                                                                                                  | [case lifecycle](02-case-lifecycle.md#csat) |
 
 A moderation action on a review or a rating can be appealed through a support case (`MODERATION_APPEAL`), reviewed by a different operator; see [decisions and appeals](03-decisions-appeals-and-supersede.md#appeals).
 

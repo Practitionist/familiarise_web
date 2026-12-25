@@ -14,7 +14,7 @@ import type { StepProps } from "./types";
 // the settlement code falls back to when no RateCard row exists.
 const DEFAULT_PLATFORM_BPS = 1000;
 const DEFAULT_ORG_BPS = 1000;
-const DEFAULT_CONSULTANT_BPS = 8000;
+const DEFAULT_EXPERT_BPS = 8000;
 const TOTAL_BPS = 10000;
 
 /**
@@ -47,14 +47,14 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
     defaultValues: {
       platformBps: initialData.platformBps ?? DEFAULT_PLATFORM_BPS,
       orgBps: initialData.orgBps ?? DEFAULT_ORG_BPS,
-      expertBps: initialData.expertBps ?? DEFAULT_CONSULTANT_BPS,
+      expertBps: initialData.expertBps ?? DEFAULT_EXPERT_BPS,
     },
   });
 
   const platformBps = watch("platformBps");
   const orgBps = watch("orgBps");
-  const consultantBps = watch("expertBps");
-  const sum = platformBps + orgBps + consultantBps;
+  const expertBps = watch("expertBps");
+  const sum = platformBps + orgBps + expertBps;
   const isValid = sum === TOTAL_BPS;
   const diffBps = TOTAL_BPS - sum;
 
@@ -64,10 +64,9 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
       <p className="text-sm text-zinc-500">
         Each booking payment is split three ways. Percentages must sum to{" "}
-        <strong>100%</strong> (10,000 basis points). You can adjust these later
-        from organization settings — changes create a new rate card effective
-        from the change date, so historical earnings stay at their original
-        split.
+        <strong>100%</strong> (10,000 basis points). A rate card can be set only
+        once a platform admin approves your organization, so set this split
+        then, under Payouts, Rate cards &amp; routing.
       </p>
 
       <div className="space-y-4">
@@ -115,18 +114,18 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
             )}
           />
           <p className="text-xs text-zinc-500">
-            Your org&apos;s cut from each consultant&apos;s booking.
+            Your org&apos;s cut from each expert&apos;s booking.
           </p>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="consultant-rate">Consultant payout (%)</Label>
+          <Label htmlFor="expert-rate">Expert payout (%)</Label>
           <Controller
             control={control}
             name="expertBps"
             render={({ field }) => (
               <Input
-                id="consultant-rate"
+                id="expert-rate"
                 type="number"
                 step="0.01"
                 min={0}
@@ -139,7 +138,7 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
             )}
           />
           <p className="text-xs text-zinc-500">
-            What each consultant keeps. Can be overridden per consultant via a
+            What each expert keeps. Can be overridden per expert via a
             membership rate-card override.
           </p>
         </div>

@@ -7,7 +7,7 @@
  *
  * Pure and Prisma-free (prisma → pg → fs breaks a client import), so the
  * detail page, the checkout success route and the Home widget all call it and
- * a jest pin runs it without a client. The refund half reuses
+ * a unit pin runs it without a client. The refund half reuses
  * `lib/appointments/seat-payments.ts`; the rail/receipt half reuses
  * `lib/appointments/payment-display.ts`. Nothing here decides legality —
  * `lib/booking/transitions.ts` owns that; this only names what the rows say.
@@ -21,7 +21,7 @@ import {
 import type { StatusBadgeStyle } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
   isDeadOccurrence,
   isDeliberateEnd,
@@ -81,7 +81,7 @@ export type MoneyStateKind = (typeof MONEY_STATE_KINDS)[number];
 
 export type NextActionKind =
   | "APPROVE_OR_DECLINE"
-  /** #1775 — the consultant's actions on an unpaid approval. */
+  /** the expert's actions on an unpaid approval. */
   | "REMIND_OR_WITHDRAW"
   /** #1775 C-5 — a paid plan waiting for cycle 1, or for its next cycle. */
   | "ALLOCATE"
@@ -212,7 +212,7 @@ export interface BookingPresentationInput {
    * transitions.ts `HistoryMeta.reason`), and it is the only thing that
    * distinguishes the several writers of one terminal status — CANCELLED is
    * written by the buyer's abandon, by a decline's restore and by the
-   * consultant's withdraw-approval alike. A reader that selects `fromStatus`
+   * expert's withdraw-approval alike. A reader that selects `fromStatus`
    * and `toStatus` without it cannot tell them apart, which is why the readers
    * widen their `where` as well as their `select` where a reason matters.
    */
@@ -235,8 +235,8 @@ export interface BookingPresentationInput {
   } | null;
   /** False for a plan nobody approved: its progress names no plan total. */
   planSold?: boolean;
-  names: { payer: string; consultant: string };
-  /** #1775 C-5 — a subscription's entitlement summary (lib/booking/entitlement). */
+  names: { payer: string; expert: string };
+  /** a mentorship's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
     remaining: number;
     nextBatch: number;
@@ -295,7 +295,7 @@ const toDateOrNull = (v: Date | string | null | undefined): Date | null =>
   v === null || v === undefined ? null : toDate(v);
 
 // PENDING requests expire in expire-stale-requests.ts (48 h consultation,
-// 30 d subscription); the held slots release with them. Mirrored, not
+// 30 d mentorship); the held slots release with them. Mirrored, not
 // imported: that script loads Prisma.
 const REQUEST_HOLD_MS: Record<string, number> = {
   CONSULTATION: 48 * 60 * 60 * 1000,
@@ -326,7 +326,7 @@ export function allocateDeadline(
   return new Date(clock.getTime() + ALLOCATE_WINDOW_MS);
 }
 
-/** #1775 C-5 — the plan's paid cycle 1, or its next cycle, awaits the consultant. */
+/** the plan's paid cycle 1, or its next cycle, awaits the expert. */
 function allocationWait(
   input: BookingPresentationInput,
   live: OccurrenceInput[],
@@ -563,7 +563,7 @@ function deriveMoney(
   now: Date,
   zone?: string | null,
 ): MoneyState {
-  const c = input.names.consultant;
+  const c = input.names.expert;
   const p = input.names.payer;
   const you = viewer === "LEARNER";
   const paid = input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
@@ -803,7 +803,7 @@ function deriveNext(
   if (booking === "BEING_MOVED" && move) {
     const counterparty =
       (move.by === "REQUESTER" && viewer === "EXPERT") ||
-      (move.by === "CONSULTANT" && viewer === "LEARNER");
+      (move.by === "EXPERT" && viewer === "LEARNER");
     return counterparty
       ? {
           kind: "RESPOND_TO_MOVE",
@@ -816,7 +816,7 @@ function deriveNext(
     if (booking === "REQUESTED")
       return { kind: "APPROVE_OR_DECLINE", label: "Approve", deadline };
     // #1775 — the deadline is the pay order's own clock (the live PENDING
-    // row's expiresAt), the same one the consultee's PAY carries.
+    // row's expiresAt), the same one the learner's PAY carries.
     // An approved request's pay link; a pay-first checkout hold is the buyer's own.
     if (
       booking === "AWAITING_PAYMENT" &&
@@ -827,13 +827,13 @@ function deriveNext(
     if (booking === "AWAITING_ALLOCATION" && wait === "CYCLE_1")
       return {
         kind: "ALLOCATE",
-        label: "Schedule cycle 1",
+        label: "Set times",
         deadline: allocateDeadline(input.payments) ?? undefined,
       };
     if (booking === "AWAITING_ALLOCATION" && wait === "NEXT_CYCLE")
       return {
         kind: "ALLOCATE",
-        label: `Schedule the next ${input.entitlement?.nextBatch ?? 0}`,
+        label: "Set times",
       };
     if (booking === "CONFIRMED" && joinable)
       return { kind: "JOIN", label: "Join" };
@@ -923,11 +923,11 @@ function deriveTimeline(
   zone: string | null | undefined,
   now: Date,
 ): TimelineEvent[] {
-  const c = input.names.consultant;
+  const c = input.names.expert;
   const p = input.names.payer;
   const me = (name: string, isMe: boolean) => (isMe ? "you" : name);
   const payer = me(p, viewer === "LEARNER");
-  const consultant = me(c, viewer === "EXPERT");
+  const expert = me(c, viewer === "EXPERT");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // The timeline names when the booking was made, not the hold clock a move restarts.
   const requestedAt = toDateOrNull(
@@ -945,14 +945,14 @@ function deriveTimeline(
     ? {
         at: toDateOrNull(approval.createdAt),
         actor: c,
-        label: `Approved (${consultant})`,
+        label: `Approved (${expert})`,
         done: true,
       }
     : booking === "REQUESTED"
       ? {
           at: null,
           actor: c,
-          label: `${cap(consultant)} approve${consultant === "you" ? "" : "s"}`,
+          label: `${cap(expert)} approve${expert === "you" ? "" : "s"}`,
           done: false,
         }
       : null;
@@ -1004,7 +1004,7 @@ function deriveTimeline(
 
   const terminal: TimelineEvent | null =
     booking === "DECLINED"
-      ? { at: null, actor: c, label: `Declined (${consultant})`, done: true }
+      ? { at: null, actor: c, label: `Declined (${expert})`, done: true }
       : booking === "CANCELLED"
         ? { at: null, actor: "", label: "Cancelled", done: true }
         : booking === "PAYMENT_LAPSED"
@@ -1157,7 +1157,7 @@ export function deriveBookingPresentation(
   options: DeriveOptions,
 ): BookingPresentation {
   const now = options.now ?? new Date();
-  const joinWindowMs = options.joinWindowMs ?? CONSULTEE_JOIN_WINDOW_MS;
+  const joinWindowMs = options.joinWindowMs ?? LEARNER_JOIN_WINDOW_MS;
   const zone = options.viewerZone;
   const live = input.occurrences.filter((o) => !isDeadOccurrence(o));
   const paidRow =

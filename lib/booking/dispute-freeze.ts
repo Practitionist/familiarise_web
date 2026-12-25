@@ -12,7 +12,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { disputeKeepsBookingFrozen } from "@/lib/payments/dispute-status";
 import {
-  LIVE_SUBSCRIPTION_STATUSES,
+  LIVE_MENTORSHIP_STATUSES,
   transitionOccurrenceCompletion,
   transitionRescheduleRequest,
 } from "@/lib/booking/transitions";
@@ -23,9 +23,10 @@ import {
   type StagedBackupInterestNotices,
 } from "@/lib/booking/backup-interest";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
+import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
@@ -64,7 +65,7 @@ const formatCount = (n: number) =>
   n === 1 ? "1 upcoming session" : `${n} upcoming sessions`;
 
 /**
- * The plan's freeze marks, one history row each on the subscription: paused
+ * The plan's freeze marks, one history row each on the mentorship: paused
  * when a freeze is first applied, then resumed or ended by the verdict. The
  * plan is paused while its latest mark is the pause, since that row's time.
  */
@@ -84,12 +85,12 @@ type MarkedPlan = {
 /** When the plan was paused, or null when it is not paused now. */
 async function pausedSince(
   tx: Pick<Tx, "bookingStatusHistory">,
-  subscriptionId: string,
+  mentorshipId: string,
 ): Promise<Date | null> {
   const last = await tx.bookingStatusHistory.findFirst({
     where: {
       entity: "MENTORSHIP",
-      entityId: subscriptionId,
+      entityId: mentorshipId,
       reason: { in: Object.values(PLAN_FREEZE_MARK) },
     },
     orderBy: { createdAt: "desc" },
@@ -275,7 +276,7 @@ export async function freezePlanForDispute(
   });
   const wrapper = payment?.appointment;
   const sub = wrapper?.mentorship;
-  if (!wrapper || !sub || !LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) {
+  if (!wrapper || !sub || !LIVE_MENTORSHIP_STATUSES.includes(sub.status)) {
     return null;
   }
   const alreadyPaused = (await pausedSince(tx, sub.id)) !== null;
@@ -510,7 +511,11 @@ async function applyVerdictToPlan(
   sub: NonNullable<DisputedBooking["mentorship"]>,
   args: VerdictArgs,
 ): Promise<void> {
-  if (!LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) return;
+  // The payment is lost, so the free extras still ahead go too, also when the plan is already over.
+  if (args.settledAs === "lost") {
+    await endExtrasOfPaidBackPlan(tx, booking.id, { at: args.now });
+  }
+  if (!LIVE_MENTORSHIP_STATUSES.includes(sub.status)) return;
   const plan: MarkedPlan = {
     id: sub.id,
     status: sub.status,
@@ -518,7 +523,7 @@ async function applyVerdictToPlan(
     organizationId: booking.organizationId,
   };
   const paused = await pausedSince(tx, sub.id);
-  const endsAt = subscriptionPlanEnd(sub);
+  const endsAt = mentorshipPlanEnd(sub);
   if (args.settledAs === "lost") {
     // The plan-end pass waits for a placed session and an open proposal, so
     // the loss returns both here; the relay delivers the waiters' notices.
@@ -529,7 +534,7 @@ async function applyVerdictToPlan(
     await tx.mentorship.updateMany({
       where: {
         id: sub.id,
-        status: { in: LIVE_SUBSCRIPTION_STATUSES },
+        status: { in: LIVE_MENTORSHIP_STATUSES },
         planEndsAt: sub.planEndsAt,
       },
       data: { planEndsAt: args.now },

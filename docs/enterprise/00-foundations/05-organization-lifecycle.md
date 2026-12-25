@@ -1,516 +1,263 @@
 ---
-title: Organization lifecycle
-band: 00-foundations
-audience: sde2
+title: Organisation lifecycle
+type: reference
+audience: engineers changing organisation, membership or programme status
 status: live
-last-reviewed: 2026-06-05
+last-reviewed: 2026-12-24
 ---
 
-# Organization lifecycle
+# Organisation lifecycle
 
-Three models carry their own lifecycle state machine in the enterprise
-layer: `Organization`, `Contract`, and `Program`. Each is driven by a
-Prisma enum and guarded by explicit allowed-transition tables in the
-API.
+Which states an organisation, a membership and a programme can be in, who moves them, and what each state blocks. Contract states are in [contract lifecycle](../30-programs-and-lifecycle/07-contract-lifecycle.md) and seat states in [cycle engine and rollover](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md). Organisation-funded money is refused today while `PLATFORM_GSTIN` is unset (`assertOrgBillingAvailable`), so the sponsored examples assume it is set.
 
-## `OrgStatus` state machine
+## Organisation status
 
-```prisma
-enum OrgStatus {
-  PENDING_VERIFICATION
-  ACTIVE
-  SUSPENDED
-  DEACTIVATED
-}
-```
+Look for what moves an organisation and who does it. A rejection is not a state of its own.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> PENDING_VERIFICATION: org created
-  PENDING_VERIFICATION --> PENDING_VERIFICATION: REJECT (admin) / resubmit (OWNER·MAINTAINER)
+  accTitle: Organisation status
+  accDescr: A new organisation awaits verification. A platform admin verifies, rejects, suspends, reactivates or deactivates it, and an owner's delete can also deactivate it. Deactivated is final.
+  [*] --> PENDING_VERIFICATION: create
+  PENDING_VERIFICATION --> PENDING_VERIFICATION: REJECT, resubmit
   PENDING_VERIFICATION --> ACTIVE: VERIFY
-  PENDING_VERIFICATION --> DEACTIVATED: DEACTIVATE
   ACTIVE --> SUSPENDED: SUSPEND
   SUSPENDED --> ACTIVE: REACTIVATE
-  ACTIVE --> DEACTIVATED: DEACTIVATE
-  SUSPENDED --> DEACTIVATED: DEACTIVATE
-  DEACTIVATED --> [*]: terminal
+  PENDING_VERIFICATION --> DEACTIVATED: DEACTIVATE or soft delete
+  ACTIVE --> DEACTIVATED: DEACTIVATE or soft delete
+  SUSPENDED --> DEACTIVATED: DEACTIVATE or soft delete
+  DEACTIVATED --> [*]
 ```
 
-Transitions are gated by `POST /api/admin/organizations/[orgId]/verify`
-(`app/api/admin/organizations/[orgId]/verify/route.ts`). The route
-accepts `action: VERIFY | REJECT | SUSPEND | REACTIVATE | DEACTIVATE`, where a
-missing action or an empty `{}` body defaults to `VERIFY` so legacy callers keep
-their old behaviour. The route enforces the allowed-action table below; read each
-row as the set of actions permitted from a given starting status, and note that
-`DEACTIVATED` is terminal and admits none. The route runs at the default READ COMMITTED isolation (it does not opt in to Serializable); what keeps two admins from clobbering each other is the compare-and-swap `WHERE` on the organisation's status (`transitionOrganization` in `lib/enterprise/transitions.ts`). That `WHERE` admits every source status `ORG_ALLOWED_FROM` lists for the target, not only the status the request read, so a concurrent action matches zero rows and answers 409 (`ILLEGAL_TRANSITION`) only when the action that committed first left the organisation in a status that is no longer an allowed source for its target. Two overlapping actions can therefore both succeed: a `DEACTIVATE` that commits after a `VERIFY`, `SUSPEND` or `REACTIVATE` still matches, because `ACTIVE` and `SUSPENDED` are both allowed sources of `DEACTIVATED`, and the organisation ends `DEACTIVATED`, as a serial order of the two would leave it. A `REJECT` is guarded on `PENDING_VERIFICATION` alone. A deactivation that lands before an organisation-owned digital product sale takes its product lock means that sale gets no entitlement ([Digital products](../../digital-products/01-architecture.md)).
+The admin door is `POST /api/admin/organizations/[orgId]/verify`. It needs `ADMIN`, a fresh sign-in and a reason of at least five characters, and writes an operator log row beside an `OrgAuditLog` row in the `SYSTEM` category (`VERIFIED`, `VERIFICATION_REJECTED`, `SUSPENDED`, `REACTIVATED` or `DEACTIVATED`) with the reason in its details. A resubmit writes `VERIFICATION_RESUBMITTED`. A missing `action` means `VERIFY`.
 
 | From                   | Allowed actions                  |
 | ---------------------- | -------------------------------- |
 | `PENDING_VERIFICATION` | `VERIFY`, `REJECT`, `DEACTIVATE` |
 | `ACTIVE`               | `SUSPEND`, `DEACTIVATE`          |
 | `SUSPENDED`            | `REACTIVATE`, `DEACTIVATE`       |
-| `DEACTIVATED`          | none — terminal                  |
+| `DEACTIVATED`          | none                             |
 
-Every action through this route emits an `OrgAuditLog` row in the `SYSTEM`
-category. `VERIFY` emits `AUDIT_ACTIONS.SYSTEM.VERIFIED`, `SUSPEND` emits
-`SUSPENDED`, `REACTIVATE` emits `REACTIVATED`, `DEACTIVATE` emits `DEACTIVATED`, and
-`REJECT` emits `VERIFICATION_REJECTED`. The sibling action
-`VERIFICATION_RESUBMITTED` is not emitted here; it is emitted by the separate
-resubmit route described next.
+The move itself is a conditional update in `transitionOrganization` (`lib/enterprise/transitions.ts`), so the database refuses a stale one with `409 ILLEGAL_TRANSITION`. It admits every status allowed for the target, not only the one the request read, so two overlapping actions can both succeed: a `DEACTIVATE` that commits after a `VERIFY` still matches, and the organisation ends deactivated, as a serial order would leave it. `VERIFY` also releases the earnings parked while the sponsor was unverified (`releaseSponsorTrustPark`).
 
-### Verification reject → resubmit loop
+**The admin door checks no money.** Unlike an owner's delete, `DEACTIVATE` does not look for open contracts, invoices or wallet balances, so wind those down first.
 
-`REJECT` is **not a status move** — it's a sub-state of
-`PENDING_VERIFICATION` (#779 §A). The admin must supply a `reason`; the
-route stamps `Organization.verificationReason` + `verificationRejectedAt`
-and leaves `status = PENDING_VERIFICATION`. The OWNER/MAINTAINER then fixes
-the issue and calls
-`POST /api/organizations/[orgId]/verification/resubmit` (MAINTAINER+),
-which only succeeds when the org is still `PENDING_VERIFICATION` **and**
-`verificationRejectedAt` is non-null (otherwise `409 NOTHING_TO_RESUBMIT`).
-Resubmit bumps `verificationSubmittedAt` and clears
-`verificationReason` + `verificationRejectedAt`, so the admin queue picks
-it up fresh. `VERIFY` clears the same sub-state on the way to `ACTIVE`.
-There is **no** `RESUBMIT` enum value — the loop is carried entirely by
-the three nullable timestamp/reason columns.
+### Why a rejection is a sub-state, not a status
 
-#### Walkthrough: IIT Madras fails verification, fixes its GSTIN, resubmits
+**Enforced by** the verify route, which keeps the status and stamps `verificationReason` and `verificationRejectedAt`.
 
-Concrete trace of the reject→resubmit loop using the seeded hybrid org
-(`iit-madras`). Every stamp below is a column on `Organization`, not a status
-move:
+A `REJECTED` value would force every status switch to handle it, and would lose the reason once the organisation re-entered the queue. The cost is that a caller must read the columns, not the status, to know that an organisation was bounced.
 
-1. IIT submits for verification — `status = PENDING_VERIFICATION`,
-   `verificationSubmittedAt` stamped.
-2. A platform admin spots a typo in the GSTIN (`33AAACT5678M1Z9` mistyped) and
-   calls the verify route with `action: REJECT` + a `reason`. The route stamps
-   `verificationReason` + `verificationRejectedAt` and **leaves**
-   `status = PENDING_VERIFICATION` — REJECT is a sub-state, not a transition.
-3. IIT's OWNER (the dean) or a MAINTAINER fixes the GSTIN via
-   `PATCH /api/organizations/[orgId]` (tax fields are OWNER-only; GSTIN is one
-   of them) and calls
-   `POST /api/organizations/[orgId]/verification/resubmit` (MAINTAINER+).
-   The resubmit only succeeds because the org is still
-   `PENDING_VERIFICATION` **and** `verificationRejectedAt` is non-null;
-   otherwise it would 409 `NOTHING_TO_RESUBMIT`.
-4. Resubmit bumps `verificationSubmittedAt`, clears `verificationReason` +
-   `verificationRejectedAt` — the admin queue picks it up fresh.
-5. Admin calls `action: VERIFY` → `status = ACTIVE`, the same sub-state
-   columns cleared on the way through. Now IIT's WALLET top-ups and
-   `CREDIT_POOL` bookings can flow.
+| Considered                           | Why not                                                            |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| A `REJECTED` and a `RESUBMIT` status | Every switch grows a case, and the reason is lost on the next move |
 
-The whole loop is carried by three nullable timestamp/reason columns and
-**zero** new enum values — there is no `RESUBMIT` `OrgStatus`. That's the
-design choice the next section unpacks.
+**Example.** Suppose IIT Madras is new. On 5 January 2027 at 10:00 IST its owner, Charlotte Anderson, has created it, and it waits as `PENDING_VERIFICATION`. An admin finds that the GSTIN does not match the certificate and rejects with that reason. Charlotte corrects the GSTIN (a tax field, so only an `OWNER` can) and resubmits with `POST /api/organizations/[orgId]/verification/resubmit`, which a `MAINTAINER` may also call. The route answers `409 NOTHING_TO_RESUBMIT` unless the organisation is still pending and rejected. It stamps `verificationSubmittedAt` and clears the reason, so the queue sees it as new. `VERIFY` then moves it to `ACTIVE` and clears all three columns. Creation itself sets none of them.
 
-## What each status allows
+## What each status blocks
 
-`PENDING_VERIFICATION` is the default on org creation. In this status the org owner
-can configure settings, set up the `BillingAccount`, invite members, and sketch
-contracts, and `requireOrgAccess` still lets members in. Payments and payouts are
-not intended to flow until an admin flips the status to `ACTIVE`. The matching
-constant in code is `OPERATIONAL_ORG_STATUSES` in `lib/enterprise/org-status.ts`,
-which counts `PENDING_VERIFICATION` and `ACTIVE` as the statuses where the org
-exists and may transact.
+"Writes" below means every route marked `requireActive`: member edits and removal, contracts, programmes and seats, purchase orders, billing account and wallet top-up, payouts, rate cards, SSO, webhooks, catalog and consent requests. A member can leave an organisation in any status but `DEACTIVATED`.
 
-`ACTIVE` is the only status in which every feature is live, and it is the sole
-member of `BILLABLE_ORG_STATUSES`.
+| What                                | `PENDING_VERIFICATION`              | `ACTIVE` | `SUSPENDED`                   | `DEACTIVATED` |
+| ----------------------------------- | ----------------------------------- | -------- | ----------------------------- | ------------- |
+| Open the dashboard and read         | yes                                 | yes      | yes                           | 403           |
+| Invite, resend, accept              | yes, capped                         | yes      | 409, and accept answers 403   | 403           |
+| Writes                              | 409 `ORG_NOT_VERIFIED`              | yes      | 409 `ORG_NOT_VERIFIED`        | 403           |
+| Edit the organisation record        | descriptive, contact and tax fields | yes      | 409                           | 403           |
+| Pay an issued invoice               | yes                                 | yes      | 409 `ORG_SUSPENDED`           | 403           |
+| Sponsor a booking                   | yes, with the limits below          | yes      | refused `ORG_NOT_OPERATIONAL` | refused       |
+| Host attribution and product sales  | no                                  | yes      | no                            | no            |
+| Cycle roll and subscription billing | no                                  | yes      | no                            | no            |
+| Dunning of unpaid invoices          | yes                                 | yes      | yes                           | no            |
 
-`SUSPENDED` leaves the org record accessible but expects each caller to enforce its
-own read-only guards, and the suspension reason is captured in the
-`OrgAuditLog.details.reason` field. A suspended org keeps dashboard read access so
-an OWNER can resolve the suspension cause, but it cannot onboard new members.
+The cap on invitations is [below](#joining). A pending sponsor can book before it is verified. Invoice funding then also needs a verified domain and has a ceiling of ₹50,000.00 (5,000,000 paise) of exposure, and a wallet sponsor cannot top up until it is verified. A suspended organisation keeps its reads so that an owner can find and fix the cause.
 
-`DEACTIVATED` is terminal: `requireOrgAccess` rejects every caller with a
-`403 "Organization has been deactivated"`. The row is retained for audit, and
-admins use this status instead of `DELETE` whenever the org has any contracts,
-invoices, purchase orders, or earnings.
+**Suspending an organisation changes no membership, contract, programme or seat**, and ends no existing booking. The cycle job skips its seats, so they do not roll until it is reactivated.
 
-## `MemberStatus` state machine
+## Creating an organisation
 
-The `Organization` status above governs the org as a whole; each individual
-`OrgMembership` carries its own `MemberStatus`, which governs whether that one member's
-role is live. The enum has five values — `PENDING`, `ACTIVE`, `SUSPENDED`,
-`REMOVED`, and `ERASED` — and `requireOrgAccess` admits a caller only when their
-membership is `ACTIVE`.
+`POST /api/organizations` writes everything in one transaction, or nothing.
 
-```prisma
-enum MemberStatus {
-  PENDING
-  ACTIVE
-  SUSPENDED
-  REMOVED
-  ERASED
-}
-```
+- **Who.** A `PlatformRole` of `ORG_OPERATOR` or `ADMIN`, or a first-time owner who sends the onboarding fields, which commit with the organisation. Experts and learners join by invitation.
+- **Preconditions.** At least one of `canSponsor` or `canHost`; `canHost` needs hosting enabled (`ENABLE_HOST_ORGS`, else `400 HOST_ORGS_GATED`); a sponsoring Indian organisation needs a GST state (`400 GST_STATE_REQUIRED`); the slug must be free (`409 SLUG_TAKEN`); the funding source is `PERSONAL`, `WALLET` or `LICENSE` (`INVOICE` is switched on by the platform).
+- **What it writes.** The organisation as `PENDING_VERIFICATION`, with payment terms of 30 days unless given; a `BillingAccount` if it sponsors (a wallet starts at ₹0.00 with a low-balance alert at ₹2,000.00, 200,000 paise); the creator as `OWNER`; their `OrgWorkspaceProfile`; an audit row and the welcome notices. The creator's `User` row is locked first, so an erased account cannot create one.
 
-```mermaid
-stateDiagram-v2
-  [*] --> PENDING: HRIS auto-provision / pre-#1854 bulk import
-  [*] --> ACTIVE: invite accepted / SSO auto-join
-  PENDING --> ACTIVE: invitation accepted
-  REMOVED --> ACTIVE: new invitation accepted
-  ACTIVE --> SUSPENDED: operator suspend
-  SUSPENDED --> ACTIVE: operator reactivate
-  ACTIVE --> REMOVED: operator remove
-  SUSPENDED --> REMOVED: operator remove
-  REMOVED --> ERASED: DPDP erasure pipeline
-  ACTIVE --> ERASED: DPDP erasure pipeline
-  SUSPENDED --> ERASED: DPDP erasure pipeline
-  ERASED --> [*]
-```
-
-A membership is born in one of two states. The ordinary invite-accept flow and the
-SSO auto-join flow both create the row directly in `ACTIVE`, so the role is live
-immediately. The rarer `PENDING` entry exists for HRIS auto-provisioning, where a
-directory sync stages the member ahead of activation, and for rows that bulk
-import created before #1854, when it still wrote memberships directly. Since
-#1854 joining is invite and accept only: the members POST answers 405, bulk
-import sends LEARNER invitations, and accepting an invitation is the one door
-into `ACTIVE` for a `PENDING` row. The members PATCH refuses `PENDING` to
-`ACTIVE` with `PENDING_REQUIRES_ACCEPT`.
-
-The transition from `ACTIVE` to `SUSPENDED` is triggered by an operator suspending
-the member. The reverse, `SUSPENDED` back to `ACTIVE`, is an
-operator reactivation. While suspended, the member's role is inert and the API
-returns a 403. An expert who still hosts open bookings on the organization's plans
-cannot be suspended (`409 EXPERT_HOSTS_SESSIONS`). The suspension takes their plans
-there off sale, and the reactivation puts those plans back.
-
-The transition to `REMOVED` is triggered by an operator removing the member, and it
-can be reached from either `ACTIVE` or `SUSPENDED`. DELETE and a PATCH to
-`REMOVED` share one removal path (`lib/enterprise/member-removal.ts`), which
-refuses a non-OWNER with `MEMBER_HAS_OBLIGATIONS` while the member has upcoming
-org sessions, live program seats or money still moving at this organization,
-and lets an OWNER force the removal. Nobody forces past sessions an expert still
-hosts on the organization's plans (`EXPERT_HOSTS_SESSIONS`, `lib/enterprise/hosted-sessions.ts`).
-Removing a member mid-cycle is what cascades
-the member's `ACTIVE` program assignments to `CANCELLED` (see the
-`AssignmentStatus` section below). A free claim of an organisation-only digital
-product holds the claimer's `ACTIVE` membership row until it commits, so a removal
-either refuses the claim (`403 ORG_MEMBERSHIP_REQUIRED`) or waits for it and
-leaves its entitlement; the removal's Serializable retry absorbs that wait.
-
-`REMOVED` is not terminal. The row is kept for the audit trail, and accepting a
-new invitation reactivates the same row to `ACTIVE` with the invited role, which
-keeps its downstream foreign keys intact. That acceptance is the only way out of
-`REMOVED`: the members PATCH refuses any move out of it
-(`REMOVED_REQUIRES_REINVITE`), and SSO JIT leaves an existing `REMOVED` or
-`ERASED` row alone. An `ERASED` person cannot be invited again (`MEMBER_ERASED` at invite
-time), and the accept route refuses an `ERASED` row as well.
-
-The transition to `ERASED` is triggered by the DPDP §12 erasure pipeline when a user
-exercises their right to erasure. It can be reached from `ACTIVE`, `SUSPENDED`, or
-`REMOVED`, and like `REMOVED` it keeps the row for financial-trail integrity while
-scrubbing the user identifiers to pseudonymous values (the partner timestamp is
-`User.erasedAt`). A person cannot come back through a request already under way:
-accepting an invitation, a first SSO sign-in and creating an organisation each
-lock the person's `User` row first and refuse once it is erased
-([DPDP and privacy](../../compliance/02-dpdp-and-privacy.md)).
-
-## Deletion
-
-`DELETE /api/organizations/[orgId]` (`app/api/organizations/[orgId]/route.ts`)
-is owner-only and runs in one Serializable transaction with three outcomes:
-
-- **Refused (`409`)** while live obligations remain: draft or active
-  contracts, unpaid invoices, open purchase orders, unsettled earnings,
-  in-flight payouts, a non-zero wallet, unbilled invoice accruals or
-  unsettled overage charges (`assertNoLiveOrgObligations`).
-- **Soft-deleted (`200 { softDeleted: true }`)** when the org has settled
-  money history (any contract, invoice, purchase order, earnings, payout or
-  billing account) or owns any digital product, draft or free ones
-  included: the org moves to `DEACTIVATED` with `deletedAt` set and its
-  contact fields scrubbed. Its products stop selling through
-  `sellingOwnerWhere()`, and buyers keep downloading and playing them,
-  because those routes check only the purchase.
-- **Hard-deleted (`204`)** only for a money-untouched shell that owns no
-  digital product.
-
-A serialization conflict that outlasts the retries answers `503` with
-code `P2034`; the organisation `PATCH` route does the same (it retries a
-serialization failure, then answers `503`). This is not a compliance rule — it's an audit-trail
-guarantee.
-
-## Organization creation
-
-`POST /api/organizations` (`app/api/organizations/route.ts`) runs a
-single Prisma transaction that:
-
-1. Validates a unique lower-case slug.
-2. Creates the `Organization` with `status = PENDING_VERIFICATION`. The
-   id is generated upfront (`newId()`, a UUIDv7) so the `BillingAccount` can
-   reference it in the same tx; the group-hierarchy columns
-   (`parentOrganizationId` / `rootOrganizationId`) are left `null` —
-   they're schema-only and inert in v1 (see
-   [hierarchy](06-hierarchy.md)).
-3. If `canSponsor=true`, creates the `BillingAccount` with the chosen
-   `fundingSource`. `walletBalancePaise = 0` is set when the source is
-   `WALLET`, and `null` otherwise.
-4. Creates an `OWNER` `OrgMembership` row.
-5. Upserts an `OrgWorkspaceProfile` for the creator (one row per user who
-   operates an org, shared across multiple orgs) and stamps
-   `User.orgWorkspaceProfileId`. The response body includes
-   `orgWorkspaceProfileId` so the client can land the user on
-   `/dashboard/org-workspace/:id/home` without a follow-up fetch.
-6. Writes the first `OrgAuditLog` row (category `MEMBER`, action
-   `MEMBER_ADDED`).
-
-If `canSponsor || canHost` is false the request is rejected at the Zod
-boundary.
-
-### Wizard flow: commit-on-review
-
-The UI wizard at `components/organization/create-wizard/` **defers the
-POST to the final Review step's "Launch" action**. Earlier steps
-accumulate state in local React state only — dropping out before
-Review leaves zero rows in the database. This avoids orphan
-`Organization` records from users who bail mid-setup.
-
-The Billing step also takes the registered address. It is optional here, but
-no invoice is issued until an owner adds it on Settings › Billing
-([the registered address](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md#the-registered-address)).
+The wizard holds everything in the browser until **Launch**, so a person who leaves early writes nothing. Its registered address is optional, but no invoice is issued until an owner adds one ([the registered address](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md#the-registered-address)). Look for what a retry skips.
 
 ```mermaid
 sequenceDiagram
-    participant U as User
-    participant W as Wizard (client state)
-    participant API as POST /api/organizations
-    participant R as ReviewStep
-
-    U->>W: Fill Org Info (name, capability, email)
-    Note over W: state only — no API call
-    U->>W: Fill Billing / Revenue Rates
-    Note over W: state only — no API call
-    U->>W: Fill Invites
-    Note over W: state only — no API call
-    U->>R: Review + edit pass
-    U->>R: Launch Organization
-    R->>API: POST / (create + BillingAccount + OWNER)
-    API-->>R: { organization: {...} }
-    opt Rate-card fields
-        R->>API: POST /[orgId]/rate-cards (bps)
-    end
-    opt Invitees staged
-        R->>API: POST /[orgId]/invitations (parallel)
-    end
-    R->>U: Redirect /dashboard/organization/[orgId]/home
+  accTitle: Wizard launch and retry
+  accDescr: The wizard creates the organisation and then sends the invitations. A retry in the same page reuses the organisation.
+  participant W as Review step
+  participant A as API
+  W->>A: POST /api/organizations
+  A-->>W: organisation id (kept in the page)
+  W->>A: POST invitations, in parallel
+  A-->>W: result per email
+  Note over W,A: A retry skips the create
 ```
 
-If `Launch` fails after the create POST succeeded but before the rate-card
-POST or the invitations land, `ReviewStep` keeps the new organization id in
-`createdOrgIdRef`, so a retry within the same mount skips the create call and
-reuses that org. A page reload loses the id, and the retry is not guaranteed
-idempotent.
+The wizard posts no rate card: the rate-card route requires an `ACTIVE` organisation and a new one is pending. A host is told to set its split under **Payouts**, **Rate cards & routing** once a platform admin approves it, and the standard 10/10/80 split applies until then. A `MEMBER` it invites takes part as a learner, or as an expert when the organisation sponsors nothing. The page keeps the new id in `createdOrgIdRef`, so a retry without a reload skips the create. After a reload the same name gives the same slug, and the create answers `409 SLUG_TAKEN`. The wizard sends 60 days of payment terms when none is chosen.
 
-## `Contract` lifecycle
+## Membership status
 
-```prisma
-enum ContractStatus {
-  DRAFT
-  ACTIVE
-  EXPIRED
-  TERMINATED
-}
-```
-
-This doc is the state-machine **overview**. The deep contract mechanics
-(supersession terms math, lock fields, cron internals) live in
-[contract-lifecycle](../30-programs-and-lifecycle/07-contract-lifecycle.md).
+A membership has its own status, and only `ACTIVE` passes a gate (a suspended member passes a few reads). Look for the single way back from `REMOVED`.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> DRAFT
-  DRAFT --> ACTIVE: sign (signedAt)
-  DRAFT --> [*]: delete (DRAFT only)
-  ACTIVE --> EXPIRED: effectiveTo passes (cron) / RENEWAL supersede
-  ACTIVE --> TERMINATED: OWNER end-early / AMENDMENT supersede
-  ACTIVE --> ACTIVE: autoRenew cron mints successor (this row → EXPIRED)
-  EXPIRED --> [*]
-  TERMINATED --> [*]
+  accTitle: Membership status
+  accDescr: Memberships are created active. Operators suspend and reactivate them, removal or leaving makes them removed, only an invitation brings a removed row back, and erasure is final.
+  [*] --> ACTIVE: create, invite accept, SSO join
+  ACTIVE --> SUSPENDED: PATCH status
+  SUSPENDED --> ACTIVE: PATCH status
+  ACTIVE --> REMOVED: removeMember
+  SUSPENDED --> REMOVED: removeMember
+  REMOVED --> ACTIVE: invite accept
+  PENDING --> ACTIVE: invite accept
+  ACTIVE --> ERASED: scrubUser
+  SUSPENDED --> ERASED: scrubUser
+  REMOVED --> ERASED: scrubUser
+  ERASED --> [*]
 ```
 
-- `DRAFT` → `ACTIVE` via `PATCH /api/organizations/[orgId]/contracts/[contractId]`
-  (OWNER only). The handler sets `signedAt = now()` and flips the status.
-  `autoRenew` is a safe forward-looking toggle and stays editable on an
-  ACTIVE contract; the money/term fields (`effectiveFrom/To`,
-  `paymentTermsDays`, `rateCardId`, `billingAccountId`) lock once the
-  contract leaves DRAFT or starts billing (`LOCKED_CONTRACT_FIELDS` in
-  `lib/enterprise/config-lock.ts`).
-- `ACTIVE` → `EXPIRED` when `effectiveTo` passes, set by the
-  `jobs/contracts/expire-contracts.ts` cron
-  (`.github/workflows/expire-contracts.yml`). Earnings already snapshot
-  their `rateCardId` + bps so in-flight settlement isn't affected.
-- `ACTIVE` → `TERMINATED` is an OWNER-initiated **end-early** (PATCH
-  `status=TERMINATED`). Programs attached to a terminated/expired contract
-  can't accept new bookings (`POST /programs` refuses to attach to a
-  TERMINATED/EXPIRED contract).
+Nothing writes `PENDING` today. Older rows may hold it, and only accepting an invitation makes them active (the members PATCH answers `409 PENDING_REQUIRES_ACCEPT`). An operator's or invitee's move is a conditional update on the allowed source statuses (`MEMBER_ALLOWED_FROM`), and also marks the organisation's chats to be re-synced.
 
-**Auto-renew.** When `autoRenew=true` and `effectiveTo` passes, the
-`jobs/contracts/auto-renew-contracts.ts` cron
-(`.github/workflows/auto-renew-contracts.yml`) renews instead of letting
-expiry run: it claims the row by stamping `autoRenewedAt` (the claim
-doubles as a distributed lock — idempotent across replicas), mints a
-`RENEWAL` successor (same org / billing account / terms, fresh period),
-and flips the old row to `EXPIRED` with the supersession chain set. So an
-auto-renewing contract never reaches `expire-contracts` with anything left
-to do.
+### Joining
 
-**Supersession chain.** Contracts are immutable once in use, so changing
-terms means minting a successor and retiring the old row, recorded via:
+Joining is invite and accept, or SSO. The members POST answers 405, and bulk import sends learner invitations.
 
-- `supersededByContractId` (`@unique`) — old row points forward to the new
-- `supersededAt` — when the chain was cut
-- `supersessionReason: AMENDMENT | RENEWAL | TERMINATION_REPLACEMENT`
+- **Accepting** needs a verified email that matches, a finished onboarding (`403 ONBOARDING_REQUIRED`) and consent to core processing (`403 CONSENT_REQUIRED`, which the page collects inline and records in the accept transaction). An expired link answers `410`. Someone who is already a member keeps their row unchanged. A removed row is reactivated with the invitation's role and persona, which keeps its links to seats and audit rows.
+- **SSO** joins as `MEMBER` with the organisation's default persona (`LEARNER`), or with the role and persona of a pending invitation for that email. It never reactivates a removed or suspended row, skips a suspended or deactivated organisation, and stops at 5 active members while the organisation is pending. An account that joined this way sees a consent step on its first dashboard visit.
+- **Erasure is final.** The row stays for the financial trail while the identifiers are scrubbed, and live seats are cancelled. An erased person cannot be invited (`MEMBER_ERASED`) and their row is not restored. Accepting, a first SSO sign-in and creating an organisation each lock the `User` row first and refuse once it is erased ([DPDP and privacy](../../compliance/02-dpdp-and-privacy.md)).
 
-`POST /api/organizations/[orgId]/contracts/[contractId]/supersede` (OWNER)
-mints the successor and re-points the programs onto it (so the cycle engine
-keeps rolling their assignments), while invoices stay on the old
-contract — the money trail rides the term that billed it. The route accepts
-`reason: AMENDMENT | RENEWAL`: AMENDMENT cuts over now and retires the old
-row → `TERMINATED`; RENEWAL chains off the old `effectiveTo` and retires it
-→ `EXPIRED`. `TERMINATION_REPLACEMENT` is enum-reserved but not yet a
-supersede-route option. The `@unique` on `supersededByContractId` is the
-double-run backstop. Full term-math: see
-[contract-lifecycle](../30-programs-and-lifecycle/07-contract-lifecycle.md).
+Until a domain is verified, active members plus pending invitations may not exceed 5, whatever the organisation's status (`UNVERIFIED_ORG_SEAT_CAP`, `403 DOMAIN_VERIFICATION_REQUIRED`).
 
-**EXPIRED / TERMINATED cascade.** Retiring a contract (whether via the cron
-or an end-early PATCH) takes its dependents down **in the same
-transaction**, so nothing is left drawing on a dead contract:
+### Suspending a member
 
-- the contract's `ACTIVE` programs → `EXPIRED`
-- their still-`ACTIVE` assignments → `CLOSED` (the cron also pins
-  `periodEnd = now`)
+Suspension is an operator edit, and only on an `ACTIVE` organisation.
 
-`DELETE /api/organizations/[orgId]/contracts/[contractId]` is only
-permitted on `DRAFT` contracts; anything else must transition to
-`TERMINATED`.
+| It does                                                                       | It does not                                                       |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Stop new organisation-funded bookings                                         | Close or cancel their seats                                       |
+| Keep read and join on sessions already booked                                 | Let them cancel or move a funded one (`403 MEMBERSHIP_SUSPENDED`) |
+| Take an expert's plans here off sale, and their team places out of open rooms | Cancel anything that was booked                                   |
+| Sign them out, when their email is on a domain the organisation verified      | Affect their account elsewhere                                    |
 
-Each transition emits an `OrgAuditLog` entry in the `CONTRACT` category
-via `AUDIT_ACTIONS.CONTRACT.{CONTRACT_CREATED, CONTRACT_SIGNED,
-CONTRACT_TERMINATED, CONTRACT_EXPIRED, CONTRACT_SUPERSEDED}`.
+Operators see an action item that lists the suspended member's upcoming funded sessions, so they can cancel or refund deliberately. Making the member active again restores exactly the plans that the suspension withdrew.
 
-## `Program` lifecycle
+### Removing and leaving
 
-```prisma
-enum ProgramStatus {
-  ACTIVE
-  PAUSED
-  EXPIRED
-  CANCELLED
-}
+`DELETE` on a member, a PATCH to `REMOVED` and `POST .../members/leave` all run one path (`removeMember`). Read the checks from top to bottom.
+
+```mermaid
+flowchart TB
+  accTitle: Removal guard
+  accDescr: A removal is refused for yourself by the operator doors, for governance rows without an owner, for the last owner, for open obligations without an owner's force, and for hosted sessions always.
+  A["Removal or leave"]
+  B{"Operator door and<br/>own row, or role<br/>needs an OWNER?"}
+  C{"Last active<br/>OWNER?"}
+  D{"Obligations open,<br/>not forced by<br/>an OWNER?"}
+  E{"Expert still hosts<br/>sessions here?"}
+  X1["403 SELF_CHANGE or<br/>ROLE_REQUIRES_OWNER"]
+  X2["409 LAST_OWNER"]
+  X3["409 MEMBER_HAS_<br/>OBLIGATIONS"]
+  X4["409 EXPERT_HOSTS_<br/>SESSIONS"]
+  R["REMOVED"]
+  A --> B
+  B -->|"yes"| X1
+  B -->|"no"| C
+  C -->|"yes"| X2
+  C -->|"no"| D
+  D -->|"yes"| X3
+  D -->|"no"| E
+  E -->|"yes"| X4
+  E -->|"no"| R
 ```
+
+**Obligations** are upcoming sessions tagged to the organisation that they attend, or deliver on a plan of their own, live programme seats, overage in flight, unpaid earnings, pending refunds and open disputes, all for this organisation only. `GET .../members/[memberId]/obligations` shows them before the operator confirms. An `OWNER` may add `?force=true`, after typing the member's email in the dialog; live seats then close at once and the audit row records what was overridden. A person who leaves is not asked about their seats, which are released, but every other obligation still blocks them.
+
+**Hosted sessions are never forced past.** An expert cannot be removed, suspended, lose the persona or leave while they still host open bookings on the organisation's plans: a session ahead or whose room has not ended, a move in progress, a request still holding its time, a paid mentorship or class with sessions left, or a booked trial, whoever paid. The refusal names each booking, and the operator cancels them or lets them finish (`assertHostsNoSessions` in `lib/enterprise/hosted-sessions.ts`). The removal and member edit are Serializable, like checkout, so a booking made at the same moment cannot slip through. What happens to an expert's rooms and plans is in [expert lifecycle](../30-programs-and-lifecycle/03-expert-lifecycle.md).
+
+**What a removal does.** It moves the row to `REMOVED`, takes an expert's plans off sale, ends their team places on the organisation's plans, cancels their live seats and frees the billed seat, signs out an SSO-managed account (not on leaving), and sends a `member.removed` webhook, email and notice. Stream access is revoked after the commit, and a partial revocation is queued for a retry. A free claim of an organisation-only digital product (no product is one today) holds the claimer's membership row until it commits, so it either refuses or completes before the removal. Removing a row that is already removed or erased does nothing.
+
+**Example.** Daniel Anderson is LearnPro's only `OWNER`, so leaving answers `409 LAST_OWNER` until he makes another member an owner. If Aarav Anderson, a LearnPro expert, has a session booked on a LearnPro plan, removing him answers `409 EXPERT_HOSTS_SESSIONS` even with `force=true`.
+
+## Programme status
+
+A programme is created `ACTIVE`. Look for the two final states.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> ACTIVE
-  ACTIVE --> PAUSED: pause (no new assignments/bookings)
-  PAUSED --> ACTIVE: resume
-  ACTIVE --> EXPIRED: contract effectiveTo passes (cron)
-  ACTIVE --> CANCELLED: delete (no assignments) / terminal
-  PAUSED --> CANCELLED
-  EXPIRED --> [*]
+  accTitle: Programme status
+  accDescr: A programme can be paused and resumed. It can be cancelled by an operator, or expired by the end of its contract, and both are final.
+  [*] --> ACTIVE: create
+  ACTIVE --> PAUSED: PATCH status
+  PAUSED --> ACTIVE: PATCH status
+  ACTIVE --> CANCELLED: PATCH status
+  PAUSED --> CANCELLED: PATCH status
+  ACTIVE --> EXPIRED: contract ends
+  PAUSED --> EXPIRED: contract ends
   CANCELLED --> [*]
+  EXPIRED --> [*]
 ```
 
-- `PAUSED` stops new `ProgramAssignment`s and new bookings against
-  existing assignments. Existing sessions already in-flight are not
-  cancelled.
-- `EXPIRED` is driven by the contract `effectiveTo` cascade — the
-  `expire-contracts` / `auto-renew-contracts` crons flip ACTIVE programs
-  to EXPIRED in the same transaction that retires the contract (see the
-  Contract section above).
-- `CANCELLED` is a terminal state set by
-  `DELETE /api/organizations/[orgId]/programs/[programId]` (MAINTAINER)
-  when there are no assignments. If assignments exist, the route flips
-  to `CANCELLED` status rather than hard-deleting.
+| State       | Effect                                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `PAUSED`    | No new seats and no new sponsored bookings. Sessions already booked go ahead                    |
+| `CANCELLED` | Live seats move to `CANCELLED` in the same transaction and their billed seats are freed         |
+| `EXPIRED`   | The contract ended: live seats close as `CLOSED`. A PATCH to `EXPIRED` does not touch the seats |
 
-A program with `configLockedAt` set is never hard-deleted (financial
-history rides on it); `archivedAt` is the soft-delete that hides it from
-active lists. See [funding-and-programs](03-funding-and-programs.md).
+- **Contract end** (the expiry job, or an owner's `TERMINATED` or `EXPIRED` edit) expires the programmes and closes their seats in one transaction, so no seat can keep drawing on a dead contract after a crash. Auto-renew and supersede instead move the programmes to the successor contract. No programme can be added to an ended contract. Organisation earnings already hold the rate card and split that applied.
+- **Delete** removes only a programme that never had a seat or usage (`409` otherwise); use `CANCELLED` for the rest.
+- **Archive** hides a programme from lists and is refused while it has live seats. See [funding and programmes](03-funding-and-programs.md) for the money fields that lock at the first seat.
 
-`POST /api/organizations/[orgId]/programs/[programId]/assignments`
-only accepts assignments when `program.status = ACTIVE`.
+## Deleting an organisation
 
-## `AssignmentStatus` lifecycle (summary)
-
-Each `ProgramAssignment` carries its own status (#779 §A — previously
-inferred from `periodEnd` vs now). At a glance:
-
-```prisma
-enum AssignmentStatus {
-  ACTIVE
-  ROLLED
-  PAUSED
-  CLOSED
-  CANCELLED
-}
-```
+`DELETE /api/organizations/[orgId]` needs `org.delete` and runs in one Serializable transaction. Look for which outcome you get.
 
 ```mermaid
-stateDiagram-v2
-  [*] --> ACTIVE: assignment created (stamps Program.configLockedAt on first)
-  ACTIVE --> ROLLED: cycle advanced — successor minted
-  ACTIVE --> PAUSED: org-suspend cascade froze it
-  PAUSED --> ACTIVE: org reactivated
-  ACTIVE --> CLOSED: governing contract expired / terminated
-  ACTIVE --> CANCELLED: member removed mid-cycle
-  ROLLED --> [*]
-  CLOSED --> [*]
-  CANCELLED --> [*]
+flowchart TB
+  accTitle: Delete outcomes
+  accDescr: A delete is refused while money is open, otherwise deactivates an organisation with history and removes only an untouched one.
+  A["DELETE"]
+  B{"Open contracts, money<br/>or obligations?"}
+  C{"Any history, billing<br/>account or digital<br/>product?"}
+  X["409 wind down first"]
+  S["200 softDeleted<br/>DEACTIVATED"]
+  H["204 hard delete"]
+  A --> B
+  B -->|"yes"| X
+  B -->|"no"| C
+  C -->|"yes"| S
+  C -->|"no"| H
 ```
 
-- `ROLLED` — the nightly cycle engine advanced the period: it minted a
-  fresh `ACTIVE` successor (zeroed `engagementsUsed`/`consumedPaise`) and
-  pointed the closing row at it via `rolledToAssignmentId` (`@unique`) +
-  `rolledAt` (the idempotency gate).
-- `CLOSED` — the contract went `EXPIRED`/`TERMINATED` and the cascade
-  closed the assignment (no successor).
-- `PAUSED` / `CANCELLED` — org-suspension freeze and mid-cycle member
-  removal, respectively.
+- **Refused** while there are draft or active contracts, issued or overdue invoices, purchase orders with money left, unsettled earnings, payouts in flight, a non-zero wallet, unbilled invoice accruals or unsettled overage charges. The message names each.
+- **Soft delete** when the organisation has any contract, invoice, purchase order, earnings, payout, tagged payment or billing account, or owns any digital product, even a draft. It becomes `DEACTIVATED` with `deletedAt` set, its contact addresses are cleared, and its name, slug, GSTIN and PAN stay because issued invoices refer to them. Its products stop selling, but buyers keep their downloads.
+- **Hard delete** only for an untouched shell, which in practice is a host-only organisation, since one created to sponsor has a billing account. Setup rows go with it and any open calls are ended.
 
-The roll-vs-close decision, period math, and rollover chain are detailed in
-[cycle-engine-and-rollover](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)
-(`lib/enterprise/cycle-engine.ts` + `jobs/billing/advance-program-cycles.ts`).
+A deactivation and a sale of the organisation's digital product both write the organisation row, so a sale that loses the race is refused or refunded ([digital products](../../digital-products/01-architecture.md)).
 
-## Design decisions & trade-offs
+A serialisation conflict that outlasts the retries answers `503` with code `P2034`, as the organisation `PATCH` does.
 
-Three choices in this doc share one principle — _don't mutate a row whose
-history something else depends on; mint a new row and chain._
+**Example.** Wipro's delete answers `409` for its active contract and open purchase order. IIT Madras is refused for its contract and its wallet balance of ₹14,75,000.00 (147,500,000 paise) as seeded.
 
-- **REJECT is a sub-state, not an `OrgStatus`.** Adding a `REJECTED` enum
-  value would force every status `switch` to handle it and would lose the
-  reason/timestamp once the org re-entered the queue. Instead three nullable
-  columns (`verificationReason` / `verificationRejectedAt` /
-  `verificationSubmittedAt`) overlay `PENDING_VERIFICATION` (#779 §A). Cost:
-  callers must read the columns, not just the status, to know an org was
-  bounced.
-- **Supersede contracts, don't edit them.** A contract's money/term fields
-  lock once it leaves DRAFT (`LOCKED_CONTRACT_FIELDS`). Amending terms mints a
-  fresh `Contract` and points the old row forward via
-  `supersededByContractId` (`@unique`) — because in-flight earnings and
-  invoices snapshot the term that billed them, and a retroactive edit would
-  rewrite settled money. The `@unique` on the forward pointer is also the
-  double-run backstop (a racing supersede can't fork the chain). The same
-  immutable shape governs `RateCard` bumps and `Program` config (#779 §A,
-  CRUD completeness landed in `e454d429`). Cost: reading a contract's full
-  history means walking the chain, not reading one row.
-- **Cascade on terminate runs in the same transaction.** When a contract goes
-  `EXPIRED`/`TERMINATED`, its `ACTIVE` programs → `EXPIRED` and their
-  still-`ACTIVE` assignments → `CLOSED` **inside the one tx** (the cron also
-  pins `periodEnd = now`). If the cascade were a follow-up job, a crash
-  between steps would leave an assignment still drawing on a dead contract — a
-  _zombie assignment_, the exact bug the cycle engine + cascade work killed
-  (#779 §A/§B, `52a6d37f`). Cost: a larger transaction holding
-  more row locks — acceptable because termination is rare and operator-driven.
+## Where in code
 
-## Related docs
+| What                     | Where                                                                                                                                         |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status moves             | `lib/enterprise/transitions.ts`, `lib/enterprise/org-status.ts`                                                                               |
+| Verify, resubmit         | `app/api/admin/organizations/[orgId]/verify/route.ts`, `app/api/organizations/[orgId]/verification/resubmit/route.ts`                         |
+| Create, edit, delete     | `app/api/organizations/route.ts`, `app/api/organizations/[orgId]/route.ts`, `components/organization/create-wizard/ReviewStep.tsx`            |
+| Invite, accept, SSO join | `lib/enterprise/invitations.ts`, `app/api/organizations/invitations/accept/route.ts`, `lib/sso/jit-membership.ts`                             |
+| Removal, hosted sessions | `lib/enterprise/member-removal.ts`, `lib/enterprise/hosted-sessions.ts`, `lib/enterprise/membership-guards.ts`                                |
+| Contract end             | `jobs/contracts/expire-contracts.ts`, `jobs/contracts/auto-renew-contracts.ts`, `closeContractSeats` in `lib/api/organizations/seat-count.ts` |
+| Roles and who may act    | [Roles and permissions](04-roles-and-permissions.md)                                                                                          |
 
-The [organization-types](02-organization-types.md) doc explains how capability
-flips also gate status mutations, since an org cannot disable `canSponsor` while it
-still holds a non-zero wallet balance. The
-[sso-and-authentication](../20-iam-and-security/01-sso-and-authentication.md) doc
-covers SSO enforcement for `PENDING_VERIFICATION` orgs, and
-[programs](../30-programs-and-lifecycle/02-programs.md) describes the program subtypes
-that sit behind this lifecycle.
+## Deprecated & Superseded Approaches
+
+- **HRIS auto-provisioning and bulk import writing memberships.** Removed; `PENDING` has no writer.
+- **Nothing is paid before verification.** A pending sponsor can book, within the limits above.
+- **Forcing past an expert's upcoming sessions.** `?force=true` no longer removes an expert who still hosts them.
+- **Supersede and auto-renew expiring the programmes.** They move to the successor instead.
+- **GitHub Actions workflows for the contract jobs.** The jobs run from the ticker's registry.

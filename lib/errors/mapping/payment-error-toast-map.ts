@@ -116,8 +116,7 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
   },
   [ErrorTypes.CONSENT_WITHDRAWN]: {
     title: "This expert has paused bookings",
-    description:
-      "This consultant has paused bookings; your card was not charged.",
+    description: "This expert has paused bookings; your card was not charged.",
   },
   // #1407 — the fix is an admin action on the organisation, not a retry, so the
   // copy names it rather than inviting the buyer to try again.
@@ -185,15 +184,15 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "Organisation credit limit reached",
     description: null,
   },
-  [ErrorTypes.CONSULTANT_NOT_ON_PANEL]: {
+  [ErrorTypes.EXPERT_NOT_ON_PANEL]: {
     title: "This expert isn't on your panel",
     description: null,
   },
-  [ErrorTypes.CONSULTANT_EXCLUSIVE_ENGAGEMENT]: {
+  [ErrorTypes.EXPERT_EXCLUSIVE_ENGAGEMENT]: {
     title: "This expert books through their organisation",
     description: null,
   },
-  [ErrorTypes.SUBSCRIPTION_ALREADY_ACTIVE]: {
+  [ErrorTypes.MENTORSHIP_ALREADY_ACTIVE]: {
     title: "You already have this plan",
     description: null,
   },
@@ -253,7 +252,7 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     description:
       "Another buyer is checking out right now. Wait a few seconds and retry — your card was not charged.",
   },
-  [ErrorTypes.CONSULTEE_BOOKING_BUSY]: {
+  [ErrorTypes.LEARNER_BOOKING_BUSY]: {
     title: "A booking is already in progress",
     description:
       "Another booking is already in progress on your account. Finish or wait for it, then retry — your card was not charged.",
@@ -402,15 +401,15 @@ const TYPED_CODE_TOAST_MAP: Record<string, ToastMessage> = {
     description: null,
   },
   MAKEUP_WINDOW_LAPSED: {
-    title: "This makeup can't be booked",
+    title: "This make-up can't be booked",
     description: null,
   },
   USE_RETIME: {
     title: "Move this event instead",
     description: null,
   },
-  SUBSCRIPTION_ALREADY_ACTIVE:
-    ERROR_TOAST_MAP[ErrorTypes.SUBSCRIPTION_ALREADY_ACTIVE],
+  MENTORSHIP_ALREADY_ACTIVE:
+    ERROR_TOAST_MAP[ErrorTypes.MENTORSHIP_ALREADY_ACTIVE],
 };
 
 // ============================================================================

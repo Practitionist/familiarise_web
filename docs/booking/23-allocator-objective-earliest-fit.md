@@ -1,159 +1,72 @@
-# ADR B12 — The allocator's objective is earliest-fit, and that is the decision
+---
+title: ADR B12, the allocator takes the earliest time that fits
+type: explanation
+audience: engineers changing auto-scheduling or its ordering
+status: live
+last-reviewed: 2026-12-24
+---
 
-> Status: **adopted**. This record exists because the objective was implemented
-> but never written down, so a reader could only infer it — and a reader who
-> inferred "something smarter" would be right about the code and wrong about the
-> intent. Decided by the booking owner alongside the wave-1 allocation and grid
-> correctness work; the code it describes is `autoAllocate`
-> (`lib/booking/allocation/modes/auto.ts`) and `findAvailableSlots`
-> (`lib/booking/allocation/search/find-available-slots.ts`: `sweepPeriod` →
-> `tryPlaceOnDay` → `bestFittingBlockInRow` in `search/blocks.ts`) and
-> `bestBlockForSingleSession`.
+# ADR B12: the allocator takes the earliest time that fits
 
-## The decision
+Why does auto-schedule take the earliest time? Auto-scheduling picks the earliest time that satisfies every hard rule, with one refinement for plans and classes: it first tries to leave a free day between sessions. It optimises nothing else. **Enforced by** `findAvailableSlots()` (`lib/booking/allocation/search/find-available-slots.ts`), which `autoAllocate()` calls.
 
-**The allocator minimises, lexicographically, the pair (calendar day, then
-time of day). Nothing else.**
+## 1. The order of the search
 
-It walks the scheduling period forward one day at a time. Inside a day it walks
-that day's availability rows in chronological order, and inside a row it walks
-30-minute starts in chronological order. A weekly row contributes its occurrence
-on that day; a custom row, an absolute range that may span several days,
-contributes its slice of that day in the plan's scheduling zone
-(`customRowDaySlices`), so every day it covers is walked. The first candidate that can host a
-whole session is the one that gets placed. Then the counters are updated and the
-same day is re-attempted, because the per-day cap permits more than one session
-on a day.
+The search walks days forward, then each day's available spans in time order, then every half-hour start. The first candidate that holds a whole session is placed, the counters move, and the same day is tried again while its cap allows.
 
-Stated as an objective function, for a candidate session start `s` on a day `d`:
+| Event        | Where it looks                | Order                                                                                              |
+| ------------ | ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| Consultation | The next 8 weeks              | The earliest block of the session's length                                                         |
+| Webinar      | The next 4 weeks              | The same                                                                                           |
+| Mentorship   | The open plan week only       | Days with a free day between, then any day, one session a day                                      |
+| Class        | The class's scheduling period | Days with a free day between, then one a day, then two a day; `sessionsPerWeek` each calendar week |
 
-```
-minimise (dayKey(s), timeOfDay(s))
-```
+The hard rules are published hours, the expert's and learner's live bookings, every accepted co-host's published hours and bookings for a webinar or class, the lead time (15 minutes, 2 hours for an unpaid request, 24 hours for a one-sided move), the per-day cap (`sessionCaps.ts`), the class's weekly ceiling and the period.
 
-subject to the hard constraints — published availability, the consultant's and
-the consultee's live bookings, for a webinar or class every accepted co-host's
-published hours and live bookings, the per-day cap (`sessionCaps.ts`), the
-`sessionsPerWeek` ceiling, and the scheduling period.
+**Example.** Priya's mentorship has 3 sessions to place in the week from Monday 11 January 2027, and Hannah is open every day. Auto-schedule places Monday, Wednesday and Friday, not Monday, Tuesday and Wednesday. If Hannah publishes only Monday and Tuesday, the spaced pass places one and the packed pass places the second, because spacing never costs a session.
 
-### A co-host narrows the candidates, not the objective
+## 2. Preferences and co-hosts
 
-For a webinar or class with an accepted co-host the walk is the same earliest-fit
-walk over the host's hours, with every half-hour some co-host has not published
-or is busy at treated as booked (`loadCohostBlockedStarts` in
-`lib/collaborators/availability.ts`). For example, a host open Tuesday 04:00 to
-09:00 and Wednesday 06:00 to 12:00, with a co-host open Wednesday 10:00 to
-14:00, gets Wednesday 10:00: the earlier host-only time is passed over. The
-co-hosts' time is read once per run, before the first search, and reused by every
-re-search; a plan with no co-host reads nothing more. The read covers today, or
-the class's first day if that is later, to the end of the search, and counts
-against the same 10 s search budget (503 `SEARCH_TIMEOUT` once spent). When too few sessions fit,
-the answer is the ordinary `SLOT_SHORTAGE` with `placeableSessions` and
-`requiredSessions`, and its sentence says shared time was searched.
+A learner's stated preference from a released session (time of day, weekdays or weekends) is applied only to candidates that are already legal. The sweeps that accept only a full match run first and are always followed by the same sweep without the filter, so a preference changes which time is chosen and never whether one is found. With no preference the walk is exactly first-fit. Bands are read in the event's scheduling time zone.
 
-### Preference scoring reorders; it never removes
+A co-host narrows the candidates, not the order. Every half hour a co-host has not published, or is busy in, counts as booked (`loadCohostBlockedStarts()`), read once per run before the first search. A host open Tuesday 09:00 and Wednesday 11:00, with a co-host open from Wednesday 10:00, gets Wednesday.
 
-`preferenceScoring.ts` scores candidates that are **already legal**. It is applied
-as a maximum over placeable candidates, and the sweep that accepts only a perfect
-match (`sweepPeriod(true)`) is always followed by an unconditional
-`sweepPeriod(false)` over the same window. So a stated preference can change
-_which_ of the equally-legal placements is chosen and can never change _whether_
-one is found. With no preference the score ceiling is `0`, the first placeable
-candidate hits it, and the walk returns exactly what the plain first-fit walk
-returned. This is the #1065 safety property, and it is the reason a preference
-is not a filter.
+The preference and spacing sweeps may spend at most half of the search time left (the ceiling is 10 seconds), so the packed sweep always gets the rest. A search cut short answers `SEARCH_TIMEOUT`, never a shortage ([allocation codes](./01-architecture.md#4-auto-allocation)).
 
-### `sessionsPerWeek` is a ceiling, not a target
+## 3. Sessions that do not fit
 
-The weekly counter is only ever tested as `>= sessionsPerWeek → skip this
-row/week`. There is no term that rewards spreading sessions out and no term that
-rewards keeping a week under-filled. The consequence, stated precisely because it
-is regularly misremembered in both directions:
+A short period answers `SLOT_SHORTAGE` with how many whole sessions fit. With `allowPartial` (expert and staff only) those are placed and the rest stay owed. A period already over answers `PERIOD_ENDED`, and unheld sessions are refunded when the plan settles.
 
-- **Within a week, the ceiling is binding.** A plan with `sessionsPerWeek: 1` puts
-  at most one session in any week.
-- **Across weeks, there is no distribution at all.** The allocator fills week 1 to
-  its ceiling, then week 2, and so on. So a plan sold as _8 sessions over 4 months
-  at 1 per week_ places all eight in the **first eight weeks**, not across the
-  four months; and a plan sold as _8 over 4 weeks at 2 per week_ places eight in
-  four weeks. `durationInMonths × sessionsPerWeek` is what the period can HOLD,
-  not the shape the allocator produces.
+## 4. Non-goals
 
-### What a consultant should expect
-
-- Sessions land as early in the period as the published availability allows, as
-  early in the day as that day's first available row allows, and as early in each
-  week as the `sessionsPerWeek` ceiling allows.
-- The plan's "N sessions over M months" is a ceiling on how many are placed and on
-  how fast, not a schedule shape. A consultant who wants a different shape
-  publishes availability that forces it: the only levers the allocator reads are
-  which days and hours are published, and the per-day cap.
-- A reschedule replaces sessions in place and re-runs the same objective, so a
-  moved session can land anywhere the earliest-fit walk reaches — including
-  earlier than it was.
-
-## Non-goals — do not "fix" these without a decision
-
-- **No fragmentation minimisation.** The allocator does not try to leave a
-  bookable remainder, does not avoid splitting a long free block, and does not
-  prefer a placement that leaves a 30-minute tail. Nothing in the objective
-  mentions the shape of the calendar that remains.
-- **No load balancing.** No term spreads sessions across weeks, across days of
-  the week, or across times of day for the allocator's own sake. A consultee's
-  stated preference may reorder the candidates — never add one, never remove one
-  — so a balanced shape can be _asked for_, but it is never the default.
-- **No fairness between a plan's sessions.** The k-th session is placed by the
-  same rule as the first; earlier sessions can and do occupy the best times.
-- **No cost function.** There is no weighting, no tunable, and no score other than
-  the preference score that only reorders.
+- **No fragmentation rule.** The allocator does not try to leave a bookable remainder or avoid splitting a long free block.
+- **No balancing across weeks, weekdays or times of day.** Apart from the free day between sessions, a balanced shape can be asked for as a preference but is never the default.
+- **No cost function.** No weights, and no score other than the preference.
+- **No fairness between sessions.** Session k is placed by the same rule as session 1.
 
 ## Why
 
-Earliest-fill is the standard objective in inventory and capacity systems that
-allocate a scarce resource to a queue of demand: it is the cheapest correct
-thing to compute, it is trivially explainable to the person whose calendar it
-touches, and it is deterministic — the same availability yields the same plan,
-which is what makes an allocation reproducible across a retry and auditable
-afterwards. Every alternative considered here costs more (search, or a scoring
-function nobody can state precisely) to buy a property — a prettier calendar, a
-flatter load — that no party has asked for.
+Earliest-fill is cheap, easy to explain to the person whose calendar it touches, and deterministic: the same availability gives the same plan, so a retry is reproducible and auditable. A richer objective costs search time or a scoring function nobody can state, to buy a property no party has asked for. A scoring function that filtered was rejected: an earlier browser allocator that did so answered "no slots" when the whole afternoon was free.
 
-The properties that would justify a richer objective (fragmentation, balance)
-matter when the scarce resource is being rationed among several claimants who
-each need a _usable_ chunk. Here each placement is one contiguous session inside
-one consultant's own published hours, so a leftover partial block has no claimant
-to be denied. That is the reasoning; it is also the thing to revisit first if a
-future requirement makes fragmentation or balance matter, because the argument
-rests on there being no second claimant.
+The case for fragmentation or balance rests on several claimants needing a usable chunk. Each placement here is one session inside one expert's own hours, so a leftover block denies nobody.
 
-## What this decision is not
+**Look again when** a second claimant for the same hours appears, or experts ask for a different shape than their availability can force. Today an expert shapes a plan by choosing which days and hours to publish.
 
-It is not a statement that the buyer's 15-minute lead time applies to
-server-picked slots. That asymmetry is separate and deliberate: `slotStartRefusal`
-enforces the `:00/:30` grid and the 15-minute lead for a _client-picked_ start,
-while the allocator's re-validation keeps a five-second buffer because its slots
-were chosen moments earlier by the server. See the comment in
-`lib/payments/utils/slot-validation.ts`.
+## Where in code
 
-## Where the code is
+| Concern                                  | Location                                                                                                 |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| The day-by-day walk and the sweeps       | `findAvailableSlots` → `sweepPeriod` (`lib/booking/allocation/search/find-available-slots.ts`)           |
+| One block in one row, and one-off events | `bestFittingBlockInRow`, `bestBlockForSingleSession` (`lib/booking/allocation/search/blocks.ts`)         |
+| A custom row's days                      | `customRowDaySlices` (`lib/booking/allocation/search/recurrence.ts`)                                     |
+| Preference scoring                       | `utils/scheduling-engine/preferenceScoring.ts`                                                           |
+| Caps                                     | `utils/scheduling-engine/sessionCaps.ts`                                                                 |
+| The mentorship's plan week               | `mentorshipEntitlement()` in `lib/booking/entitlement.ts`, set in `lib/booking/allocation/event-data.ts` |
 
-| Concern                               | Location                                                                                             |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| The day-by-day walk                   | `findAvailableSlots` → `sweepPeriod` (`lib/booking/allocation/search/find-available-slots.ts`)       |
-| Placement inside one day              | `tryPlaceOnDay` → `bestFittingBlockInRow`                                                            |
-| Candidate starts inside one row       | `candidateStartsInRow` (floored to the booking grid)                                                 |
-| A custom row's days                   | `customRowDaySlices` / `customSpansInStartOrder` (`lib/booking/allocation/search/recurrence.ts`)     |
-| Preference as a ceiling, not a filter | `utils/scheduling-engine/preferenceScoring.ts`, `sweepPeriod(true)` followed by `sweepPeriod(false)` |
-| Per-day and per-week caps             | `utils/scheduling-engine/sessionCaps.ts`, the two counter maps in `findAvailableSlots`               |
-| The client's 15-minute lead time      | `lib/payments/constants.ts`, `lib/payments/utils/slot-validation.ts`                                 |
+Tests: `__tests__/booking-algorithm/mentorship-week-spread.test.ts`, `__tests__/booking-algorithm/custom-row-day-slices.test.ts`.
 
 ## Deprecated & Superseded Approaches
 
-- **A search that did not know the co-hosts.** The walk used the host's calendar
-  alone and the validator then refused the result, so auto-schedule answered 400
-  "One of these times is outside a co-host's available hours" on every attempt
-  while a complete shared series existed.
-- **A custom row offered on its start day only.** The day walk once matched a
-  custom row to the UTC day of its `startsAt` (`matchCustomSlotToDay`) and walked
-  at most 48 starts from there, so a row spanning several days offered only its
-  first 24 hours. Each covered day is now its own slice.
+- A search that ignored co-hosts, so auto-schedule answered 400 on every attempt although a shared series existed.
+- Matching a custom row to its start day only, which offered only the first 24 hours of a row spanning days.
+- Placing a whole mentorship in one run, filling each week in turn. A mentorship is placed one plan week at a time.

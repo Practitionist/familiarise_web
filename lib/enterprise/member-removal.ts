@@ -25,7 +25,7 @@ import {
   type RemovalObligations,
 } from "@/lib/enterprise/membership-guards";
 import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
-import { recomputeConsultantIsIndependent } from "@/lib/api/organizations/membership-transitions";
+import { recomputeExpertIsIndependent } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgExpertRemoved } from "@/lib/novu/service";
 import { notifyOrgMemberRemoved } from "@/lib/novu/org-workflows";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
@@ -42,6 +42,7 @@ import {
   endCollaboration,
   type EndedCollaboration,
 } from "@/lib/collaborators/ending";
+import { isMissingStreamAccount } from "@/lib/stream/account-gone";
 import { enqueueOrgMemberRevocationRetry } from "@/lib/stream/access-revocation";
 import { getAppUrl } from "@/lib/url";
 
@@ -210,7 +211,7 @@ async function removeInTx(
     ? []
     : (await revokeOrgManagedUserSessions(tx, orgId, current.userId)).ended;
   if (current.persona === "EXPERT" && current.expertProfileId) {
-    await recomputeConsultantIsIndependent(tx, current.expertProfileId);
+    await recomputeExpertIsIndependent(tx, current.expertProfileId);
   }
 
   const endedCollaborations = await endOrgCollaborations(
@@ -359,6 +360,8 @@ async function revokeRemovedMemberStream(
     });
     if (!revocation.complete) {
       await enqueueOrgMemberRevocationRetry(orgId, removedUserId);
+      // The sweep settles an account Stream does not hold; that is no fault.
+      if (revocation.failures.every(isMissingStreamAccount)) return;
       Sentry.captureException(
         new Error(
           `Partial Stream revocation on org member removal: ${revocation.failures.join("; ")}`,
