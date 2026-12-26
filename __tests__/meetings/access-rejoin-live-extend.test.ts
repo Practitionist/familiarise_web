@@ -156,7 +156,7 @@ import {
 } from "../../lib/appointments/occurrences";
 import { resolveMeetingAccess } from "../../lib/meetings/access";
 import { isInCallChatAllowed } from "../../lib/meetings/room-ready";
-import { computeOverrunBannerState } from "../../app/meetings/[id]/components/OverrunBanner";
+import { computeOverrunBannerState } from "../../app/meetings/[id]/components/useOverrun";
 import { slotStatus } from "../../components/appointments/SessionTimeline";
 import { POST as joinPOST } from "../../app/api/meetings/[meetingId]/join/route";
 import { POST as endPOST } from "../../app/api/meetings/[meetingId]/end/route";

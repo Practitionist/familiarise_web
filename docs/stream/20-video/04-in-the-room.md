@@ -3,22 +3,30 @@ title: In the room
 type: reference
 audience: engineers who change what people can do during a call
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
 
 # In the room
 
 What people can do during a call, and who may do it. Call roles are on [rooms and calls](01-rooms-and-calls.md#what-each-person-may-do).
 
+## The screen
+
+The room is three rows: the title, recording sign and time left; one coloured line; the picture with one bar of controls under it, each with its word. Chat, Questions, People and More open beside the picture, or in its place on a phone held upright. A phone keeps five controls on the bar and lists the rest under More.
+
+The line says only the most important thing that is true: waiting to start, the room about to close, a weak connection (with **Use less data**, one step down in received video), a request to speak, the time near and past the end, your own raised hand, video Stream has paused, or that you are on stage.
+
+In a webinar or class only people who can be seen or heard get a tile, and always the host and co-presenters (`canBeSeenOrHeard`, passed to Stream's `filterParticipants`), so silent viewers cannot push the host out of sight. Audio is not filtered. A class opens with everyone the same size; other rooms open with the speaker large. A shared screen always takes the speaker layout.
+
 ## Backstage and Go Live
 
-A webinar or class room starts in backstage. Attendees see "Waiting for host to start the live session", and a host or co-presenter presses **Go Live** (`POST …/live`, `403 not_host` for anyone else). When the host's first join succeeds, the browser also calls `POST …/host-live`, which rings the paid seats once for the session: it is for the plan's host, not a co-presenter, and a repeat rings nobody.
+A webinar or class room starts in backstage. Attendees see "We start when your expert is ready" (with the expert's first name), and a host or co-presenter presses **Start the webinar** or **Start the class** (`POST …/live`, `403 not_host` for anyone else). When the host's first join succeeds, the browser also calls `POST …/host-live`, which rings the paid seats once for the session: it is for the plan's host, not a co-presenter, and a repeat rings nobody.
 
 A voice that arrives mid-session (on stage, or to a host or speaker who has just allowed the recording) does not publish by itself: the SDK publishes a device only when it is switched on or at join. So the room switches the microphone off and says to turn it on.
 
 ## Going on stage
 
-A webinar or class viewer asks to speak with **Raise Hand**, and a host answers. Look for where the answer on recording is checked: a person on stage of a session that may be recorded must first say yes.
+A webinar or class viewer asks to speak with **Raise hand**, and a host answers with **Let them speak** or **Not now**, on the line or in People. Look for where the answer on recording is checked: a person on stage of a session that may be recorded must first say yes.
 
 ```mermaid
 flowchart TB
@@ -55,7 +63,7 @@ The host's page sends `{ targetUserId, action: "grant" \| "revoke", permissions?
 | `409 target_not_ready`       | the person has not allowed recording                              |
 | `429`                        | more than 60 a minute                                             |
 
-The host never learns that consent is what is missing; the person is asked when they raise a hand. The grant is checked again after Stream accepts it, so a seat that ended or a no given meanwhile takes it back. Every change sends the room event `familiarise.stage.changed`, which drops that person's raised hand from every host's list. **Take off stage** in the People tab sends a revoke; the person stays as a viewer and may ask again.
+The host never learns that consent is what is missing; the person is asked when they raise a hand. The grant is checked again after Stream accepts it, so a seat that ended or a no given meanwhile takes it back. Every change sends the room event `familiarise.stage.changed` with the `action`, which drops that person's raised hand from every host's list; on a `revoke`, the person who is waiting is told "Not now". Lowering your own hand calls `DELETE …/stage`, which sends the same event with `action: "lower"` and changes no right: a viewer may not send call events, so the server does. Raised hands live in each host's open page only, so a host who reloads loses them. **Take off stage** in People sends a revoke; the person stays as a viewer and may ask again.
 
 The list of who is on stage lives in Redis (`lib/meetings/stage-holders.ts`) and expires after 24 hours. It decides who is offered **Take off stage** and whose yes a recording waits for. It gives nobody a right: Stream enforces the grant.
 
@@ -74,23 +82,24 @@ The route stamps the author's name and role from the database, so a browser cann
 
 Everything lives in Redis for 24 hours. Losing Redis loses only this live state. A chat message, and a written answer, are also copied into the session's [chat channel](../10-chat/01-channels-and-membership.md) (the pair's DM or the event chat) when that channel exists and is open, so the record outlives the room. The copy is best effort.
 
-The control bar also has Stream's call reactions, which every call role may send.
+**React** on the bar sends Stream's call reactions, which every call role may send.
 
 ## Controls
 
-| Control                | Who                               | What it does                                                                                                                                                                                           |
-| ---------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Mute everyone          | a role holding `mute-users`       | asks to confirm, then mutes all microphones; people can unmute themselves                                                                                                                              |
-| Screen share           | where the browser can capture     | hidden where it cannot, such as iOS Safari; it is a feature check, not a browser check                                                                                                                 |
-| Incoming video quality | anyone                            | what this person receives: auto, 1080p, 720p, 480p or audio only; the room starts at 480p in a 1:1 and 720p in a webinar or class ([costs](../40-platform/05-costs-and-limits.md#how-video-is-billed)) |
-| Weak connection notice | anyone                            | warns the person whose own connection is poor and names videos Stream has paused                                                                                                                       |
-| Extend                 | host or co-presenter              | [extending a session](03-ending-reopening-and-attendance.md#extending-a-session)                                                                                                                       |
-| Record                 | the session's expert              | [consent and control](../30-recordings/01-consent-and-control.md)                                                                                                                                      |
-| Report a concern       | anyone in a webinar or class room | in the People tab; opens this booking's support request page in the person's own dashboard                                                                                                             |
+| Control                | Who                           | What it does                                                                                                                                                                                           |
+| ---------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Mute everyone          | a role holding `mute-users`   | in People; asks to confirm, then mutes all microphones; people can unmute themselves                                                                                                                   |
+| Screen share           | where the browser can capture | hidden where it cannot, such as iOS Safari; it is a feature check, not a browser check                                                                                                                 |
+| Incoming video quality | anyone                        | what this person receives: auto, 1080p, 720p, 480p or audio only; the room starts at 480p in a 1:1 and 720p in a webinar or class ([costs](../40-platform/05-costs-and-limits.md#how-video-is-billed)) |
+| Weak connection line   | anyone                        | warns the person whose own connection is poor, offers **Use less data**, and names videos Stream has paused                                                                                            |
+| Extend                 | host or co-presenter          | [extending a session](03-ending-reopening-and-attendance.md#extending-a-session)                                                                                                                       |
+| Record                 | the session's expert          | [consent and control](../30-recordings/01-consent-and-control.md)                                                                                                                                      |
+| Report a problem       | anyone, in every room         | under More; opens this booking's support request page in the person's own dashboard, in a new tab                                                                                                      |
+| Leave                  | anyone                        | asks first; a host chooses between leaving and ending it for everyone                                                                                                                                  |
 
 The recording control keeps the last known state through a server error, a rate limit or a network failure and retries with a growing delay, up to 30 seconds. A `404` or a refusal is a verdict and clears it. After a start or stop, the button stays busy until Stream's recording event arrives, and after 15 seconds the page reads the call again.
 
-The room also works on a phone: on a narrow screen the participants sit under the speaker and the controls below the stage, so neither covers the other.
+After leaving, or when the room ends, one page offers what comes next: join again or reopen, the booking with its rating, files and recordings, booking again, and support.
 
 ## Removing an attendee for conduct
 
@@ -102,7 +111,7 @@ The removed person loses chat, and every open room of the booking kicks and bloc
 
 - `app/api/meetings/[meetingId]/live/`, `host-live/`, `stage/`, `qa/`, `remove/`, `support/`
 - `lib/meetings/stage-qa.ts`, `stage-holders.ts`, `mirror-room-chat.ts`, `host-live.ts`
-- `app/meetings/[id]/components/StageControls.tsx`, `AttendeeModeration.tsx`, `StageQaDrawer.tsx`, `StageChatDrawer.tsx`, `MuteAllButton.tsx`, `ScreenShareControl.tsx`, `IncomingVideoQualityMenu.tsx`, `ConnectionQualityNotice.tsx`
+- `app/meetings/[id]/components/MeetingRoom.tsx`, `ControlBar.tsx`, `CallLayout.tsx`, `RoomLine.tsx`, `useStageControls.ts`, `AttendeeModeration.tsx`, `StageQaDrawer.tsx`, `StageChatDrawer.tsx`, `MorePanel.tsx`, `CallEnded.tsx`; styles in `app/meetings/room.css`
 - `app/meetings/[id]/hooks/useMeetingRecording.ts`, `lib/stream/incoming-video.ts`, `lib/stream/conduct-call-block.ts`
 
 ## Deprecated & Superseded Approaches

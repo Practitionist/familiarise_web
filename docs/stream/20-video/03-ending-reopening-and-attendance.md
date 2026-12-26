@@ -204,7 +204,7 @@ A live copy built from join and leave webhooks was tried. Stream does not promis
 - `lib/stream/session-handlers.ts`, `call-presence.ts`
 - `lib/meetings/end-reasons.ts`, `settle-attendance.ts`, `reconcile-orphaned-sessions.ts`, `duration-cap.ts`
 - `lib/booking/session-outcome-sweep.ts`, `lib/booking/host-slot-batch.ts`
-- `app/meetings/[id]/components/EndCallButton.tsx`, `OverrunBanner.tsx`
+- `app/meetings/[id]/components/EndCallButton.tsx`, `useOverrun.ts`
 
 ## Deprecated & Superseded Approaches
 
