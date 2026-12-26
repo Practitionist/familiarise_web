@@ -44,7 +44,7 @@ Two kinds of plan behave differently on the expert's own public surfaces. An arc
 
 ## My reviews
 
-`/dashboard/learner/<id>/reviews` lists every review the learner wrote, newest first (`readOwnReviews` in `lib/own-reviews.ts`), with the expert, date, stars, text, the engagement tag, whether it is published, deleted by its author or removed by moderation (with the report ground when the removal came from a report), and the expert's reply. The page reads the profile in its URL only after `requirePersonalProfileAccess` has confirmed the viewer owns it or is staff inspecting it; an inspecting operator sees no edit or delete. Edit opens the session's own review form (`<appointments>/<id>#review`); delete is `DELETE /api/user/reviews/[id]`. A member who reviewed an expert of their own organisation sees that review here like any other.
+`/dashboard/learner/<id>/reviews` lists every review the learner wrote, newest first (`readOwnReviews` in `lib/own-reviews.ts`), with the expert, date, stars, text, the engagement tag, whether it is published, deleted by its author or removed by moderation (with the report ground when the removal came from a report), and the expert's reply. The page reads the profile in its URL only after `requirePersonalProfileAccess` has confirmed the viewer owns it or is staff inspecting it on a recorded reason; an inspecting operator sees no edit or delete. Edit opens the session's own review form (`<appointments>/<id>#review`); delete is `DELETE /api/user/reviews/[id]`. A member who reviewed an expert of their own organisation sees that review here like any other.
 
 ## The public read allowlist
 

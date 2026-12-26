@@ -115,6 +115,13 @@ Each refusal is a 409 with a code, and erasure never cancels a booking for anyon
 
 Every erasure is one `ErasureRequest` row. A person files one (`POST /api/users/me/erasure-requests`, which returns the open one instead of adding a second), and an operator with `compliance.manage` processes or rejects it.
 
+| Decision | What the operator gives                                                 | Audit row (`OpsActionLog`)                                                  |
+| -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Process  | A reason, the typed word `ERASE` and a sign-in from the last 15 minutes | `erasure.process`, written before the first step and settled after the last |
+| Reject   | A reason                                                                | `erasure.reject`, in the same transaction                                   |
+
+Each row names the operator, the reason, the request id and the account id. The operator types the reason, and both dialogs ask for no personal details in it. Processing that is refused, by a gate above or a closed request, leaves one row marked `FAILED` with its code; a refused rejection leaves none. A row still marked `REQUESTED` means the run ended before it could say how it went, and the request itself shows whether the erasure finished. Processing without a reason, the word or a fresh sign-in, or rejecting without a reason, runs nothing and writes no row. The retry sweep has no operator behind it and writes none.
+
 ```mermaid
 stateDiagram-v2
   accTitle: ErasureRequest states

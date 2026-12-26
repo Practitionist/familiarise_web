@@ -6,7 +6,12 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
+import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
+import {
+  resolveBackofficeCapability,
+  type BackofficeTree,
+} from "@/lib/backoffice/capability";
 
 const originalFetch = global.fetch;
 const originalCreate = URL.createObjectURL;
@@ -43,17 +48,35 @@ function answer(headers: Record<string, string>, ok = true) {
   return fetchMock;
 }
 
-function renderButton() {
+function renderFor(role: "ADMIN" | "STAFF", tree: BackofficeTree) {
+  const capability = resolveBackofficeCapability(role, tree);
+  if (!capability) throw new Error(`${role} cannot open the ${tree} tree`);
   render(
-    <ExportCsvButton
-      endpoint="/api/admin/payments"
-      filters={new URLSearchParams({ status: "SUCCEEDED", search: "a@b.test" })}
-    />,
+    <BackofficeCapabilityProvider value={capability} viewerId="op-1">
+      <ExportCsvButton
+        endpoint="/api/admin/payments"
+        filters={
+          new URLSearchParams({ status: "SUCCEEDED", search: "a@b.test" })
+        }
+      />
+    </BackofficeCapabilityProvider>,
   );
+}
+
+function renderButton() {
+  renderFor("ADMIN", "admin");
   fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
 }
 
 describe("ExportCsvButton", () => {
+  it.each(["STAFF", "ADMIN"] as const)(
+    "is not offered to %s in the staff tree",
+    (role) => {
+      renderFor(role, "staff");
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    },
+  );
+
   it("asks the list's endpoint for its filters as CSV and saves the file under the server's name", async () => {
     const fetchMock = answer({
       "Content-Disposition": 'attachment; filename="payments-2026-11-02.csv"',

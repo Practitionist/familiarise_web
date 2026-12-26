@@ -103,14 +103,39 @@ An admin's edit of another user writes one `OpsActionLog` row (`user.profile.upd
 - A draft or archived plan read by its id answers 404 to everyone but its expert, who can still preview it (`canViewPlanById`, `canViewPlanDetail`, `lib/data/plan-viewable.ts`). A failed session lookup on a hidden plan is a 503, so an outage never reads as hidden. The 1:1 and mentorship reads do not use `planDetailResponse`, which puts a public plan in a shared cache, because they are also the editor's own reads.
 - `GET /api/invitations/preview` is public. It takes the invitation's random token, is limited to 30 a minute per IP, returns only the organisation name, logo, role label and expiry, and answers one 410 for unknown, expired or used.
 
+## 6. Opening someone's dashboard
+
+An operator reads a learner or expert dashboard only on a recorded reason. The reason is one `OpsActionLog` row, `user.view-dashboard`, naming the person, the kind of dashboard and why. It opens that one dashboard to that one operator for 60 minutes.
+
+```mermaid
+flowchart TD
+  accTitle: How an operator opens someone's dashboard
+  accDescr: The guard looks for the operator's own recorded view from the last hour. With one, the page opens. Without one, the person's back-office page opens its reason box, and the recorded reason leads back to the page first asked for.
+  A["Operator opens a page under<br/>/dashboard/expert/[id] or /dashboard/learner/[id]"] --> G{"Own recorded view of this person<br/>and this kind, under an hour old?"}
+  G -- yes --> P["The page opens"]
+  G -- no --> B["Person's page in the operator's own tree,<br/>reason box open"]
+  B -- "reason given: one audit row" --> A
+```
+
+| Part                | Where                                                                                                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The guard           | `requirePersonalProfileAccess()` on every page that reads by the id in its URL, and `requirePersonalDashboard()` in the trees' four server layouts, which covers the pages that read nothing themselves   |
+| The read            | `readOperatorView()`: the owner and the operator's last row in one statement, once per render. An owner and a stranger cost no read                                                                       |
+| The end of the hour | Moving between pages does not run a layout again, so `OperatorViewWindow` refetches the route on the first page opened after the hour, and the guard asks again                                           |
+| The way back        | The page asked for travels as `returnTo`. `POST /api/admin/users/[userId]/view-dashboard` answers it only when it is a path of this site under that dashboard, and otherwise answers the dashboard's home |
+
+The guard covers pages. An API route that an operator may call keeps its own check, and calling one directly leaves no view row.
+
 ## Where in code
 
+- `lib/auth/personal-dashboard-access.ts`, `lib/auth/operator-view-read.ts`, `lib/dashboard/profile-access.ts`, `lib/dashboard/dashboard-view.ts`, `components/dashboard/OperatorViewWindow.tsx`.
 - `lib/booking/platform-cancel.ts`, `reschedule-side.ts`, `reschedule-withdraw.ts`, `list-selects.ts`, `app/api/staff/appointments/`.
 - `lib/enterprise/membership-guards.ts`, `app/api/plans/shared/materials-handler.ts`.
 - `app/api/user/learners/`, `app/api/user/[id]/route.ts`, `lib/data/expert-appointments.ts`, `lib/data/plan-viewable.ts`, `app/api/invitations/preview/route.ts`.
 
 ## Deprecated & Superseded Approaches
 
+- **A logged button as the only record of opening a dashboard.** It handed out the address, and typing the address left no trace.
 - **A privileged role standing in for a party** on the decline and trial routes, which refunded with no limit or audit row.
 - **The plan's expert as the only test** for editing an organisation plan.
 - **The whole learner profile for every operator**, operator edits of it, and an unused create endpoint.
