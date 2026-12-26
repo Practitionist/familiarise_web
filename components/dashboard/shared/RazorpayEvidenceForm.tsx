@@ -266,7 +266,7 @@ export function RazorpayEvidenceForm({
           JPG, PNG or PDF, up to 4 MB each.
         </p>
         <div className="space-y-1.5">
-          <Label htmlFor="rzp-reason">Reason (kept in the audit log)</Label>
+          <Label htmlFor="rzp-reason">Reason (kept in the activity log)</Label>
           <Textarea
             id="rzp-reason"
             value={reason}

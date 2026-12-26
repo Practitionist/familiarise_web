@@ -196,7 +196,7 @@ export async function readUser360Expert(
     verifications,
     pan,
     panFailed: failed.includes("pan"),
-    payoutsFrozen: (frozen ?? 0) > 0,
+    payoutsFrozen: frozen === null ? null : frozen > 0,
     strikes,
     collaborations,
   };

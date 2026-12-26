@@ -180,8 +180,8 @@ export const user360ExpertSchema = z.object({
   verifications: z.array(expertVerificationSchema).nullable(),
   pan: expertPanSchema.nullable(),
   panFailed: z.boolean(),
-  /** A payout account frozen from the bank-change email; an admin lifts it. */
-  payoutsFrozen: z.boolean().default(false),
+  /** A payout account frozen from the bank-change email; an admin lifts it. Null when it could not be read. */
+  payoutsFrozen: z.boolean().nullable(),
   strikes: expertStrikesSchema.nullable(),
   collaborations: z.array(expertCollaborationSchema).nullable(),
 });

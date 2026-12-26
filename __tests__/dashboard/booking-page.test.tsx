@@ -166,7 +166,7 @@ async function posted(suffix: string) {
 }
 
 const typeReason = (text: string) =>
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: text },
   });
 

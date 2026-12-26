@@ -138,12 +138,12 @@ export function AppointmentTimeline({
       {isLoading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          Loading the audit trail…
+          Loading the history…
         </div>
       ) : error ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <AlertTriangle className="h-4 w-4" aria-hidden />
-          Could not load the audit trail.
+          Could not load the history.
         </div>
       ) : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">

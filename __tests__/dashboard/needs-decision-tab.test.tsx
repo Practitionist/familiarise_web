@@ -413,7 +413,7 @@ it.each([
         /3 paid seats refunded for it, 1 left for a person to decide/,
       ),
     ).toBeInTheDocument();
-    fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+    fireEvent.change(dialog.getByLabelText("Reason (kept in the activity log)"), {
       target: { value: "The host never joined" },
     });
     const send = dialog.getByRole("button", { name: submit });

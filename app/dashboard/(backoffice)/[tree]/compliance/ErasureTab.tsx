@@ -1,6 +1,6 @@
 "use client";
 
-import { ErasureStatus } from "@prisma/client";
+import { ErasureStatus, ErasureVendor, OutboxStatus } from "@prisma/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { z } from "zod";
@@ -86,6 +86,41 @@ function listUrl(view: ErasureView): string {
 const isOpen = (erasure: Erasure) =>
   erasure.status === "PENDING" || erasure.status === "IN_PROGRESS";
 
+const STEP_WHAT: Record<ErasureVendor, string> = {
+  STREAM: "messages and call history",
+  NOVU: "notification profile",
+  RAZORPAY: "saved payment details",
+  STORAGE: "files and recordings",
+  ACCOUNT: "the rest of the account record",
+};
+const STEP_STATE: Record<OutboxStatus, string> = {
+  PENDING: "in progress",
+  IN_FLIGHT: "in progress",
+  RETRY: "trying again",
+  SENT: "done",
+  FAILED: "stopped",
+  DEAD_LETTER: "stopped retrying",
+};
+
+/**
+ * One owed step (`describeOwedSteps`) in words. A step this screen has no words
+ * for is shown as the server sent it.
+ */
+function owedStepWords(step: string): string {
+  const revocation = /^Stream revocation \w+ \((\w+)\)$/.exec(step);
+  const vendor = /^(\w+) \((\w+)\)(?:: (.*))?$/s.exec(step);
+  const state = z
+    .nativeEnum(OutboxStatus)
+    .safeParse(revocation?.[1] ?? vendor?.[2]);
+  if (!state.success) return step;
+  const words = STEP_STATE[state.data];
+  if (revocation) return `Still to remove: chat and call access (${words})`;
+  const what = z.nativeEnum(ErasureVendor).safeParse(vendor?.[1]);
+  if (!what.success) return step;
+  const error = vendor?.[3] ? `. Last error: ${vendor[3]}` : "";
+  return `Still to remove: ${STEP_WHAT[what.data]} (${words})${error}`;
+}
+
 /** A step that has stopped retrying on its own. */
 const gaveUp = (erasure: Erasure) =>
   erasure.owedSteps.some((step) => step.includes("(DEAD_LETTER)"));
@@ -93,7 +128,7 @@ const gaveUp = (erasure: Erasure) =>
 /** Their email, opening their page for a viewer who may open it. */
 function ErasurePerson({ erasure }: Readonly<{ erasure: Erasure }>) {
   const { basePath, can } = useBackofficeCapability();
-  if (!erasure.user) return <span>Account removed</span>;
+  if (!erasure.user) return null;
   const { id, email } = erasure.user;
   if (!can("users.read")) return <span>{email}</span>;
   return (
@@ -236,9 +271,11 @@ function ErasureRow({
       title={title}
       detail={
         <>
-          <span className="block">
-            <ErasurePerson erasure={erasure} />
-          </span>
+          {erasure.user && (
+            <span className="block">
+              <ErasurePerson erasure={erasure} />
+            </span>
+          )}
           <span className="block">
             Asked <OperatorTime value={erasure.requestedAt} />,{" "}
             {ago(erasure.requestedAt)}
@@ -256,7 +293,7 @@ function ErasureRow({
           {open &&
             erasure.owedSteps.map((step) => (
               <span key={step} className="block">
-                Waiting on {step}
+                {owedStepWords(step)}
               </span>
             ))}
         </>

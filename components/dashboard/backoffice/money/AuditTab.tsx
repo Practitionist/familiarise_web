@@ -83,7 +83,7 @@ async function fetchPage(filterQuery: string, page: number) {
   const params = new URLSearchParams(filterQuery);
   params.set("page", String(page));
   const res = await fetch(`${OPS_LOG_ENDPOINT}?${params}`);
-  return readListBody(res, opsLogPageSchema, "Failed to load the audit log");
+  return readListBody(res, opsLogPageSchema, "Failed to load the activity log");
 }
 
 /** The India day a date input shows for a filter that may be a day or an instant. */
@@ -206,7 +206,7 @@ export function AuditTab({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <FilterBar
               search={{
-                label: "Search the audit log by record id",
+                label: "Search the activity log by record id",
                 placeholder: "Record id",
                 value: filters.targetId ?? "",
                 onChange: (value) => setFilter("targetId", value.trim()),

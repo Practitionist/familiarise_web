@@ -80,7 +80,7 @@ it.each([
     render(<ParkedCaptureRefundButton action={action("resend_attempt")} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Send refund again" }));
-    fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+    fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
       target: { value: "the first request timed out" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send ₹500.00 again" }));
@@ -105,7 +105,7 @@ it("asks for the row's typed word, says a refund cannot be undone, and sends the
   expect(screen.getByRole("note").textContent).toMatch(
     /A refund cannot be undone/,
   );
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: "no booking behind this capture" },
   });
   const confirm = screen.getByRole("button", { name: "Refund ₹500.00" });

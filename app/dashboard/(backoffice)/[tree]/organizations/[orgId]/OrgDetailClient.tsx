@@ -46,7 +46,13 @@ function TabBody({
   switch (tab) {
     case "overview":
       return (
-        <RecordLayout side={<OrgCreditLimit org={org} />}>
+        <RecordLayout
+          side={
+            org.billingAccount?.fundingSource === "INVOICE" && (
+              <OrgCreditLimit org={org} />
+            )
+          }
+        >
           <OrgOverviewTab org={org} invoicesHref={invoicesHref} />
         </RecordLayout>
       );

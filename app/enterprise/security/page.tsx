@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 const HOW = [
   {
     title: "Joining",
-    text: "People join by email invitation, or through single sign-on if you turn it on. Each role sees only what it allows, and organisation actions go into an audit log. An organisation with more than five members needs a verified email domain.",
+    text: "People join by email invitation, or through single sign-on if you turn it on. Each role sees only what it allows, and organisation actions go into an activity log. An organisation with more than five members needs a verified email domain.",
   },
   {
     title: "Single sign-on",

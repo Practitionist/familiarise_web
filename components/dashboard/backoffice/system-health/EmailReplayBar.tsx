@@ -104,7 +104,7 @@ export function EmailReplayBar({
         title={`Send ${emails(ids.length)} again?`}
         description="Each is sent again exactly as it was written. If one of them cannot be sent again, none are."
         confirmLabel="Replay"
-        requireReason={{ label: "Reason (kept in the audit log)" }}
+        requireReason={{ label: "Reason (kept in the activity log)" }}
         onConfirm={({ reason }) => replay(reason ?? "")}
       />
     </BulkBar>

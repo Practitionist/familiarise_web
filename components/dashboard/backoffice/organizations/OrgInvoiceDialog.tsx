@@ -90,7 +90,7 @@ export function OrgInvoiceDialog({
   }
 
   const save = async () => {
-    if (!ready) return;
+    if (!ready || pending) return;
     setPending(true);
     setError(null);
     const base = `/api/admin/organizations/${orgId}/invoices/${invoice.id}`;

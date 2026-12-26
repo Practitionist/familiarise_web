@@ -30,6 +30,7 @@ import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 const INR = "INR";
+const BANK_REFERENCE = /^[A-Za-z0-9]{6,35}$/;
 
 export function FrozenPayouts({
   expertProfileId,
@@ -186,10 +187,11 @@ function DebtDialog({
     paise > 0 &&
     paise <= owedPaise &&
     reason.trim().length >= 5 &&
-    (kind === "forgive" || (reference.trim() !== "" && receivedOn !== ""));
+    (kind === "forgive" ||
+      (BANK_REFERENCE.test(reference.trim()) && receivedOn !== ""));
 
   const save = async () => {
-    if (!ready) return;
+    if (!ready || pending) return;
     setPending(true);
     setError(null);
     const base = `/api/admin/experts/${encodeURIComponent(expertProfileId)}/debt`;
@@ -245,6 +247,7 @@ function DebtDialog({
                   <>
                     <TextField
                       label="Bank reference (UTR)"
+                      hint="The bank’s reference: 6 to 35 letters or digits."
                       value={reference}
                       onChange={setReference}
                     />

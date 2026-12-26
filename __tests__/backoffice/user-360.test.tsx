@@ -208,6 +208,7 @@ const SECTIONS: Record<string, unknown> = {
     ],
     pan: null,
     panFailed: false,
+    payoutsFrozen: false,
     strikes: {
       windowDays: 90,
       count: 3,

@@ -180,7 +180,7 @@ export function ConfirmDialog({
                 id={`${reasonId}-hint`}
                 className="text-xs text-muted-foreground"
               >
-                At least {minLength} characters. This is kept in the audit log.
+                At least {minLength} characters. This is kept in the activity log.
               </p>
             </div>
           )}

@@ -13,6 +13,7 @@ import {
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
 import { formatPerson } from "@/lib/backoffice/person";
 import type { User360Expert } from "@/lib/backoffice/user-360-schemas";
 import { expertVerificationStatus } from "@/lib/labels/backoffice-labels";
@@ -170,6 +171,16 @@ export function ExpertTab({
         }
       >
         <PanelRows>
+          {data.payoutsFrozen === null && (
+            <ListRow
+              title="Whether their payouts are frozen could not be checked"
+              actions={
+                <Button variant="outline" className="min-h-10" onClick={retry}>
+                  Try again
+                </Button>
+              }
+            />
+          )}
           {data.payoutsFrozen && (
             <FrozenPayouts
               expertProfileId={data.expertProfileId}

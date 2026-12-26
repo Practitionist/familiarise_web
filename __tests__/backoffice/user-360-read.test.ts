@@ -349,6 +349,18 @@ describe("the Expert tab", () => {
     });
   });
 
+  it("reads a failed payout account check as unknown, never as not frozen", async () => {
+    arrange();
+    mockDb.payoutAccount.count.mockRejectedValue(new Error("accounts down"));
+    const body = user360ExpertSchema.parse(
+      await readUser360Section("u-1", "expert"),
+    );
+    expect(body.payoutsFrozen).toBeNull();
+    expect(mockReport.mock.calls[0][1]).toMatchObject({
+      extra: { failed: ["payout account"] },
+    });
+  });
+
   it("is absent for an account with no expert profile", async () => {
     mockDb.user.findUnique.mockResolvedValue({
       name: "Asha",

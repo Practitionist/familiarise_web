@@ -260,7 +260,7 @@ export function OpenReportCaseDialog({
 
             <div>
               <Label htmlFor="report-case-reason">
-                Reason (kept in the audit log)
+                Reason (kept in the activity log)
               </Label>
               <Textarea
                 id="report-case-reason"

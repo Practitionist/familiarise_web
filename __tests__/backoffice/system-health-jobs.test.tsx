@@ -669,7 +669,7 @@ describe("money checks", () => {
         name: "Run check now",
       }),
     );
-    fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+    fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
       target: { value: "refunds look stuck" },
     });
     expect(screen.getByText(/refund more than one person/)).toBeTruthy();
