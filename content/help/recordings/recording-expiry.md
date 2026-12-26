@@ -1,7 +1,7 @@
 ---
 title: How long do recordings stay available?
-excerpt: The 90-day retention window and transferring what matters.
-updated: September 2026
+excerpt: How long each kind of recording is kept, and saving what matters.
+updated: December 2026
 contactCategory: general
 related:
   - recordings/finding-recordings
@@ -9,9 +9,9 @@ related:
 order: 3
 ---
 
-## 90-day retention
+## How long we keep them
 
-Session recordings are retained for about 90 days (organisation plans may set their own window). Expiring recordings may be transferred or flagged before removal — download or save anything you need well before expiry.
+One-to-one and trial recordings are kept for 90 days after the session, and mentorship recordings for 90 days after the mentorship ends. Class recordings are kept for 365 days after the last session, and webinar recordings for 365 days after the webinar. An organisation can set a shorter period. Expiring recordings may be transferred or flagged before removal — download or save anything you need well before expiry.
 
 - Watch or download important recordings within the first weeks.
 - Do not treat recordings as permanent storage.
