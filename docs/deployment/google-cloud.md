@@ -21,7 +21,7 @@ gcloud services list --enabled --filter="name:people.googleapis.com" --project=f
 gcloud services enable people.googleapis.com --project=familiarise   # only if it is missing
 ```
 
-No `gcloud` command or public API reads a web client's origins or redirect URIs. Check them in the console.
+No `gcloud` command or public API reads a web client's origins or redirect URIs, so check them in the console. `gcloud alpha iap oauth-clients` is for Identity-Aware Proxy, a different product, and does not list these clients.
 
 ## 2. Registered addresses
 
@@ -33,7 +33,7 @@ Google accepts only addresses registered on the client, with no wildcard. The re
 | `https://familiarisenow.com`     | `https://familiarisenow.com/api/auth/callback/google`     |
 | `https://dev.familiarisenow.com` | `https://dev.familiarisenow.com/api/auth/callback/google` |
 
-An entry for `familiarise.netlify.app` is dead, because that host redirects to `familiarisenow.com`.
+Origins are where the app's pages run, never an API or a Supabase address. An entry for `familiarise.netlify.app` is dead, because that host redirects to `familiarisenow.com`.
 
 **A deploy preview registers nothing.** Each preview has its own address, so it [signs in through the dev site](../authentication/sign-in-flows.md#google-sign-in-on-a-deploy-preview). The dev site must run a build with the proxy, and previews and `dev` must share one `BETTER_AUTH_SECRET`.
 
@@ -83,6 +83,7 @@ Then deploy, and **sign in with Google** on the deploy. A successful password si
 
 ## Where in code
 
+- `app/api/auth/[...all]/route.ts`: serves the callback.
 - `lib/auth/social-providers.ts`: `socialProviderConfig`, and `lib/auth-providers.ts` for the list.
 - `lib/auth/preview-social-sign-in.ts`: `previewSocialSignIn`, the proxy for previews.
 - `lib/auth/trusted-origins.ts` and `next.config.mjs`: the origins and the address per deploy.

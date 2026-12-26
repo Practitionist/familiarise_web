@@ -100,11 +100,11 @@ Each trigger on the left leads to one next step. None of them moves anything by 
 ```mermaid
 flowchart LR
   accTitle: Triggers for looking at the host again
-  accDescr: Test reports, traffic near 300 concurrent users, or the database path becoming the bottleneck lead to choosing between option 1 and option 3. Job backlog or unrepeatable multi-step flows reopen the job runtime. Any move first meets the conditions for another host.
+  accDescr: Test reports, traffic near 300 concurrent users, or the database path becoming the bottleneck lead to choosing between option 1 and option 3. A growing backlog, slow ticks, a busy pooler or unrepeatable multi-step flows reopen the job runtime. Any move first meets the conditions for another host.
   T1["Both host tests report"] --> D["Choose option 1<br/>or option 3"]
   T2["About 300 concurrent users"] --> D
   T3["Pool or round trip<br/>is the bottleneck"] --> D
-  J1["A job backlog keeps ageing"] --> J["Reopen the<br/>job runtime"]
+  J1["Backlog, slow ticks<br/>or a busy pooler"] --> J["Reopen the<br/>job runtime"]
   J2["A flow needs durable steps"] --> J
   J --> D
   D --> M["Meet the conditions<br/>for another host"]
@@ -115,6 +115,7 @@ flowchart LR
 | Both tests report, or traffic nears about 300 concurrent users, whichever comes first                      | Compare option 1 and option 3 on measured cost and latency. The `bom1` test covers per-minute cron, duration and compute cost               |
 | The one-connection pool or the Singapore round trip becomes the bottleneck                                 | Option 1's Mumbai region, where one instance serves several requests, was named as the natural upgrade                                      |
 | A backlog keeps ageing between ticks, or a flow gains three or more external steps that cannot be repeated | [The job runtime's own conditions](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options) |
+| A job's backlog grows for a week, tick p99 stays above 24 s, or pooler use stays above 60% of its cap      | Move jobs off the ticker sooner. These are thresholds from earlier research, not a decision                                                 |
 
 ## 5. Conditions any new host must meet
 
@@ -124,6 +125,7 @@ The work list is on the overview: [what another host still needs](./README.md#wh
 - **A fixed outbound address for live payouts, or the proxy.** RazorpayX accepts live calls only from listed addresses. Netlify functions have no fixed one, so the calls go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy only for code that runs there, by a reviewed change, keeping a route for failback.
 - **One cache for all instances.** In containers, ISR and tag caches are per instance: `revalidateTag` and `revalidatePath` reach only the instance that ran them. The app calls both, so more than one web instance needs a shared cache handler **(planned)**.
 - **The real app has to build and serve there.** On 31 October 2026 it did not on Vercel without build changes ([the attempt](../jobs/07-job-runtime-measurements.md#4-vercel)), so option 1 is not a configuration switch.
+- **CPU after the response.** Routes work in `after()` and the database pool keeps timers, so a host that throttles an idle container stalls both.
 - **A database budget.** A host that serves several requests per instance holds a larger pool in each, so size the database first: [connections](./database-connections.md).
 
 Some of the groundwork is built: uploads go from the browser to storage through signed links (`lib/storage/upload-staging.ts`), the client address is read per host (`lib/request-ip.ts`), and the pool is attached to the runtime where the host supports it (`lib/prisma.ts`).
