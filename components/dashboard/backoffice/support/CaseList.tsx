@@ -127,7 +127,7 @@ function CaseRow({
         }}
         className={cn(
           "flex min-h-[60px] min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5 py-3 pl-3 pr-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          !split && "sm:flex-nowrap sm:pr-5",
+          !split && "lg:flex-nowrap lg:pr-5",
         )}
       >
         {split ? (
@@ -172,7 +172,7 @@ function CaseRow({
             "flex flex-wrap items-center gap-x-3 gap-y-1",
             split
               ? "w-full justify-between"
-              : "justify-end sm:w-72 sm:shrink-0 sm:justify-between",
+              : "lg:w-72 lg:shrink-0 lg:justify-between",
           )}
         >
           <span>{chip && <StatusBadge {...chip} />}</span>
@@ -434,13 +434,15 @@ export function CaseList({
           </ul>
         </>
       )}
-      <TablePagination
-        page={list.page}
-        pageSize={INBOX_PAGE_SIZE}
-        total={total}
-        onPageChange={list.setPage}
-        className="border-t border-border px-4 py-3 sm:px-5"
-      />
+      {total > 0 && (
+        <TablePagination
+          page={list.page}
+          pageSize={INBOX_PAGE_SIZE}
+          total={total}
+          onPageChange={list.setPage}
+          className="border-t border-border px-4 py-3 sm:px-5"
+        />
+      )}
       {truncated && (
         <p className="px-4 pb-3 text-[13px] text-muted-foreground sm:px-5">
           Showing the most recent cases. Narrow the filters to reach older ones.

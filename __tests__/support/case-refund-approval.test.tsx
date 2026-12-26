@@ -497,7 +497,9 @@ it("keeps a hold reason out of the refund recommendation and explains an empty h
   const close = () =>
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
   close();
-  fireEvent.click(screen.getByRole("button", { name: "See the payout hold" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "See hold on the payout" }),
+  );
   expect(screen.getByText("No unpaid earnings to hold")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Hold payout" }));
   fireEvent.change(screen.getByLabelText("Reason: Hold payout"), {

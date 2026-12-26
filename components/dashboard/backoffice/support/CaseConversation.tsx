@@ -154,7 +154,7 @@ export function CaseConversation({
     setNoteSaved(true);
   };
 
-  const scroll = useThreadScroll<HTMLDivElement>(
+  const scroll = useThreadScroll<HTMLElement>(
     data.key,
     history.timeline.length,
   );
@@ -210,7 +210,9 @@ export function CaseConversation({
           )}
         </div>
       )}
-      <div
+      <section
+        aria-label="Messages"
+        tabIndex={0}
         ref={scroll.container}
         onScroll={scroll.onScroll}
         className={cn(
@@ -243,7 +245,7 @@ export function CaseConversation({
             </ul>
           )}
         </div>
-      </div>
+      </section>
 
       <div
         className={cn(

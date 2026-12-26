@@ -65,7 +65,7 @@ const open = (name: string) =>
 
 /** Applies a payout hold from its dialog, with its own reason. */
 function holdPayout() {
-  open("Hold the payout");
+  open("Hold it: the payout");
   fireEvent.change(screen.getByLabelText("Reason: Hold payout"), {
     target: { value: "Chargeback opened" },
   });
@@ -236,7 +236,7 @@ describe("StaffCaseResolution", () => {
         <StaffCaseResolution caseId="case_1" payment={PAYMENT} />
       </QueryClientProvider>,
     );
-    open("Open the decision");
+    open("Decide this case");
     fireEvent.change(screen.getByLabelText("Decision outcome"), {
       target: { value: "SERVICE_REMEDY" },
     });
@@ -287,7 +287,9 @@ describe("StaffCaseResolution lifecycle", () => {
         <StaffCaseResolution caseId="case_1" />
       </QueryClientProvider>,
     );
-    open("Open the decision");
+    const decidedAlready = (overrides.decisions as unknown[] | undefined)
+      ?.length;
+    open(decidedAlready ? "See the decision" : "Decide this case");
     return qc;
   }
   const outcomeOptions = () =>
@@ -414,7 +416,10 @@ describe("StaffCaseResolution lifecycle", () => {
   it("gives only admins the legal hold toggle, which patches the case", async () => {
     const staffView = renderWith({});
     expect(
-      screen.queryByRole("button", { name: "Keep for legal", hidden: true }),
+      screen.queryByRole("button", {
+        name: "Keep for a legal reason",
+        hidden: true,
+      }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Place legal hold" }),
@@ -423,7 +428,7 @@ describe("StaffCaseResolution lifecycle", () => {
     cleanup();
     const qc = renderWith({ isAdmin: true });
     open("Close");
-    open("Keep for legal");
+    open("Keep for a legal reason");
     open("Place legal hold");
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
     const [url, init] = mockPost.mock.calls[0] as [

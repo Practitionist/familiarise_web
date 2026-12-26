@@ -631,7 +631,9 @@ export function StaffCaseResolution({
         title="Decision"
         detail={decisionLine(data)}
         button={data.decisions.length > 0 ? "See" : "Decide"}
-        buttonName="Open the decision"
+        buttonName={
+          data.decisions.length > 0 ? "See the decision" : "Decide this case"
+        }
         heading="Decide and solve"
         description={`${person} gets this in the app and by email. It can’t be edited after you send it.`}
         open={decideOpen}
@@ -696,8 +698,8 @@ export function StaffCaseResolution({
           }
           buttonName={
             data.holds.some((h) => !h.releasedAt)
-              ? "See the payout hold"
-              : "Hold the payout"
+              ? "See hold on the payout"
+              : "Hold it: the payout"
           }
           heading={`Hold ${expert}’s pay`}
           description={`Unpaid earnings from ${amount ? `this ${amount} payment` : "this payment"} stay out of ${expert}’s next payout until you release them. You can release the hold later.`}
@@ -740,7 +742,9 @@ export function StaffCaseResolution({
             )
           }
           button={data.legalHoldAt ? "Lift" : "Keep"}
-          buttonName={data.legalHoldAt ? "Lift legal hold" : "Keep for legal"}
+          buttonName={
+            data.legalHoldAt ? "Lift legal hold" : "Keep for a legal reason"
+          }
           heading="Legal hold"
           description="While it is on, nothing on this case is deleted."
         >

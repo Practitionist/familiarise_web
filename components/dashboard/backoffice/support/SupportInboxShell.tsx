@@ -7,13 +7,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { DateRangeMenu } from "@/components/dashboard/DateRangeMenu";
-import { EmptyState } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { Panel } from "@/components/dashboard/Panel";
 import { Segmented } from "@/components/dashboard/Segmented";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useListParams } from "@/hooks/useListParams";
 import { pushUrl, replaceUrl } from "@/lib/navigation/history";
 import { parseCaseKey } from "@/lib/support/case-key";
@@ -154,7 +153,7 @@ export function SupportInboxShell({
     ...INBOX_CHIPS.filter((chip) => chip === view || (counts?.[chip] ?? 0) > 0),
     ...(view === "self-serve" ? [view] : []),
   ];
-  const moreClass = cn(!filtersOpen && "max-lg:hidden");
+  const moreClass = cn(!filtersOpen && "hidden lg:block");
 
   const caseList = (
     <CaseList
@@ -184,7 +183,8 @@ export function SupportInboxShell({
           sort === "sla" ? "Nearest deadline first." : "Latest message first."
         }
         actions={
-          <>
+          // Wraps beside the title on a tablet, so the title is never covered.
+          <div className="flex flex-col gap-2 sm:max-w-[340px] sm:flex-row sm:flex-wrap sm:justify-end lg:max-w-none">
             {can("analytics.read") && (
               <Button asChild variant="outline" className="min-h-10">
                 <Link href={`${basePath}/support/figures`}>
@@ -202,17 +202,18 @@ export function SupportInboxShell({
             <Button className="min-h-10" onClick={() => setComposeOpen(true)}>
               Write to someone
             </Button>
-          </>
+          </div>
         }
       />
-      <div className="space-y-4">
+      {/* The views are tabs over one panel, which shows the chosen one. */}
+      <Tabs
+        value={view}
+        onValueChange={(next) => setView(viewOf(next))}
+        className="space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Tabs
-              value={view}
-              onValueChange={(next) => setView(viewOf(next))}
-              className="min-w-0 max-w-full overflow-x-auto"
-            >
+            <div className="min-w-0 max-w-full overflow-x-auto">
               <TabsList aria-label="Views">
                 {INBOX_TABS.map((tab) => (
                   <TabsTrigger key={tab} value={tab}>
@@ -225,7 +226,7 @@ export function SupportInboxShell({
                   </TabsTrigger>
                 ))}
               </TabsList>
-            </Tabs>
+            </div>
             {chips.map((chip) => (
               <Button
                 key={chip}
@@ -256,138 +257,136 @@ export function SupportInboxShell({
           )}
         </div>
 
-        <Panel>
-          <div
-            ref={tools}
-            className="space-y-2 border-b border-border px-4 py-3 sm:px-5"
-          >
-            <FilterBar
-              key={searchReset}
-              search={{
-                label: "Search cases",
-                placeholder: "Name, email, phone, case or payment number",
-                value: list.q,
-                onChange: list.setQ,
-              }}
-              selects={[
-                {
-                  key: "sort",
-                  label: "Order",
-                  value: sort,
-                  options: [
-                    { value: "sla", label: "Due first" },
-                    { value: "activity", label: "Newest message first" },
-                  ],
-                  onChange: pick("sort"),
-                },
-                {
-                  key: "topic",
-                  label: "About",
-                  value: f.topic ?? ANY,
-                  options: withAny(
-                    "Anything",
-                    CASE_TOPICS.map((t) => ({
-                      value: t,
-                      label: CASE_TOPIC_LABEL[t],
-                    })),
-                  ),
-                  onChange: pick("topic"),
-                },
-                {
-                  key: "priority",
-                  label: "Priority",
-                  value: f.priority ?? ANY,
-                  options: withAny(
-                    "Any priority",
-                    ["URGENT", "HIGH", "MEDIUM", "LOW"].map((p) => ({
-                      value: p,
-                      label: humanizeEnum(p),
-                    })),
-                  ),
-                  onChange: pick("priority"),
-                },
-              ]}
-              onClear={clearFilters}
-              canClear={!!list.q || activeFilterCount > 0}
+        <TabsContent value={view} className="mt-0">
+          <Panel>
+            <div
+              ref={tools}
+              className="space-y-2 border-b border-border px-4 py-3 sm:px-5"
             >
-              <Button
-                variant="outline"
-                className="min-h-10 lg:hidden"
-                aria-expanded={filtersOpen}
-                aria-controls="support-more-filters"
-                onClick={() => setFiltersOpen(!filtersOpen)}
-              >
-                More filters
-              </Button>
-            </FilterBar>
-            <div id="support-more-filters" className={moreClass}>
               <FilterBar
+                key={searchReset}
+                search={{
+                  label: "Search cases",
+                  placeholder: "Name, email, phone, case or payment number",
+                  value: list.q,
+                  onChange: list.setQ,
+                }}
                 selects={[
                   {
-                    key: "status",
-                    label: "Status",
-                    value: f.status ?? ANY,
-                    options: withAny(
-                      "Any status",
-                      INBOX_STATUSES.map((s) => ({
-                        value: s,
-                        label: humanizeEnum(s),
-                      })),
-                    ),
-                    onChange: pick("status"),
+                    key: "sort",
+                    label: "Order",
+                    value: sort,
+                    options: [
+                      { value: "sla", label: "Due first" },
+                      { value: "activity", label: "Newest message first" },
+                    ],
+                    onChange: pick("sort"),
                   },
                   {
-                    key: "scope",
-                    label: "Kind",
-                    value: f.scope ?? ANY,
-                    options: withAny("Session and platform", [
-                      { value: "session", label: "Session" },
-                      { value: "platform", label: "Platform" },
-                    ]),
-                    onChange: pick("scope"),
+                    key: "topic",
+                    label: "About",
+                    value: f.topic ?? ANY,
+                    options: withAny(
+                      "Anything",
+                      CASE_TOPICS.map((t) => ({
+                        value: t,
+                        label: CASE_TOPIC_LABEL[t],
+                      })),
+                    ),
+                    onChange: pick("topic"),
+                  },
+                  {
+                    key: "priority",
+                    label: "Priority",
+                    value: f.priority ?? ANY,
+                    options: withAny(
+                      "Any priority",
+                      ["URGENT", "HIGH", "MEDIUM", "LOW"].map((p) => ({
+                        value: p,
+                        label: humanizeEnum(p),
+                      })),
+                    ),
+                    onChange: pick("priority"),
                   },
                 ]}
+                onClear={clearFilters}
+                canClear={!!list.q || activeFilterCount > 0}
               >
-                <DateRangeMenu
-                  direction="past"
-                  zone={zone}
-                  value={{ from: f.from ?? "", to: f.to ?? "" }}
-                  onChange={(range) =>
-                    list.setParams({
-                      filters: {
-                        from: range.from || null,
-                        to: range.to || null,
-                      },
-                    })
-                  }
-                />
+                <Button
+                  variant="outline"
+                  className="min-h-10 lg:hidden"
+                  aria-expanded={filtersOpen}
+                  aria-controls="support-more-filters"
+                  onClick={() => setFiltersOpen(!filtersOpen)}
+                >
+                  More filters
+                </Button>
               </FilterBar>
-            </div>
-          </div>
-
-          {split ? (
-            <div className="grid h-[calc(100dvh-8rem)] min-h-[560px] grid-cols-[minmax(300px,360px)_minmax(0,1fr)]">
-              <div className="min-h-0 overflow-y-auto border-r border-border">
-                {caseList}
+              <div id="support-more-filters" className={moreClass}>
+                <FilterBar
+                  selects={[
+                    {
+                      key: "status",
+                      label: "Status",
+                      value: f.status ?? ANY,
+                      options: withAny(
+                        "Any status",
+                        INBOX_STATUSES.map((s) => ({
+                          value: s,
+                          label: humanizeEnum(s),
+                        })),
+                      ),
+                      onChange: pick("status"),
+                    },
+                    {
+                      key: "scope",
+                      label: "Kind",
+                      value: f.scope ?? ANY,
+                      options: withAny("Session and platform", [
+                        { value: "session", label: "Session" },
+                        { value: "platform", label: "Platform" },
+                      ]),
+                      onChange: pick("scope"),
+                    },
+                  ]}
+                >
+                  <DateRangeMenu
+                    direction="past"
+                    zone={zone}
+                    value={{ from: f.from ?? "", to: f.to ?? "" }}
+                    onChange={(range) =>
+                      list.setParams({
+                        filters: {
+                          from: range.from || null,
+                          to: range.to || null,
+                        },
+                      })
+                    }
+                  />
+                </FilterBar>
               </div>
-              <div className="min-h-0 min-w-0">
-                {chosen ? (
+            </div>
+
+            {split && chosen ? (
+              <div className="grid h-[calc(100dvh-22rem)] min-h-[520px] grid-cols-[minmax(300px,360px)_minmax(0,1fr)]">
+                <div className="min-h-0 overflow-y-auto border-r border-border">
+                  {caseList}
+                </div>
+                <div className="min-h-0 min-w-0">
                   <CasePane
                     key={chosen}
                     caseKey={chosen}
                     articles={articles}
                     helpArticles={helpArticles}
                   />
-                ) : (
-                  <EmptyState title="Pick a case to read it and reply" />
-                )}
+                </div>
               </div>
-            </div>
-          ) : (
-            caseList
-          )}
-        </Panel>
-      </div>
+            ) : (
+              caseList
+            )}
+          </Panel>
+        </TabsContent>
+      </Tabs>
 
       <StaffSupportComposeDialog
         open={composeOpen}

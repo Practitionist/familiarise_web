@@ -60,7 +60,7 @@ import { useSplitView } from "./useInboxList";
 
 const DEADLINE_WORDS: Record<DeadlineKind, string> = {
   reply: "Reply by",
-  resolution: "Solve by",
+  resolution: "Resolve by",
   decision: "Decide the removal by",
 };
 
@@ -263,18 +263,27 @@ function Workspace({
   const [prioritising, setPrioritising] = useState(false);
   const [duplicateTarget, setDuplicateTarget] = useState<string | null>(null);
 
-  if (query.isError && !data) {
+  if (!data) {
     return (
-      <ErrorState
-        title="This case could not be loaded"
-        description={
-          query.error instanceof Error ? query.error.message : undefined
-        }
-        onRetry={() => void query.refetch()}
-      />
+      <>
+        <PageHeader
+          title="Support case"
+          back={{ href: inbox.inboxHref, label: "Support" }}
+        />
+        {query.isError ? (
+          <ErrorState
+            title="This case could not be loaded"
+            description={
+              query.error instanceof Error ? query.error.message : undefined
+            }
+            onRetry={() => void query.refetch()}
+          />
+        ) : (
+          <PanelRowsSkeleton rows={5} />
+        )}
+      </>
     );
   }
-  if (!data) return <PanelRowsSkeleton rows={5} />;
 
   const settled = SETTLED_CASE.has(data.status);
   const busy = setStatus.isPending || resolve.isPending || update.isPending;
@@ -374,7 +383,8 @@ function Workspace({
           </>
         }
         actions={
-          <>
+          // One row on a phone too: the menu stays a small button.
+          <div className="flex items-center gap-2 [&>button:not([aria-label])]:flex-1 sm:[&>button:not([aria-label])]:flex-none">
             <Button
               variant="outline"
               className="min-h-10"
@@ -406,7 +416,7 @@ function Workspace({
                 Decide and solve
               </Button>
             )}
-          </>
+          </div>
         }
       />
 

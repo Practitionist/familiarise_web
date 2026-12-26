@@ -185,11 +185,13 @@ function RefundCause({ preview }: Readonly<{ preview: RefundPreview }>) {
 }
 
 function VoidDialog({
+  personName,
   rec,
   busy,
   onClose,
   run,
 }: Readonly<{
+  personName?: string | null;
   rec: Recommendation | null;
   busy: boolean;
   onClose: () => void;
@@ -212,7 +214,7 @@ function VoidDialog({
           <AlertDialogTitle>Void this approved refund?</AlertDialogTitle>
           <AlertDialogDescription>
             {rec &&
-              `${inr(rec.amountPaise)} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
+              `${inr(rec.amountPaise)}${personName ? ` to ${personName}` : ""} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label htmlFor={reasonId} className="text-sm font-medium">
@@ -749,6 +751,7 @@ export function RefundPanel({
         run={run}
       />
       <VoidDialog
+        personName={personName}
         rec={voiding}
         busy={busy}
         onClose={() => setVoiding(null)}
