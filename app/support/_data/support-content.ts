@@ -138,7 +138,7 @@ const MONTHS = [
   "December",
 ];
 
-/** A guide's "December 2026" as `2026-12`, for the structured data and the sitemap. */
+/** A guide's "December 2026" as `2026-12`, for the structured data. */
 export function updatedMonth({ updated }: Pick<SupportArticle, "updated">) {
   const [month, year] = updated.split(" ");
   return `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, "0")}`;

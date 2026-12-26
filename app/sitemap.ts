@@ -8,10 +8,7 @@ import { domainPath, productTopicPath } from "@/lib/explore/domain-slug";
 import { listProductTopics } from "@/lib/data/digital-products-public";
 import { listIndexableEventPlanIds } from "@/lib/data/indexable-plans";
 import { reportSentryError } from "@/lib/observability/report";
-import {
-  supportArticles,
-  updatedMonth,
-} from "./support/_data/support-content";
+import { supportArticles } from "./support/_data/support-content";
 import { supportCategories } from "./support/_data/support-categories";
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
@@ -79,11 +76,7 @@ async function expertRoutes(): Promise<{ path: string; priority: number }[]> {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const staticRoutes: {
-    path: string;
-    priority: number;
-    lastModified?: string;
-  }[] = [
+  const staticRoutes: { path: string; priority: number }[] = [
     { path: "/", priority: 1.0 },
     { path: "/explore/experts", priority: 0.9 },
     { path: "/explore/programs", priority: 0.9 },
@@ -123,7 +116,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...supportArticles.map((a) => ({
       path: `/support/${a.category}/${a.slug}`,
       priority: 0.6,
-      lastModified: updatedMonth(a),
     })),
   ];
 
@@ -133,14 +125,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     productTopicRoutes(),
   ]);
 
-  const undated = [...experts, ...productTopics, ...plans];
-  return [
-    ...staticRoutes,
-    ...undated.map((route) => ({ ...route, lastModified: undefined })),
-  ].map(({ path, priority, lastModified }) => ({
-    url: `${BASE_URL}${path}`,
-    changeFrequency: "weekly",
-    priority,
-    ...(lastModified && { lastModified }),
-  }));
+  return [...staticRoutes, ...experts, ...productTopics, ...plans].map(
+    ({ path, priority }) => ({
+      url: `${BASE_URL}${path}`,
+      changeFrequency: "weekly",
+      priority,
+    }),
+  );
 }
