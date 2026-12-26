@@ -185,7 +185,7 @@ export function DataExportsPanel({ orgId }: Readonly<{ orgId: string }>) {
                 <Button
                   variant="outline"
                   className="min-h-10"
-                  aria-label={`Prepare the ${KIND[kind].title} file`}
+                  aria-label={`Prepare it: ${KIND[kind].title}`}
                   disabled={
                     ask.isPending ||
                     list.some((f) => f.kind === kind && working(f))

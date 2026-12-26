@@ -406,7 +406,7 @@ function Messages({
                       <Button
                         variant="outline"
                         className="min-h-10"
-                        aria-label={`Send “${name}” again`}
+                        aria-label={`Send again: ${name}`}
                         disabled={again.isPending}
                         onClick={() => again.mutate(m.id)}
                       >

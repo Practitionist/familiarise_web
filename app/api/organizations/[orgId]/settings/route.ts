@@ -18,9 +18,8 @@ export async function GET(
 ) {
   const { orgId } = await params;
   try {
-    // #1527 P0-3 — the full org row, credit limit and tax identity. Read by
-    // the General (settings.manage) and Billing contacts (billing.manage)
-    // tabs only, so the same two grants gate it; it used to floor at LEARNER.
+    // The full record, credit limit and tax identity: only the two grants whose
+    // settings pages read it.
     const access = await requireOrgAccess(orgId, {
       readOnly: true,
       permission: ["settings.manage", "billing.manage"],

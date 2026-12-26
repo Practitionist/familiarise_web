@@ -235,7 +235,7 @@ function Domains({
                     <Button
                       variant="outline"
                       className="min-h-10"
-                      aria-label={`Check ${c.domain}`}
+                      aria-label={`Check it: ${c.domain}`}
                       onClick={() => setOpen(c)}
                     >
                       Check it

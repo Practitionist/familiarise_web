@@ -305,7 +305,7 @@ function Picture({
               variant="outline"
               className="min-h-10"
               disabled={busy}
-              aria-label={`${url ? "Change" : "Add"} the ${title.toLowerCase()}`}
+              aria-label={`${url ? "Change" : "Add one"}: ${title.toLowerCase()}`}
               onClick={() => input.current?.click()}
             >
               {busy ? "Uploading…" : url ? "Change" : "Add one"}

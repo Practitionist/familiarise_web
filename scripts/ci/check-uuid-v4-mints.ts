@@ -38,7 +38,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "app/checkout/plans/utils.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/rebook/RebookClient.tsx":
     { count: 1, why: IDEMPOTENCY_KEY },
-  "app/dashboard/organization/[orgId]/billing/useAddMoney.ts": {
+  "app/dashboard/organization/[orgId]/billing/AddMoneyDialog.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },

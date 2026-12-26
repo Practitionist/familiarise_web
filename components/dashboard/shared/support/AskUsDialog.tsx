@@ -5,7 +5,7 @@
  * subject, the person fills one or two fields, and it opens a support case.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,6 @@ export function AskUsDialog({
   subject,
   fields,
   about,
-  children,
   onClose,
 }: Readonly<{
   title: string;
@@ -56,7 +55,6 @@ export function AskUsDialog({
    * may read billing but not write for it, whose question stays their own.
    */
   about: { organizationId: string } | null;
-  children?: ReactNode;
   onClose: () => void;
 }>) {
   const id = useId();
@@ -121,7 +119,6 @@ export function AskUsDialog({
               {description}
             </ResponsiveModalDescription>
           </ResponsiveModalHeader>
-          {children}
           {fields.map((f) => {
             const props = {
               id: `${id}-${f.key}`,

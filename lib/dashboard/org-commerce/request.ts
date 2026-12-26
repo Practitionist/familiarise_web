@@ -104,6 +104,17 @@ const PLAIN: Record<string, string> = {
     "We have your payment, and someone here has to match it to this invoice. Don’t pay again.",
   ORG_SUSPENDED:
     "This organisation is suspended, so it can’t pay from here. Ask us about it.",
+  FIELD_RBAC_FORBIDDEN: "Your role can’t change this. Ask an owner to do it.",
+  EXPORT_EXPIRED: "That file is gone. Ask for a new one.",
+  EXPORT_NOT_READY: "That file isn’t ready yet. We email you when it is.",
+  EXPORT_UNAVAILABLE: "We can’t get that file right now. Try again later.",
+  EXPORT_KIND_FORBIDDEN: "Your role can’t ask for this file.",
+  SSO_NOT_PROVEN:
+    "An owner has to sign in with the service once before you can turn this on.",
+  WEBHOOK_MEMBER_EVENTS_OWNER_ONLY:
+    "This hears about members, so only an owner can change it.",
+  CANCELLATION_POLICY_VERSION_CONFLICT:
+    "Someone else just published new rules. Reload the page to see them, then make yours again.",
   LICENSE_ECONOMICS_REQUIRED:
     "You pay by licence, so enter the licence fee and how often it is paid.",
 };

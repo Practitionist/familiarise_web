@@ -27,8 +27,7 @@ import { rupees } from "@/lib/dashboard/org-commerce/days";
 import { refusalText } from "@/lib/dashboard/org-commerce/request";
 import { walletReasonLabel } from "@/lib/labels/money-labels";
 import { useOrgRole } from "../useOrgRole";
-import { AddMoneyDialog } from "./AddMoneyDialog";
-import { settledTopUpToast } from "./useAddMoney";
+import { AddMoneyDialog, settledTopUpToast } from "./AddMoneyDialog";
 import {
   fetchTopUpStatus,
   fetchWallet,
@@ -126,6 +125,11 @@ function LowBalance({
   );
 }
 
+const WHAT_HAPPENED: Record<string, string> = {
+  BOOKING: "A session was booked",
+  TOPUP: "You added money",
+};
+
 export function WalletTab({
   orgId,
   frozen = false,
@@ -218,7 +222,9 @@ export function WalletTab({
               {ledger.map((row) => (
                 <PanelRow
                   key={row.id}
-                  title={walletReasonLabel(row.reason)}
+                  title={
+                    WHAT_HAPPENED[row.reason] ?? walletReasonLabel(row.reason)
+                  }
                   detail={<ZonedDay at={row.createdAt} withTime />}
                   status={
                     <span className="text-sm font-semibold tabular-nums">

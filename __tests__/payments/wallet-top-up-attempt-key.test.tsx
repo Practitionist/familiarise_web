@@ -29,6 +29,10 @@ vi.mock("@/app/checkout/plans/utils", () => ({
   loadScript: vi.fn(async () => true),
 }));
 
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+  useOrgRole: () => ({ can: () => true }),
+}));
+
 import { WalletTab } from "@/app/dashboard/organization/[orgId]/billing/WalletTab";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -88,7 +92,7 @@ async function openTopUp() {
       <WalletTab orgId="org-1" />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
 }
 
 async function pressContinue() {
@@ -103,7 +107,7 @@ const gatewayDown = () => json(502, { error: "Payment gateway unavailable" });
 it("two presses for the same ₹1,500 attempt send the same key", async () => {
   initiationAnswers = [gatewayDown(), gatewayDown()];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
 
@@ -121,11 +125,11 @@ it("two presses for the same ₹1,500 attempt send the same key", async () => {
 it("a changed amount is a new attempt with a new key", async () => {
   initiationAnswers = [gatewayDown(), gatewayDown()];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
   await pressContinue();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "2000" },
   });
   await pressContinue();
@@ -146,13 +150,13 @@ it("after the route says the top-up is no longer payable, the buyer reads why an
     gatewayDown(),
   ];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
 
   await pressContinue();
   expect(document.body.textContent).toContain(
-    "This top-up has already been paid or has closed. Check the wallet balance before you top up again.",
+    "This payment has already gone through or has closed. Check what is in the wallet before you add money again.",
   );
   await pressContinue();
 
@@ -165,13 +169,13 @@ it("after the route says the top-up is no longer payable, the buyer reads why an
 it("closing the dialog ends the attempt, so reopening it starts a new key", async () => {
   initiationAnswers = [gatewayDown(), gatewayDown()];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
   await pressContinue();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
   await pressContinue();

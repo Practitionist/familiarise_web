@@ -8,6 +8,7 @@ import type { FundingSource, OrgRole, Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking/harness-cancel-route";
 
+import { DELETE as closeOrg } from "../../../app/api/organizations/[orgId]/route";
 import { GET as options } from "../../../app/api/organizations/[orgId]/billing-account/funding-source/route";
 import { PATCH } from "../../../app/api/organizations/[orgId]/billing-account/route";
 import { POST as topUp } from "../../../app/api/organizations/[orgId]/billing-account/wallet/top-ups/route";
@@ -736,5 +737,48 @@ describe("what is left after a change", () => {
     const org = await sponsor("PERSONAL", { walletBalancePaise: BigInt(700) });
     await expectChanged(org, "PERSONAL", "LICENSE");
     expect(Number((await account(org)).walletBalancePaise)).toBe(700);
+  });
+});
+
+describe("closing the organisation", () => {
+  it("counts each open thing by name, and a cancelled purchase order no longer keeps it open", async () => {
+    const org = await sponsor("PERSONAL");
+    const order = await prisma.purchaseOrder.create({
+      data: {
+        organizationId: org.orgId,
+        poNumber: `PO-${randomUUID().slice(0, 8)}`,
+        poDate: new Date(),
+        totalAmountPaise: BigInt(10_000),
+        remainingAmountPaise: BigInt(10_000),
+      },
+      select: { id: true },
+    });
+    const close = () => closeOrg(jsonRequest("DELETE"), at(org));
+    const openContracts = await prisma.contract.count({
+      where: {
+        organizationId: org.orgId,
+        status: { in: ["DRAFT", "ACTIVE"] },
+      },
+    });
+
+    const refused = await close();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: "ORG_WIND_DOWN_REQUIRED",
+      counts: {
+        purchaseOrders: 1,
+        ...(openContracts > 0 && { contracts: openContracts }),
+      },
+    });
+
+    await prisma.contract.updateMany({
+      where: { organizationId: org.orgId },
+      data: { status: "TERMINATED" },
+    });
+    await prisma.purchaseOrder.update({
+      where: { id: order.id },
+      data: { status: "CANCELLED" },
+    });
+    expect((await close()).status).toBe(200);
   });
 });

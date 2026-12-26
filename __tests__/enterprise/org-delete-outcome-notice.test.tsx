@@ -34,7 +34,9 @@ function closeWith(reply: { status: number; body?: unknown }) {
       <CloseOrganization orgId="org_1" name="Acme Learning" slug="acme" />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Close Acme Learning" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Close it: Acme Learning" }),
+  );
 }
 
 function confirm() {

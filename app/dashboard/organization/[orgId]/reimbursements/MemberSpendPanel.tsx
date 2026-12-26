@@ -5,6 +5,7 @@
  * own card. Familiarise keeps the list; the organisation pays it through payroll.
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -127,7 +128,7 @@ function MemberPayments({
             {counted(member.paymentCount, "session")}.
           </SheetDescription>
         </SheetHeader>
-        <div className="mt-6">
+        <div className="px-4 pb-6 sm:px-6">
           {payments.isError && !data ? (
             <ErrorState
               title="We couldn’t load these payments"
@@ -231,7 +232,7 @@ export function MemberSpendPanel({ orgId }: Readonly<{ orgId: string }>) {
                   orgId,
                   `reimbursements/export${csv ? `?${csv}` : ""}`,
                 )}
-                aria-label="Download who you owe as CSV"
+                aria-label="Download CSV of who you owe"
               >
                 Download CSV
               </a>
@@ -271,22 +272,27 @@ export function MemberSpendPanel({ orgId }: Readonly<{ orgId: string }>) {
                   {rows.map((m) => (
                     <PanelRow
                       key={m.userId}
-                      title={nameOf(m)}
+                      className="relative pr-12 hover:bg-muted/50 sm:pr-12"
+                      title={
+                        <button
+                          type="button"
+                          onClick={() => setOpen(m)}
+                          className="rounded-sm text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+                        >
+                          {nameOf(m)}
+                        </button>
+                      }
                       detail={counted(m.paymentCount, "session")}
                       status={
-                        <span className="text-sm font-semibold tabular-nums">
-                          {rupees(m.netReimbursablePaise)}
-                        </span>
-                      }
-                      actions={
-                        <Button
-                          variant="outline"
-                          className="min-h-10"
-                          aria-label={`Payments by ${nameOf(m)}`}
-                          onClick={() => setOpen(m)}
-                        >
-                          See payments
-                        </Button>
+                        <>
+                          <span className="text-sm font-semibold tabular-nums">
+                            {rupees(m.netReimbursablePaise)}
+                          </span>
+                          <ChevronRight
+                            className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                            aria-hidden
+                          />
+                        </>
                       }
                     />
                   ))}

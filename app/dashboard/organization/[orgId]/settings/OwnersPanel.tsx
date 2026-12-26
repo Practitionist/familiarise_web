@@ -224,7 +224,7 @@ export function CloseOrganization({
             <Button
               variant="outline"
               className="min-h-10"
-              aria-label={`Close ${name}`}
+              aria-label={`Close it: ${name}`}
               onClick={() => setAsking(true)}
             >
               Close it

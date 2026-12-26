@@ -168,7 +168,7 @@ describe("member spend month filter", () => {
     ).toBe(to);
 
     const href = screen
-      .getByRole("link", { name: /Download who you owe as CSV/ })
+      .getByRole("link", { name: /Download CSV of who you owe/ })
       .getAttribute("href");
     const exportParams = new URL(href ?? "", "http://localhost").searchParams;
     expect(exportParams.get("from")).toBe(from);

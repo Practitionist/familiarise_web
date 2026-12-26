@@ -63,8 +63,9 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
                          /programs/[id] is one program, with /change and /add beneath it.
 /contracts               The list. /contracts/new creates one; /contracts/[id] is one
                          contract, with /renew beneath it.
-/billing                 Tabs Invoices & usage | Wallet & licence | Purchase orders |
-                         Payment disputes | Member spend.
+/billing                 Tabs, the way the organisation pays first: Wallet, Licence or
+                         To pay back | Invoices | Not invoiced yet | Purchase orders |
+                         Card disputes. /billing/invoices/[id] is one invoice.
 /catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one: a
                          webinar with its time, a class whose times are set next, on
                          /catalog/class/[classId]/timings. No page here opens a saved draft
@@ -80,7 +81,8 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
 /support                 Help & support: Support cases | Evidence requests | Member support
                          activity (/support/activity); detail at /support/requests/[caseKey]
                          and /support/evidence/[requestId].
-/settings/[section]      general | branding | sso | billing | webhooks | data-exports.
+/settings/[section]      general | rules | owners | tax | billing | sso | data-exports |
+                         webhooks (?connection=<id> opens one). branding opens general.
 ```
 
 ### Surfaces that are tabs, not routes
@@ -90,15 +92,15 @@ tabs on the page that owns the object. The standalone `purchase-orders`,
 `reimbursements` and `disputes` routes are deleted and answer 404; their
 content is now Billing tabs.
 
-| Page            | Tabs / sections                                                                                                                                                                                           | Notes                                                                                                                               |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `/members`      | `members` (roster), `invitations`                                                                                                                                                                         | Learning and teaching are a filter on the roster, not tabs. Invitations needs `invitations.manage`.                                 |
-| `/billing`      | `invoices` (Invoices & usage), `wallet` (WALLET or LICENSE funding), `purchase-orders` (`purchaseOrders.read`), `disputes` (`disputes.read`), `member-spend` (PERSONAL funding and `reimbursements.read`) | The Purchase orders tab opens by permission, not by `requiresPO`: `requiresPO` only makes a PO mandatory on contracts and invoices. |
-| `/payouts`      | `runs` (Runs & earnings), `payout-account`, `rate-cards` (Rate cards & routing)                                                                                                                           | A BILLING_ADMIN repoints an expert's payout recipient from the routing section.                                                     |
-| `/support`      | Support cases, Evidence requests, Member support activity                                                                                                                                                 | Layout-level links, not `?tab=`. Activity needs `operations.read`.                                                                  |
-| `/settings`     | one URL per section                                                                                                                                                                                       | Rendered by `SettingsLayout`; each section carries its own gate (see the matrix).                                                   |
-| `/library`      | Session documents, Session recordings; each with Mine and Everyone                                                                                                                                        | See "Library: Mine and Everyone".                                                                                                   |
-| `/appointments` | Mine, Everyone, No time yet                                                                                                                                                                               | See "Appointments scopes".                                                                                                          |
+| Page            | Tabs / sections                                                                                                                                                                                             | Notes                                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `/members`      | `members` (roster), `invitations`                                                                                                                                                                           | Learning and teaching are a filter on the roster, not tabs. Invitations needs `invitations.manage`.                                 |
+| `/billing`      | `wallet`, `licence` or `member-spend` by how the organisation pays, `invoices`, `usage` (monthly invoice, or something still owed), `purchase-orders` (`purchaseOrders.read`), `disputes` (`disputes.read`) | The Purchase orders tab opens by permission, not by `requiresPO`: `requiresPO` only makes a PO mandatory on contracts and invoices. |
+| `/payouts`      | `runs` (Runs & earnings), `payout-account`, `rate-cards` (Rate cards & routing)                                                                                                                             | A BILLING_ADMIN repoints an expert's payout recipient from the routing section.                                                     |
+| `/support`      | Support cases, Evidence requests, Member support activity                                                                                                                                                   | Layout-level links, not `?tab=`. Activity needs `operations.read`.                                                                  |
+| `/settings`     | one URL per section                                                                                                                                                                                         | Rendered by `SettingsLayout`; each section carries its own gate (see the matrix).                                                   |
+| `/library`      | Session documents, Session recordings; each with Mine and Everyone                                                                                                                                          | See "Library: Mine and Everyone".                                                                                                   |
+| `/appointments` | Mine, Everyone, No time yet                                                                                                                                                                                 | See "Appointments scopes".                                                                                                          |
 
 ### Appointments scopes
 
@@ -221,68 +223,64 @@ SUSPENDED member keeps only Overview, Appointments (Mine) and Library (Mine).
 "(nav only)" in the Needs column means the capability gates the sidebar item,
 while the page itself renders an empty state when the capability is absent.
 
-| Route                                  | Needs                   | Gate (matrix key)                                                       | OWNER | MAINT. | BILLING | MANAGER | SUPPORT | EXPERT | LEARNER |
-| -------------------------------------- | ----------------------- | ----------------------------------------------------------------------- | :---: | :----: | :-----: | :-----: | :-----: | :----: | :-----: |
-| `/home`                                | —                       | any active member                                                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/my-program`                          | `canSponsor` (nav only) | `myProgram.read`                                                        |   —   |   —    |    —    |    —    |    —    |   —    |    ✓    |
-| `/compensation`                        | `canHost` (nav only)    | expert profile or EXPERT (`deliversForOrg`)                             |   p   |   p    |    p    |    p    |    p    |   ✓    |    p    |
-| `/appointments` Mine                   | —                       | active or suspended member                                              |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/appointments` Everyone               | —                       | `operations.read`                                                       |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/appointments` Unscheduled            | —                       | `appointments.unscheduled.read`                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/appointments/[id]`                   | —                       | on the booking, or `operations.read`                                    |   ✓   |   ✓    |    —    |    ✓    |    ✓    | on it  |  on it  |
-| `/requests`                            | `canHost`               | expert profile (others are redirected)                                  |   p   |   p    |    p    |    p    |    p    |   p    |    p    |
-| `/messages`                            | —                       | active member                                                           |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/library` Mine                        | —                       | active or suspended member                                              |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/library` Everyone                    | —                       | `operations.read`, ACTIVE                                               |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/members` directory                   | —                       | `members.directory`                                                     |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/members` roster                      | —                       | `members.read`                                                          |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/members` Invitations                 | —                       | `invitations.manage`                                                    |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
-| `/programs`                            | `canSponsor`            | `programs.read`; manage `programs.manage`                               |   ✓   |   ✓    |  read   |  read   |    —    |   —    |    —    |
-| `/contracts`                           | `canSponsor`            | `contracts.read`; manage `contracts.manage`                             |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
-| `/billing`                             | `canSponsor`            | `billing.read`; manage `billing.manage`                                 |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
-| `/catalog`, `/catalog/[type]/new`      | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/catalog/class/[classId]/timings`     | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                 |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/catalog/products/*`                  | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/collaborations`                      | `canHost`               | `deliversForOrg`, own plans; `catalog.manage` is forwarded to Co-hosts  |   →   |   →    |    —    |    →    |    —    |  own   | own (p) |
-| `/catalog/cohosts`                     | `canHost`               | `catalog.manage`, every hosted plan                                     |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/payouts`                             | `canHost`               | `payouts.read`; manage and approve `payouts.manage` / `payouts.approve` |   ✓   |  read  |    ✓    |    —    |    —    |   —    |    —    |
-| `/analytics`                           | —                       | `operations.read`; money tiles `billing.read`                           |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/audit`                               | —                       | `audit.read`; CSV `dataExports.people`                                  |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
-| `/audit/consent`                       | —                       | `consent.read`, `consent.requestWithdrawal`                             |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/support` Support cases               | —                       | `supportRequests.org` (others get an empty state)                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
-| `/support` Evidence requests           | —                       | any active member                                                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/support/activity`                    | —                       | `operations.read`                                                       |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/settings/general`, `/branding`       | —                       | `settings.manage`                                                       |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
-| `/settings/sso`                        | —                       | `identity.read`; writes `identity.manage`                               |   ✓   |  read  |    —    |    —    |    —    |   —    |    —    |
-| `/settings/billing` (Billing contacts) | —                       | `billing.manage`                                                        |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
-| `/settings/webhooks`                   | —                       | `integrations.manage`                                                   |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
-| `/settings/data-exports`               | —                       | `dataExports.people` or `dataExports.finance`                           |   ✓   |   ✓    |    ✓    |    —    |    —    |   —    |    —    |
+| Route                                 | Needs                   | Gate (matrix key)                                                       | OWNER | MAINT. | BILLING | MANAGER | SUPPORT | EXPERT | LEARNER |
+| ------------------------------------- | ----------------------- | ----------------------------------------------------------------------- | :---: | :----: | :-----: | :-----: | :-----: | :----: | :-----: |
+| `/home`                               | —                       | any active member                                                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/my-program`                         | `canSponsor` (nav only) | `myProgram.read`                                                        |   —   |   —    |    —    |    —    |    —    |   —    |    ✓    |
+| `/compensation`                       | `canHost` (nav only)    | expert profile or EXPERT (`deliversForOrg`)                             |   p   |   p    |    p    |    p    |    p    |   ✓    |    p    |
+| `/appointments` Mine                  | —                       | active or suspended member                                              |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/appointments` Everyone              | —                       | `operations.read`                                                       |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/appointments` Unscheduled           | —                       | `appointments.unscheduled.read`                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/appointments/[id]`                  | —                       | on the booking, or `operations.read`                                    |   ✓   |   ✓    |    —    |    ✓    |    ✓    | on it  |  on it  |
+| `/requests`                           | `canHost`               | expert profile (others are redirected)                                  |   p   |   p    |    p    |    p    |    p    |   p    |    p    |
+| `/messages`                           | —                       | active member                                                           |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/library` Mine                       | —                       | active or suspended member                                              |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/library` Everyone                   | —                       | `operations.read`, ACTIVE                                               |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/members` directory                  | —                       | `members.directory`                                                     |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/members` roster                     | —                       | `members.read`                                                          |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/members` Invitations                | —                       | `invitations.manage`                                                    |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
+| `/programs`                           | `canSponsor`            | `programs.read`; manage `programs.manage`                               |   ✓   |   ✓    |  read   |  read   |    —    |   —    |    —    |
+| `/contracts`                          | `canSponsor`            | `contracts.read`; manage `contracts.manage`                             |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
+| `/billing`                            | `canSponsor`            | `billing.read`; manage `billing.manage`                                 |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
+| `/catalog`, `/catalog/[type]/new`     | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog/class/[classId]/timings`    | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                 |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog/products/*`                 | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/collaborations`                     | `canHost`               | `deliversForOrg`, own plans; `catalog.manage` is forwarded to Co-hosts  |   →   |   →    |    —    |    →    |    —    |  own   | own (p) |
+| `/catalog/cohosts`                    | `canHost`               | `catalog.manage`, every hosted plan                                     |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/payouts`                            | `canHost`               | `payouts.read`; manage and approve `payouts.manage` / `payouts.approve` |   ✓   |  read  |    ✓    |    —    |    —    |   —    |    —    |
+| `/analytics`                          | —                       | `operations.read`; money tiles `billing.read`                           |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/audit`                              | —                       | `audit.read`; CSV `dataExports.people`                                  |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
+| `/audit/consent`                      | —                       | `consent.read`, `consent.requestWithdrawal`                             |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/support` Support cases              | —                       | `supportRequests.org` (others get an empty state)                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
+| `/support` Evidence requests          | —                       | any active member                                                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/support/activity`                   | —                       | `operations.read`                                                       |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/settings/general`, `/owners`        | —                       | `settings.manage`; who owns, closing `org.delete`                       |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
+| `/settings/rules`                     | —                       | `settings.ownerFields` or `settings.cancellationPolicy.publish`         |   ✓   |   —    |    —    |    —    |    —    |   —    |    —    |
+| `/settings/tax`                       | —                       | read `billing.manage`; write `settings.ownerFields`                     |   ✓   |   —    |  read   |    —    |    —    |   —    |    —    |
+| `/settings/sso`                       | —                       | `identity.read`; writes `identity.manage`                               |   ✓   |  read  |    —    |    —    |    —    |   —    |    —    |
+| `/settings/billing` (Billing contact) | —                       | `billing.manage`                                                        |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
+| `/settings/webhooks`                  | —                       | `integrations.manage`                                                   |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
+| `/settings/data-exports`              | —                       | `dataExports.people` or `dataExports.finance`                           |   ✓   |   ✓    |    ✓    |    —    |    —    |   —    |    —    |
 
 Points the table compresses:
 
-- **Billing tabs.** Invoices & usage opens with `billing.read`. Purchase orders
-  opens with `purchaseOrders.read` and Payment disputes with `disputes.read`,
-  both the same four finance readers. Member spend also needs PERSONAL funding.
-  Mutations are `billing.manage` and `purchaseOrders.manage` (OWNER,
-  BILLING_ADMIN). A reader without `billing.manage` (MAINTAINER, MANAGER) sees
-  one line naming the role that can pay or request an invoice
-  (`rolesHoldingLabel` in `lib/labels/org-labels.ts`, read from the permission
-  matrix) and pointing at Ask us. Draft invoices are listed, exported and
-  opened only by a role with `billing.manage`; for anyone else the server
-  leaves them out and answers 404 by id (`visibleInvoiceWhere` in
-  `lib/enterprise/invoice-visibility.ts`), and a usage row billed on a draft
-  reads "On an invoice not yet issued". A void or cancelled invoice shows no
-  due date, nor does a draft (`shownDueDate`). The Purchase orders tab tells the same readers
-  which role can add, edit or cancel a PO, and its Linked column counts in
-  words ("1 contract · 3 invoices"), drafts counted only for a role with
-  `billing.manage`, as in the billing account's invoice count.
-- **Billing figures.** "Pending charges · N bookings not yet invoiced" counts
-  SUCCEEDED payments with no `billableToOrgInvoiceId`. A Usage charges row
-  reads the same field: a booking charge names the invoice its payment was
-  billed on ("WIPRO-2026-0004 · Void"), and says "Not yet invoiced" only under
-  that predicate (`lib/data/org-receivables.ts`). "Outstanding" counts issued
-  and overdue invoices, whether or not they are past due; "Unpaid balance" is the `ORG_RECEIVABLE` ledger
-  balance, every charge not yet paid whether invoiced or not.
+- **Billing tabs.** Invoices opens with `billing.read`. Purchase orders
+  opens with `purchaseOrders.read` and Card disputes with `disputes.read`,
+  both the same four finance readers. To pay back needs `reimbursements.read`
+  and members who paid by card, and stays while something is owed after the
+  organisation changes how it pays. Mutations are `billing.manage` and
+  `purchaseOrders.manage` (OWNER, BILLING_ADMIN); any other reader sees one line
+  saying who pays. Draft invoices are listed, exported and opened only by a role
+  with `billing.manage`; for anyone else the server leaves them out and answers
+  404 by id (`visibleInvoiceWhere` in `lib/enterprise/invoice-visibility.ts`),
+  and a charge billed on a draft reads "on an invoice not sent yet". An
+  invoice's program names need `programs.read` and its contract dates
+  `contracts.read`; a purchase order counts drafts only for `billing.manage`.
+- **Billing figures.** "Not invoiced yet" counts SUCCEEDED payments with no
+  `billableToOrgInvoiceId`, and a charge row reads the same field
+  (`lib/data/org-receivables.ts`). "To pay now" is what is left on issued and
+  overdue invoices after credit notes and part payments. "Not paid yet" on the
+  charges page is the `ORG_RECEIVABLE` ledger balance, invoiced or not.
 - **Payouts.** Three tabs. A BILLING_ADMIN cannot read the member list, so the
   Expert routing section on the Rate cards & routing tab is where it decides
   where experts are paid.
@@ -388,6 +386,14 @@ One screen is one address. A list row opens the record, and every decision is it
 
 **What changed** on a program reads `GET .../audit?programId=`, which includes the row where this program replaced another, within the rows the viewer's role may read.
 
+## Billing and Settings pages
+
+Changing how the organisation pays starts at Settings › Billing contact, which lists [what blocks it](../00-foundations/03-funding-and-programs.md#what-blocks-a-change). "Ask us for monthly invoices" opens a support case.
+
+Closing answers 409 `ORG_WIND_DOWN_REQUIRED` with a count for each open thing (`lib/enterprise/closing-blockers.ts`).
+
+A settings section sends only the fields that changed, with the version it was read at.
+
 ### The config lock
 
 Both record reads return a derived `locked` flag, and the server stays authoritative (`PROGRAM_CONFIG_LOCKED`, `CONTRACT_TERMS_LOCKED`).
@@ -406,7 +412,7 @@ Two compliance surfaces sit under the org dashboard:
   a worker picks up the `OrgDataExportJob` within ~10 min, uploads to Supabase
   Storage, and the page exposes a 7-day signed-URL download. The page polls every
   15s while `PENDING`/`PROCESSING` and stops on terminal states
-  (`READY`/`FAILED`/`EXPIRED`). (Model is `OrgDataExportJob` — not `OrgDataExport`.)
+  (`READY`/`FAILED`/`EXPIRED`).
 - **`/consent`** — DPDP consent-artifact roster, read-only. Lists active and
   withdrawn `ConsentArtifact`s. Granting and withdrawing are the member's own
   acts (DPDP §6(4)): an operator records a withdrawal request, which the member
@@ -426,7 +432,7 @@ The sidebar is built by `buildOrganizationNav` in
 `ORGANIZATION_PAGE_LABELS`, so the sidebar label, the page header and the
 breadcrumb for a route share one name: Overview, Booking requests,
 Collaborations, Sponsorship programs, Audit, Consent, Help & support, and
-"Billing contacts" for the `settings/billing` section. The sidebar is
+"Billing contact" for the `settings/billing` section. The sidebar is
 cosmetic — it does not enforce authorization. Every page and API route
 calls `requireOrgAccess` / `useRequireOrgAccess` independently. Items
 that would 404/403/501 are hidden to keep the nav tidy.
@@ -456,7 +462,7 @@ WALLET | LICENSE`; INVOICE credit is set by a platform admin.
 
 The steps are Org Info, then Billing (sponsors) and Revenue Rates (hosts), then
 Invite Team and Review. Logo and banner are uploaded afterwards under
-Settings › Branding.
+Settings › Profile.
 
 The wizard POSTs `{ canSponsor, canHost, fundingSource, ... }` to
 `/api/organizations`. An INERT-result body (both booleans false) is
