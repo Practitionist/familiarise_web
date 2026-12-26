@@ -71,7 +71,7 @@ A tag is not ownership. Checkout also tags a booking the member paid for by card
 - it is tagged to the organisation **and** has no payment, or was paid from the organisation's money (a `WALLET`, `INVOICE_ACCRUAL` or `LICENSE` leg), or
 - it is on a plan the organisation hosts, whoever paid.
 
-So a personally paid, tagged booking on somebody else's plan is not the organisation's. Lists, the Unscheduled queue, the Library and the session page all use this one rule.
+So a personally paid, tagged booking on somebody else's plan is not the organisation's. Lists, the No time yet queue, the Library and the session page all use this one rule.
 
 ## The operator's session page
 
