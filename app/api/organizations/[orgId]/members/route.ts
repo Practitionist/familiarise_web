@@ -81,7 +81,7 @@ export async function GET(
         skip,
         take,
       }),
-      // #1527 — one groupBy feeds every role chip.
+      // One groupBy feeds every role count.
       prisma.orgMembership.groupBy({
         by: ["role"],
         where: countsWhere,

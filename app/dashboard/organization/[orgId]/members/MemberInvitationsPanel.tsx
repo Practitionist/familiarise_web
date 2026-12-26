@@ -397,8 +397,7 @@ export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
               : `${unsent} invitations weren’t emailed.`}
           </strong>{" "}
           {used}
-          {freesAt}{" "}
-          You can also copy a link and share it yourself.
+          {freesAt} You can also copy a link and share it yourself.
         </Note>
       )}
       {invitations.isError && (

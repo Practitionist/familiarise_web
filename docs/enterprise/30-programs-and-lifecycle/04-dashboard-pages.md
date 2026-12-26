@@ -47,11 +47,8 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
                                                   OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT -> /home;
                                                   no membership -> the personal dashboard
 /home                    Overview, shaped by role (see "`/home`" below).
-/my-program              LEARNER's places: what is used and left, what they cover, the sessions
-                         counted on each, money owed, members-only plans, Leave. A host-only
-                         org shows an empty state.
-/compensation            My pay: the viewer's earnings, share and sessions under the org (anyone
-                         with an expert profile), and Leave. A sponsor-only org shows an empty state.
+/my-program              LEARNER's places, their use, money owed, Leave. Empty for a host-only org.
+/compensation            My pay: earnings, share, sessions, Leave. Empty for a sponsor-only org.
 /appointments            Tabs Mine | Everyone | No time yet (?tab=unscheduled);
                          /appointments/[id] is the detail page, with /documents and
                          /recordings beneath it.
@@ -372,15 +369,7 @@ The shell's banner owns pending verification and suspension. While
 
 ## People pages
 
-| Page                   | What it offers                                                                                                                                                                                                                                 |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Members                | Search by name or email, role, learns or teaches, department, status and order, all in the address. A role without `members.read` sees names and roles only. A viewer with no My program, My pay or Settings leaves the organisation from here |
-| One person             | Role, department, status and, for finance, where an expert is paid (`members.manage`, `members.payoutRecipient.change`). Places on programs are sent only to `programs.read`                                                                   |
-| Invitations            | Copy the link, send again, send all unsent, cancel (`invitations.manage`)                                                                                                                                                                      |
-| Import                 | Learners only, from a file or a pasted list (`invitations.manage`, sponsoring organisations)                                                                                                                                                   |
-| Remove                 | What is still open is listed first, each with a link; sessions an expert still has to give stop everyone                                                                                                                                       |
-| Appointments, Everyone | Type, status, search and suspended members are server filters over every page. Search matches titles, experts, the person who asked and this organisation's paid seats, never another sponsor's or the public's                                |
-| One booking            | When and with whom. The program's name is sent only to `programs.read`; `operations.read` sees how many files and recordings exist, never what is in them                                                                                      |
+A person's programs and a booking's program name are sent only to `programs.read`. `operations.read` sees how many files and recordings a booking has, never what is in them, and its search never matches another sponsor's or the public's seats.
 
 ## Programs and contracts pages
 
@@ -454,12 +443,6 @@ for a user without an active/suspended membership (such as
 it resolves the destination through `resolvePersonalDashboardHref` in
 `lib/labels/personal-dashboard.ts` (`orgWorkspaceProfile →
 expertProfile → learnerProfile`). Do not inline a ternary.
-
-## Invitations dialog polish
-
-Any `ORG_NOT_VERIFIED` error returned from the invitation POST is run through `humanizeOrgError` (`lib/labels/org-errors.ts`)
-before it reaches the toast, so users see the friendly sentence
-instead of the raw error code.
 
 ## Wizard
 

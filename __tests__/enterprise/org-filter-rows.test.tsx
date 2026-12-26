@@ -201,7 +201,9 @@ describe("org appointments filter row", () => {
       "/dashboard/organization/org-1/appointments/appt-1",
     );
     expect(screen.getByText("10 Nov 2026")).toBeTruthy();
-    expect(screen.getByText("One-to-one call · Priya, with Meera")).toBeTruthy();
+    expect(
+      screen.getByText("One-to-one call · Priya, with Meera"),
+    ).toBeTruthy();
   });
 
   it("clears a URL type filter and resets the page", () => {
