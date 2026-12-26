@@ -1,45 +1,55 @@
 "use client";
 
-import { useState } from "react";
+/** Invitations to join: who has one, whether its email went, and what can be done with it. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2, Copy, Send } from "lucide-react";
-import type { OrgRole } from "@prisma/client";
+import { useState } from "react";
 import type { z } from "zod";
-import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
-import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
-import { humanizeOrgError } from "@/lib/labels/org-errors";
+
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { More, Note, type MoreItem } from "@/components/dashboard/form/parts";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
+import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { errorMessageFromBody, parseJsonResponse } from "@/lib/fetch-helpers";
+import { humanizeOrgError } from "@/lib/labels/org-errors";
+import { MemberRoleSchema, PersonaSchema } from "@/lib/labels/org-labels";
+import { formatDateLabel } from "@/lib/time/display";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import type { Tone } from "@/lib/ui/tone";
+import {
+  InvitationDailyLimitRefusalSchema,
   InvitationsListResponseSchema,
   ResendInvitationResponseSchema,
-  InvitationDailyLimitRefusalSchema,
   SendUnsentInvitationsResponseSchema,
   type InvitationEmailDelivery,
   type InvitationRow,
   type SendUnsentInvitationsResponse,
 } from "@/schemas/organizations";
-import { formatDateLabel } from "@/lib/time/display";
-import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { parseJsonResponse, errorMessageFromBody } from "@/lib/fetch-helpers";
-import type { Tone } from "@/lib/ui/tone";
-import { fetchWithIdentity } from "@/lib/auth/identity-header";
-import { useToast } from "@/hooks/use-toast";
 
-const INVITATION_STATUS: Record<string, { label: string; tone: Tone }> = {
-  PENDING: { label: "Pending", tone: "caution" },
-  ACCEPTED: { label: "Accepted", tone: "success" },
-  CANCELED: { label: "Canceled", tone: "neutral" },
-  EXPIRED: { label: "Expired", tone: "neutral" },
-};
+import { useRequireOrgAccess } from "../useOrgRole";
+import { roleWords } from "./people-words";
 
-/** The email badge beside a pending invitation; never why an email failed. */
+/** The email badge beside a waiting invitation; never why an email failed. */
 const EMAIL_DELIVERY: Record<
   InvitationEmailDelivery,
   { label: string; tone: Tone }
 > = {
   sent: { label: "Email sent", tone: "success" },
   sending: { label: "Sending", tone: "neutral" },
-  not_sent: { label: "Not sent", tone: "caution" },
-  daily_limit: { label: "Not sent: daily limit reached", tone: "caution" },
+  not_sent: { label: "Not emailed", tone: "caution" },
+  daily_limit: { label: "Not emailed: daily limit reached", tone: "caution" },
 };
 
 const UNSENT: ReadonlySet<InvitationEmailDelivery> = new Set([
@@ -47,36 +57,21 @@ const UNSENT: ReadonlySet<InvitationEmailDelivery> = new Set([
   "daily_limit",
 ]);
 
-import { PanelHeader } from "@/components/dashboard/PageScaffold";
-import { ErrorState } from "@/components/dashboard/ErrorState";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import {
-  ResponsiveModal,
-  ResponsiveModalContent,
-  ResponsiveModalDescription,
-  ResponsiveModalFooter,
-  ResponsiveModalHeader,
-  ResponsiveModalTitle,
-} from "@/components/ui/responsive-modal";
-import { AddPeopleDialog } from "./AddPeopleDialog";
-import { BulkImportDialog } from "./BulkImportDialog";
-
-// `InvitationRow` lives in `@/schemas/organizations` so the same shape
-// powers the wizard, this page, and any future operator tooling.
+const SHOW = {
+  waiting: { label: "Waiting", title: "Waiting for an answer" },
+  accepted: { label: "Accepted", title: "Accepted" },
+  lapsed: { label: "Stopped working", title: "Links that stopped working" },
+  cancelled: { label: "Cancelled", title: "Cancelled" },
+} as const;
+type Show = keyof typeof SHOW;
+const isShow = (v: string): v is Show => v in SHOW;
 
 async function fetchInvitations(orgId: string) {
   const res = await fetch(`/api/organizations/${orgId}/invitations`);
   const parsed = await parseJsonResponse(
     res,
     InvitationsListResponseSchema,
-    "Failed to load invitations",
+    "We couldn’t load invitations. Please try again.",
   );
   return {
     invitations: parsed.data,
@@ -192,7 +187,14 @@ async function revokeInvitation(orgId: string, invitationId: string) {
   );
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(errorMessageFromBody(body, "Failed to revoke invitation"));
+    throw new Error(
+      humanizeOrgError(
+        errorMessageFromBody(
+          body,
+          "That invitation wasn’t cancelled. Refresh the page and try again.",
+        ),
+      ),
+    );
   }
 }
 
@@ -216,44 +218,41 @@ function linkOutcome(
     : `${email} keeps the same link, now valid until ${until}.`;
 }
 
-/** The organisation's invitation emails today, and the account's sending pause. */
-function EmailNotices({
-  data,
-}: Readonly<{ data: Awaited<ReturnType<typeof fetchInvitations>> }>) {
-  const { emailAllowance: allowance, sendingStop } = data;
-  return (
-    <div className="mb-3 space-y-1 text-sm">
-      <p className="text-muted-foreground">
-        {allowance.used} of {allowance.limit} invitation emails sent in the last
-        24 hours
-        {allowance.freesAt
-          ? `; the next can go after ${when(allowance.freesAt)}.`
-          : "."}
-      </p>
-      {sendingStop && (
-        <p role="alert" className="text-amber-700">
-          Email sending is paused until {when(sendingStop.until)}. Invitations
-          stay valid; copy a link to share it now, or send again after that.
-        </p>
-      )}
-    </div>
-  );
+function badgeOf(inv: InvitationRow): { label: string; tone: Tone } {
+  if (inv.status === "ACCEPTED") return { label: "Accepted", tone: "success" };
+  if (inv.status === "CANCELED") return { label: "Cancelled", tone: "neutral" };
+  return hasExpired(inv)
+    ? { label: "Link stopped working", tone: "neutral" }
+    : EMAIL_DELIVERY[inv.emailDelivery];
 }
 
-export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
+/** The row's role in words; a role this page doesn't know is shown as sent. */
+function invitedAs(inv: InvitationRow): string {
+  const role = MemberRoleSchema.safeParse(inv.role);
+  const persona = PersonaSchema.nullable().safeParse(inv.persona);
+  return role.success && persona.success
+    ? roleWords(role.data, persona.data)
+    : "Member";
+}
+
+const againLabel = (n: number) => {
+  if (n === 1) return "Send it again";
+  return n === 2 ? "Send both again" : `Send all ${n} again`;
+};
+
+export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
   const { allowed } = useRequireOrgAccess(orgId, {
     permission: "invitations.manage",
   });
-  const { canSponsor, canHost } = useOrgRole(orgId);
   const queryClient = useQueryClient();
   const { zone } = useViewerZone();
+  const { toast } = useToast();
+  const [show, setShow] = useState<Show>("waiting");
+  const [toCancel, setToCancel] = useState<InvitationRow | null>(null);
 
   const invitations = useQuery({
     queryKey: ["org-invitations", orgId],
     queryFn: () => fetchInvitations(orgId),
-    // Don't fire the fetch until we know the caller passes the MAINTAINER
-    // gate — otherwise non-privileged users who deep-link here get a 403
-    // in the network tab before the redirect kicks in.
     enabled: allowed,
     // An email sent after the answer settles within seconds.
     refetchInterval: (query) =>
@@ -261,16 +260,11 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
         ? 5_000
         : false,
   });
-  const { data, isLoading } = invitations;
-  const { toast } = useToast();
-  const unsentCount =
-    data?.invitations.filter(
-      (i) => i.status === "PENDING" && UNSENT.has(i.emailDelivery),
-    ).length ?? 0;
+  const { data } = invitations;
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["org-invitations", orgId] });
 
-  const resendMutation = useMutation({
+  const resend = useMutation({
     mutationFn: (inv: InvitationRow) => sendAgain(orgId, inv.id),
     onSuccess: (res, inv) => {
       void refresh();
@@ -286,7 +280,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
       toast({ title: "Not sent", description: err.message }),
   });
 
-  const sendAllMutation = useMutation({
+  const sendAll = useMutation({
     mutationFn: () => sendAllUnsent(orgId),
     onSuccess: (res) => {
       void refresh();
@@ -298,24 +292,21 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
     },
   });
 
-  // Confirm-before-revoke so a mis-click doesn't nuke a pending invite
-  // and force the user to re-send it. Using the same dialog primitives
-  // as the rest of the dashboard rather than window.confirm() keeps the
-  // styling consistent and shows which email is about to be revoked.
-  const [invToRevoke, setInvToRevoke] = useState<InvitationRow | null>(null);
-
-  const revokeMutation = useMutation({
-    mutationFn: (id: string) => revokeInvitation(orgId, id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["org-invitations", orgId] });
-      setInvToRevoke(null);
-    },
-  });
-
   if (!allowed) return null;
+  if (invitations.isError && !data) {
+    return (
+      <ErrorState
+        title="We couldn’t load invitations"
+        description="Check your connection and try again."
+        onRetry={() => void invitations.refetch()}
+      />
+    );
+  }
+  if (!data) return <PanelSkeleton />;
 
+  const all = data.invitations;
   const openOrJoined = new Set(
-    (data?.invitations ?? [])
+    all
       .filter((i) => i.status === "PENDING" || i.status === "ACCEPTED")
       .map((i) => i.email),
   );
@@ -323,209 +314,177 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
   const maySendAgain = (inv: InvitationRow) =>
     inv.status === "PENDING" ||
     (inv.status === "EXPIRED" && !openOrJoined.has(inv.email));
+  const inView: Record<Show, (i: InvitationRow) => boolean> = {
+    waiting: (i) =>
+      i.status === "PENDING" || (i.status === "EXPIRED" && maySendAgain(i)),
+    accepted: (i) => i.status === "ACCEPTED",
+    lapsed: (i) => hasExpired(i),
+    cancelled: (i) => i.status === "CANCELED",
+  };
+  const rows = all.filter(inView[show]);
+  const unsent = all.filter(
+    (i) => i.status === "PENDING" && UNSENT.has(i.emailDelivery),
+  ).length;
+  const { emailAllowance: allowance, sendingStop } = data;
+  const used = `${allowance.used} of ${allowance.limit} invitation emails went out in the last 24 hours.`;
 
-  const copyInviteLink = (token: string) => {
-    const url = `${window.location.origin}/organizations/invite/${token}`;
-    navigator.clipboard.writeText(url);
+  const copy = async (inv: InvitationRow) => {
+    const url = `${window.location.origin}/organizations/invite/${inv.token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast({ title: "Link copied." });
+    } catch {
+      toast({
+        title: "Copy the link yourself",
+        description: url,
+      });
+    }
   };
 
-  const columns: ResponsiveColumn<InvitationRow>[] = [
-    {
-      key: "email",
-      header: "Email",
-      primary: true,
-      cell: (inv) => inv.email,
-    },
-    {
-      key: "role",
-      header: "Role",
-      cell: (inv) => (
-        <Badge variant="secondary">
-          {MEMBER_ROLE_LABEL[inv.role as OrgRole] ?? inv.role}
-        </Badge>
-      ),
-    },
-    {
-      key: "status",
-      header: "Status",
-      cell: (inv) => (
-        <div className="flex flex-wrap gap-1">
-          <StatusBadge
-            label={INVITATION_STATUS[inv.status]?.label ?? inv.status}
-            tone={INVITATION_STATUS[inv.status]?.tone ?? "neutral"}
-          />
-          {inv.status === "PENDING" && (
-            <StatusBadge
-              label={EMAIL_DELIVERY[inv.emailDelivery].label}
-              tone={EMAIL_DELIVERY[inv.emailDelivery].tone}
-            />
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "expires",
-      header: "Expires",
-      className: "text-xs text-muted-foreground",
-      cell: (inv) => formatDateLabel(new Date(inv.expiresAt), { zone }),
-    },
+  const actions = (inv: InvitationRow): MoreItem[] => [
+    ...(!hasExpired(inv) && inv.status === "PENDING"
+      ? [{ label: "Copy the link", onSelect: () => void copy(inv) }]
+      : []),
+    ...(maySendAgain(inv)
+      ? [
+          {
+            label: "Send again",
+            title: hasExpired(inv)
+              ? "A new link, valid for 14 days; the expired one stays dead"
+              : "The same link, valid for 14 more days",
+            onSelect: () => resend.mutate(inv),
+          },
+        ]
+      : []),
+    ...(inv.status === "PENDING"
+      ? [
+          {
+            label: "Cancel invitation",
+            destructive: true,
+            onSelect: () => setToCancel(inv),
+          },
+        ]
+      : []),
   ];
-
-  const renderRowActions = (inv: InvitationRow) => (
-    <div className="flex items-center gap-1">
-      {!hasExpired(inv) && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Copy invite link"
-          onClick={() => copyInviteLink(inv.token)}
-        >
-          <Copy className="h-4 w-4" />
-        </Button>
-      )}
-      {maySendAgain(inv) && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Send again to ${inv.email}`}
-          title={
-            hasExpired(inv)
-              ? "Send again: a new link, valid for 14 days; the expired one stays dead"
-              : "Send again: the same link, valid for 14 more days"
-          }
-          disabled={resendMutation.isPending}
-          onClick={() => resendMutation.mutate(inv)}
-        >
-          <Send className="h-4 w-4" />
-        </Button>
-      )}
-      {inv.status === "PENDING" && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Revoke invitation"
-          onClick={() => setInvToRevoke(inv)}
-        >
-          <Trash2 className="h-4 w-4 text-red-500" />
-        </Button>
-      )}
-    </div>
-  );
 
   return (
     <>
-      <PanelHeader
-        description="Pending invitations to join this organization"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {unsentCount > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={sendAllMutation.isPending}
-                onClick={() => sendAllMutation.mutate()}
-              >
-                {sendAllMutation.isPending
-                  ? "Sending…"
-                  : `Send all unsent (${unsentCount})`}
-              </Button>
-            )}
-            {/* Learners only, so sponsor orgs only. */}
-            {canSponsor && <BulkImportDialog orgId={orgId} />}
-            <AddPeopleDialog
-              orgId={orgId}
-              canSponsor={canSponsor}
-              canHost={canHost}
-            />
-          </div>
-        }
-      />
-      <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              {isLoading
-                ? "Loading…"
-                : invitations.isError && !data
-                  ? "Invitations unavailable"
-                  : `${data?.invitations.length ?? 0} invitations`}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {data && <EmailNotices data={data} />}
-            {invitations.isError && data && (
-              <p
-                role="alert"
-                className="mb-3 flex flex-wrap items-center gap-2 text-sm text-amber-700"
-              >
-                Couldn&apos;t refresh invitations; showing the last loaded list.
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={invitations.isFetching}
-                  onClick={() => void invitations.refetch()}
-                >
-                  Retry
-                </Button>
-              </p>
-            )}
-            {isLoading ? (
-              <p className="text-sm text-muted-foreground">Loading…</p>
-            ) : invitations.isError && !data ? (
-              <ErrorState
-                title="We couldn't load invitations"
-                description="Check your connection and try again."
-                onRetry={() => void invitations.refetch()}
-              />
-            ) : (
-              <ResponsiveTable<InvitationRow>
-                columns={columns}
-                rows={data?.invitations ?? []}
-                getRowId={(inv) => inv.id}
-                rowActions={renderRowActions}
-                empty={
-                  <p className="text-center text-sm text-muted-foreground py-6">
-                    No pending invitations.
-                  </p>
-                }
-              />
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <ResponsiveModal
-        open={!!invToRevoke}
-        onOpenChange={(open) => !open && setInvToRevoke(null)}
-      >
-        <ResponsiveModalContent>
-          <ResponsiveModalHeader>
-            <ResponsiveModalTitle>Revoke invitation?</ResponsiveModalTitle>
-            <ResponsiveModalDescription>
-              {invToRevoke?.email} will no longer be able to use their invite
-              link. You can send a fresh invitation at any time.
-            </ResponsiveModalDescription>
-          </ResponsiveModalHeader>
-          <ResponsiveModalFooter>
+      {sendingStop && (
+        <Note>
+          Email sending is paused until {when(sendingStop.until)}. Invitations
+          stay valid; copy a link to share it now, or send again after that.
+        </Note>
+      )}
+      {unsent > 0 && (
+        <Note
+          action={
             <Button
               variant="outline"
-              onClick={() => setInvToRevoke(null)}
-              disabled={revokeMutation.isPending}
+              className="min-h-10"
+              disabled={sendAll.isPending}
+              onClick={() => sendAll.mutate()}
             >
-              Cancel
+              {sendAll.isPending ? "Sending…" : againLabel(unsent)}
             </Button>
+          }
+        >
+          <strong className="font-semibold">
+            {unsent === 1
+              ? "1 invitation wasn’t emailed."
+              : `${unsent} invitations weren’t emailed.`}
+          </strong>{" "}
+          {used}
+          {allowance.freesAt &&
+            ` The next can go after ${when(allowance.freesAt)}.`}{" "}
+          You can also copy a link and share it yourself.
+        </Note>
+      )}
+      {invitations.isError && (
+        <Note
+          action={
             <Button
-              variant="destructive"
-              onClick={() =>
-                invToRevoke && revokeMutation.mutate(invToRevoke.id)
-              }
-              disabled={revokeMutation.isPending}
+              variant="outline"
+              className="min-h-10"
+              disabled={invitations.isFetching}
+              onClick={() => void invitations.refetch()}
             >
-              {revokeMutation.isPending ? "Revoking…" : "Revoke invitation"}
+              Try again
             </Button>
-          </ResponsiveModalFooter>
-        </ResponsiveModalContent>
-      </ResponsiveModal>
+          }
+        >
+          We couldn’t refresh invitations; this is the last list we loaded.
+        </Note>
+      )}
+      <Panel title={SHOW[show].title} count={rows.length}>
+        <div className="border-b border-border px-4 py-3 sm:px-5">
+          <Select value={show} onValueChange={(v) => isShow(v) && setShow(v)}>
+            <SelectTrigger aria-label="Status" className="min-h-10 w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(SHOW).map(([value, { label }]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {rows.length === 0 ? (
+          <EmptyState
+            className="px-5"
+            title="No invitations here"
+            description={
+              show === "waiting"
+                ? "People you invite are listed here until they answer."
+                : "Choose another status to see the rest."
+            }
+          />
+        ) : (
+          <PanelRows>
+            {rows.map((inv) => {
+              const items = actions(inv);
+              return (
+                <PanelRow
+                  key={inv.id}
+                  title={<span className="break-all">{inv.email}</span>}
+                  detail={`${invitedAs(inv)} · ${
+                    hasExpired(inv) ? "Stopped working" : "Stops working"
+                  } ${formatDateLabel(new Date(inv.expiresAt), { zone })}`}
+                  status={<StatusBadge {...badgeOf(inv)} />}
+                  actions={
+                    items.length > 0 ? (
+                      <More label={`More for ${inv.email}`} items={items} />
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </PanelRows>
+        )}
+      </Panel>
+      {!unsent && (
+        <p className="text-sm text-muted-foreground">
+          {used}
+          {allowance.freesAt &&
+            ` The next can go after ${when(allowance.freesAt)}.`}
+        </p>
+      )}
+      <ConfirmDialog
+        open={toCancel !== null}
+        onOpenChange={(open) => !open && setToCancel(null)}
+        title="Cancel this invitation?"
+        description={`The link sent to ${toCancel?.email} stops working. You can invite them again at any time.`}
+        confirmLabel="Cancel invitation"
+        cancelLabel="Keep it"
+        tone="destructive"
+        onConfirm={async () => {
+          if (!toCancel) return;
+          await revokeInvitation(orgId, toCancel.id);
+          await refresh();
+          toast({ title: "Invitation cancelled." });
+        }}
+      />
     </>
   );
 }

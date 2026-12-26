@@ -77,6 +77,8 @@ export interface MoreItem {
   onSelect?: () => void;
   href?: string;
   destructive?: boolean;
+  /** What the item does, where the label alone doesn't say. */
+  title?: string;
 }
 
 /** The rest of a page's or row's actions, behind one button. */
@@ -107,6 +109,7 @@ export function More({
           ) : (
             <DropdownMenuItem
               key={item.label}
+              title={item.title}
               onSelect={item.onSelect}
               className={cn("min-h-10", item.destructive && "text-destructive")}
             >
@@ -128,7 +131,14 @@ export function Blocked({
 }: Readonly<{
   title: string;
   description: string;
-  blockers: { title: string; detail: string; href: string; link: string }[];
+  blockers: {
+    title: string;
+    detail: string;
+    href: string;
+    link: string;
+    /** The link's name where "Open" alone wouldn't say what it opens. */
+    linkLabel?: string;
+  }[];
   onClose: () => void;
 }>) {
   return (
@@ -138,7 +148,7 @@ export function Blocked({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
           {blockers.map((b) => (
             <li key={b.title} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -146,7 +156,9 @@ export function Blocked({
                 <p className="text-[13px] text-muted-foreground">{b.detail}</p>
               </div>
               <Button asChild variant="outline" className="min-h-10">
-                <Link href={b.href}>{b.link}</Link>
+                <Link href={b.href} aria-label={b.linkLabel}>
+                  {b.link}
+                </Link>
               </Button>
             </li>
           ))}
