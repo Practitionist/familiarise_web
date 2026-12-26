@@ -133,16 +133,16 @@ When you change this code, test both orders of the race and the repeated confirm
 
 ## Rules and what enforces them
 
-| Rule                                                                       | Enforcer                                                                          | Test                                                                         |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Only a listed person is asked, answers or uploads evidence                 | App: `requestEvidenceTx()`, the evidence routes, `attachmentCaseAccess()`         | `__tests__/support/evidence-route-authz.test.ts`, `evidence-parties.test.ts` |
-| A recipient never gets the customer's messages                             | App: the evidence route returns a fixed set of fields                             | `__tests__/support/evidence-route-authz.test.ts`                             |
-| A request is answered once                                                 | App: compare-and-set on the case and the request                                  |                                                                              |
-| One request per `(caseId, clientActionId)`                                 | Database: unique index                                                            | `__tests__/support/lifecycle-decisions.test.ts`                              |
-| A file belongs to at most one message or request; its size is not negative | Database: `support_case_attachment_shape` in `0_baseline_10_support_trust_guards` |                                                                              |
-| A file's first bytes match its type                                        | App: `headMatchesMimeType()` at confirm                                           | `__tests__/support/attachment-verification.test.ts`                          |
-| A confirm and the cleanup never both win                                   | App: conditional writes on `completedAt` and `deletedAt`                          | `__tests__/support/attachment-ownership.test.ts`                             |
-| A file is served only after an access check                                | App: `attachmentDownload()`                                                       | `__tests__/support/route-authz-matrix.test.ts`                               |
+| Rule                                                                       | Enforcer                                                                          |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Only a listed person is asked, answers or uploads evidence                 | App: `requestEvidenceTx()`, the evidence routes, `attachmentCaseAccess()`         |
+| A recipient never gets the customer's messages                             | App: the evidence route returns a fixed set of fields                             |
+| A request is answered once                                                 | App: compare-and-set on the case and the request                                  |
+| One request per `(caseId, clientActionId)`                                 | Database: unique index                                                            |
+| A file belongs to at most one message or request; its size is not negative | Database: `support_case_attachment_shape` in `0_baseline_10_support_trust_guards` |
+| A file's first bytes match its type                                        | App: `headMatchesMimeType()` at confirm                                           |
+| A confirm and the cleanup never both win                                   | App: conditional writes on `completedAt` and `deletedAt`                          |
+| A file is served only after an access check                                | App: `attachmentDownload()`                                                       |
 
 ## Where in code
 
@@ -150,6 +150,7 @@ When you change this code, test both orders of the race and the repeated confirm
 - `lib/support/evidence-parties.ts`, `evidence-scope.ts`, `attachment-policy.ts`, `case-attachments.ts`.
 - `app/api/support/evidence/`, `app/api/support/cases/[caseId]/attachments/route.ts`, `app/api/support/attachments/[attachmentId]/route.ts`.
 - `scripts/cleanup/reconcile-document-storage.ts`: `claimSupportOrphanPaths()`.
+- Tests: `__tests__/support/evidence-route-authz.test.ts`, `__tests__/support/evidence-parties.test.ts`, `__tests__/support/lifecycle-decisions.test.ts`, `__tests__/support/attachment-verification.test.ts`, `__tests__/support/attachment-ownership.test.ts`, `__tests__/support/route-authz-matrix.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

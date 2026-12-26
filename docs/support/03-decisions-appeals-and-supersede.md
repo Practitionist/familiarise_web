@@ -164,15 +164,15 @@ Priya Anderson paid ₹1,180.00 (118,000 paise) for a consultation with Hannah A
 
 ## Rules and what enforces them
 
-| Rule                                                                         | Enforcer                                                                                                                    | Test                                              |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| A decision row is never updated or deleted                                   | Database: trigger `support_case_decision_immutable`                                                                         | `__tests__/db/support/decision-race.db.test.ts`   |
-| One original decision a case; a decision is superseded at most once          | Database: `support_decision_one_original_per_case`, unique `supersedesDecisionId`                                           | the same                                          |
-| One appeal per person and decision; an appeal names one target               | Database: unique `(appealOfDecisionId, submitterUserId)` and its moderation twin; `support_case_ownership_and_appeal_shape` |                                                   |
-| Outcome fits the case; supersede is admin-only, in time and before an appeal | App: `assertDecisionFitsCase()`, `supersedeDecisionTx()`                                                                    | `__tests__/support/lifecycle-decisions.test.ts`   |
-| Money matches the outcome; no decision over an open recommendation           | App: `assertDecisionMatchesMoney()`, `assertNoOpenRecommendation()`                                                         | `__tests__/support/case-money-hardening.test.ts`  |
-| An overturned removal is refunded first, and never a later order             | App: `assertRemovalRefundedFirst()`, `removalCaseRefundsPaymentTx()`                                                        | `__tests__/db/booking/conduct-removal.db.test.ts` |
-| Self-review needs a logged reason                                            | App: `selfReviewReasonTx()`, `recordSelfReviewTx()`                                                                         | `__tests__/support/lifecycle-decisions.test.ts`   |
+| Rule                                                                         | Enforcer                                                                                                                    |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| A decision row is never updated or deleted                                   | Database: trigger `support_case_decision_immutable`                                                                         |
+| One original decision a case; a decision is superseded at most once          | Database: `support_decision_one_original_per_case`, unique `supersedesDecisionId`                                           |
+| One appeal per person and decision; an appeal names one target               | Database: unique `(appealOfDecisionId, submitterUserId)` and its moderation twin; `support_case_ownership_and_appeal_shape` |
+| Outcome fits the case; supersede is admin-only, in time and before an appeal | App: `assertDecisionFitsCase()`, `supersedeDecisionTx()`                                                                    |
+| Money matches the outcome; no decision over an open recommendation           | App: `assertDecisionMatchesMoney()`, `assertNoOpenRecommendation()`                                                         |
+| An overturned removal is refunded first, and never a later order             | App: `assertRemovalRefundedFirst()`, `removalCaseRefundsPaymentTx()`                                                        |
+| Self-review needs a logged reason                                            | App: `selfReviewReasonTx()`, `recordSelfReviewTx()`                                                                         |
 
 The database guards are declared in `prisma/migrations/0_baseline_10_support_trust_guards`; the whole list is in [schema and invariants](11-schema-and-invariants.md#rules-and-what-enforces-them).
 
@@ -201,6 +201,7 @@ The same `clientActionId` returns the stored row only when the stored columns, t
 - `lib/support/case-actions.ts`: `performCaseAction()`, `recordCaseDecisionTx()`, `supersedeDecisionTx()`, `assertSupersedeKeepsEffects()`, `reviewsOwnDecisionTx()`, `stageDecisionNotificationsTx()`.
 - `lib/support/appeal-reversal.ts`, `case-notice.ts`, `conduct-removal-case.ts`, `conduct-removal-state.ts`.
 - `app/api/support/appeals/route.ts`, `app/api/support/cases/[caseId]/actions/route.ts`, `schemas/support-case-decision.ts`, `components/support/resolution/StaffCaseResolution.tsx`.
+- Tests: `__tests__/db/support/decision-race.db.test.ts`, `__tests__/support/lifecycle-decisions.test.ts`, `__tests__/support/case-money-hardening.test.ts`, `__tests__/db/booking/conduct-removal.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 
