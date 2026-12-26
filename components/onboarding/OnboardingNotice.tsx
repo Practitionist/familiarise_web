@@ -1,66 +1,58 @@
 "use client";
 
-/**
- * Inline notice inside the onboarding card.
- *
- * Replaces three hand-rolled blocks that each hard-coded `border-amber-500/40
- * bg-amber-500/10 text-amber-600 dark:text-amber-500`. That spelling is raw
- * Tailwind, not the design system's: the `warning` token already exists
- * (`hsl(38 92% 50%)`, with a `.dark` value in globals.css) and the
- * `AlertTriangle` icon is the app's established warning marker.
- *
- * Routing colour through a token is what makes this work inside the shell's
- * `.dark` scope — `text-warning` resolves to the dark value automatically,
- * where the raw amber pair would have needed a hand-written `dark:` override
- * that a future theme could not override.
- */
+/** One message in its own box: what happened, then what to do. */
 
-import { AlertTriangle, Info } from "lucide-react";
 import { cn } from "@/utils/tailwind";
 import type { ReactNode } from "react";
 
 type Tone = "warning" | "info";
 
-const TONE_ICON: Record<Tone, typeof AlertTriangle> = {
-  warning: AlertTriangle,
-  info: Info,
-};
-
 const TONE_CLASS: Record<Tone, string> = {
-  warning: "border-warning/40 bg-warning/10",
-  info: "border-info/40 bg-info/10",
-};
-
-const TONE_ICON_CLASS: Record<Tone, string> = {
-  warning: "text-warning",
-  info: "text-info",
+  warning: "border-amber-300 bg-amber-50 text-amber-950",
+  info: "border-zinc-300 bg-zinc-50 text-zinc-950",
 };
 
 export function OnboardingNotice({
   tone = "warning",
+  title,
+  actions,
   children,
   className,
-}: {
+  compact = false,
+}: Readonly<{
   tone?: Tone;
-  children: ReactNode;
+  title?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
   className?: string;
-}) {
-  const Icon = TONE_ICON[tone];
+  /** One row, with the actions beside the words where they fit. */
+  compact?: boolean;
+}>) {
   return (
     <div
-      // `role="status"` rather than `alert`: these are informational, and
-      // `alert` implies assertive interruption. The draft banners can appear
-      // after the user has already started typing, so an assertive live region
-      // would talk over them.
+      // `status`, not `alert`: a saved-draft message can appear while the person
+      // is typing, and must not talk over them.
       role="status"
       className={cn(
-        "mb-6 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm",
+        "rounded-2xl border text-[0.9375rem] leading-relaxed",
+        compact
+          ? "flex flex-wrap items-center justify-between gap-x-4 px-3 text-sm md:px-4 md:text-[0.9375rem]"
+          : "p-4",
         TONE_CLASS[tone],
         className,
       )}
     >
-      <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", TONE_ICON_CLASS[tone])} />
-      <span className="text-foreground">{children}</span>
+      {(title || children) && (
+        <div className={cn(compact && "py-2")}>
+          {title && <p className="font-bold">{title}</p>}
+          {children && <div>{children}</div>}
+        </div>
+      )}
+      {actions && (
+        <div className={cn("flex flex-wrap gap-x-5", !compact && "mt-1")}>
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

@@ -4,12 +4,13 @@ Each line is a promise the product keeps, with the code that keeps it. If the co
 
 ## Price and payment
 
-| We may say                                                                | Kept by                                                                                                   |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| We don't add a booking fee, and you see the total before you pay          | `lib/payments/pricing/display-price.ts`                                                                   |
-| Experts set their own prices                                              | The plan editors                                                                                          |
-| The platform fee is the current percentage, taken from the expert's share | `readActiveFeeSchedule` in `lib/payments/pricing/platform-fee.ts`. Print the live rate, never a typed one |
-| An expert's own link works for 30 days after the expert creates it        | `lib/referrals/attribution-token.ts`                                                                      |
+| We may say                                                                             | Kept by                                                                                                   |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| We don't add a booking fee, and you see the total before you pay                       | `lib/payments/pricing/display-price.ts`                                                                   |
+| We hold your time for 30 minutes, or your webinar or class place for 12, while you pay | `DIRECT_CHECKOUT_HOLD_MS` and `SEAT_GATEWAY_TIMEOUT_MS` in `lib/payments/constants.ts`                    |
+| Experts set their own prices                                                           | The plan editors                                                                                          |
+| The platform fee is the current percentage, taken from the expert's share              | `readActiveFeeSchedule` in `lib/payments/pricing/platform-fee.ts`. Print the live rate, never a typed one |
+| An expert's own link works for 30 days after the expert creates it                     | `lib/referrals/attribution-token.ts`                                                                      |
 
 Leave GST out, except in text that already branches on `isPlatformGstRegistered()`.
 
@@ -38,6 +39,7 @@ Leave GST out, except in text that already branches on `isPlatformGstRegistered(
 | A one-to-one call is recorded only if both people agree                   | `lib/stream/recording-slots.ts`                                    |
 
 - Makers of digital products are not all reviewed. Never call them verified.
+- An expert's employer is not known to be confirmed. The site used to say "their employer is confirmed by work email or LinkedIn"; keep it off every page until the owner confirms that the team does this for every expert.
 - "Our founder talks with every expert" is kept by the founder, not by code. Ask before using it on another page.
 
 ## Business

@@ -5,148 +5,177 @@ import {
   eventPlanDiscoverableWhere,
   oneOnOnePlanDiscoverableWhere,
 } from "@/lib/api/plans/visibility";
+import {
+  bookableCallsQuery,
+  LISTED_EXPERT_MEMBERSHIP_WHERE,
+  LISTED_ORGANISATION_WHERE,
+  MEMBERSHIP_ORDER,
+  orgEventPlanWhere,
+  orgOneOnOnePlanWhere,
+  orgProductWhere,
+} from "@/lib/data/organisation-public-query";
+import { toOrgPage } from "@/lib/explore/organisation-page";
 
-// One select for all four plan relations so the org card shape cannot drift
-// per type. `subtitle` is the line the card renders under the title.
-const PUBLIC_PLAN_CARD_SELECT = {
+/** Bounds far above any real organisation, so the page shows everyone and everything. */
+const PEOPLE_READ = 500;
+const PLANS_READ = 100;
+const RUNS_READ = 20;
+
+const PLAN_CARD_SELECT = {
   id: true,
   title: true,
   subtitle: true,
   description: true,
   pricePaise: true,
+  expertProfile: { select: { user: { select: { name: true } } } },
 } as const;
 
-// The page shows the first six plans and twelve experts, so each list is read in a
-// fixed order: oldest first, id as the tie-break.
-const ORG_CATALOG_ORDER: { createdAt?: "asc"; id?: "asc" }[] = [
+const PLAN_ORDER: { createdAt?: "asc"; id?: "asc" }[] = [
   { createdAt: "asc" },
   { id: "asc" },
 ];
 
-// React.cache so generateMetadata() and the page body share one query per request
-// instead of running this heavy org read twice (more visible now it's per-request).
+// React.cache so the layout, generateMetadata() and the page share one read per request.
 export const fetchOrgBySlug = cache(async (slug: string) => {
+  const now = new Date();
+  const one = { select: { id: true }, take: 1 } as const;
   const row = await prisma.organization.findFirst({
     relationLoadStrategy: "join",
-    // canHost intentionally absent: the directory lists every opted-in ACTIVE
-    // org, so requiring it here would 404 exactly the orgs the index links to.
-    where: { slug, isPublic: true, status: "ACTIVE", deletedAt: null },
+    where: { slug, ...LISTED_ORGANISATION_WHERE },
     select: {
       id: true,
       name: true,
-      slug: true,
       canSponsor: true,
-      canHost: true,
       brandingProfile: {
         select: {
           logo: true,
           bannerImage: true,
           description: true,
-          industry: true,
           website: true,
-          sizeBucket: true,
           directoryType: true,
         },
       },
-      // #778 elegance — the org "catalog" is its org-owned per-type plans
-      // (organizationId set on the plan) that are publicly visible. The standalone
-      // OrganizationPlan model was collapsed into these (one bookable shape).
-      //
-      // #catalog-archive — this page previously filtered `visibility` but not
-      // `archivedAt`, so a withdrawn plan still rendered here and linked
-      // straight into checkout. It was the one public surface bypassing
-      // eventPlanDiscoverableWhere(); all four now carry the archive gate.
-      // 1:1 and mentorship plans also hide drafts.
-      consultationPlans: {
-        where: oneOnOnePlanDiscoverableWhere(),
-        select: PUBLIC_PLAN_CARD_SELECT,
-        orderBy: ORG_CATALOG_ORDER,
-        take: 6,
-      },
-      mentorshipPlans: {
-        where: oneOnOnePlanDiscoverableWhere(),
-        select: PUBLIC_PLAN_CARD_SELECT,
-        orderBy: ORG_CATALOG_ORDER,
-        take: 6,
-      },
-      webinarPlans: {
-        where: eventPlanDiscoverableWhere(),
-        select: PUBLIC_PLAN_CARD_SELECT,
-        orderBy: ORG_CATALOG_ORDER,
-        take: 6,
-      },
-      classPlans: {
-        where: eventPlanDiscoverableWhere(),
-        select: PUBLIC_PLAN_CARD_SELECT,
-        orderBy: ORG_CATALOG_ORDER,
-        take: 6,
-      },
       orgMemberships: {
-        where: {
-          persona: "EXPERT",
-          status: "ACTIVE",
-          expertProfile: {
-            verificationStatus: "VERIFIED",
-            // NOT filtered on `isIndependent: false`. That column is derived —
-            // "true iff zero ACTIVE EXPERT memberships at canHost orgs" — and is
-            // only recomputed by recomputeExpertIsIndependent() after a
-            // membership mutation. Anything that writes memberships directly
-            // (the seed, a backfill, a manual fix) leaves it stale, and a stale
-            // `true` hid every expert on this page even though the membership
-            // being selected here is itself the proof they aren't independent.
-            // The join is the source of truth; the flag is a cache of it.
-            deletedAt: null,
-          },
-        },
+        where: LISTED_EXPERT_MEMBERSHIP_WHERE,
+        orderBy: MEMBERSHIP_ORDER,
+        take: PEOPLE_READ,
         select: {
           expertProfile: {
             select: {
               id: true,
               headline: true,
-              // The published score only; NULL below the gate renders nothing, never 0.0.
+              experience: true,
+              // The published score only; NULL below the gate renders nothing.
               publishedRating: true,
               ratedReviewerCount: true,
-              isVerified: true,
-              experience: true,
-              user: {
-                select: { name: true, image: true, profileDisplayImage: true },
-              },
               domain: { select: { name: true } },
+              user: {
+                select: {
+                  name: true,
+                  image: true,
+                  profileDisplayImage: true,
+                  workExperiences: {
+                    select: { title: true, company: true, isCurrent: true },
+                    orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
+                    take: 1,
+                  },
+                },
+              },
+              consultationPlans: {
+                ...bookableCallsQuery(),
+                take: 1,
+                select: { pricePaise: true, durationInHours: true },
+              },
+              mentorshipPlans: {
+                where: oneOnOnePlanDiscoverableWhere(),
+                ...one,
+              },
+              classPlans: { where: eventPlanDiscoverableWhere(), ...one },
+              webinarPlans: { where: eventPlanDiscoverableWhere(), ...one },
             },
           },
         },
-        orderBy: ORG_CATALOG_ORDER,
-        take: 12,
+      },
+      consultationPlans: {
+        where: orgOneOnOnePlanWhere(),
+        orderBy: PLAN_ORDER,
+        take: PLANS_READ,
+        select: { ...PLAN_CARD_SELECT, durationInHours: true },
+      },
+      mentorshipPlans: {
+        where: orgOneOnOnePlanWhere(),
+        orderBy: PLAN_ORDER,
+        take: PLANS_READ,
+        select: {
+          ...PLAN_CARD_SELECT,
+          totalSessions: true,
+          durationInMonths: true,
+        },
+      },
+      classPlans: {
+        where: orgEventPlanWhere(),
+        orderBy: PLAN_ORDER,
+        take: PLANS_READ,
+        select: {
+          ...PLAN_CARD_SELECT,
+          level: true,
+          language: true,
+          totalSessions: true,
+          durationInMonths: true,
+          classes: {
+            where: {
+              status: "SCHEDULED",
+              deletedAt: null,
+              schedulingPeriodStartsAt: { gt: now },
+            },
+            orderBy: { schedulingPeriodStartsAt: "asc" },
+            take: 1,
+            select: { schedulingPeriodStartsAt: true },
+          },
+        },
+      },
+      webinarPlans: {
+        where: orgEventPlanWhere(),
+        orderBy: PLAN_ORDER,
+        take: PLANS_READ,
+        select: {
+          ...PLAN_CARD_SELECT,
+          level: true,
+          language: true,
+          durationInHours: true,
+          webinars: {
+            where: { status: "SCHEDULED", deletedAt: null },
+            orderBy: { createdAt: "desc" },
+            take: RUNS_READ,
+            select: {
+              appointment: {
+                select: {
+                  occurrences: {
+                    where: {
+                      deletedAt: null,
+                      isTentative: false,
+                      completionStatus: {
+                        notIn: ["CANCELLED", "RESCHEDULED"],
+                      },
+                      startsAt: { gt: now },
+                    },
+                    orderBy: { startsAt: "asc" },
+                    take: 1,
+                    select: { startsAt: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      _count: {
+        select: { digitalProducts: { where: orgProductWhere() } },
       },
     },
   });
   if (!row) return null;
-  // Normalize the four org-owned per-type plan lists into one catalog array,
-  // tagged with planType, so the sidebar render is unchanged.
-  const organizationPlans = [
-    ...row.consultationPlans.map((p) => ({
-      ...p,
-      planType: "CONSULTATION" as const,
-    })),
-    ...row.mentorshipPlans.map((p) => ({
-      ...p,
-      planType: "MENTORSHIP" as const,
-    })),
-    ...row.webinarPlans.map((p) => ({ ...p, planType: "WEBINAR" as const })),
-    ...row.classPlans.map((p) => ({ ...p, planType: "CLASS" as const })),
-  ].slice(0, 6);
-  // Flatten brandingProfile into the org shape so the rest of the page reads
-  // org.logo / org.description / etc. directly (avoids touching ~12 read sites).
-  return {
-    ...row,
-    organizationPlans,
-    logo: row.brandingProfile?.logo ?? null,
-    bannerImage: row.brandingProfile?.bannerImage ?? null,
-    description: row.brandingProfile?.description ?? null,
-    industry: row.brandingProfile?.industry ?? null,
-    // Rendered as a public href, so anything but http(s) is dropped.
-    website: webHref(row.brandingProfile?.website),
-    sizeBucket: row.brandingProfile?.sizeBucket ?? null,
-    directoryType: row.brandingProfile?.directoryType ?? null,
-  };
+  const page = toOrgPage(row);
+  // Rendered as a public href, so anything but http(s) is dropped.
+  return { ...page, website: webHref(page.website) };
 });

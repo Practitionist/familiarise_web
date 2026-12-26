@@ -91,6 +91,8 @@ export function AddEducationModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // The dialog sits inside a page form in React's tree; keep the submit here.
+    e.stopPropagation();
 
     const data = {
       ...(education?.id ? { id: education.id } : {}),
@@ -147,7 +149,7 @@ export function AddEducationModal({
                       institutionDomain: domain ?? "",
                     });
                   }}
-                  placeholder="e.g., Stanford University"
+                  placeholder="e.g., University of Pune"
                   required
                 />
               </div>

@@ -33,6 +33,26 @@ describe("orgFiltersFromSearchParams", () => {
   });
 });
 
+describe("organisation sort and booking addresses", () => {
+  it.each([
+    ["sort=nameAsc", "az"],
+    ["sort=expertsDesc", "people"],
+    ["sort=newest", "best"],
+    ["", "best"],
+  ])("reads %s as %s", (query, sort) => {
+    expect(orgFiltersFromSearchParams(new URLSearchParams(query)).sort).toBe(
+      sort,
+    );
+  });
+
+  it("round-trips the thing to book and ignores one it does not know", () => {
+    const read = (query: string) =>
+      orgFiltersFromSearchParams(new URLSearchParams(query)).book;
+    expect(read("book=class")).toBe("class");
+    expect(read("book=banquet")).toBeNull();
+  });
+});
+
 describe("shouldSkipUrlHydrate", () => {
   it("does not skip when nothing was self-written", () => {
     expect(shouldSkipUrlHydrate(null, "type=EXPERT_NETWORK")).toEqual({

@@ -1,0 +1,39 @@
+"use client";
+
+import { AccountDetailsSection } from "./AccountDetailsSection";
+import { ConsentSection } from "./ConsentSection";
+import {
+  ConnectedAccountsSection,
+  PasswordSection,
+  SessionsSection,
+} from "./SignInSecuritySection";
+import { DeleteAccountSection, GrievanceSection } from "./PrivacySection";
+
+export interface AccountSettingsProps {
+  /**
+   * The Account section's own URL. Social account linking returns here.
+   */
+  returnHref: string;
+}
+
+/**
+ * Settings › Account, the same component in both personal trees: profile,
+ * password and sessions, timezone, the member's own org consent and the DPDP
+ * grievance form. Each block saves on its own, so the save bar only ever
+ * speaks for one form.
+ */
+export function AccountSettings({
+  returnHref,
+}: Readonly<AccountSettingsProps>) {
+  return (
+    <div className="space-y-6">
+      <AccountDetailsSection />
+      <PasswordSection />
+      <SessionsSection />
+      <ConnectedAccountsSection returnHref={returnHref} />
+      <ConsentSection />
+      <GrievanceSection />
+      <DeleteAccountSection />
+    </div>
+  );
+}

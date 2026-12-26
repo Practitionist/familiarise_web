@@ -1,14 +1,22 @@
-/** Centered auth card — matches verify-email / reset-password loading.tsx. */
+import { AuthHeader } from "@/components/auth/AuthPage";
+
+/** The smaller sign-in pages while they load. */
 export function AuthCardSkeleton() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-950 p-4">
-      <div className="w-full max-w-md space-y-5">
-        <div className="h-7 w-40 animate-pulse rounded-md bg-muted" />
-        <div className="h-4 w-3/4 animate-pulse rounded-md bg-muted" />
-        <div className="h-10 animate-pulse rounded-md bg-muted" />
-        <div className="h-10 animate-pulse rounded-md bg-muted" />
-        <div className="h-10 w-28 animate-pulse rounded-md bg-muted" />
+    <>
+      <AuthHeader />
+      <div
+        aria-busy="true"
+        className="max-w-[40rem] space-y-5 px-4 pt-8 md:px-8 md:pt-14 xl:px-12"
+      >
+        <div className="h-12 w-3/4 animate-pulse rounded-xl bg-zinc-200" />
+        <div className="h-5 animate-pulse rounded bg-zinc-200" />
+        <div className="h-12 animate-pulse rounded-xl bg-zinc-200" />
+        <div className="h-12 animate-pulse rounded-xl bg-zinc-200" />
+        <span className="sr-only" role="status">
+          Loading
+        </span>
       </div>
-    </div>
+    </>
   );
 }

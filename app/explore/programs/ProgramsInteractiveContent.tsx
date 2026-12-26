@@ -1,6 +1,7 @@
 "use client";
 
 import { PlanLevel } from "@prisma/client";
+import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 
 import { WRAP } from "@/components/marketing/Section";
@@ -28,7 +29,8 @@ import FilterChips from "./components/FilterChips";
 import StaticTopRows from "./components/StaticTopRows";
 import ProgramResults from "./components/ProgramResults";
 import ResultsToolbar from "./components/ResultsToolbar";
-import { NoPrograms } from "@/components/explore/WarmPanel";
+import { OpeningSoon } from "@/components/explore/OpeningSoon";
+import { PANEL_BUTTON, PANEL_LINK } from "@/components/explore/WarmPanel";
 import { SECTION_SPACE, SHELF_HEADING } from "./components/styles";
 
 interface ProgramStats {
@@ -214,10 +216,10 @@ export default function ProgramsInteractiveContent({
     programs.length === 0 &&
     (tabTotal === 0 || (!isLoading && !isRefreshing && !error));
 
-  const kind = {
-    all: "classes or webinars",
-    class: "classes",
-    webinar: "webinars",
+  const openingSoon = {
+    all: "Classes and webinars",
+    class: "Classes",
+    webinar: "Webinars",
   }[programType];
 
   return (
@@ -255,7 +257,17 @@ export default function ProgramsInteractiveContent({
           All programs
         </h2>
         {nothingToFilter ? (
-          <NoPrograms kind={kind} />
+          <OpeningSoon
+            level="h3"
+            text={`${openingSoon} will be listed here with their dates. Until then, you can talk something through one to one.`}
+          >
+            <Link href="/explore/experts" className={PANEL_BUTTON}>
+              Find an expert for a one-to-one call
+            </Link>
+            <Link href="/become-an-expert" className={PANEL_LINK}>
+              Teach a class or webinar
+            </Link>
+          </OpeningSoon>
         ) : (
           <>
             <AdvancedFilters

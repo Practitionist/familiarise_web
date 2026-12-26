@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
-import { Section } from "@/components/dashboard/Section";
+import { Panel } from "@/components/dashboard/Panel";
 import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
@@ -129,7 +129,7 @@ export function ExperienceForm() {
   >({});
 
   if (isSessionPending || (isOwnDashboard && query.isLoading)) {
-    return <SettingsBodySkeleton />;
+    return <SettingsBodySkeleton wide />;
   }
   if (!isOwnDashboard) {
     return (
@@ -211,35 +211,40 @@ function ExperienceEditor({
       className="space-y-6"
       aria-label="Experience and education"
     >
-      <Section title="Work experience" variant="card">
+      <Panel title="Work experience">
         <WorkExperienceSection
+          rows
           experiences={draft.workExperiences}
           onUpdate={set("workExperiences")}
         />
-      </Section>
-      <Section title="Education" variant="card">
+      </Panel>
+      <Panel title="Education">
         <EducationSection
+          rows
           education={draft.educationHistory}
           onUpdate={set("educationHistory")}
         />
-      </Section>
-      <Section title="Certifications" variant="card">
+      </Panel>
+      <Panel title="Certifications">
         <CertificationsSection
+          rows
           certifications={draft.certificationsList}
           onUpdate={set("certificationsList")}
           certificateFiles={certificateFiles}
         />
-      </Section>
-      <Section title="Achievements" variant="card">
+      </Panel>
+      <Panel title="Achievements">
         <AchievementsSection
+          rows
           achievements={draft.achievements}
           onUpdate={set("achievements")}
         />
-      </Section>
+      </Panel>
       <SettingsSaveBar
         isSaving={save.isPending}
         isDirty={isDirty}
         onReset={() => setDraft(initial)}
+        guardLeave
       />
     </form>
   );

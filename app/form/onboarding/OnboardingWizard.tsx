@@ -14,6 +14,8 @@ import {
   createDraftSaveQueue,
   encodeDraftForSaveDetailed,
   type DraftSaveQueue,
+  type OrganisationDraft,
+  OrganisationDraftSchema,
 } from "@/utils/onboarding-draft";
 import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import {
@@ -22,10 +24,39 @@ import {
   transformOnboardingFormToServerData,
   transformOrgOnboardingForm,
 } from "@/utils/onboarding";
-import { History, LogOut, RotateCcw } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import * as Sentry from "@sentry/nextjs";
-import { stepEnter, stepExit, stepTransition, stepVisible } from "@/lib/motion";
+import {
+  stepGone,
+  stepHidden,
+  stepTransition,
+  stepVisible,
+} from "@/lib/motion";
+import {
+  ACTION_LINK,
+  INLINE_LINK,
+  MUTED,
+  PAGE_TITLE,
+  PANEL_TITLE,
+} from "@/components/onboarding/parts";
+import {
+  OnboardingFinished,
+  type FinishedExpert,
+} from "@/components/onboarding/OnboardingFinished";
+import {
+  readOrgDraft,
+  type StepKey,
+} from "@/components/organization/create-wizard/types";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { OnboardingShell } from "@/components/onboarding/OnboardingShell";
 import { OnboardingStepper } from "@/components/onboarding/onboarding-stepper";
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
@@ -38,6 +69,7 @@ import {
   summarizeIssues,
   type OnboardingStepKey,
 } from "./field-map";
+import { cn } from "@/utils/tailwind";
 import {
   getPendingReferral,
   clearPendingReferral,
@@ -48,7 +80,6 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 // Step 0 stays eager — every user sees Personal Info first.
 import PersonalInfoAndRoleForm from "./components/PersonalInfoAndRoleForm";
 
@@ -64,7 +95,7 @@ import PersonalInfoAndRoleForm from "./components/PersonalInfoAndRoleForm";
 function StepLoading() {
   return (
     <div className="flex items-center justify-center min-h-[240px]">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-950" />
       <span className="sr-only">Loading this step…</span>
     </div>
   );
@@ -109,6 +140,8 @@ const CreateOrganizationWizard = dynamic(
  * own component instead of a single prop contract being forced on all of them.
  */
 interface OnboardingStepContext {
+  /** ENABLE_HOST_ORGS, read by the server page. */
+  hostOrgsEnabled: boolean;
   formData: Partial<OnboardingFormData>;
   userId?: string;
   /** Add mode: an onboarded account adding an expert identity (PR-6). */
@@ -119,28 +152,27 @@ interface OnboardingStepContext {
   /** Returns whether the jump was taken, so a caller only clears its own
    *  affordance when the wizard actually moved. */
   onGoToStep: (targetStep: number) => boolean;
-  onExitOrgWizard: () => void;
   /** Settle in-flight draft saves before anything deletes the row. */
   onQuiesceDraftSaves: () => Promise<void>;
   /** Field-level autosave for the long steps; merged over `formData`. */
   onDraftChange: (partial: Record<string, unknown>) => void;
   /** A final submit is in flight. */
   isSubmitting: boolean;
+  /** The create-organisation steps' sub-step and answers. */
+  organisationDraft: [
+    OrganisationDraft,
+    React.Dispatch<React.SetStateAction<OrganisationDraft>>,
+  ];
 }
 
 interface OnboardingStep {
   /** Which payload fields the step owns (see field-map.ts). */
   key: OnboardingStepKey;
-  /** Shown in the progress stepper and as the card title. */
+  /** Shown in the step list and as the page heading. */
   label: string;
+  /** One line under the heading. */
+  description: string;
   render: (ctx: OnboardingStepContext) => React.ReactNode;
-  /** Needs more horizontal room than the default 3xl card. */
-  wide?: boolean;
-  /**
-   * Step paints its own full-page chrome, so the shell (header, stepper, card)
-   * steps aside entirely rather than nesting one stepper inside another.
-   */
-  fullBleed?: boolean;
 }
 
 // Paths come from the onboarding schema's discriminated union rather than a
@@ -152,12 +184,14 @@ type OnboardingPathKey = z.infer<typeof OnboardingFormDataSchema>["path"];
 // path-specific.
 const personalInfoStep: OnboardingStep = {
   key: "personal",
-  label: "Personal Info",
+  label: "About you",
+  description: "Your name, your date of birth and what you are here for.",
   render: (ctx) => (
     <PersonalInfoAndRoleForm
       onNext={ctx.onNext}
       initialData={ctx.formData}
       lockedPath={ctx.addIdentity ? "EXPERT" : undefined}
+      onDraftChange={ctx.onDraftChange}
     />
   ),
 };
@@ -178,7 +212,8 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
     personalInfoStep,
     {
       key: "professional",
-      label: "Professional Profile",
+      label: "Your work",
+      description: "What learners will see on your profile.",
       render: (ctx) => (
         <ExpertProfessionalStep
           onNext={ctx.onNext}
@@ -206,20 +241,22 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
     },
     {
       key: "availability",
-      label: "Availability",
-      // The weekly slot grid does not fit the default card width.
-      wide: true,
+      label: "Your hours",
+      description:
+        "When learners can book you. You can change this at any time.",
       render: (ctx) => (
         <ExpertAvailabilityStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
+          onDraftChange={ctx.onDraftChange}
           initialData={ctx.formData}
         />
       ),
     },
     {
       key: "agreement",
-      label: "Agreement & Verification",
+      label: "Identity check and terms",
+      description: "So that we can list you and pay you.",
       render: (ctx) => (
         <ExpertAgreementAndVerificationStep
           onNext={ctx.onNext}
@@ -231,7 +268,8 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
     },
     {
       key: "review",
-      label: "Review",
+      label: "Check and finish",
+      description: "This is what we will save. Change anything you like.",
       render: (ctx) => (
         <ExpertReviewForm
           onSubmit={ctx.onSubmit}
@@ -246,7 +284,8 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
     personalInfoStep,
     {
       key: "agreement",
-      label: "Agreement",
+      label: "Terms and privacy",
+      description: "How we use your information, and what you agree to.",
       render: (ctx) => (
         <LearnerAgreementForm
           onNext={(data) => ctx.onSubmit(data)}
@@ -261,9 +300,11 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
     personalInfoStep,
     {
       key: "agreement",
-      label: "Agreement",
+      label: "Terms and privacy",
+      description: "How we use your information, and what you agree to.",
       render: (ctx) => (
         <LearnerAgreementForm
+          continues
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           formData={ctx.formData}
@@ -272,15 +313,14 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
     },
     {
       key: "org",
-      // The shared wizard owns several more screens with its own stepper, so
-      // this entry names the phase rather than claiming to be the last screen.
-      label: "Organisation setup",
-      fullBleed: true,
+      // The shared wizard's own sub-steps are listed in its place.
+      label: "Organisation",
+      description: "",
       render: (ctx) => (
-        // hostOrgsEnabled stays false (host capability hidden) while
-        // ENABLE_HOST_ORGS is off; this client wizard has no server flag read.
         <CreateOrganizationWizard
-          onCancel={ctx.onExitOrgWizard}
+          onCancel={ctx.onBack}
+          draft={ctx.organisationDraft}
+          hostOrgsEnabled={ctx.hostOrgsEnabled}
           // Org, platform role, onboarding and consent commit in one tx.
           onboarding={transformOrgOnboardingForm(ctx.formData)}
           afterLaunch={async () => {
@@ -292,6 +332,20 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       ),
     },
   ],
+};
+
+const ORG_STEP_COPY: Record<StepKey, [label: string, description: string]> = {
+  "org-info": ["Organisation", "Its name, and who gets the invoices."],
+  billing: ["Billing", "How it pays for its members."],
+  "revenue-rates": ["Revenue rates", "How each booking payment is split."],
+  "invite-team": ["Team", "Invite people now, or later."],
+  review: ["Check and finish", "Look it over, then create your organisation."],
+};
+
+const RAIL_TITLES: Record<OnboardingPathKey, string> = {
+  LEARNER: "Let’s set you up",
+  EXPERT: "Set up your expert profile",
+  ORGANISATION: "Set up your organisation",
 };
 
 /**
@@ -320,6 +374,8 @@ function resolveRegistryPath(path: unknown): OnboardingPathKey {
 const DRAFT_SAVE_DEBOUNCE_MS = 800;
 /** Debounce for field-level saves on the long expert steps. */
 const FIELD_AUTOSAVE_DEBOUNCE_MS = 2000;
+/** How long sign out waits for the last save. */
+const SIGN_OUT_SAVE_WAIT_MS = 4000;
 /** One retry before giving up on loading the draft for this visit. */
 const DRAFT_LOAD_RETRY_MS = 1500;
 
@@ -337,6 +393,7 @@ const DRAFT_FIELD_LABELS: Record<string, string> = {
   description: "expertise summary",
   educationHistory: "education entries",
   mentoringStyle: "mentoring style",
+  organisation: "organisation details",
   qualifications: "qualifications",
   specialization: "specialization",
   verificationDocuments: "verification documents",
@@ -385,17 +442,26 @@ interface OnboardingWizardProps {
   addIdentity: boolean;
   /** The guard sent an onboarded user whose path profile is missing. */
   missingProfile: boolean;
+  /** Whether organisations may host experts (ENABLE_HOST_ORGS). */
+  hostOrgsEnabled: boolean;
 }
 
 export function OnboardingWizard({
   addIdentity,
   missingProfile,
+  hostOrgsEnabled,
 }: Readonly<OnboardingWizardProps>) {
   const { data: session } = useSession();
   const [step, setStep] = useState(0);
-  // Which way the user last travelled, so the step transition can slide in the
-  // matching direction. `1` = forward (new step rises from below), `-1` = back.
-  const [direction, setDirection] = useState<1 | -1>(1);
+  // The path picked on the first step and not yet submitted, for the step list.
+  const [pickedPath, setPickedPath] = useState<unknown>(undefined);
+  // A restored draft stopped at the terms, which are never saved.
+  const [askTermsAgain, setAskTermsAgain] = useState(false);
+  const [confirmStartOver, setConfirmStartOver] = useState(false);
+  // Saving works: said in the header, so it must be true.
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [finished, setFinished] = useState<FinishedExpert | null>(null);
+  const reduceMotion = useReducedMotion();
   const [formData, setFormData] = useState<Partial<OnboardingFormData>>({});
   const [draftRestored, setDraftRestored] = useState(false);
   // The step a saved draft points at when the user had already started
@@ -418,6 +484,9 @@ export function OnboardingWizard({
   // Another tab or device saved a newer draft; this tab stopped saving.
   const [draftConflict, setDraftConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Remounts the step forms after "Start over", which hold their own values.
+  const [formRun, setFormRun] = useState(0);
+  const [organisation, setOrganisation] = useState<OrganisationDraft>({});
   const router = useRouter();
   const { toast } = useToast();
 
@@ -438,6 +507,7 @@ export function OnboardingWizard({
   // the effect below, which is declared before every effect that reads them.
   const stepRef = useRef(0);
   const formDataRef = useRef<Partial<OnboardingFormData>>({});
+  const organisationRef = useRef<OrganisationDraft>({});
   // Serialized saves: each reads the version the previous one returned, and
   // the row is never deleted while a save is still unsettled.
   const draftSaveQueueRef = useRef<DraftSaveQueue>(createDraftSaveQueue());
@@ -447,13 +517,13 @@ export function OnboardingWizard({
   // not change the step.
   const transitioningRef = useRef(false);
   const submittingRef = useRef(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const focusOnStepChangeRef = useRef(false);
+  const shownHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
     stepRef.current = step;
     formDataRef.current = formData;
-  }, [step, formData]);
+    organisationRef.current = organisation;
+  }, [step, formData, organisation]);
 
   // Apply a referral code captured at first touch (signup / r/[code]) now that
   // the user is authenticated. Idempotent server-side; the code is kept until
@@ -492,27 +562,31 @@ export function OnboardingWizard({
       }
       return null;
     }
-    async function hydrate() {
-      if (addIdentity) {
-        // Pre-fill step 0 from the account; a draft (below) may still layer
-        // over it when the user left mid-way.
-        try {
-          const seeded = await loadIdentitySeedAction();
-          if (!cancelled && seeded.success) {
-            const seed = {
-              ...seeded.seed,
-              path: "EXPERT",
-            } as Partial<OnboardingFormData>;
-            formDataRef.current = { ...seed, ...formDataRef.current };
-            setFormData((prev) => ({ ...seed, ...prev }));
-          }
-        } catch {
-          // The form still renders; the user retypes what did not load.
+    // Add mode pre-fills step 0 from the account. A saved draft and anything
+    // typed in this visit both outrank it.
+    async function loadSeed(): Promise<Partial<OnboardingFormData>> {
+      if (!addIdentity) return {};
+      try {
+        const seeded = await loadIdentitySeedAction();
+        if (seeded.success) {
+          return {
+            ...seeded.seed,
+            path: "EXPERT",
+          } as Partial<OnboardingFormData>;
         }
+      } catch {
+        // The form still renders; the user retypes what did not load.
       }
+      return {};
+    }
+    async function hydrate() {
+      const seed = await loadSeed();
+      if (cancelled) return;
+      const applySeed = () => setFormData((prev) => ({ ...seed, ...prev }));
       const result = await loadDraft();
       if (cancelled) return;
       if (!result) {
+        applySeed();
         // Autosave stays off: saving now would overwrite a draft we never saw.
         setDraftUnavailable(true);
         trackOnboardingEvent("draft_load_failed", { reason: "unavailable" });
@@ -520,23 +594,35 @@ export function OnboardingWizard({
       }
       draftVersionRef.current = result.draft?.version ?? 0;
       draftReadyRef.current = true;
-      if (!result.draft) return;
+      setDraftLoaded(true);
+      if (!result.draft) {
+        applySeed();
+        return;
+      }
       const { payload, currentStep, path, quarantined } = result.draft;
       // A quarantined draft is the one case where "nothing restored" is not
       // the same as "nothing was ever saved". Say so: the user typed those
       // answers and is entitled to know they are not coming back.
       if (quarantined) {
+        applySeed();
         setDraftQuarantined(true);
         trackOnboardingEvent("draft_quarantined", { currentStep, path });
         return;
       }
       const hasPayload = Object.keys(payload).length > 0;
-      if (!hasPayload && !(path && currentStep > 0)) return;
+      if (!hasPayload && !(path && currentStep > 0)) {
+        applySeed();
+        return;
+      }
       // Whatever the user already committed (a step-0 submit that beat this
       // load) outranks the stored draft; the ref holds the latest committed
       // state, and the effective path is needed now to clamp the step.
+      const { organisation: storedOrganisation, ...answers } = payload;
+      const restored = OrganisationDraftSchema.safeParse(storedOrganisation);
+      if (restored.success) setOrganisation(restored.data);
       const merged = {
-        ...payload,
+        ...seed,
+        ...answers,
         ...formDataRef.current,
       } as Partial<OnboardingFormData>;
       setFormData(merged);
@@ -545,14 +631,20 @@ export function OnboardingWizard({
       const effectivePath = resolveRegistryPath(merged.path);
       const registry = ONBOARDING_STEPS[effectivePath];
       if (currentStep > 0) {
-        const target = Math.max(0, Math.min(currentStep, registry.length - 1));
+        // The terms are not saved, so nothing past them opens until they are
+        // agreed again.
+        const terms = registry.findIndex((s) => s.key === "agreement");
+        const last =
+          terms >= 0 && !(merged.termsAccepted && merged.privacyAccepted)
+            ? terms
+            : registry.length - 1;
+        const target = Math.max(0, Math.min(currentStep, last));
+        setAskTermsAgain(target < Math.min(currentStep, registry.length - 1));
         // Someone already typing on step 0 keeps their place; the banner
         // offers the stored step instead of yanking the form away.
-        if (interactedRef.current) setResumeStep(target);
-        // The draft can only move the wizard forward from step 0, which is
-        // where this effect runs, so the direction is always forward.
-        if (target > 0) {
-          setDirection(1);
+        if (interactedRef.current) {
+          setResumeStep(target);
+        } else if (target > 0) {
           setStep(target);
         }
       }
@@ -626,19 +718,28 @@ export function OnboardingWizard({
     [],
   );
 
+  /** Everything on screen: committed answers, this step's edits, the org steps. */
+  const draftSnapshot = useCallback(
+    (): Record<string, unknown> => ({
+      ...formDataRef.current,
+      ...stepOverlayRef.current,
+      ...(Object.keys(organisationRef.current).length > 0
+        ? { organisation: organisationRef.current }
+        : {}),
+    }),
+    [],
+  );
+
   const scheduleDraftSave = useCallback(
     (delayMs: number) => {
       if (!draftReadyRef.current || draftCompletedRef.current) return;
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       draftSaveTimerRef.current = setTimeout(() => {
         draftSaveTimerRef.current = null;
-        dispatchDraftSave(stepRef.current, {
-          ...formDataRef.current,
-          ...stepOverlayRef.current,
-        });
+        dispatchDraftSave(stepRef.current, draftSnapshot());
       }, delayMs);
     },
-    [dispatchDraftSave],
+    [dispatchDraftSave, draftSnapshot],
   );
 
   // A step change commits that step's edits into formData; the overlay only
@@ -653,6 +754,12 @@ export function OnboardingWizard({
     scheduleDraftSave(DRAFT_SAVE_DEBOUNCE_MS);
   }, [step, formData, session?.user?.id, scheduleDraftSave]);
 
+  // The organisation steps change on every keystroke, like a long step.
+  useEffect(() => {
+    if (Object.keys(organisation).length === 0) return;
+    scheduleDraftSave(FIELD_AUTOSAVE_DEBOUNCE_MS);
+  }, [organisation, scheduleDraftSave]);
+
   useEffect(() => {
     return () => {
       if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
@@ -662,45 +769,47 @@ export function OnboardingWizard({
   const handleDraftChange = useCallback(
     (partial: Record<string, unknown>) => {
       stepOverlayRef.current = { ...stepOverlayRef.current, ...partial };
+      if ("path" in partial) setPickedPath(partial.path);
       scheduleDraftSave(FIELD_AUTOSAVE_DEBOUNCE_MS);
     },
     [scheduleDraftSave],
   );
 
-  // Flush a pending save when the page is hidden or torn down. `pagehide`
-  // (not `beforeunload`) because bfcache and iOS Safari only fire the former;
+  /** Sends a save that is still waiting for its debounce. */
+  const flushDraftSave = useCallback(() => {
+    if (!draftReadyRef.current || draftCompletedRef.current) return;
+    if (!draftSaveTimerRef.current) return; // nothing pending
+    clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = null;
+    dispatchDraftSave(stepRef.current, draftSnapshot());
+  }, [dispatchDraftSave, draftSnapshot]);
+
+  // Flush when the page is hidden or torn down. `pagehide` (not
+  // `beforeunload`) because bfcache and iOS Safari only fire the former;
   // `visibilitychange` catches tab switches and app backgrounding.
   useEffect(() => {
     if (!session?.user?.id) return;
-    const flush = () => {
-      if (!draftReadyRef.current || draftCompletedRef.current) return;
-      if (!draftSaveTimerRef.current) return; // nothing pending
-      clearTimeout(draftSaveTimerRef.current);
-      draftSaveTimerRef.current = null;
-      dispatchDraftSave(stepRef.current, {
-        ...formDataRef.current,
-        ...stepOverlayRef.current,
-      });
-    };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") flush();
+      if (document.visibilityState === "hidden") flushDraftSave();
     };
-    window.addEventListener("pagehide", flush);
+    window.addEventListener("pagehide", flushDraftSave);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", flushDraftSave);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [session?.user?.id, dispatchDraftSave]);
+  }, [session?.user?.id, flushDraftSave]);
 
-  // Move focus to the new step's heading so screen readers announce it.
-  useEffect(() => {
-    if (!focusOnStepChangeRef.current) {
-      focusOnStepChangeRef.current = true;
-      return;
+  // Move focus to each new step's heading so screen readers announce it; the
+  // first one shown is left alone.
+  const focusNewHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    if (!heading) return;
+    if (shownHeadingRef.current && shownHeadingRef.current !== heading) {
+      window.scrollTo(0, 0);
+      heading.focus({ preventScroll: true });
     }
-    headingRef.current?.focus();
-  }, [step]);
+    shownHeadingRef.current = heading;
+  }, []);
 
   /** Cancel pending autosave and let every dispatched-but-unsettled save land
    *  BEFORE the caller deletes the draft row. */
@@ -725,8 +834,11 @@ export function OnboardingWizard({
     setDraftQuarantined(false);
     setDraftOverBudget(false);
     setFormData({});
-    // Always a backward jump to step 0, so the card must animate backwards.
-    setDirection(-1);
+    setOrganisation({});
+    setPickedPath(undefined);
+    setAskTermsAgain(false);
+    stepOverlayRef.current = {};
+    setFormRun((run) => run + 1);
     setStep(0);
     await clearOnboardingDraftAction().catch(() => {});
     // The row is gone, so the next save creates it from version 0.
@@ -738,13 +850,17 @@ export function OnboardingWizard({
   const keepThisTabsDraft = () => {
     draftConflictRef.current = false;
     setDraftConflict(false);
-    dispatchDraftSave(stepRef.current, {
-      ...formDataRef.current,
-      ...stepOverlayRef.current,
-    });
+    dispatchDraftSave(stepRef.current, draftSnapshot());
   };
 
   const handleSignOut = async () => {
+    // Send what is still waiting for its debounce, but never hold the person
+    // on a request that hangs.
+    flushDraftSave();
+    await Promise.race([
+      draftSaveQueueRef.current.drain(),
+      new Promise((resolve) => setTimeout(resolve, SIGN_OUT_SAVE_WAIT_MS)),
+    ]);
     await quiesceDraftSaves();
     void signOutEverywhere("/");
   };
@@ -774,7 +890,8 @@ export function OnboardingWizard({
         }
       }
       setFormData(merged);
-      setDirection(1);
+      // Agreed again, so the request for it goes.
+      if (merged.termsAccepted) setAskTermsAgain(false);
       trackOnboardingEvent("step_advance", {
         fromStep: step,
         path: merged.path ?? null,
@@ -784,6 +901,14 @@ export function OnboardingWizard({
     } finally {
       if (!advanced) transitioningRef.current = false;
     }
+  };
+
+  // Leaving a step without Continue keeps what was typed as unchecked answers;
+  // only that step's Continue, or the final submit, counts them.
+  const keepStepEdits = () => {
+    const edits = stepOverlayRef.current as Partial<OnboardingFormData>;
+    if (Object.keys(edits).length === 0) return;
+    setFormData((prev) => ({ ...prev, ...edits }));
   };
 
   // Back and the stepper share `handleNext`'s guard: the outgoing step's own
@@ -796,7 +921,7 @@ export function OnboardingWizard({
     if (step <= 0) return;
     transitioningRef.current = true;
     trackOnboardingEvent("step_back", { fromStep: step });
-    setDirection(-1);
+    keepStepEdits();
     setStep((prevStep) => prevStep - 1);
   };
 
@@ -808,21 +933,9 @@ export function OnboardingWizard({
     if (transitioningRef.current) return false;
     if (targetStep === step) return false;
     transitioningRef.current = true;
-    // A stepper jump can be in either direction; derive it rather than
-    // defaulting to forward, or "Review → step 2" slides the wrong way.
-    setDirection(targetStep >= step ? 1 : -1);
+    keepStepEdits();
     setStep(targetStep);
     return true;
-  };
-
-  // Backing out of the create-org wizard returns to step 0. Nothing was
-  // committed server-side: the org path completes only inside the org POST.
-  const handleExitOrgWizard = () => {
-    // The org step is `fullBleed`, so the shell (and the AnimatePresence that
-    // would call onExitComplete) is unmounted; release the guard explicitly.
-    transitioningRef.current = false;
-    setDirection(-1);
-    setStep(0);
   };
 
   const handleSubmit = async (data: Partial<OnboardingFormData>) => {
@@ -875,7 +988,7 @@ export function OnboardingWizard({
           variant: "destructive",
         });
         if (targetStep >= 0 && targetStep !== step) {
-          setDirection(targetStep > step ? 1 : -1);
+          keepStepEdits();
           setStep(targetStep);
         }
         // Step keys only — never field values or paths.
@@ -900,11 +1013,6 @@ export function OnboardingWizard({
         certificationsList: validated.certificationsList,
         achievements: validated.achievements,
       };
-
-      toast({
-        title: "Saving Your Profile",
-        description: "Please wait while we set up your account...",
-      });
 
       const result = addIdentity
         ? await addExpertIdentityAction(id, requestBody)
@@ -944,7 +1052,7 @@ export function OnboardingWizard({
           variant: "destructive",
         });
         if (refusedStep >= 0 && refusedStep !== step) {
-          setDirection(refusedStep > step ? 1 : -1);
+          keepStepEdits();
           setStep(refusedStep);
         }
         return;
@@ -955,33 +1063,9 @@ export function OnboardingWizard({
       await quiesceDraftSaves();
       await clearOnboardingDraftAction().catch(() => {});
 
-      if (result.verificationWarning) {
-        toast({
-          title: "Profile Saved — Verification Issue",
-          description: result.verificationWarning,
-          variant: "destructive",
-        });
-      } else if (finalData.path === "EXPERT" && result.verificationDeferred) {
+      if (finalData.path === "EXPERT" && result.verificationDeferred) {
         trackOnboardingEvent("verification_deferred", {});
-        toast({
-          title: "Profile Submitted!",
-          description:
-            "Add your LinkedIn URL and one document from Settings to get verified — your profile is saved and you can explore the dashboard meanwhile.",
-        });
-      } else if (finalData.path === "EXPERT") {
-        toast({
-          title: "Profile Submitted!",
-          description:
-            "Your verification is under review (1-2 business days). You can start setting up your consultation plans while you wait.",
-        });
-      } else {
-        toast({
-          title: "Welcome to Familiarise!",
-          description:
-            "Your profile is ready. Browse our expert directory to book your first session.",
-        });
       }
-
       trackOnboardingEvent("submit_success", {
         path: finalData.path ?? null,
         verificationDeferred: Boolean(result.verificationDeferred),
@@ -1002,6 +1086,53 @@ export function OnboardingWizard({
         // Storage unavailable (e.g. private mode): nothing to resume.
       }
 
+      const expertProfileId =
+        finalData.path === "EXPERT" && result.user.expertProfileId
+          ? String(result.user.expertProfileId)
+          : null;
+
+      // A new expert with nowhere else to be sees what to do next. Anyone on
+      // the way to a checkout or an invitation goes straight on.
+      if (expertProfileId && !safeCallback && !pendingToken) {
+        setFinished({
+          name: finalData.name ?? "",
+          expertProfileId,
+          check: result.verificationWarning
+            ? "failed"
+            : result.verificationDeferred
+              ? "later"
+              : "sent",
+          warning: result.verificationWarning,
+        });
+        return;
+      }
+
+      if (result.verificationWarning) {
+        toast({
+          title: "Profile saved, but the identity check didn’t go through",
+          description: result.verificationWarning,
+          variant: "destructive",
+        });
+      } else if (finalData.path === "EXPERT" && result.verificationDeferred) {
+        toast({
+          title: "Profile saved",
+          description:
+            "Add your LinkedIn profile and one document from Settings to get verified.",
+        });
+      } else if (finalData.path === "EXPERT") {
+        toast({
+          title: "Profile sent",
+          description:
+            "Our team is checking it. We’ll email you when the check is done.",
+        });
+      } else {
+        toast({
+          title: "Welcome to Familiarise!",
+          description:
+            "Your profile is ready. Browse our expert directory to book your first session.",
+        });
+      }
+
       // Terminal navigation: replace, never push, so Back from the
       // destination does not bounce through the wizard again.
       if (safeCallback) {
@@ -1012,10 +1143,8 @@ export function OnboardingWizard({
         router.replace(`/organizations/invite/${pendingToken}`);
         return;
       }
-      if (result.user.expertProfileId && finalData.path === "EXPERT") {
-        router.replace(
-          `/dashboard/expert/${String(result.user.expertProfileId)}`,
-        );
+      if (expertProfileId) {
+        router.replace(`/dashboard/expert/${expertProfileId}`);
       } else if (finalData.path === "LEARNER" && result.user.learnerProfileId) {
         router.replace(`/dashboard/learner/${result.user.learnerProfileId}`);
       } else {
@@ -1041,16 +1170,47 @@ export function OnboardingWizard({
     }
   };
 
-  // `path` is only trustworthy once step 0 has been submitted; before that (and
-  // for anything the registry does not cover) the learner flow is the default.
+  // Until step 0 is submitted the path is whatever is picked on screen; for
+  // anything the registry does not cover the learner flow is the default.
   const currentPath: OnboardingPathKey = addIdentity
     ? "EXPERT"
-    : resolveRegistryPath(formData.path);
+    : resolveRegistryPath(
+        step === 0 ? (pickedPath ?? formData.path) : formData.path,
+      );
   const steps = ONBOARDING_STEPS[currentPath];
-  const totalSteps = steps.length;
   const activeStep = steps[step];
 
+  // The organisation step is several screens; each has its own place in the list.
+  const { steps: orgSteps, index: orgIndex } = readOrgDraft(
+    organisation,
+    hostOrgsEnabled,
+  );
+  const inOrgSteps = activeStep?.key === "org";
+  const railSteps = steps.flatMap((s): { key: string; label: string }[] =>
+    s.key === "org"
+      ? orgSteps.map((o) => ({ key: o.key, label: ORG_STEP_COPY[o.key][0] }))
+      : [{ key: s.key, label: s.label }],
+  );
+  const orgStart = steps.findIndex((s) => s.key === "org");
+  const railCurrent = inOrgSteps ? step + orgIndex : step;
+  const orgKey = orgSteps[orgIndex].key;
+  const [title, description] = inOrgSteps
+    ? ORG_STEP_COPY[orgKey]
+    : [activeStep?.label, activeStep?.description];
+
+  const goToListed = (index: number) => {
+    if (inOrgSteps && index >= orgStart) {
+      setOrganisation((prev) => ({
+        ...prev,
+        stepKey: orgSteps[index - orgStart].key,
+      }));
+    } else {
+      handleGoToStep(index);
+    }
+  };
+
   const stepContext: OnboardingStepContext = {
+    hostOrgsEnabled,
     formData,
     userId: session?.user?.id,
     addIdentity,
@@ -1058,245 +1218,229 @@ export function OnboardingWizard({
     onBack: handleBack,
     onSubmit: handleSubmit,
     onGoToStep: handleGoToStep,
-    onExitOrgWizard: handleExitOrgWizard,
     onQuiesceDraftSaves: quiesceDraftSaves,
     onDraftChange: handleDraftChange,
     isSubmitting,
+    organisationDraft: [organisation, setOrganisation],
   };
 
-  if (activeStep?.fullBleed) {
-    return <>{activeStep.render(stepContext)}</>;
-  }
+  if (finished) return <OnboardingFinished {...finished} />;
+
+  const saving = draftLoaded && !draftConflict && !draftOverBudget;
+  const help = (
+    <p className={MUTED}>
+      Need help?{" "}
+      <Link href="/support" className={INLINE_LINK}>
+        Contact support
+      </Link>
+    </p>
+  );
+  const startOverButton = (
+    <button
+      type="button"
+      onClick={() => setConfirmStartOver(true)}
+      className={ACTION_LINK}
+    >
+      Start over
+    </button>
+  );
+  const offerResume = resumeStep !== null && resumeStep !== step;
 
   return (
     <OnboardingShell
-      wide={activeStep?.wide}
-      header={
-        <div className="container mx-auto flex items-center justify-between gap-4 px-4 py-4">
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
-              <svg
-                className="h-5 w-5 text-primary-foreground"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M13 10V3L4 14h7v7l9-11h-7z"
-                />
-              </svg>
-            </div>
-            <span className="truncate text-xl font-semibold">Familiarise</span>
-          </div>
-          <div className="flex shrink-0 items-center gap-3 sm:gap-4">
-            <span className="text-sm text-muted-foreground sm:hidden">
-              {step + 1}/{totalSteps}
-            </span>
-            <button
-              onClick={() => void handleSignOut()}
-              className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-              title="Sign out"
-            >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
-          </div>
-        </div>
-      }
-      stepper={
-        <OnboardingStepper
-          steps={steps.map((s) => ({ key: s.key, label: s.label }))}
-          current={step}
-          onGoToStep={handleGoToStep}
-        />
-      }
-      footer={
+      actions={
         <>
-          Need help?{" "}
-          <Link href="/support" className="text-primary hover:underline">
-            Contact support
-          </Link>
+          {saving && (
+            <span className={cn("hidden md:inline", MUTED)}>
+              We save your answers as you go
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="inline-flex min-h-11 items-center font-semibold underline-offset-4 hover:underline"
+          >
+            Sign out
+          </button>
         </>
       }
     >
-      <div
-        onPointerDownCapture={markInteracted}
-        onKeyDownCapture={markInteracted}
-      >
-        {missingProfile && (
-          <OnboardingNotice tone="warning">
-            Your account is set up, but its profile is missing, so we
-            couldn&apos;t open your dashboard.{" "}
-            <Link href="/support" className="font-medium underline">
-              Contact support
-            </Link>{" "}
-            and we&apos;ll restore it.
-          </OnboardingNotice>
-        )}
-
-        {draftConflict && (
-          <OnboardingNotice tone="warning">
-            There are newer edits from another device or tab, so this tab has
-            stopped saving.{" "}
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="font-medium underline"
-            >
-              Reload to see them
-            </button>{" "}
-            or{" "}
-            <button
-              type="button"
-              onClick={keepThisTabsDraft}
-              className="font-medium underline"
-            >
-              keep this tab&apos;s answers
-            </button>
-            .
-          </OnboardingNotice>
-        )}
-
-        {draftUnavailable && (
-          <OnboardingNotice tone="info">
-            We couldn&apos;t load your saved progress, so this visit won&apos;t
-            be saved as you go. You can still finish and submit.
-          </OnboardingNotice>
-        )}
-
-        {/* Resume banner — shown once when a saved draft was restored */}
-        {draftRestored && (
-          <div className="mb-6 flex items-center justify-between gap-4 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
-            <div className="flex items-center gap-2 text-sm">
-              <History className="h-4 w-4 shrink-0 text-primary" />
-              <span className="text-foreground">
-                {resumeStep !== null && resumeStep !== step
-                  ? `Welcome back — you had reached step ${resumeStep + 1}. Your typing here is kept either way.`
-                  : "Welcome back — we saved your progress."}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-4">
-              {resumeStep !== null && resumeStep !== step && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Through the guard, not a bare setStep. The step-0 form
-                    // stays mounted and live for the whole exit animation, so
-                    // a bare jump could be followed by an Enter keypress or a
-                    // click on the still-present Continue — and handleNext
-                    // would then advance from the index the user just asked
-                    // for, landing them short and skipping a step's validation.
-                    if (handleGoToStep(resumeStep)) setResumeStep(null);
-                  }}
-                  className="text-sm font-medium text-primary hover:underline"
-                >
-                  Resume at step {resumeStep + 1}
-                </button>
-              )}
-              <button
-                onClick={() => void startOver()}
-                className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-                title="Discard saved progress and start from the beginning"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Start over
-              </button>
-            </div>
+      <div className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[20rem_minmax(0,1fr)] xl:gap-14">
+        <aside className="lg:sticky lg:top-28">
+          <p className={cn("mb-6 hidden lg:block", PANEL_TITLE)}>
+            {RAIL_TITLES[currentPath]}
+          </p>
+          <OnboardingStepper
+            steps={railSteps}
+            current={railCurrent}
+            onGoToStep={goToListed}
+          />
+          <div className="mt-6 hidden border-t border-zinc-200 pt-3 lg:block">
+            {help}
           </div>
-        )}
+        </aside>
 
-        {/* Draft could not be restored — the stored answers are gone, and
-            saying nothing would read as the wizard losing them silently.
-            Tone classes come from the `warning` token rather than raw amber,
-            so the banner follows the theme instead of being hard-coded. */}
-        {draftQuarantined && (
-          <OnboardingNotice tone="warning">
-            This form has changed since you last saved, so we couldn&apos;t
-            restore your earlier answers. You may need to enter some of them
-            again — everything from here on is being saved as normal.
-          </OnboardingNotice>
-        )}
-
-        {/* Autosave has stopped because the draft outgrew its storage budget.
-            Deliberately non-blocking: the submit path has its own, larger
-            limits, so the run can still be finished — only RESUMING it later
-            is at risk. */}
-        {draftOverBudget && (
-          <OnboardingNotice tone="warning">
-            Your answers are too long for us to save your progress, so this run
-            won&apos;t be here if you come back later. Shortening your{" "}
-            <strong className="font-medium">
-              {describeDraftField(draftOverBudgetField)}
-            </strong>{" "}
-            will start it saving again. You can still finish and submit without
-            changing anything.
-          </OnboardingNotice>
-        )}
-
-        {/* Form Card */}
-        <Card className="shadow-elevation-2">
-          <CardHeader className="pb-2 text-center">
-            <CardTitle
-              ref={headingRef}
-              tabIndex={-1}
-              className="text-fluid-2xl tracking-tight outline-none"
+        <div
+          className="min-w-0 space-y-5"
+          onPointerDownCapture={markInteracted}
+          onKeyDownCapture={markInteracted}
+        >
+          {missingProfile && (
+            <OnboardingNotice
+              title="Your account is ready, but its profile is missing"
+              actions={
+                <Link href="/support" className={ACTION_LINK}>
+                  Contact support
+                </Link>
+              }
             >
-              {step === 0 ? "Welcome! Let's get started" : activeStep?.label}
-            </CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {step === 0
-                ? "Tell us a bit about yourself. You can always update this later."
-                : "Complete the information below to continue."}
-            </p>
-          </CardHeader>
-          <CardContent className="pt-6">
-            {/* `mode="wait"` so the outgoing step finishes before the next
-                mounts — without it the two overlap mid-fade and the card
-                appears to double.
+              So we couldn’t open your dashboard. Our support team can put it
+              back.
+            </OnboardingNotice>
+          )}
 
-                `custom={direction}` is load-bearing. The EXITING element has
-                already rendered with the previous direction, so reading
-                `direction` from the closure would animate Back with the
-                direction from the last forward move. Passing it through
-                `custom` hands the exiting step the NEW direction, and the
-                variant functions below receive it as their argument.
-
-                `onExitComplete` releases the advance guard. The guard — not a
-                CSS pointer-events trick — is what stops the outgoing form being
-                driven, because it is still on screen and still live for the
-                whole exit. A nested `pointer-events-auto` to re-enable the
-                current step would re-enable the exiting one too, since in
-                `mode="wait"` only the outgoing step is mounted at that point.
-            */}
-            <AnimatePresence
-              mode="wait"
-              custom={direction}
-              onExitComplete={() => {
-                transitioningRef.current = false;
-              }}
+          {draftConflict && (
+            <OnboardingNotice
+              title="There are newer answers in another tab or device"
+              actions={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className={ACTION_LINK}
+                  >
+                    Load the newer ones
+                  </button>
+                  <button
+                    type="button"
+                    onClick={keepThisTabsDraft}
+                    className={ACTION_LINK}
+                  >
+                    Keep these ones
+                  </button>
+                </>
+              }
             >
-              <motion.div
-                key={activeStep?.key ?? step}
-                custom={direction}
-                initial="hidden"
-                animate="visible"
-                exit="exit"
-                variants={{
-                  hidden: (d: 1 | -1) => stepEnter(d),
-                  visible: stepVisible,
-                  exit: (d: 1 | -1) => stepExit(d),
-                }}
-                transition={stepTransition}
-              >
-                {activeStep?.render(stepContext)}
-              </motion.div>
-            </AnimatePresence>
-          </CardContent>
-        </Card>
+              This tab has stopped saving until you choose.
+            </OnboardingNotice>
+          )}
+
+          {draftUnavailable && (
+            <OnboardingNotice
+              tone="info"
+              title="We couldn’t load your saved answers"
+            >
+              This visit isn’t saved as you go. You can still finish and send
+              it.
+            </OnboardingNotice>
+          )}
+
+          {draftRestored && (
+            <OnboardingNotice
+              tone="info"
+              compact
+              title={
+                offerResume
+                  ? `Welcome back. You had reached step ${resumeStep + 1}`
+                  : "We kept your answers"
+              }
+              actions={
+                <>
+                  {offerResume && (
+                    <button
+                      type="button"
+                      className={ACTION_LINK}
+                      // Through the guard: the step-0 form stays live while it
+                      // leaves, so a bare jump could be followed by its Continue.
+                      onClick={() => {
+                        if (handleGoToStep(resumeStep)) setResumeStep(null);
+                      }}
+                    >
+                      Resume at step {resumeStep + 1}
+                    </button>
+                  )}
+                  {startOverButton}
+                </>
+              }
+            >
+              {(offerResume || askTermsAgain) && (
+                <>
+                  {offerResume && "What you type here is kept either way. "}
+                  {askTermsAgain &&
+                    "Please agree to the terms again. We record your agreement only when you finish."}
+                </>
+              )}
+            </OnboardingNotice>
+          )}
+
+          {draftQuarantined && (
+            <OnboardingNotice title="This form has changed since your last visit">
+              We couldn’t bring back your earlier answers, so please fill them
+              in again. We save everything from here on.
+            </OnboardingNotice>
+          )}
+
+          {/* Non-blocking: submit has its own larger limits, so only resuming
+              later is at risk. */}
+          {draftOverBudget && (
+            <OnboardingNotice title="Your answers are too long to save">
+              You can still finish today. To save your progress, make your{" "}
+              <strong>{describeDraftField(draftOverBudgetField)}</strong>{" "}
+              shorter.
+            </OnboardingNotice>
+          )}
+
+          {/* `mode="wait"` so the outgoing step finishes before the next mounts.
+              `onExitComplete` releases the advance guard: the outgoing form is
+              still on screen and still live for the whole exit. */}
+          <AnimatePresence
+            mode="wait"
+            onExitComplete={() => {
+              transitioningRef.current = false;
+            }}
+          >
+            <motion.div
+              key={`${formRun}-${inOrgSteps ? orgKey : activeStep?.key}`}
+              initial={reduceMotion ? false : stepHidden}
+              animate={stepVisible}
+              exit={stepGone}
+              transition={reduceMotion ? { duration: 0 } : stepTransition}
+              className="space-y-5"
+            >
+              <div>
+                <h1
+                  ref={focusNewHeading}
+                  tabIndex={-1}
+                  className={cn(PAGE_TITLE, "outline-none")}
+                >
+                  {title}
+                </h1>
+                <p className="mt-2 text-lg">{description}</p>
+              </div>
+              {activeStep?.render(stepContext)}
+            </motion.div>
+          </AnimatePresence>
+
+          <div className="lg:hidden">{help}</div>
+        </div>
       </div>
+
+      <AlertDialog open={confirmStartOver} onOpenChange={setConfirmStartOver}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Start over?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes the answers saved here. You can’t get them back.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep my answers</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void startOver()}>
+              Delete and start over
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OnboardingShell>
   );
 }

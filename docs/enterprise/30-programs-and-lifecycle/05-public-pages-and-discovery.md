@@ -4,7 +4,7 @@ type: reference
 band: 30-programs-and-lifecycle
 audience: engineers changing a public organisation page, a plan list or the sales form
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Public pages and discovery
@@ -31,13 +31,22 @@ flowchart TB
 
 `Organization.isPublic` is the only opt-in, and only an `OWNER` sets it. A sponsor that hosts nobody may appear, so a B2B client's confidentiality rests on leaving the switch off. `canHost` and `ENABLE_HOST_ORGS` are not conditions, because the flag stops any organisation from getting `canHost`, which would empty the directory.
 
-| Surface                                       | What it shows                                                                                                                                                                                                              |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/explore/enterprise/organisations`           | Listed organisations, with a count of verified expert members                                                                                                                                                              |
-| `GET /api/organizations/public` (no sign-in)  | The same list. `search` (name, description, industry), repeatable `type`, `industry`, `size`, `capability` (host, sponsor, hybrid), `hasExperts`, `sort` (name, newest, most experts). `page` and `limit` (24, maximum 50) |
-| `/explore/enterprise/organisations/[orgSlug]` | Branding, a website only if it is `http(s)`, up to six plans in total across the four kinds (oldest first), up to twelve verified experts, and the organisation's products                                                 |
+A listed organisation appears in the directory only when there is something to book: a listed expert with a bookable plan, or a plan or product of its own. Its own page works either way, says so when there is nothing, and is then `noindex`.
 
-Both pages are cached for 300 seconds and a change to the organisation or its plans purges them. The organisation page's plan cards check visibility, archive and, for consultation and mentorship, publication, but not the expert's verification, so a card can lead to a 404.
+| Surface                                       | What it shows                                                                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/explore/enterprise/organisations`           | **Colleges and academies.** Eight rows at a time: what can be booked, the lowest call price and up to four people. Search, filters and sort from 12 listed organisations; the type filter only when two types are stored |
+| `GET /api/organizations/public` (no sign-in)  | The same list. `search` (name, description, industry, people, fields, plan titles), repeatable `type`, `book` (call, mentorship, class, webinar, product), `sort` (best, people, az), `page` and `limit` (8, maximum 50) |
+| `/explore/enterprise/organisations/[orgSlug]` | Branding, a website only if it is `http(s)`, every verified expert member, every own plan with its teacher and next start date, and the organisation's products                                                          |
+
+The rules the two pages share:
+
+- **A person's price** is the cheapest one-to-one call a visitor can book with them (published, public, not archived), whoever owns the plan (`cheapestCall`).
+- **An own plan** is listed only if its expert, when it has one, is verified and not deleted (`lib/data/organisation-public-query.ts`).
+- **Members.** Both pages are cached for everyone, so the member strip and the "Open My Program" button are read in the browser and shown only to a `LEARNER` at a sponsoring organisation (`canOpenMyProgram`).
+- **Three different states.** Nothing listed at all is **Opening soon**; filters that match nothing offer to clear them; a failed read offers **Try again**.
+
+The directory is ranked in memory from one joined read of at most 500 organisations. Both pages are cached for 300 seconds and a change to the organisation or its plans purges them.
 
 The expert directory shows a "hosted by" badge for an expert's oldest active expert membership at a public, active host.
 
@@ -100,8 +109,8 @@ Only a move to `CLOSED_LOST` needs a reason. The move is compare-and-set on the 
 
 | What                  | Where                                                                                                                                                       |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory             | `lib/data/explore-organisations.ts`, `app/api/organizations/public/route.ts`                                                                                |
-| Organisation page     | `app/explore/enterprise/organisations/[orgSlug]/org-reader.ts`                                                                                              |
+| Directory             | `lib/data/explore-organisations.ts`, `lib/explore/organisation-directory.ts`, `app/api/organizations/public/route.ts`                                       |
+| Organisation page     | `app/explore/enterprise/organisations/[orgSlug]/org-reader.ts`, `lib/explore/organisation-page.ts`                                                          |
 | Plan gates            | `lib/api/plans/visibility.ts`, `lib/data/plan-viewable.ts`, `lib/profiles/public-profile.ts`                                                                |
 | Member catalogue      | `lib/data/org-member-catalog.ts`, `app/dashboard/organization/[orgId]/my-program/page.tsx`                                                                  |
 | Withdraw and restore  | `app/api/organizations/[orgId]/catalog/route.ts`                                                                                                            |
@@ -111,4 +120,5 @@ Only a move to `CLOSED_LOST` needs a reason. The move is compare-and-set on the 
 
 - **The `OrganizationPlan` model and `/catalog` as its own catalogue.** They were folded into the four plan types; do not bring the model back.
 - **A directory gated on `canHost`,** which left it empty while hosting was off, and cursor pagination.
+- **Industry, size and capability filters** on the public directory, and an organisation page capped at six plans and twelve experts.
 - **Detail pages with no filter,** which showed `ORG_ONLY` and archived plans to anyone holding the id.

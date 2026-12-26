@@ -1,7 +1,12 @@
 import { z } from "zod";
-import { OnboardingPath } from "@prisma/client";
+import { OnboardingPath, OrgDirectoryType } from "@prisma/client";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { OnboardingFormDataSchema } from "@/utils/onboarding";
+import {
+  SELF_SERVICE_FUNDING_SOURCES,
+  SELF_SERVICE_MEMBER_ROLES,
+} from "@/lib/labels/org-labels";
+import { RegisteredAddressFormSchema } from "@/schemas/registered-address";
 
 /**
  * Shared contract for the resumable-onboarding draft row.
@@ -51,6 +56,21 @@ export const ONBOARDING_DRAFT_PAYLOAD_VERSION = 3;
 
 /** Where the marker lives inside the payload. */
 export const ONBOARDING_DRAFT_VERSION_KEY = "__v";
+
+/** Consent is asked and recorded at submit, so a ticked box is never kept. */
+const CONSENT_KEYS = [
+  "termsAccepted",
+  "privacyAccepted",
+  "marketingConsent",
+] as const;
+
+function withoutConsent(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  const kept = { ...payload };
+  for (const key of CONSENT_KEYS) delete kept[key];
+  return kept;
+}
 
 /** Keys that must never survive into a stored payload regardless of nesting.
  *  `__proto__` and `constructor` are the two that turn a plain property write
@@ -134,6 +154,51 @@ function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
   return current;
 }
 
+// The create-organisation steps. A mistyped answer is dropped on its own,
+// because the step forms use what comes back as their starting values.
+const draftText = z.string().optional().catch(undefined);
+const draftFlag = z.boolean().optional().catch(undefined);
+const draftNumber = z.number().optional().catch(undefined);
+
+export const OrganisationDraftSchema = z.object({
+  /** The sub-step reached (`getSteps` keys). */
+  stepKey: z
+    .enum(["org-info", "billing", "revenue-rates", "invite-team", "review"])
+    .optional()
+    .catch(undefined),
+  answers: z
+    .object({
+      name: draftText,
+      canSponsor: draftFlag,
+      canHost: draftFlag,
+      description: draftText,
+      industry: draftText,
+      sizeBucket: draftText,
+      directoryType: z.nativeEnum(OrgDirectoryType).optional().catch(undefined),
+      website: draftText,
+      billingEmail: draftText,
+      fundingSource: z
+        .enum(SELF_SERVICE_FUNDING_SOURCES)
+        .optional()
+        .catch(undefined),
+      personalAcknowledged: draftFlag,
+      paymentTermsDays: draftNumber,
+      gstStateCode: draftText,
+      registeredAddress:
+        RegisteredAddressFormSchema.optional().catch(undefined),
+      platformBps: draftNumber,
+      orgBps: draftNumber,
+      expertBps: draftNumber,
+      inviteEmails: z.array(z.string()).optional().catch(undefined),
+      inviteInput: draftText,
+      inviteRole: z.enum(SELF_SERVICE_MEMBER_ROLES).optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+});
+
+export type OrganisationDraft = z.infer<typeof OrganisationDraftSchema>;
+
 function buildDraftPayloadShape(): Record<string, z.ZodTypeAny> {
   // Per key: how many path branches declare it, and how many of those type it
   // as an array. A key only gets the array guard when EVERY branch declaring
@@ -162,6 +227,7 @@ function buildDraftPayloadShape(): Record<string, z.ZodTypeAny> {
         ? z.array(z.unknown()).optional()
         : z.unknown().optional();
   }
+  built.organisation = OrganisationDraftSchema.optional().catch(undefined);
   return built;
 }
 
@@ -350,10 +416,9 @@ export function prepareDraftForPersistDetailed(
   const parsed = SaveOnboardingDraftInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "INVALID" };
 
-  const sanitizedPayload = sanitizeDraftValue(parsed.data.payload) as Record<
-    string,
-    unknown
-  >;
+  const sanitizedPayload = withoutConsent(
+    sanitizeDraftValue(parsed.data.payload) as Record<string, unknown>,
+  );
   const prepared: SaveOnboardingDraftInput = {
     ...parsed.data,
     // Stamped after sanitization so the marker is written by this function
@@ -442,7 +507,10 @@ export function readStoredDraftPayload(
   const shaped = OnboardingDraftPayloadSchema.safeParse(raw);
   if (!shaped.success) return { payload: {}, reason: "SHAPE" };
 
-  return { payload: reviveDraftPayload(shaped.data), reason: null };
+  return {
+    payload: reviveDraftPayload(withoutConsent(shaped.data)),
+    reason: null,
+  };
 }
 
 /**

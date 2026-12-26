@@ -92,6 +92,8 @@ export function AddWorkExperienceModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // The dialog sits inside a page form in React's tree; keep the submit here.
+    e.stopPropagation();
 
     const data = {
       ...(experience?.id ? { id: experience.id } : {}),
@@ -165,7 +167,7 @@ export function AddWorkExperienceModal({
                         : "",
                     })
                   }
-                  placeholder="e.g., Google"
+                  placeholder="e.g., Infosys"
                   required
                   className="flex-1"
                 />
@@ -213,7 +215,7 @@ export function AddWorkExperienceModal({
                 onChange={(e) =>
                   setFormData({ ...formData, location: e.target.value })
                 }
-                placeholder="e.g., San Francisco, CA"
+                placeholder="e.g., Bengaluru"
               />
             </div>
 

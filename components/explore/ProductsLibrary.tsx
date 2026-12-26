@@ -126,7 +126,12 @@ export async function ProductsLibrary({
             <p className="py-24 text-center text-zinc-600">Loading products…</p>
           }
         >
-          <ProductsGrid query={query} basePath={basePath} domainId={domainId} />
+          <ProductsGrid
+            query={query}
+            basePath={basePath}
+            domainId={domainId}
+            libraryTotal={libraryTotal}
+          />
         </Suspense>
       </div>
 

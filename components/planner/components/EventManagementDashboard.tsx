@@ -4,7 +4,7 @@ import { useMemo, useState, useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { LayoutGrid, SearchX } from "lucide-react";
+import { LayoutGrid, List, SearchX } from "lucide-react";
 // #248 bundle discipline: never statically import the Stream SDK or
 // @/lib/meeting (which imports it) — the client singleton is read at
 // click time and the meeting helper is lazy-imported on demand.
@@ -39,7 +39,8 @@ import { useListParams } from "@/hooks/useListParams";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { Segmented } from "@/components/dashboard/Segmented";
 import { Button } from "@/components/ui/button";
 import {
   fetchOfferingStats,
@@ -47,6 +48,9 @@ import {
   type OfferingPlanType,
 } from "@/lib/offerings/stats";
 import { OfferingCard } from "@/components/offerings/list/OfferingCard";
+import { OfferingListSkeleton } from "@/components/offerings/list/OfferingListSkeleton";
+import { OfferingRowItem } from "@/components/offerings/list/OfferingRowItem";
+import { SellViewSchema } from "@/lib/dashboard/sell-pages";
 import {
   buildOfferingRows,
   filterOfferingRows,
@@ -77,6 +81,11 @@ interface Props {
   type: OfferingPlanType;
 }
 
+const VIEW_OPTIONS = [
+  { value: "list", label: "List", icon: List },
+  { value: "grid", label: "Grid", icon: LayoutGrid },
+] as const;
+
 const EMPTY_COPY: Record<
   OfferingPlanType,
   { title: string; description: string; action: string }
@@ -104,8 +113,8 @@ const EMPTY_COPY: Record<
 };
 
 /**
- * One Sell tab's offerings: a search held in the URL, one card per offering
- * with its status, stats and actions. Webinar and class cards keep the host's Join.
+ * One Sell tab's offerings as a list or a grid, with the view and search held in
+ * the URL. Webinars and classes keep the host's Join.
  */
 export function EventManagementDashboard({
   expertId,
@@ -385,7 +394,10 @@ export function EventManagementDashboard({
     class: useDeleteOffering(expertId, "class"),
   };
 
-  const list = useListParams();
+  const list = useListParams({ filterKeys: ["view"] });
+  const view = SellViewSchema.parse(list.filters.view);
+  // Clearing the search keeps the chosen view.
+  const clearSearch = () => list.setQ("");
   const rows = useMemo(
     () =>
       buildOfferingRows({
@@ -418,7 +430,7 @@ export function EventManagementDashboard({
   const hasAny = rows.some((r) => r.type === type);
   const visible = filterOfferingRows(rows, type, list.q);
 
-  const cardProps = (row: OfferingRow) => {
+  const itemProps = (row: OfferingRow) => {
     const planId = row.planId;
     // The editor loads plans by id; a group card also names its instance so
     // the save lands on this batch, not the plan's first one.
@@ -436,6 +448,8 @@ export function EventManagementDashboard({
         : undefined;
     const deleteId = row.instanceId ?? planId;
     return {
+      row,
+      now,
       stat: row.statKey ? statByKey.get(row.statKey) : undefined,
       editHref: planId
         ? `${basePath}/offerings/${row.type}/${planId}/edit${instanceQuery}`
@@ -481,49 +495,61 @@ export function EventManagementDashboard({
 
   let body: ReactNode;
   if (plansLoading) {
-    body = (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-52 rounded-xl" />
-        ))}
-      </div>
-    );
+    body = <OfferingListSkeleton view={view} />;
   } else if (!hasAny) {
     const copy = EMPTY_COPY[type];
     body = (
-      <EmptyState
-        icon={LayoutGrid}
-        title={copy.title}
-        description={copy.description}
-        action={
-          <Button asChild size="sm">
-            <Link href={`${basePath}/offerings/${type}/new`}>
-              {copy.action}
-            </Link>
-          </Button>
-        }
-      />
+      <Panel padded>
+        <EmptyState
+          icon={LayoutGrid}
+          title={copy.title}
+          description={copy.description}
+          action={
+            <Button asChild className="min-h-10">
+              <Link href={`${basePath}/offerings/${type}/new`}>
+                {copy.action}
+              </Link>
+            </Button>
+          }
+        />
+      </Panel>
     );
   } else if (visible.length === 0) {
     body = (
-      <EmptyState
-        icon={SearchX}
-        title="Nothing matches"
-        description="Try another search."
-        action={
-          <Button variant="outline" size="sm" onClick={list.clear}>
-            Clear filters
-          </Button>
-        }
-      />
+      <Panel padded>
+        <EmptyState
+          icon={SearchX}
+          title="Nothing matches"
+          description="Try another search."
+          action={
+            <Button
+              variant="outline"
+              className="min-h-10"
+              onClick={clearSearch}
+            >
+              Clear filters
+            </Button>
+          }
+        />
+      </Panel>
     );
-  } else {
+  } else if (view === "grid") {
     body = (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {visible.map((row) => (
-          <OfferingCard key={row.key} row={row} {...cardProps(row)} />
+          <OfferingCard key={row.key} {...itemProps(row)} />
         ))}
       </div>
+    );
+  } else {
+    body = (
+      <Panel>
+        <PanelRows>
+          {visible.map((row) => (
+            <OfferingRowItem key={row.key} {...itemProps(row)} />
+          ))}
+        </PanelRows>
+      </Panel>
     );
   }
 
@@ -540,15 +566,26 @@ export function EventManagementDashboard({
           }}
         />
       )}
-      <FilterBar
-        search={{
-          label: "Search offerings",
-          placeholder: "Search by title",
-          value: list.q,
-          onChange: list.setQ,
-        }}
-        onClear={list.clear}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterBar
+          className="min-w-0 flex-1"
+          search={{
+            label: "Search offerings",
+            placeholder: "Search by title",
+            value: list.q,
+            onChange: list.setQ,
+          }}
+          onClear={clearSearch}
+        />
+        <Segmented
+          label="View"
+          value={view}
+          options={VIEW_OPTIONS}
+          onChange={(next) =>
+            list.setFilter("view", next === "grid" ? next : null)
+          }
+        />
+      </div>
       {body}
     </div>
   );

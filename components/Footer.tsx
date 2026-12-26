@@ -28,7 +28,7 @@ const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
       { label: "Webinars", href: "/explore/programs?tab=webinar" },
       { label: "Digital products", href: "/explore/products" },
       {
-        label: "Partner organisations",
+        label: "Colleges and academies",
         href: "/explore/enterprise/organisations",
       },
     ],

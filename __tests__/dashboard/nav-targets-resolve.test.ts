@@ -124,7 +124,7 @@ describe("personal + workspace nav targets resolve", () => {
     // Billing stays reachable from the Menu sheet, which lists every item.
     expect(flattenNav(learner).map((i) => i.path)).toContain("payments");
     const expert = flattenNav(buildExpertNav("cp-1"));
-    expect(expert.find((i) => i.path === "library")?.name).toBe("My library");
+    expect(expert.find((i) => i.path === "library")?.name).toBe("My purchases");
     expect(expert.map((i) => i.path)).not.toContain("purchases");
   });
 
@@ -135,6 +135,7 @@ describe("personal + workspace nav targets resolve", () => {
     expect(group("Sell")).toEqual(["sell/sessions", "sell/programs"]);
     expect(group("Inbox")).toEqual(["requests", "messages", "collaborations"]);
     expect(group("Studio")).toEqual([
+      "studio",
       "recordings",
       "documents",
       "products",
@@ -145,7 +146,10 @@ describe("personal + workspace nav targets resolve", () => {
     expect(nav.groups.map((g) => g.label)).not.toContain("Reputation & growth");
     expect(flattenNav(nav).find((i) => i.path === "home")?.name).toBe("Home");
     expect(flattenNav(nav).map((i) => i.path)).not.toContain("offerings");
-    expect(nav.groups.every((g) => g.items.length <= 4)).toBe(true);
+    expect(flattenNav(nav).find((i) => i.path === "studio")?.name).toBe(
+      "Overview",
+    );
+    expect(nav.groups.every((g) => g.items.length <= 5)).toBe(true);
   });
 
   it("header CTAs and Help targets point at real pages", () => {

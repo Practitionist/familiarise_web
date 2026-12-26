@@ -60,7 +60,7 @@ Outside `[orgId]`:
 
 - **Bodies and queries are parsed with Zod.** A bad one answers 400 with `error` and `detail`.
 - **Nested ids are checked against the organisation** in the path, so another organisation's id answers 404.
-- **Field rules.** `PATCH /api/organizations/[orgId]` admits any active member, then checks each field: `settings.ownerFields` may change all; `settings.manage` the name, description, industry, website, size, colours and two contact emails; `billing.manage` the billing email and payment terms. Otherwise 403 `FIELD_RBAC_FORBIDDEN` naming the fields. Logo and banner are written only by the image upload.
+- **Field rules.** `PATCH /api/organizations/[orgId]` admits any active member, then checks each field: `settings.ownerFields` may change all; `settings.manage` the name, description, industry, website, size, type of place, colours and two contact emails; `billing.manage` the billing email and payment terms. Otherwise 403 `FIELD_RBAC_FORBIDDEN` naming the fields. Logo and banner are written only by the image upload.
 - **Retired doors answer 405:** `POST /members` (people join by invitation, `USE_INVITATIONS`), every verb on `/members/bulk`, and `PUT` and `DELETE` on a webinar or class plan (`/api/plans/…`).
 - **Fresh sign-in.** Writes to the payout account, payouts and expert payout routing need one from the last 15 minutes (403 `REAUTH_REQUIRED`). The exception is `POST payout-account/freeze`, which needs only `payouts.account.manage`, on purpose: stopping payouts must be quick.
 - **Same user.** Invitation and member writes answer 409 `IDENTITY_CHANGED` if another account signed in in another tab.

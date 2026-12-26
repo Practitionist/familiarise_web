@@ -149,3 +149,28 @@ it("carries no scope for a personal Library", () => {
     "/dashboard/learner/c1/library?tab=documents",
   );
 });
+
+it("carries the sort between the two session lists", () => {
+  nativeReplaceState(
+    null,
+    "",
+    "/dashboard/learner/c1/library?tab=recordings&sort=oldest&q=cv",
+  );
+  act(() =>
+    root.render(
+      <LibraryTabNav
+        title="Library"
+        basePath="/dashboard/learner/c1/library"
+        tabs={["purchases", "recordings", "documents"]}
+        active="recordings"
+        carryScope={false}
+      />,
+    ),
+  );
+  expect(tabLink("Session documents")?.getAttribute("href")).toBe(
+    "/dashboard/learner/c1/library?tab=documents&sort=oldest",
+  );
+  expect(tabLink("Digital products")?.getAttribute("href")).toBe(
+    "/dashboard/learner/c1/library?tab=purchases",
+  );
+});

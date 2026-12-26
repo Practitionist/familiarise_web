@@ -4,11 +4,18 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
-import { AuthFormSkeleton } from "@/app/auth/AuthFormSkeleton";
+import { AuthCardSkeleton } from "@/app/auth/AuthCardSkeleton";
 import { RecoveryPanel } from "@/app/auth/two-factor/RecoveryPanel";
-import { GlobeIcon } from "@/components/auth/auth-icons";
+import { AuthTaskPage } from "@/components/auth/AuthPage";
+import {
+  AUTH_CODE_FIELD,
+  AUTH_FIELD,
+  AUTH_FIELD_ERROR,
+  AUTH_LABEL,
+  AUTH_LINK,
+  AUTH_PRIMARY,
+} from "@/components/auth/auth-styles";
 import { useRetryAfterCapture } from "@/components/auth/useRetryAfterCapture";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { invalidProps } from "@/components/ui/field-error";
@@ -18,6 +25,7 @@ import {
   normalizeAuthErrorCode,
 } from "@/lib/labels/auth-errors";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
+import { cn } from "@/utils/tailwind";
 
 /** Codes after which this challenge can never succeed; only a new sign-in helps. */
 const CHALLENGE_ENDED_CODES: ReadonlySet<string> = new Set([
@@ -37,7 +45,7 @@ const ERROR_ID = "two-factor-error";
  */
 export default function TwoFactorChallengePage() {
   return (
-    <Suspense fallback={<AuthFormSkeleton />}>
+    <Suspense fallback={<AuthCardSkeleton />}>
       <TwoFactorChallenge />
     </Suspense>
   );
@@ -127,92 +135,88 @@ function TwoFactorChallenge() {
   const ready = useBackupCode ? code.trim().length > 0 : code.length === 6;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-950 p-6 text-white">
-      <div className="mx-auto flex w-full max-w-md flex-col">
-        <div className="text-center">
-          <GlobeIcon className="mx-auto h-10 w-auto text-white" />
-          <h2 className="mt-6 text-fluid-3xl font-semibold tracking-tight">
-            Two-factor authentication
-          </h2>
-          <p className="mt-2 text-sm text-zinc-400 md:text-base">
-            {useBackupCode
-              ? "Enter one of the backup codes you saved when you set up two-factor. Each code works once."
-              : "Enter the six-digit code from your authenticator app."}
-          </p>
-        </div>
-        <form className="mt-8 space-y-6" onSubmit={submit}>
-          <div className="grid gap-2">
-            <Label htmlFor="two-factor-code" className="sr-only">
-              {useBackupCode ? "Backup code" : "Authenticator code"}
-            </Label>
-            <Input
-              id="two-factor-code"
-              autoFocus
-              autoComplete={useBackupCode ? "off" : "one-time-code"}
-              autoCapitalize="none"
-              spellCheck={false}
-              inputMode={useBackupCode ? "text" : "numeric"}
-              maxLength={useBackupCode ? 32 : 6}
-              placeholder={useBackupCode ? "xxxxx-xxxxx" : "123456"}
-              value={code}
-              onChange={(e) =>
-                setCode(
-                  useBackupCode
-                    ? e.target.value
-                    : e.target.value.replace(/\D/g, ""),
-                )
-              }
-              disabled={busy || challengeEnded}
-              {...invalidProps(error, ERROR_ID)}
-            />
-          </div>
+    <AuthTaskPage
+      title={useBackupCode ? "Enter a backup code" : "Enter your code"}
+      lead={
+        useBackupCode
+          ? "Enter one of the backup codes you saved when you set up two-factor. Each code works once."
+          : "Open your authenticator app and type the 6-digit code it shows."
+      }
+      know={[
+        ["This is for staff accounts", "We ask for it at every sign-in."],
+        [
+          "The code changes every 30 seconds",
+          "If one doesn’t work, wait for the next.",
+        ],
+      ]}
+    >
+      <form className="grid gap-5" onSubmit={submit}>
+        <div className="grid gap-1.5">
+          <Label htmlFor="two-factor-code" className={AUTH_LABEL}>
+            {useBackupCode ? "Backup code" : "Authenticator code"}
+          </Label>
+          <Input
+            id="two-factor-code"
+            autoFocus
+            autoComplete={useBackupCode ? "off" : "one-time-code"}
+            autoCapitalize="none"
+            spellCheck={false}
+            inputMode={useBackupCode ? "text" : "numeric"}
+            maxLength={useBackupCode ? 32 : 6}
+            placeholder={useBackupCode ? "xxxxx-xxxxx" : "000000"}
+            className={cn(AUTH_FIELD, AUTH_CODE_FIELD)}
+            value={code}
+            onChange={(e) =>
+              setCode(
+                useBackupCode
+                  ? e.target.value
+                  : e.target.value.replace(/\D/g, ""),
+              )
+            }
+            disabled={busy || challengeEnded}
+            {...invalidProps(error, ERROR_ID)}
+          />
           {error ? (
-            <p id={ERROR_ID} role="alert" className="text-sm text-red-400">
+            <p id={ERROR_ID} role="alert" className={AUTH_FIELD_ERROR}>
               {error}
             </p>
           ) : null}
-          {challengeEnded ? (
-            <Button
-              asChild
-              className="w-full bg-white text-black hover:bg-white/90"
-            >
-              <Link href={signInHref}>Sign in again</Link>
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              className="w-full bg-white text-black hover:bg-white/90"
-              disabled={busy || !ready}
-            >
-              {busy ? "Verifying…" : "Verify"}
-            </Button>
-          )}
-        </form>
-        {challengeEnded ? null : (
-          <div className="mt-6 flex flex-col items-center gap-3 text-sm">
-            <button
-              type="button"
-              className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
-              onClick={() => {
-                setUseBackupCode((value) => !value);
-                setCode("");
-                setError(null);
-              }}
-            >
-              {useBackupCode
-                ? "Use my authenticator app instead"
-                : "Lost your authenticator? Use a backup code"}
-            </button>
-            <RecoveryPanel onChallengeEnded={endChallenge} />
-            <Link
-              href={signInHref}
-              className="text-zinc-400 underline-offset-4 hover:text-white hover:underline"
-            >
-              Start over
-            </Link>
-          </div>
+        </div>
+        {challengeEnded ? (
+          <Link href={signInHref} className={AUTH_PRIMARY}>
+            Sign in again
+          </Link>
+        ) : (
+          <button
+            type="submit"
+            className={AUTH_PRIMARY}
+            disabled={busy || !ready}
+          >
+            {busy ? "Verifying…" : "Verify"}
+          </button>
         )}
-      </div>
-    </div>
+      </form>
+      {challengeEnded ? null : (
+        <div className="flex flex-col items-start gap-1 border-t border-zinc-200 pt-3">
+          <button
+            type="button"
+            className={AUTH_LINK}
+            onClick={() => {
+              setUseBackupCode((value) => !value);
+              setCode("");
+              setError(null);
+            }}
+          >
+            {useBackupCode
+              ? "Use my authenticator app instead"
+              : "Use a backup code"}
+          </button>
+          <RecoveryPanel onChallengeEnded={endChallenge} />
+          <Link href={signInHref} className={AUTH_LINK}>
+            Start over
+          </Link>
+        </div>
+      )}
+    </AuthTaskPage>
   );
 }

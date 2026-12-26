@@ -40,7 +40,7 @@ const SYNONYMS: Record<string, string[]> = {
   recordings: ["recordings", "videos", "replays"],
   library: [
     "purchases",
-    "products",
+    "digital products",
     "recordings",
     "documents",
     "downloads",
@@ -77,6 +77,7 @@ const SYNONYMS: Record<string, string[]> = {
     "outage",
   ],
   availability: ["schedule", "hours", "calendar"],
+  studio: ["studio", "files to review"],
 };
 
 // A tree's own words replace the shared ones for that page: an organization
@@ -90,6 +91,10 @@ const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
   organization: {
     programs: ["sponsorship", "sponsor", "seats"],
     library: ["purchases", "recordings", "documents", "downloads"],
+  },
+  // The expert's own session files live in Studio; this page holds what they bought.
+  expert: {
+    library: ["library", "purchases", "downloads", "ebooks", "templates"],
   },
   learner: {
     payments: ["invoice", "receipts", "charges", "credits"],

@@ -34,7 +34,7 @@ test("a visitor finds an expert and reaches the checkout summary, which holds no
   const checkout = checkoutScreen(page);
   await expect(page).toHaveURL(/\/checkout\/plans\/consultation\//);
   await expect(checkout.planTitle(PAID_PLAN.title)).toBeVisible();
-  await expect(checkout.summary).toContainText("Session Fee");
+  await expect(checkout.summary).toContainText("Session fee");
   await expect(checkout.summary).toContainText("₹1,500.00");
   await expect(checkout.payButton).toBeEnabled();
 

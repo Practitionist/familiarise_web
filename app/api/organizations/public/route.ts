@@ -1,80 +1,45 @@
 /**
  * GET /api/organizations/public
  *
- * Public (unauthenticated) listing of organizations that have opted in to
- * marketplace discovery via `Organization.isPublic = true`.
- *
- * Capability (canSponsor/canHost) is a filter here, not a precondition: gating
- * the listing on canHost made it structurally empty, because ENABLE_HOST_ORGS
- * blocks canHost from ever being set. An org appears here because its OWNER
- * opted in, and for no other reason.
- *
- * Query params (all optional, repeated params for multi-value filters):
- *   search      — matches name / description / industry, case-insensitive
- *   type        — OrgDirectoryType, repeatable
- *   industry    — exact industry, repeatable
- *   size        — OrgSizeBucket, repeatable
- *   capability  — host | sponsor | hybrid
- *   hasExperts  — "true" to only list orgs with ACTIVE EXPERT members
- *   sort        — nameAsc | nameDesc | expertsDesc | newest
- *   page        — 1-indexed, default 1
- *   limit       — default 24, max 50
+ * The public organisation directory, no sign-in: organisations that opted in with
+ * `Organization.isPublic` and have something to book. Query: search, type
+ * (repeatable), book, sort, page, limit (default 8, maximum 50).
  */
 
 import { NextRequest, NextResponse } from "next/server";
 
+import { z } from "zod";
+
 import { apiError } from "@/lib/errors";
-import {
-  getOrganisationsPage,
-  ORGANISATIONS_PER_PAGE,
-} from "@/lib/data/explore-organisations";
+import { getOrganisationsPage } from "@/lib/data/explore-organisations";
+import { ORGANISATIONS_PER_PAGE } from "@/lib/explore/organisation-types";
 import { orgFiltersFromSearchParams } from "@/lib/explore/organisation-filters";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 
 const LIST_CACHE_HEADERS = publicCacheHeaders({
   sMaxAge: 60,
   staleWhileRevalidate: 300,
-  varyQuery: [
-    "search",
-    "type",
-    "industry",
-    "size",
-    "capability",
-    "hasExperts",
-    "sort",
-    "page",
-    "limit",
-  ],
+  varyQuery: ["search", "type", "book", "sort", "page", "limit"],
 });
+
+const pageSchema = z.coerce.number().int().min(1).max(1000).catch(1);
+const limitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(50)
+  .catch(ORGANISATIONS_PER_PAGE);
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = req.nextUrl;
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
-    const limit = Math.min(
-      Math.max(
-        1,
-        parseInt(searchParams.get("limit") || String(ORGANISATIONS_PER_PAGE)) ||
-          ORGANISATIONS_PER_PAGE,
-      ),
-      50,
+    const result = await getOrganisationsPage(
+      orgFiltersFromSearchParams(searchParams),
+      pageSchema.parse(searchParams.get("page") ?? 1),
+      limitSchema.parse(searchParams.get("limit") ?? ORGANISATIONS_PER_PAGE),
     );
 
-    const filters = orgFiltersFromSearchParams(searchParams);
-    const result = await getOrganisationsPage(filters, page, limit);
-
-    return NextResponse.json(
-      {
-        data: result.items,
-        meta: {
-          total: result.total,
-          page: result.page,
-          limit,
-          totalPages: result.totalPages,
-        },
-      },
-      { headers: LIST_CACHE_HEADERS },
-    );
+    return NextResponse.json(result, { headers: LIST_CACHE_HEADERS });
   } catch (error) {
     return apiError({
       tag: "[Organizations.Public.GET]",

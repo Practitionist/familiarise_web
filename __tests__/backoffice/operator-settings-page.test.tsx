@@ -97,15 +97,10 @@ it("has no Role card and no timezone field", () => {
   }
 });
 
-it("draws the two-factor block, written for a dark page, on a dark panel", () => {
+it("draws the two-factor block on the card's own surface, like the rest", () => {
   render(<SettingsPage />);
-  // Its headings and buttons are white, so they need the dark surface under them.
-  const panel = screen.getByText("two-factor section").parentElement;
-  expect(panel).toHaveClass("bg-neutral-950", "text-white");
-  // The rest of the card stays on the light surface.
-  expect(screen.getByText("password section").parentElement).not.toHaveClass(
-    "bg-neutral-950",
-  );
+  const card = screen.getByText("password section").parentElement;
+  expect(screen.getByText("two-factor section").parentElement).toBe(card);
 });
 
 it("saves the details without a timezone, so the stored one is left alone", async () => {

@@ -84,7 +84,12 @@ interface PasswordErrors {
 }
 
 /** From the retired `/settings/change-password` page (#1527 §14). */
-export function PasswordSection() {
+export function PasswordSection({
+  bare = false,
+}: Readonly<{
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { toast } = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -178,9 +183,9 @@ export function PasswordSection() {
 
   return (
     <Section
-      title="Password"
+      title={bare ? undefined : "Password"}
       description="The password you sign in with."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       <form onSubmit={submit} className="space-y-4">
         {(
@@ -292,7 +297,12 @@ function formatLastActive(iso: string): string {
 /** Why the device list failed to load — the UI says different things. */
 type SessionsLoadError = "signed-out" | "retryable";
 
-export function SessionsSection() {
+export function SessionsSection({
+  bare = false,
+}: Readonly<{
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { toast } = useToast();
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -514,7 +524,7 @@ export function SessionsSection() {
         </p>
         <Button
           variant="outline"
-          size="sm"
+          className="h-10"
           onClick={() => {
             window.location.href = "/auth/signin";
           }}
@@ -529,7 +539,7 @@ export function SessionsSection() {
         <p className="text-sm text-muted-foreground">
           We couldn&apos;t load your sessions.
         </p>
-        <Button variant="outline" size="sm" onClick={() => void load()}>
+        <Button variant="outline" className="h-10" onClick={() => void load()}>
           Retry
         </Button>
       </div>
@@ -557,7 +567,7 @@ export function SessionsSection() {
             {!s.isCurrent && (
               <Button
                 variant="ghost"
-                size="sm"
+                className="h-10"
                 onClick={() => setPendingRevoke(s)}
               >
                 Sign out
@@ -569,7 +579,7 @@ export function SessionsSection() {
           <li className="pt-3">
             <Button
               variant="ghost"
-              size="sm"
+              className="h-10"
               disabled={isLoading}
               onClick={() => void loadMore()}
             >
@@ -583,9 +593,9 @@ export function SessionsSection() {
 
   return (
     <Section
-      title="Sessions"
+      title={bare ? undefined : "Sessions"}
       description="Every device signed in to your account. Signed in somewhere you don't recognize? End that session."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       {sessionsBody}
       <div className="mt-4 flex flex-wrap gap-2">
@@ -593,7 +603,7 @@ export function SessionsSection() {
           trigger={
             <Button
               variant="outline"
-              size="sm"
+              className="h-10"
               disabled={isLoading || total < 2}
             >
               <LogOut className="mr-1.5 h-4 w-4" />
@@ -608,7 +618,7 @@ export function SessionsSection() {
         />
         <ConfirmDialog
           trigger={
-            <Button variant="outline" size="sm">
+            <Button variant="outline" className="h-10">
               <LogOut className="mr-1.5 h-4 w-4" />
               Sign out everywhere, this device too
             </Button>
@@ -655,7 +665,12 @@ interface LinkedAccount {
  */
 export function ConnectedAccountsSection({
   returnHref,
-}: Readonly<{ returnHref: string }>) {
+  bare = false,
+}: Readonly<{
+  returnHref: string;
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { toast } = useToast();
   const { data: session } = useSession();
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
@@ -706,9 +721,9 @@ export function ConnectedAccountsSection({
 
   return (
     <Section
-      title="Connected accounts"
+      title={bare ? undefined : "Connected accounts"}
       description="Signing in with any connected provider opens this same account."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       {isLoading ? (
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -754,7 +769,7 @@ export function ConnectedAccountsSection({
                         trigger={
                           <Button
                             variant="ghost"
-                            size="sm"
+                            className="h-10"
                             aria-label={`Disconnect ${provider.label}`}
                           >
                             <X className="h-4 w-4" />
@@ -771,7 +786,7 @@ export function ConnectedAccountsSection({
                 ) : (
                   <Button
                     variant="outline"
-                    size="sm"
+                    className="h-10"
                     onClick={() =>
                       void authClient.linkSocial({
                         provider: provider.id as AuthProviderId,

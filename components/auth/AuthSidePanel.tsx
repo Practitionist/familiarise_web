@@ -1,40 +1,44 @@
-import Link from "next/link";
-import { BadgeCheck, Lock, Star, Zap, type LucideIcon } from "lucide-react";
+import { Star } from "lucide-react";
+import Image from "next/image";
+import type { CSSProperties } from "react";
 
-import { GlobeIcon } from "@/components/auth/auth-icons";
+import { AuthLogo } from "@/components/auth/AuthPage";
+import { PALETTES } from "@/components/marketing/palettes";
 import { getFeaturedReviews } from "@/lib/data/home";
-
-const FEATURES: { icon: LucideIcon; title: string; description: string }[] = [
-  {
-    icon: Zap,
-    title: "Learn live",
-    description:
-      "Classes, webinars and private sessions where you ask questions and get answers in real time.",
-  },
-  {
-    icon: BadgeCheck,
-    title: "Vetted experts",
-    description:
-      "Every expert is vetted before they can take bookings, and their employer is confirmed by work email or LinkedIn.",
-  },
-  {
-    icon: Lock,
-    title: "Secure payments and recordings",
-    description:
-      "Checkout through Razorpay with refunds built in, and replays of sessions that were recorded.",
-  },
-];
 
 const HEADLINES = {
   signin: {
-    title: "Welcome back.",
-    subtitle: "Pick up where you left off with your experts and sessions.",
+    title: "Good to see you again.",
+    subtitle: "Your sessions, messages and files are where you left them.",
+    payNote: "",
   },
   signup: {
-    title: "Learn live from people who do the work.",
-    subtitle: "Free to join. Pay only for the sessions you book.",
+    title: "Learn from people who do the work.",
+    subtitle: "Free to join. You pay only for what you book.",
+    payNote: " Joining is free.",
   },
 } as const;
+
+const facts = (payNote: string) => [
+  [
+    "Learn live",
+    "Ask your questions in one-to-one calls, classes and webinars, and get answers there and then.",
+  ],
+  [
+    "People we have checked",
+    "Our team reviews every expert’s profile and documents before they are listed.",
+  ],
+  [
+    "Pay safely",
+    `You pay through Razorpay and see the total before you pay.${payNote}`,
+  ],
+];
+
+const PANEL_COLOURS = {
+  "--page-deep": PALETTES.navy.deep,
+  "--page-soft": PALETTES.cobalt.soft,
+  "--page-line": PALETTES.cobalt.line,
+} as CSSProperties;
 
 type PanelReview = {
   text: string;
@@ -70,82 +74,82 @@ export async function AuthSidePanel({
   const review = await pickReview();
 
   return (
-    <div className="hidden flex-col justify-between gap-10 bg-pearl p-6 text-black md:flex md:w-1/2 md:p-12">
-      <Link href="/" className="flex items-center space-x-2">
-        <GlobeIcon className="h-5 w-5 text-black md:h-6 md:w-6" />
-        <span className="text-2xl font-semibold tracking-tight md:text-4xl">
-          Familiarise
-        </span>
-      </Link>
+    <aside
+      aria-label="About Familiarise"
+      style={PANEL_COLOURS}
+      className="hidden flex-col justify-between gap-6 bg-page-soft px-12 py-7 text-page-deep lg:flex [@media(min-width:1700px)]:px-16"
+    >
+      <div>
+        <AuthLogo />
+      </div>
 
-      <div className="space-y-10">
-        <div>
-          <p className="text-fluid-3xl font-semibold tracking-tight">
-            {headline.title}
-          </p>
-          <p className="mt-2 text-sm text-neutral-600 md:text-base">
-            {headline.subtitle}
-          </p>
-        </div>
-        <ul className="space-y-6">
-          {FEATURES.map(({ icon: Icon, title, description }) => (
-            <li key={title} className="flex gap-4">
-              <Icon
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-neutral-900"
-              />
-              <div>
-                <p className="font-medium">{title}</p>
-                <p className="mt-1 text-sm text-neutral-600">{description}</p>
-              </div>
+      <div>
+        <p className="text-balance font-headline text-[clamp(2.25rem,3.6vw,4rem)] font-extrabold leading-[1.05] tracking-[-0.04em]">
+          {headline.title}
+        </p>
+        <p className="mt-4 max-w-[30em] text-lg">{headline.subtitle}</p>
+        <Image
+          src="/images/marketing/table.webp"
+          alt="Two people talking across a table with a notebook and coffee"
+          width={1200}
+          height={800}
+          sizes="(min-width: 1024px) 50vw, 1px"
+          className="mt-8 aspect-[16/7] w-full rounded-2xl object-cover [@media(max-height:1000px)]:mt-5 [@media(max-height:1000px)]:aspect-[16/5]"
+        />
+      </div>
+
+      <div>
+        <ul className="divide-y divide-page-line border-y border-page-line">
+          {facts(headline.payNote).map(([term, detail]) => (
+            <li
+              key={term}
+              className="grid gap-x-6 py-3 xl:grid-cols-[11rem_1fr]"
+            >
+              <span className="font-bold">{term}</span>
+              <span>{detail}</span>
             </li>
           ))}
         </ul>
-      </div>
 
-      <div className="border-t border-black/10 pt-6">
         {review ? (
-          <figure aria-labelledby="auth-selected-review">
-            <p
-              id="auth-selected-review"
-              className="mb-2 text-xs font-medium uppercase tracking-wide text-neutral-600"
-            >
-              Selected reviews
-            </p>
-            <div
-              className="flex gap-0.5"
-              role="img"
-              aria-label={`Rated ${review.rating} out of 5`}
-            >
-              {Array.from({ length: 5 }, (_, i) => (
-                <Star
-                  key={i}
-                  aria-hidden="true"
-                  className={
-                    i < review.rating
-                      ? "h-4 w-4 fill-amber-400 text-amber-400"
-                      : "h-4 w-4 text-neutral-300"
-                  }
-                />
-              ))}
+          <figure aria-labelledby="auth-selected-review" className="mt-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <p id="auth-selected-review" className="font-bold">
+                Selected reviews
+              </p>
+              <div
+                className="flex gap-0.5"
+                role="img"
+                aria-label={`Rated ${review.rating} out of 5`}
+              >
+                {Array.from({ length: 5 }, (_, i) => (
+                  <Star
+                    key={i}
+                    aria-hidden="true"
+                    className={
+                      i < review.rating
+                        ? "h-4 w-4 fill-current"
+                        : "h-4 w-4 opacity-30"
+                    }
+                  />
+                ))}
+              </div>
             </div>
-            <blockquote className="mt-3 line-clamp-4 text-sm leading-relaxed text-neutral-700">
+            <blockquote className="mt-2 line-clamp-4 break-words">
               &ldquo;{review.text}&rdquo;
             </blockquote>
-            <figcaption className="mt-3 text-xs text-neutral-600">
-              <span className="font-medium text-neutral-900">
-                {review.author}
-              </span>
+            <figcaption className="mt-2 text-[0.9375rem]">
+              <span className="font-bold">{review.author}</span>
               {review.expert ? ` · Session with ${review.expert}` : null}
               {review.edited ? " · Edited" : null}
             </figcaption>
           </figure>
         ) : (
-          <p className="text-xs text-neutral-600 md:text-sm">
-            Only people who booked a session that took place can review it.
+          <p className="mt-4 text-[0.9375rem]">
+            Reviews come only from people who booked a session that took place.
           </p>
         )}
       </div>
-    </div>
+    </aside>
   );
 }

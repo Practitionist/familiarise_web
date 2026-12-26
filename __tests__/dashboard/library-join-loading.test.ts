@@ -72,7 +72,7 @@ it("reads the document page's booking tree in one joined statement, versions old
   );
 });
 
-it("reads the Everyone recordings page in one joined statement, first session first", async () => {
+it("reads the Everyone recordings page in one joined statement, sessions first to last", async () => {
   await readRecordingLibrary({
     userId: "u1",
     owner: { kind: "org", orgId: "org-1", everyone: true },
@@ -86,7 +86,6 @@ it("reads the Everyone recordings page in one joined statement, first session fi
         occurrences: expect.objectContaining({
           where: { deletedAt: null },
           orderBy: { startsAt: "asc" },
-          take: 1,
         }),
       }),
     }),

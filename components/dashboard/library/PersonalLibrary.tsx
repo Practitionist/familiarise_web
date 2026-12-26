@@ -23,8 +23,8 @@ function SyncFromStream() {
   return (
     <Button
       type="button"
-      size="sm"
       variant="outline"
+      className="h-10"
       disabled={syncing}
       onClick={async () => {
         setSyncing(true);
@@ -68,7 +68,7 @@ function SyncFromStream() {
         className={`mr-1.5 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
         aria-hidden
       />
-      Sync from Stream
+      Check for new ones
     </Button>
   );
 }

@@ -1,13 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, {
+  useCallback,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import Link from "next/link";
 import { Check, X } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/utils/tailwind";
 
-import { getSteps } from "./types";
+import { getSteps, readOrgDraft } from "./types";
 import type { OrgWizardData } from "./types";
+import type { OrganisationDraft } from "@/utils/onboarding-draft";
 import { OrgInfoStep } from "./OrgInfoStep";
 import { BillingStep } from "./BillingStep";
 import { RevenueRatesStep } from "./RevenueRatesStep";
@@ -38,12 +43,16 @@ export interface CreateOrganizationWizardProps {
   /** Override the post-launch redirect target. */
   finalRedirectPath?: (orgId: string) => string;
   /**
-   * #863 — whether host orgs are enabled (ENABLE_HOST_ORGS). The flag is
-   * server-only, so the render sites read it and pass it here; OrgInfoStep
-   * hides the "Host experts" capability when false so a user can't tick a
-   * box the POST would only reject with 400 HOST_ORGS_GATED.
+   * Whether host orgs are enabled (ENABLE_HOST_ORGS). The flag is server-only,
+   * so every render site reads it; off, the host choice is hidden, because the
+   * POST refuses it with HOST_ORGS_GATED.
    */
-  hostOrgsEnabled?: boolean;
+  hostOrgsEnabled: boolean;
+  /**
+   * Where the sub-step and the answers live when the caller saves them (the
+   * onboarding wizard). Without it the wizard keeps them itself.
+   */
+  draft?: [OrganisationDraft, Dispatch<SetStateAction<OrganisationDraft>>];
 }
 
 export function CreateOrganizationWizard({
@@ -52,23 +61,32 @@ export function CreateOrganizationWizard({
   onboarding,
   afterLaunch,
   finalRedirectPath,
-  hostOrgsEnabled = true,
-}: CreateOrganizationWizardProps = {}) {
-  const [step, setStep] = useState(0);
-  const [wizardData, setWizardData] = useState<Partial<OrgWizardData>>({});
+  hostOrgsEnabled,
+  draft,
+}: CreateOrganizationWizardProps) {
+  const local = useState<OrganisationDraft>({});
+  const [state, setState] = draft ?? local;
   // Retained for backwards compatibility with `stepProps.isSubmitting`; the
   // final POST now happens in ReviewStep, so no mid-flight submits here.
   const [isSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Steps are recomputed whenever capabilities change so the stepper only
-  // renders the billing/rate-card steps when the org actually sponsors/hosts.
-  // An org with `canSponsor=false, canHost=false` is a configuration error;
-  // OrgInfoStep rejects it before `handleNext` fires.
-  const steps = getSteps({
-    canSponsor: wizardData.canSponsor ?? true,
-    canHost: wizardData.canHost ?? false,
-  });
+  const {
+    answers: wizardData,
+    steps,
+    index: step,
+  } = readOrgDraft(state, hostOrgsEnabled);
+  const goTo = (target: number) =>
+    setState((prev) => ({ ...prev, stepKey: steps[target]?.key }));
+
+  const keep = useCallback(
+    (partial: Partial<OrgWizardData>) =>
+      setState((prev) => ({
+        ...prev,
+        answers: { ...prev.answers, ...partial },
+      })),
+    [setState],
+  );
 
   // Org creation is deferred to the Review step. Earlier steps are pure
   // state mutations on `wizardData` — that avoids orphan Organization rows
@@ -77,26 +95,35 @@ export function CreateOrganizationWizard({
   // step 1. See docs/onboarding/01-system-reference.md.
   const handleNext = (stepData: Partial<OrgWizardData>) => {
     setCreateError(null);
-    setWizardData((prev) => ({ ...prev, ...stepData }));
-    setStep((s) => Math.min(s + 1, steps.length - 1));
+    // The next step list may differ: Next can switch a capability on or off.
+    const next = getSteps({
+      canSponsor: stepData.canSponsor ?? wizardData.canSponsor ?? true,
+      canHost: stepData.canHost ?? wizardData.canHost ?? false,
+    });
+    const at = next.findIndex((s) => s.key === steps[step].key);
+    keep(stepData);
+    setState((prev) => ({
+      ...prev,
+      stepKey: next[Math.min(at + 1, next.length - 1)].key,
+    }));
   };
 
-  // On step 0, "Back" exits the wizard via `onCancel` (onboarding caller
-  // uses this to return to the role picker). Subsequent steps just
-  // decrement within the wizard.
+  // On step 0, "Back" exits the wizard via `onCancel` (the onboarding caller
+  // returns to the step before it). Subsequent steps just decrement.
   const handleBack = () => {
     if (step === 0) {
       onCancel?.();
       return;
     }
-    setStep((s) => Math.max(s - 1, 0));
+    goTo(step - 1);
   };
-  const handleGoToStep = (target: number) => setStep(target);
+  const handleGoToStep = (target: number) => goTo(target);
 
   const stepProps = {
     onNext: handleNext,
     onBack: handleBack,
     onGoToStep: handleGoToStep,
+    onDraftChange: draft ? keep : undefined,
     initialData: wizardData,
     isSubmitting,
     onboarding,
@@ -110,6 +137,26 @@ export function CreateOrganizationWizard({
   };
 
   const currentStep = steps[step];
+
+  const content = (
+    <>
+      {createError && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {createError}
+        </div>
+      )}
+      {currentStep.key === "org-info" && <OrgInfoStep {...stepProps} />}
+      {currentStep.key === "billing" && <BillingStep {...stepProps} />}
+      {currentStep.key === "revenue-rates" && (
+        <RevenueRatesStep {...stepProps} />
+      )}
+      {currentStep.key === "invite-team" && <InviteTeamStep {...stepProps} />}
+      {currentStep.key === "review" && <ReviewStep {...stepProps} />}
+    </>
+  );
+
+  // Onboarding draws the heading and the step list itself.
+  if (draft) return content;
 
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -162,7 +209,7 @@ export function CreateOrganizationWizard({
                 </div>
                 <span
                   className={cn(
-                    "text-xs mt-1.5 text-center max-w-[80px] truncate",
+                    "text-xs mt-1.5 text-center max-w-[96px]",
                     index <= step
                       ? "text-primary font-medium"
                       : "text-muted-foreground",
@@ -183,32 +230,11 @@ export function CreateOrganizationWizard({
           ))}
         </div>
 
-        {/* Form card */}
-        <Card className="shadow-lg">
-          <CardHeader className="text-center pb-2">
-            <CardTitle className="text-2xl">{currentStep.label}</CardTitle>
-            <p className="text-muted-foreground text-sm mt-1">
-              {currentStep.subtitle}
-            </p>
-          </CardHeader>
-          <CardContent className="pt-4 pb-8 px-6 sm:px-8">
-            {createError && (
-              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-                {createError}
-              </div>
-            )}
-
-            {currentStep.key === "org-info" && <OrgInfoStep {...stepProps} />}
-            {currentStep.key === "billing" && <BillingStep {...stepProps} />}
-            {currentStep.key === "revenue-rates" && (
-              <RevenueRatesStep {...stepProps} />
-            )}
-            {currentStep.key === "invite-team" && (
-              <InviteTeamStep {...stepProps} />
-            )}
-            {currentStep.key === "review" && <ReviewStep {...stepProps} />}
-          </CardContent>
-        </Card>
+        <div className="mb-5 text-center">
+          <h1 className="text-2xl font-semibold">{currentStep.label}</h1>
+          <p className="mt-1 text-sm text-zinc-600">{currentStep.subtitle}</p>
+        </div>
+        {content}
       </main>
     </div>
   );

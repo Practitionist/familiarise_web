@@ -28,9 +28,21 @@ export function availabilityScreen(page: Page) {
     },
     async removeHours(day: string) {
       await form
-        .getByRole("button", { name: `Delete slot 1 for ${day}` })
+        .getByRole("button", { name: `Remove slot 1 for ${day}` })
         .click();
     },
+    /** Opens a closed day and types its hours; an end before the start runs overnight. */
+    async openDay(day: string, from: string, to: string) {
+      await form.getByRole("switch", { name: `Open on ${day}` }).click();
+      await this.moveHoursLater(day, from, to);
+    },
+    /** The day's first slot as the inputs hold it. */
+    slot: (day: string) => ({
+      start: form.getByLabel(`${day} start, slot 1`, { exact: true }),
+      end: form.getByLabel(`${day} end, slot 1`, { exact: true }),
+    }),
+    overnightNote: (until: string) =>
+      form.getByText(`Runs overnight, until ${until}`, { exact: true }),
     async save() {
       await form.getByRole("button", { name: "Save changes" }).click();
     },

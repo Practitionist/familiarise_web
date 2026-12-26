@@ -17,9 +17,9 @@ import {
   mapExpertAppointments,
 } from "@/lib/appointments/map-expert";
 import {
-  getAppointmentTypeAndPlan,
+  homeRowLabels,
   getConsumeeName,
-  getTodayAppointments,
+  getUpcomingAppointments,
 } from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import type { TAppointment } from "@/types/appointment";
 
@@ -347,11 +347,12 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
 
       expect(getAppointmentLifecycleStatus(trialAppt)).toBe("SCHEDULED");
       expect(getConsumeeName(trialAppt)).toBe("Learner Jane");
-      expect(getAppointmentTypeAndPlan(trialAppt)).toBe(
-        "Trial - Backend Mastery",
-      );
-      // Because the only occurrence today is CANCELLED, getTodayAppointments must drop it
-      expect(getTodayAppointments([trialAppt], "Asia/Kolkata")).toHaveLength(0);
+      expect(homeRowLabels(trialAppt, "cp-1")).toMatchObject({
+        title: "Backend Mastery",
+        kind: "Trial",
+      });
+      // Its only occurrence is CANCELLED, so Home must drop it.
+      expect(getUpcomingAppointments([trialAppt])).toHaveLength(0);
     });
   });
 });
