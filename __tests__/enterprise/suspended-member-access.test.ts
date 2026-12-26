@@ -173,13 +173,19 @@ it("operators get an action item linking to those sessions", () => {
       status: "ACTIVE",
       walletBalancePaise: null,
       walletMinBalancePaise: null,
-      creditPoolMaxUtilizationPct: null,
       suspendedMemberUpcomingCount: 2,
     } as never,
     "o",
+    {
+      role: "OWNER",
+      persona: null,
+      canSponsor: true,
+      canHost: true,
+      expertProfileId: null,
+    },
   );
   const item = items.find((i) => i.key === "suspended-member-sessions");
-  expect(item?.title).toBe("2 upcoming sessions for suspended members");
+  expect(item?.title).toBe("2 sessions are booked for suspended members");
   expect(item?.ctaHref).toBe(
     "/dashboard/organization/o/appointments?tab=everyone&members=suspended",
   );

@@ -110,7 +110,7 @@ interface ResolvedIdentity {
  * expert, the delivering expert sees the learner. learnerUserId is
  * null for webinar/class (no single requester).
  */
-function resolveIdentity(
+export function resolveIdentity(
   item: MyAppointmentItem,
   viewerId: string,
 ): ResolvedIdentity {

@@ -97,7 +97,7 @@ export default async function MyArrangementPage({
   if (!access.org.canHost) {
     return (
       <>
-        <DashboardHeader title="Compensation" />
+        <DashboardHeader title="My pay" />
         <DashboardContent>
           <EmptyState
             variant="page"
@@ -141,7 +141,7 @@ export default async function MyArrangementPage({
   return (
     <>
       <DashboardHeader
-        title="Compensation"
+        title="My pay"
         description={`How ${access.org.name} compensates you for sessions hosted under their brand.`}
       />
       <DashboardContent>
