@@ -532,9 +532,12 @@ describe("the tab", () => {
     // Only the event the retries gave up on has the action.
     const buttons = webhooks.getAllByRole("button", { name: "Requeue" });
     fireEvent.click(buttons[0]);
-    fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
-      target: { value: "handler fixed in today's deploy" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("Reason (kept in the activity log)"),
+      {
+        target: { value: "handler fixed in today's deploy" },
+      },
+    );
     fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Requeue",
@@ -559,9 +562,12 @@ describe("the tab", () => {
     renderBacklog();
     const emails = await queueCard(/^Emails that failed or are overdue/);
     fireEvent.click(emails.getAllByRole("button", { name: "Retry" })[0]);
-    fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
-      target: { value: "mailbox was full, now cleared" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("Reason (kept in the activity log)"),
+      {
+        target: { value: "mailbox was full, now cleared" },
+      },
+    );
     fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Retry" }),
     );

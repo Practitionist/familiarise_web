@@ -80,9 +80,12 @@ it.each([
     render(<ParkedCaptureRefundButton action={action("resend_attempt")} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Send refund again" }));
-    fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
-      target: { value: "the first request timed out" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("Reason (kept in the activity log)"),
+      {
+        target: { value: "the first request timed out" },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Send ₹500.00 again" }));
 
     await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));

@@ -108,7 +108,7 @@ const STEP_STATE: Record<OutboxStatus, string> = {
  */
 function owedStepWords(step: string): string {
   const revocation = /^Stream revocation \w+ \((\w+)\)$/.exec(step);
-  const vendor = /^(\w+) \((\w+)\)(?:: (.*))?$/s.exec(step);
+  const vendor = /^(\w+) \((\w+)\)(?:: ([\s\S]*))?$/.exec(step);
   const state = z
     .nativeEnum(OutboxStatus)
     .safeParse(revocation?.[1] ?? vendor?.[2]);
