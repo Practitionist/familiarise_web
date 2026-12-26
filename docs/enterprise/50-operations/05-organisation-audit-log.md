@@ -25,7 +25,7 @@ flowchart TD
   S --> C["CSV export<br/>stored wording"]
   D --> X["sanitize<br/>description and details"]
   C --> X
-  X --> R["Audit page, CSV,<br/>activity feeds"]
+  X --> R["Activity log, CSV,<br/>activity feeds"]
   T --> P["prune-audit-logs<br/>after 2 or 8 years"]
 ```
 
@@ -63,7 +63,7 @@ The grants are `audit.read.ops` and `audit.read.money`. A platform admin reads t
 
 | Reader             | Route under `/api/organizations/[orgId]` | Who gets in                                                   | Filters and paging                                                                                                                            | Words |
 | ------------------ | ---------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Audit page         | `GET /audit`                             | `audit.read`                                                  | `categories`, `actions`, `actorOrgMembershipId`, `q`, `from`, `to`; opaque `cursor`, `limit` 25 by default, 100 at most                       | yes   |
+| Activity log       | `GET /audit`                             | `audit.read`                                                  | `categories`, `actions`, `actorOrgMembershipId`, `q`, `from`, `to`; opaque `cursor`, `limit` 25 by default, 100 at most                       | yes   |
 | CSV export         | `GET /audit/export`                      | `dataExports.people` (`OWNER`, `MAINTAINER`)                  | The same filters, no paging                                                                                                                   | no    |
 | Home activity      | `GET /activity`, seeded by the home page | `activity.read` (`OWNER`, `MAINTAINER`, `MANAGER`)            | `category`, `action`, actor, target, `from`, `to`; `cursor` is a row id, `limit` 50 by default, 200 at most. The home page shows the latest 5 | yes   |
 | Workspace activity | `GET /api/org-workspace/[id]/activity`   | The caller's own organisations as an `OWNER`, not deactivated | `organizationId`, `category`; `cursor`, `limit` 50 by default, 100 at most. Returns no `details`                                              | yes   |

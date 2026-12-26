@@ -107,7 +107,7 @@ The table mirrors `ORG_PERMISSIONS` key for key. Change the code first, then the
 | `members.payoutRecipient.change`      |   ✓   |     —      |       ✓       |    —    |    —    |   —    | Where an expert's organisation share is paid                                |
 | `members.remove.force`                |   ✓   |     —      |       —       |    —    |    —    |   —    | Remove past open obligations, never past hosted sessions                    |
 | `invitations.manage`                  |   ✓   |     ✓      |       —       |    —    |    —    |   —    | List, send, resend, revoke and bulk-import invitations                      |
-| `audit.read`                          |   ✓   |     ✓      |       ✓       |    ✓    |    ✓    |   —    | The Audit page, then filtered by the two keys below                         |
+| `audit.read`                          |   ✓   |     ✓      |       ✓       |    ✓    |    ✓    |   —    | The Activity log, then filtered by the two keys below                       |
 | `audit.read.ops`                      |   ✓   |     ✓      |       —       |    ✓    |    ✓    |   —    | Rows that are not money rows                                                |
 | `audit.read.money`                    |   ✓   |     ✓      |       ✓       |    —    |    —    |   —    | Money rows                                                                  |
 | `activity.read`                       |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    | The home activity feed                                                      |
@@ -159,10 +159,10 @@ The table mirrors `ORG_PERMISSIONS` key for key. Change the code first, then the
 
 The persona grants are separate and apply on any role. `ORG_PERSONA_PERMISSIONS` lists the only two, and no role holds them.
 
-| Key                  | Persona   | What it gates                                                                                                                                                   |
-| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `myProgram.read`     | `LEARNER` | The My Program page and its navigation item (also needs `canSponsor`)                                                                                           |
-| `myArrangement.read` | `EXPERT`  | The Compensation navigation item (also needs `canHost`). The page admits anyone who delivers for the organisation: this persona or an expert profile on the row |
+| Key                  | Persona   | What it gates                                                                                                                                             |
+| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `myProgram.read`     | `LEARNER` | The My program page and its navigation item (also needs `canSponsor`)                                                                                     |
+| `myArrangement.read` | `EXPERT`  | The My pay navigation item (also needs `canHost`). The page admits anyone who delivers for the organisation: this persona or an expert profile on the row |
 
 `SUPPORT` holds `operations.read`, `quality.read` and `audit.read.ops` but no billing or payout key, so it can triage without a money figure. `quality.read` is its own key, so widening `operations.read` cannot widen it by accident.
 

@@ -53,6 +53,12 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   CLOSED: { label: "Closed", tone: "neutral" },
 };
 
+/** A stored code as words in sentence case. */
+const sentence = (value: string) => {
+  const words = humanizeEnum(value).toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 export function SupportOverview({
   orgId,
   orgName,
@@ -151,7 +157,7 @@ export function SupportOverview({
                       href={`${base}/support/activity`}
                       title={
                         thread.category
-                          ? humanizeEnum(thread.category)
+                          ? sentence(thread.category)
                           : "Support case"
                       }
                       detail={[

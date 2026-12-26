@@ -3,6 +3,7 @@
 - **Status**: Accepted on 2026-11-03 by the owner. Ships in the pull request that adds this record.
 - **Date**: 2026-11-03
 - **Author**: Platform engineering
+- **Replaced for**: organisation pages moved by the December 2026 redesign, which forward their old addresses ([the rule](../dashboard/information-architecture.md)).
 - **Related**: [Dashboard information architecture](../dashboard/information-architecture.md), [Personal vs org dashboard split](../enterprise/70-design-decisions/19-personal-vs-org-dashboard-split.md), issue #2539
 
 ## Context
