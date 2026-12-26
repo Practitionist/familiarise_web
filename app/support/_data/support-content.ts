@@ -123,8 +123,35 @@ const SYNONYMS: Record<string, string[]> = {
   organization: ["organisation", "org", "company", "enterprise", "team"],
 };
 
-/** Latest change anywhere in the corpus; feeds every article's JSON-LD `dateModified`. */
-export const CONTENT_ISO_DATE = "2026-10-21";
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** A guide's "December 2026" as `2026-12`, for the structured data and the sitemap. */
+export function updatedMonth({ updated }: Pick<SupportArticle, "updated">) {
+  const [month, year] = updated.split(" ");
+  return `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, "0")}`;
+}
+
+/** The id a guide section's heading carries, which "On this page" links to. */
+export function sectionId(heading: string): string {
+  return heading
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
+}
 
 function normalize(text: string): string {
   return text
