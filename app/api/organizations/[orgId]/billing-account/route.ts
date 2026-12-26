@@ -9,9 +9,9 @@
  *
  * A funding-source change switches which flow runs at checkout
  * (WALLET→wallet debit, INVOICE→accrual, LICENSE→no charge). It needs
- * `billing.fundingSource.switch`, writes its own audit row, and is refused
- * while a wallet balance, a wallet shortfall, an unpaid member overage on a
- * wallet-funded booking, or outstanding invoices would be orphaned.
+ * `billing.fundingSource.switch`, writes its own audit row, and is refused with
+ * every open item named while money is owed either way
+ * (`lib/enterprise/funding-switch.ts`). Two at once: one wins, the other is told.
  *
  * Only the platform extends credit: a tenant may lower its credit limit but
  * not raise or remove it, nor switch to INVOICE funding. Ops do both through
@@ -25,8 +25,13 @@ import prisma from "@/lib/prisma";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
+import {
+  assertFundingSwitchable,
+  lockBillingAccount,
+  switchedFunding,
+} from "@/lib/enterprise/funding-switch";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
@@ -49,12 +54,17 @@ const PatchBodySchema = z
     billingEmail: z.string().email().max(320).optional(),
     currency: CurrencySchema.optional(),
     fundingSource: FundingSourceSchema.optional(),
+    /** How the page showed the organisation paying; another value now refuses the switch. */
+    currentFundingSource: FundingSourceSchema.optional(),
     creditLimitPaise: z.coerce.number().int().min(0).nullable().optional(),
     creditLimit: RetiredCreditLimitKeySchema,
     minBalancePaise: z.coerce.number().int().min(0).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, {
     message: "PATCH body must contain at least one field",
+  })
+  .refine((v) => v.currentFundingSource === undefined || v.fundingSource, {
+    message: "currentFundingSource goes with a new fundingSource",
   });
 
 /** Unlimited (null) counts as the highest limit, so any finite limit lowers it. */
@@ -141,15 +151,29 @@ export async function PATCH(
 
   try {
     const updated = await prisma.$transaction(async (tx) => {
-      const ba = await tx.billingAccount.findFirst({
+      const found = await tx.billingAccount.findFirst({
         where: { ownerOrgId: orgId },
+        select: { id: true, fundingSource: true },
       });
-      if (!ba) {
+      if (!found) {
         throw Object.assign(
           new Error(
             "Organization does not have a BillingAccount. Enable canSponsor first.",
           ),
           { httpStatus: 404 },
+        );
+      }
+      if (body.fundingSource !== undefined) {
+        await lockBillingAccount(tx, found.id);
+      }
+      const ba = await tx.billingAccount.findUniqueOrThrow({
+        where: { id: found.id },
+      });
+      const expected = body.currentFundingSource ?? found.fundingSource;
+      if (body.fundingSource !== undefined && ba.fundingSource !== expected) {
+        throw new OpsRefusal(
+          "BILLING_ACCOUNT_CONFLICT",
+          "Someone else just changed how the organisation pays. Reload the page and check it first.",
         );
       }
 
@@ -185,37 +209,11 @@ export async function PATCH(
         }
       }
 
-      // Moving away from WALLET with a balance, or away from INVOICE with
-      // outstanding invoices, would orphan money in the old mode.
-      if (body.fundingSource && body.fundingSource !== ba.fundingSource) {
-        if (ba.fundingSource === "WALLET" && (ba.walletBalancePaise ?? 0) > 0) {
-          throw Object.assign(
-            new Error(
-              "Cannot switch funding source with a non-zero wallet balance. Drain or refund the wallet first.",
-            ),
-            { httpStatus: 409 },
-          );
-        }
-        if (ba.fundingSource === "WALLET") {
-          await assertWalletFundingSwitchable(tx, ba.id);
-        }
-        if (ba.fundingSource === "INVOICE") {
-          const outstanding = await tx.organizationInvoice.count({
-            where: {
-              billingAccountId: ba.id,
-              status: { in: ["ISSUED", "OVERDUE"] },
-            },
-          });
-          if (outstanding > 0) {
-            throw Object.assign(
-              new Error(
-                `Cannot switch funding source with ${outstanding} outstanding invoice(s). Settle them first.`,
-              ),
-              { httpStatus: 409 },
-            );
-          }
-        }
-      }
+      const to =
+        body.fundingSource !== ba.fundingSource
+          ? body.fundingSource
+          : undefined;
+      if (to) await assertFundingSwitchable(tx, ba, to);
 
       // CAS on the values the checks above read: a concurrent platform limit
       // change or wallet credit refuses this write instead of being overwritten.
@@ -234,16 +232,7 @@ export async function PATCH(
           ...(body.billingEmail !== undefined && {
             billingEmail: body.billingEmail,
           }),
-          ...(body.fundingSource !== undefined && {
-            fundingSource: body.fundingSource,
-            // Initialize walletBalancePaise when moving TO wallet, clear
-            // when moving AWAY. Keeps the column NULL for non-wallet
-            // accounts so callers can't accidentally read it.
-            walletBalancePaise:
-              body.fundingSource === "WALLET"
-                ? (ba.walletBalancePaise ?? 0)
-                : null,
-          }),
+          ...(to && switchedFunding(ba, to)),
           ...(body.creditLimitPaise !== undefined && {
             creditLimitPaise: body.creditLimitPaise,
           }),
@@ -281,7 +270,11 @@ export async function PATCH(
       const code =
         "code" in err && typeof err.code === "string" ? err.code : undefined;
       return NextResponse.json(
-        { error: err.message, ...(code && { code }) },
+        {
+          error: err.message,
+          ...(code && { code }),
+          ...(err instanceof OpsRefusal && err.detail),
+        },
         { status },
       );
     }

@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/utils/tailwind";
 
 interface FieldShellProps {
@@ -60,16 +61,21 @@ export function TextField({
   prefix,
   placeholder,
   disabled,
+  maxLength,
+  autoComplete,
   ...shell
 }: Readonly<
   FieldShellProps & {
     value: string;
     onChange: (value: string) => void;
-    type?: "text" | "number" | "date";
+    type?: "text" | "number" | "date" | "email" | "url" | "password";
     /** A unit shown inside the field, such as ₹. */
     prefix?: string;
     placeholder?: string;
     disabled?: boolean;
+    maxLength?: number;
+    /** What the browser may fill in; a secret takes "off". */
+    autoComplete?: string;
   }
 >) {
   const id = useId();
@@ -93,11 +99,49 @@ export function TextField({
           value={value}
           placeholder={placeholder}
           disabled={disabled}
+          maxLength={maxLength}
+          autoComplete={autoComplete}
           aria-describedby={shell.hint ? hintId : undefined}
           onChange={(e) => onChange(e.target.value)}
           className={cn("min-h-10", prefix && "pl-8")}
         />
       </div>
+    </Shell>
+  );
+}
+
+export function TextArea({
+  value,
+  onChange,
+  rows = 3,
+  placeholder,
+  disabled,
+  maxLength,
+  ...shell
+}: Readonly<
+  FieldShellProps & {
+    value: string;
+    onChange: (value: string) => void;
+    rows?: number;
+    placeholder?: string;
+    disabled?: boolean;
+    maxLength?: number;
+  }
+>) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  return (
+    <Shell id={id} hintId={hintId} {...shell}>
+      <Textarea
+        id={id}
+        rows={rows}
+        value={value}
+        placeholder={placeholder}
+        disabled={disabled}
+        maxLength={maxLength}
+        aria-describedby={shell.hint ? hintId : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </Shell>
   );
 }

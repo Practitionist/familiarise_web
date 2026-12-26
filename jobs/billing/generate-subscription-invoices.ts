@@ -548,7 +548,7 @@ async function sendRenewalReminders(
 
     try {
       const orgId = sub.contract.organization.id;
-      const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing`;
+      const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing?tab=licence`;
       const ownerRows = prisma.orgMembership?.findMany
         ? await prisma.orgMembership.findMany({
             where: {

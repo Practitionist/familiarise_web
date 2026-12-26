@@ -20,6 +20,7 @@ import {
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { humanizeEnum } from "@/lib/ui/tone";
+import { cn } from "@/utils/tailwind";
 
 const refusal = z
   .object({
@@ -48,11 +49,16 @@ export function LeaveOrganization({
   /** What the person loses, in the dialog. */
   effect = "You lose access today. You would need a new invitation to come back.",
   note = `You can leave ${name} at any time.`,
+  disabled,
+  className,
 }: Readonly<{
   orgId: string;
   name: string;
   effect?: string;
   note?: string;
+  /** Leaving can't work yet; `note` says why. */
+  disabled?: boolean;
+  className?: string;
 }>) {
   const viewer = useViewerZone();
   const router = useRouter();
@@ -104,11 +110,17 @@ export function LeaveOrganization({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4",
+        className,
+      )}
+    >
       <p className="text-sm text-muted-foreground">{note}</p>
       <Button
         variant="outline"
         className="min-h-10"
+        disabled={disabled}
         onClick={() => setAsking(true)}
       >
         Leave {name}

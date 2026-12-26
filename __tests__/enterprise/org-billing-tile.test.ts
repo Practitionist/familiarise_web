@@ -10,7 +10,7 @@
 import { expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn(async function () {
-    return { error: null };
+    return { error: null, member: { role: "OWNER" } };
   }),
 }));
 vi.mock("../../lib/payments/wallet-freeze", () => ({
@@ -21,9 +21,10 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     billingAccount: { findFirst: vi.fn(async () => null) },
     paymentLeg: { aggregate: vi.fn() },
-    payment: { aggregate: vi.fn() },
+    payment: { aggregate: vi.fn(), findFirst: vi.fn(async () => null) },
     refund: { aggregate: vi.fn() },
     organizationInvoice: {
+      findMany: vi.fn(async () => []),
       aggregate: vi.fn(async function () {
         return {
           _sum: { totalPaise: null },

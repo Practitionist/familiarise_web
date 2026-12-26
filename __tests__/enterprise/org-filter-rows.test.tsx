@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -116,25 +116,63 @@ describe("org audit filter row", () => {
   });
 });
 
-describe("member spend date filter", () => {
-  it("sends local-day instants to the list and the CSV export", async () => {
+describe("member spend month filter", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      now: new Date("2026-11-20T06:00:00.000Z"),
+      shouldAdvanceTime: true,
+    });
+    // Radix Select scrolls its open list; jsdom has no layout.
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("sends an India month to the list and the CSV export", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        items: [],
+        total: 1,
+        page: 1,
+        perPage: 20,
+        totalRefundedPaise: 0,
+        totalNetPaise: 5000,
+        byMember: [
+          {
+            userId: "u-1",
+            name: "Priya",
+            email: null,
+            netReimbursablePaise: 5000,
+            paymentCount: 1,
+          },
+        ],
+      }),
+    );
     renderWithQuery(<MemberSpendPanel orgId="org-1" />);
-    pickOneDay();
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Month" }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(
+      await screen.findByRole("option", { name: "October 2026" }),
+    );
+    // October in India, from its first instant to its last.
+    const from = "2026-09-30T18:30:00.000Z";
+    const to = "2026-10-31T18:29:59.999Z";
     await waitFor(() =>
       expect(
         lastQuery("/api/organizations/org-1/reimbursements?").get("from"),
-      ).toBe(DAY_FROM),
+      ).toBe(from),
     );
     expect(
       lastQuery("/api/organizations/org-1/reimbursements?").get("to"),
-    ).toBe(DAY_TO);
+    ).toBe(to);
 
     const href = screen
-      .getByRole("link", { name: /Download CSV/ })
+      .getByRole("link", { name: /Download CSV of who you owe/ })
       .getAttribute("href");
     const exportParams = new URL(href ?? "", "http://localhost").searchParams;
-    expect(exportParams.get("from")).toBe(DAY_FROM);
-    expect(exportParams.get("to")).toBe(DAY_TO);
+    expect(exportParams.get("from")).toBe(from);
+    expect(exportParams.get("to")).toBe(to);
   });
 });
 

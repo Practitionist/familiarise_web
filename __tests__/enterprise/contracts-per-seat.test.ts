@@ -46,6 +46,8 @@ const mockPurchaseOrderUpdateMany = vi.hoisted(() => vi.fn());
 const mockOrgAuditLogCreate = vi.hoisted(() => vi.fn());
 
 const mockTx = vi.hoisted(() => ({
+  // The row as the lock in the create reads it: the organisation still pays by licence.
+  $queryRaw: vi.fn(async () => [{ fundingSource: "LICENSE" }]),
   billingAccount: { findUnique: mockBillingAccountFindUnique },
   contract: {
     findFirst: mockContractFindFirst,

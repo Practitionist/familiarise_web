@@ -82,6 +82,7 @@ import { assertShownTotalStillHolds } from "@/lib/payments/checkout/shown-total"
 import { revalidateInsideLock } from "@/lib/payments/checkout/revalidate";
 import {
   assertWithinInvoiceCreditLimit,
+  fundingSourceChangedError,
   readInvoiceExposurePaise,
   resolveOrgFunding,
 } from "@/lib/payments/checkout/org-funding";
@@ -393,12 +394,7 @@ export async function handleCheckout(
     // once, here, instead of being re-asked at each use.
     if (freshOrgFunding) {
       if (freshOrgFunding.fundingSource !== fundingSource) {
-        throw Object.assign(
-          new Error(
-            "This organization's funding source changed while this booking was in progress. Please refresh and try again.",
-          ),
-          { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
-        );
+        throw fundingSourceChangedError();
       }
       fundingSource = freshOrgFunding.fundingSource;
       billingAccountId = freshOrgFunding.billingAccountId;

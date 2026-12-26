@@ -26,7 +26,7 @@ describe("humanizeOrgError", () => {
     ["EXPERT_REQUIRES_CANHOST", /organisations that host sessions/i],
     ["PO_BALANCE_EXCEEDED", /remaining budget/i],
     ["PO_BALANCE_INSUFFICIENT", /remaining budget/i],
-    ["DOMAIN_NOT_OWNED", /Add it under Settings → SSO → Domains/i],
+    ["DOMAIN_NOT_OWNED", /Add it under Settings › Domains and sign-in/i],
     ["DOMAIN_NOT_VERIFIED", /verification record/i],
     ["SSO_PROVIDER_MISCONFIGURED", /re-add the provider/i],
   ];

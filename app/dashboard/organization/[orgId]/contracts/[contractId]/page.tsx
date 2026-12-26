@@ -377,7 +377,7 @@ export default function OrgContractPage({
                         ? "1 invoice isn’t paid"
                         : `${blockers.unpaidInvoices} invoices aren’t paid`,
                     detail: "Pay what is owed under this contract.",
-                    href: `${base}/billing`,
+                    href: `${base}/billing?tab=invoices`,
                     link: "Billing",
                   },
                 ]

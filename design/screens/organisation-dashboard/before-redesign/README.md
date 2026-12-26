@@ -13,3 +13,7 @@ Each was one long page: a table with up to six buttons a row, and dialogs for cr
 ## People
 
 Members was a table with an edit and a delete icon on each row, one dialog to edit, one to add a single address and one to paste a list; invitations were a second table with icon buttons. My program and My pay were stacked tables with their own upcoming sessions, and leaving was a form post that came back with an error code. Appointments ordered a table by booking date, searched only the page on screen and called the third tab Unscheduled. The old files are under `src/`: `members/`, `my-program/`, `compensation/`, `appointments/` and `LeaveOrganization.tsx`.
+
+## Billing and settings
+
+Billing had three tabs and a More menu: invoices with figure tiles and a drawer for one invoice, a wallet or licence tab, a purchase-order table with its own tiles, and card disputes and member spend under More. Changing how the organisation pays was not offered: people wrote to support. Settings was a narrow list of six sections, and General was one long page with the profile, tax details, capabilities, refund rules, recordings and a "Danger Zone". The extra-session page was a stack of cards. The old files are under `src/`: `billing/`, `purchase-orders/`, `disputes/`, `reimbursements/`, `settings/` and `overage/page.tsx`. Route files, the list of sections and small readers are not kept.
