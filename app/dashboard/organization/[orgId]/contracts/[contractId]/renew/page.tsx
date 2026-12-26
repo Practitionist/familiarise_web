@@ -33,6 +33,7 @@ import {
   contractKey,
   contractsKey,
   fetchContract,
+  fetchContracts,
   type Contract,
 } from "../../contract-api";
 import {
@@ -48,8 +49,14 @@ type Reason = "RENEWAL" | "AMENDMENT";
 
 const answered = z.object({ contract: z.object({ id: z.string() }) });
 
-const startTerms = (c: Contract, reason: Reason): Terms =>
-  reason === "RENEWAL" ? renewalTerms(c) : { ...termsOf(c), from: todayKey() };
+const startTerms = (
+  c: Contract,
+  reason: Reason,
+  replacedEnd: string | null,
+): Terms =>
+  reason === "RENEWAL"
+    ? renewalTerms(c, replacedEnd)
+    : { ...termsOf(c), from: todayKey() };
 
 /** This contract beside the one that takes over. */
 function WhatHappens({
@@ -57,19 +64,27 @@ function WhatHappens({
   terms,
   reason,
 }: Readonly<{ contract: Contract; terms: Terms; reason: Reason }>) {
-  const from = dayStart(terms.from);
   const to = terms.to ? dayStart(terms.to) : null;
-  const oldEnd = contract.effectiveTo
-    ? longDay(contract.effectiveTo)
-    : "No end date";
+  const newEnd = to ? longDay(to.toISOString()) : "No end date";
   const rows = [
-    ["Ends", "Today", to ? longDay(to.toISOString()) : "No end date"],
+    ["Ends", "Today", newEnd],
     ["Programs", "None from today", programCount(contract.programs.length)],
     ["Invoices already sent", "Stay here", "New ones are under it"],
   ];
-  const waits = from !== null && from.getTime() > Date.now();
+  const billsAtNewFee =
+    reason === "RENEWAL" &&
+    contract.billingAccount?.fundingSource === "LICENSE" &&
+    (!contract.effectiveTo || Date.parse(contract.effectiveTo) > Date.now());
   return (
     <>
+      <p className="text-sm">
+        <strong className="font-semibold">
+          The new terms apply from today{to ? `, until ${newEnd}` : ""}.
+        </strong>{" "}
+        Bookings carry on without a break.
+        {billsAtNewFee &&
+          " The licence period running now is billed once, when it ends, at the new fee."}
+      </p>
       <Panel title="What happens">
         <table className="w-full text-left text-[13px] sm:text-sm">
           <thead>
@@ -94,17 +109,6 @@ function WhatHappens({
           </tbody>
         </table>
       </Panel>
-      {waits && (
-        <Note>
-          <strong className="font-semibold">
-            Nobody can book on your programs from today until{" "}
-            {longDay(from.toISOString())}.
-          </strong>{" "}
-          This contract stops as soon as you save.
-          {reason === "RENEWAL" &&
-            ` To carry on without a break until ${oldEnd}, go back and turn on “Renew by itself” instead.`}
-        </Note>
-      )}
     </>
   );
 }
@@ -113,7 +117,13 @@ function RenewForm({
   orgId,
   contract,
   requiresPO,
-}: Readonly<{ orgId: string; contract: Contract; requiresPO: boolean }>) {
+  replacedEnd,
+}: Readonly<{
+  orgId: string;
+  contract: Contract;
+  requiresPO: boolean;
+  replacedEnd: string | null;
+}>) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -122,7 +132,9 @@ function RenewForm({
   const [reason, setReason] = useState<Reason>(
     renewable ? "RENEWAL" : "AMENDMENT",
   );
-  const [terms, setTerms] = useState(() => startTerms(contract, reason));
+  const [terms, setTerms] = useState(() =>
+    startTerms(contract, reason, replacedEnd),
+  );
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -196,7 +208,7 @@ function RenewForm({
           value={reason}
           onChange={(next) => {
             setReason(next);
-            setTerms(startTerms(contract, next));
+            setTerms(startTerms(contract, next, replacedEnd));
             setTouched(true);
             setError(null);
           }}
@@ -205,14 +217,14 @@ function RenewForm({
               value: "RENEWAL",
               title: "Renew it for another term",
               detail: contract.effectiveTo
-                ? `The new contract starts when this one ends, on ${longDay(contract.effectiveTo)}.`
+                ? `Starts today and adds another term after ${longDay(contract.effectiveTo)}.`
                 : "This contract has no end, so there is nothing to renew.",
               disabled: !renewable,
             },
             {
               value: "AMENDMENT",
               title: "Change the terms now",
-              detail: "The new contract starts today and this one stops.",
+              detail: "Starts today and keeps the same end date.",
             },
           ]}
         />
@@ -225,6 +237,7 @@ function RenewForm({
             onChange={onChange}
             funding={funding}
             requiresPO={requiresPO}
+            startFixed
           />
           {funding === "LICENSE" && (
             <LicenceFields terms={terms} onChange={onChange} />
@@ -266,20 +279,28 @@ export default function RenewContractPage({
     enabled: allowed,
   });
   const contract = found.data?.contract;
+  const all = useQuery({
+    queryKey: contractsKey(orgId),
+    queryFn: () => fetchContracts(orgId),
+    enabled: allowed,
+  });
   useSetBreadcrumbLabel(contract ? termLabel(contract) : null);
 
   if (!allowed) return null;
 
   const body = () => {
-    if (found.isError) {
+    if (found.isError || all.isError) {
       return (
         <ErrorState
           title="We couldn’t load this contract"
-          onRetry={() => void found.refetch()}
+          onRetry={() => {
+            void found.refetch();
+            void all.refetch();
+          }}
         />
       );
     }
-    if (!contract) return <PanelSkeleton />;
+    if (!contract || !all.data) return <PanelSkeleton />;
     if (contract.status !== "ACTIVE" || !orgActive) {
       return (
         <Note>
@@ -290,7 +311,18 @@ export default function RenewContractPage({
       );
     }
     return (
-      <RenewForm orgId={orgId} contract={contract} requiresPO={requiresPO} />
+      <RenewForm
+        orgId={orgId}
+        contract={contract}
+        requiresPO={requiresPO}
+        replacedEnd={
+          all.data.find(
+            (o) =>
+              o.supersededByContractId === contract.id &&
+              o.supersessionReason === "RENEWAL",
+          )?.effectiveTo ?? null
+        }
+      />
     );
   };
 

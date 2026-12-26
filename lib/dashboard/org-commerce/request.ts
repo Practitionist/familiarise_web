@@ -58,6 +58,8 @@ const PLAIN: Record<string, string> = {
   NO_SUBSCRIPTION_TO_REPRICE:
     "This contract has no licence fee to change. Leave the fee empty.",
   INVALID_EFFECTIVE_WINDOW: "The end date must be after the start date.",
+  FUTURE_START:
+    "The new contract must start today or earlier, so that bookings carry on without a break.",
   LICENSE_ECONOMICS_REQUIRED:
     "You pay by licence, so enter the licence fee and how often it is paid.",
 };

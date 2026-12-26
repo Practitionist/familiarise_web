@@ -1,5 +1,6 @@
 /** The terms a contract form holds and the fields of the requests they become. */
 import { dayKey, dayStart, todayKey } from "@/lib/dashboard/org-commerce/days";
+import { renewedEnd } from "@/lib/enterprise/contract-term";
 import type { Contract, Funding } from "./contract-api";
 import { hasPaymentDays } from "./contract-words";
 
@@ -43,16 +44,23 @@ export const termsOf = (c: Contract): Terms => ({
   rate: typed(c.subscription?.ratePerSeatPaise),
 });
 
-/** A renewal starts where the contract ends and runs as long. */
-export function renewalTerms(c: Contract): Terms {
+/**
+ * A renewal starts today, or on the day a lapsed contract ended, and ends a
+ * term after the old end. `replacedEnd` is the end of the contract this one
+ * renewed, when it did.
+ */
+export function renewalTerms(c: Contract, replacedEnd: string | null): Terms {
   const now = termsOf(c);
-  if (!c.effectiveTo) return now;
-  const end = Date.parse(c.effectiveTo);
-  const length = Math.max(86_400_000, end - Date.parse(c.effectiveFrom));
+  if (!c.effectiveTo) return { ...now, from: todayKey() };
+  const end = new Date(c.effectiveTo);
+  const next = renewedEnd(
+    { effectiveFrom: new Date(c.effectiveFrom), effectiveTo: end },
+    replacedEnd ? new Date(replacedEnd) : null,
+  );
   return {
     ...now,
-    from: dayKey(c.effectiveTo),
-    to: dayKey(new Date(end + length).toISOString()),
+    from: end < new Date() ? dayKey(c.effectiveTo) : todayKey(),
+    to: dayKey(next.toISOString()),
   };
 }
 

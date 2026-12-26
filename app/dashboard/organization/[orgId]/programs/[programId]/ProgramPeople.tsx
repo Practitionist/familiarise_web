@@ -13,12 +13,14 @@ import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { UsageMeter } from "@/components/dashboard/UsageMeter";
 import { rupees, shortDay } from "@/lib/dashboard/org-commerce/days";
+import { splitUse } from "@/lib/enterprise/program-usage";
 import {
   orgApi,
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
 import { isOnIt, type Assignment, type ProgramDetail } from "../program-api";
+import { usedOutOf } from "../program-words";
 import { PlaceSheet } from "./PlaceSheet";
 
 const PAGE = 20;
@@ -30,27 +32,19 @@ export const nameOf = (a: Assignment) =>
 export function meterOf(a: Assignment, program: ProgramDetail) {
   const unused = a.engagementsUsed === 0 && a.consumedPaise === 0;
   const pool = program.creditPoolConfig;
-  if (pool) {
-    return {
-      used: a.consumedPaise,
-      total: pool.creditBudgetPaise,
-      label: unused
-        ? "Not used yet"
-        : `${rupees(a.consumedPaise)} of ${rupees(pool.creditBudgetPaise)}`,
-    };
-  }
-  const each = program.licensedSeatConfig?.coveredEngagementsPerCycle ?? null;
-  let label = `${a.engagementsUsed} sessions`;
-  if (each !== null) {
-    label =
-      a.overageCount > 0
-        ? `${each} of ${each}, and ${a.overageCount} extra`
-        : `${a.engagementsUsed} of ${each} sessions`;
-  }
+  const total = pool
+    ? pool.creditBudgetPaise
+    : (program.licensedSeatConfig?.coveredEngagementsPerCycle ?? null);
+  const { included, extra } = splitUse(
+    pool ? a.consumedPaise : a.engagementsUsed,
+    total,
+  );
   return {
-    used: a.engagementsUsed,
-    total: each,
-    label: unused ? "Not used yet" : label,
+    used: included,
+    total,
+    label: unused
+      ? "Not used yet"
+      : usedOutOf(pool ? "RUPEES" : "SESSIONS", included, total, extra),
   };
 }
 

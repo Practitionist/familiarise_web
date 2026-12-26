@@ -53,24 +53,28 @@ import {
 const PROGRAMS_SHOWN = 3;
 
 function programLine(program: OverviewProgram) {
-  const { activeAssignments, engagementsUsed, consumedPaise } =
+  const { activeAssignments, engagementsUsed, consumedPaise, extra } =
     program.utilization;
   const people = `${activeAssignments} ${activeAssignments === 1 ? "person" : "people"}`;
   if (program.creditPoolConfig) {
     const { creditBudgetPaise, cycle } = program.creditPoolConfig;
     const total = creditBudgetPaise * activeAssignments;
+    const used = consumedPaise - extra;
+    const past = extra > 0 ? `, and ${rupees(extra)} extra` : "";
     return {
       detail: `${people} · ${rupees(creditBudgetPaise)} a ${CYCLE_WORD[cycle]} for each person`,
       meter: {
-        used: consumedPaise,
+        used,
         total,
-        label: `${rupees(consumedPaise)} of ${rupees(total)}`,
+        label: `${rupees(used)} of ${rupees(total)}${past}`,
       },
     };
   }
   const cap = program.licensedSeatConfig?.coveredEngagementsPerCycle ?? null;
   const cycle = program.licensedSeatConfig?.cycle ?? "MONTHLY";
   const total = cap === null ? null : cap * activeAssignments;
+  const used = engagementsUsed - extra;
+  const past = extra > 0 ? `, and ${extra} extra` : "";
   return {
     detail: `${people} · ${
       cap === null
@@ -78,12 +82,12 @@ function programLine(program: OverviewProgram) {
         : `${cap} sessions a ${CYCLE_WORD[cycle]} for each person`
     }`,
     meter: {
-      used: engagementsUsed,
+      used,
       total,
       label:
         total === null
-          ? `${engagementsUsed} sessions`
-          : `${engagementsUsed} of ${total} sessions`,
+          ? `${used} sessions`
+          : `${used} of ${total} sessions${past}`,
     },
   };
 }

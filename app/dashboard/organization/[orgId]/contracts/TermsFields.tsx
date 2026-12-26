@@ -22,12 +22,15 @@ export function TermsFields({
   onChange,
   funding,
   requiresPO,
+  startFixed = false,
 }: Readonly<{
   orgId: string;
   terms: Terms;
   onChange: (change: Partial<Terms>) => void;
   funding: Funding | null;
   requiresPO: boolean;
+  /** A replacement starts when it is saved, so its start is not a question. */
+  startFixed?: boolean;
 }>) {
   const orders = useQuery({
     queryKey: ["org-contracts", orgId, "purchase-orders"],
@@ -49,6 +52,7 @@ export function TermsFields({
           label="Starts"
           type="date"
           value={terms.from}
+          disabled={startFixed}
           onChange={(from) => onChange({ from })}
         />
         <TextField

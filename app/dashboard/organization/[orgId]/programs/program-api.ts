@@ -49,6 +49,8 @@ const listed = program.extend({
       activeAssignments: z.number(),
       engagementsUsed: z.number(),
       consumedPaise: z.number(),
+      /** Past the allowance, in the program's unit. */
+      extra: z.number().default(0),
     })
     .optional(),
 });

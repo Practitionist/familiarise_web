@@ -76,28 +76,34 @@ export function summaryLine(p: ListedProgram): string {
   return `${gives(f)}. ${AFTER[overOf(f, null)]}.`;
 }
 
+/** Use within the allowance out of the whole of it, extras named after. */
+export function usedOutOf(
+  unit: "SESSIONS" | "RUPEES",
+  included: number,
+  total: number | null,
+  extra: number,
+): string {
+  const n = (v: number) => (unit === "RUPEES" ? rupees(v) : String(v));
+  const noun = unit === "SESSIONS" ? " sessions" : "";
+  if (total === null) return `${n(included)}${noun}`;
+  const past = extra > 0 ? `, and ${n(extra)} extra` : "";
+  return `${n(included)} of ${n(total)}${noun}${past}`;
+}
+
 /** What the live places have used of what they give together. */
 export function usageOf(p: ListedProgram) {
   const u = p.utilization;
   if (!u || u.activeAssignments === 0) return null;
-  if (p.type === "CREDIT_POOL") {
-    const total =
-      (p.creditPoolConfig?.creditBudgetPaise ?? 0) * u.activeAssignments;
-    return {
-      used: u.consumedPaise,
-      total,
-      label: `${rupees(u.consumedPaise)} of ${rupees(total)}`,
-    };
-  }
-  const each = p.licensedSeatConfig?.coveredEngagementsPerCycle ?? null;
+  const pool = p.creditPoolConfig;
+  const each = pool
+    ? pool.creditBudgetPaise
+    : (p.licensedSeatConfig?.coveredEngagementsPerCycle ?? null);
   const total = each === null ? null : each * u.activeAssignments;
+  const used = (pool ? u.consumedPaise : u.engagementsUsed) - u.extra;
   return {
-    used: u.engagementsUsed,
+    used,
     total,
-    label:
-      total === null
-        ? `${u.engagementsUsed} sessions`
-        : `${u.engagementsUsed} of ${total} sessions`,
+    label: usedOutOf(pool ? "RUPEES" : "SESSIONS", used, total, u.extra),
   };
 }
 

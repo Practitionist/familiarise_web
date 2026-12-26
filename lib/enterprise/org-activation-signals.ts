@@ -8,6 +8,7 @@ import * as Sentry from "@sentry/nextjs";
 
 import prisma from "@/lib/prisma";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { splitUse } from "@/lib/enterprise/program-usage";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { countSuspendedMemberUpcomingSessions } from "@/lib/enterprise/suspended-member-sessions";
 import { readInvitationEmailDelivery } from "@/lib/enterprise/invitation-email";
@@ -259,7 +260,8 @@ function fullestProgram(
     if (a.periodEnd.toISOString() < row.periodEnd) {
       row.periodEnd = a.periodEnd.toISOString();
     }
-    row.used += money ? a.consumedPaise : a.engagementsUsed;
+    const used = money ? a.consumedPaise : a.engagementsUsed;
+    row.used += splitUse(used, each).included;
     row.total += each;
     row.percent = (row.used / row.total) * 100;
     programs.set(a.programId, row);

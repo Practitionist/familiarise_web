@@ -69,6 +69,7 @@ const programs = z.object({
       utilization: z.object({
         activeAssignments: z.number(),
         engagementsUsed: z.number(),
+        extra: z.number().default(0),
         consumedPaise: z.number(),
       }),
     }),

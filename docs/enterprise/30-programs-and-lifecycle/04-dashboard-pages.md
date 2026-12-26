@@ -379,7 +379,7 @@ One screen is one address. A list row opens the record, and every decision is it
 | Add people      | Server search and pages over members who learn, up to 100 per request                                                                                                       |
 | One contract    | Terms, renew by itself, its programs, its invoices (`billing.read`) and the contracts before it. Changes are `contracts.manage` only                                        |
 | A draft         | Editable terms, start, delete                                                                                                                                               |
-| Renew or change | A supersede, with what happens to each side, and a purchase order that may differ from the old one                                                                          |
+| Renew or change | A supersede that starts today, with what happens to each side, and a purchase order that may differ from the old one                                                        |
 
 "Delete" replaces "End" while nobody was ever on a program, and a contract that cannot be ended or started lists what blocks it and offers only Close. A refusal is shown in plain words by its `code` (`lib/dashboard/org-commerce/request.ts`).
 

@@ -29,6 +29,7 @@ import {
   rupees,
   termLabel,
 } from "@/lib/dashboard/org-commerce/days";
+import { splitUse } from "@/lib/enterprise/program-usage";
 import {
   orgApi,
   refusalText,
@@ -63,26 +64,25 @@ function factsOf(program: ProgramDetail, roster: Assignment[]) {
   const nextEnd = running.map((a) => a.periodEnd).sort()[0];
   const spent = sum((a) => a.consumedPaise);
   const form = formOf(program);
-  const each = program.licensedSeatConfig?.coveredEngagementsPerCycle ?? null;
-  const used = sum((a) => a.engagementsUsed);
-  const restarts = nextEnd
-    ? `Next one starts again ${dayAndMonth(nextEnd)}`
-    : "Nobody is using it now";
-
-  let first = {
-    label: "Sessions used",
-    value: each === null ? String(used) : `${used} of ${each * running.length}`,
-    hint: restarts,
+  const pool = program.creditPoolConfig;
+  const each = pool
+    ? pool.creditBudgetPaise
+    : (program.licensedSeatConfig?.coveredEngagementsPerCycle ?? null);
+  const usedBy = (a: Assignment) =>
+    splitUse(pool ? a.consumedPaise : a.engagementsUsed, each);
+  const included = sum((a) => usedBy(a).included);
+  const amount = (v: number) => (pool ? rupees(v) : String(v));
+  const first = {
+    label: pool ? "Used" : "Sessions used",
+    value:
+      each === null
+        ? amount(included)
+        : `${amount(included)} of ${amount(each * running.length)}`,
+    hint: nextEnd
+      ? `Next one starts again ${dayAndMonth(nextEnd)}`
+      : "Nobody is using it now",
   };
-  if (program.creditPoolConfig) {
-    const total = program.creditPoolConfig.creditBudgetPaise * running.length;
-    first = {
-      label: "Used",
-      value: `${rupees(spent)} of ${rupees(total)}`,
-      hint: restarts,
-    };
-  }
-  const limit = program.creditPoolConfig ?? program.licensedSeatConfig;
+  const limit = pool ?? program.licensedSeatConfig;
   const max = limit?.maxOveragePerCyclePaise ?? null;
   let allowed = "Booking stops at the limit";
   if (isUnlimited(form)) allowed = "There is no limit";
@@ -97,8 +97,8 @@ function factsOf(program: ProgramDetail, roster: Assignment[]) {
       hint: "At the price when booked",
     },
     {
-      label: "Extra sessions",
-      value: String(sum((a) => a.overageCount)),
+      label: pool ? "Past the allowance" : "Extra sessions",
+      value: amount(sum((a) => usedBy(a).extra)),
       hint: allowed,
     },
   ];
