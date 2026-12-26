@@ -207,76 +207,78 @@ export function RemoveMemberDialog({
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
 
-        {obligations.isPending && (
-          <p className="text-sm text-muted-foreground">
-            Checking for upcoming sessions, places and payments…
-          </p>
-        )}
-        {obligations.isError && (
-          <p className="text-sm text-muted-foreground">
-            We couldn&apos;t check for open sessions, places or payments. The
-            removal is still refused if any are open.
-          </p>
-        )}
-        {blocked && (
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {items.map((item) => {
-              const href = links[item.key];
-              return (
-                <li
-                  key={item.key}
-                  className="flex items-center gap-3 px-4 py-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{item.label}</p>
-                    <p className="text-[13px] text-muted-foreground">
-                      {REMOVAL_OBLIGATION_RESOLUTION[item.key]}
-                    </p>
-                  </div>
-                  {href && (
-                    <Button asChild variant="outline" className="min-h-10">
-                      <Link href={href} aria-label={`Open ${item.label}`}>
-                        Open
-                      </Link>
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {blocked && (
-          <p className="text-sm text-muted-foreground">
-            {mayForce
-              ? "As an owner you can remove them anyway. Their places on programs end now, everything else stays open, and the activity log records what was left."
-              : "Settle these first, or ask an owner to remove them anyway."}
-          </p>
-        )}
-        {blocked && mayForce && (
-          <div className="space-y-1.5">
-            <Label htmlFor={typedId}>
-              Type{" "}
-              <span className="break-all font-mono font-semibold">
-                {confirmWord}
-              </span>{" "}
-              to remove them anyway
-            </Label>
-            <Input
-              id={typedId}
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={remove.isPending}
-              className="min-h-10"
-            />
-          </div>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <div className="space-y-4">
+          {obligations.isPending && (
+            <p className="text-sm text-muted-foreground">
+              Checking for upcoming sessions, places and payments…
+            </p>
+          )}
+          {obligations.isError && (
+            <p className="text-sm text-muted-foreground">
+              We couldn&apos;t check for open sessions, places or payments. The
+              removal is still refused if any are open.
+            </p>
+          )}
+          {blocked && (
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {items.map((item) => {
+                const href = links[item.key];
+                return (
+                  <li
+                    key={item.key}
+                    className="flex items-center gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">{item.label}</p>
+                      <p className="text-[13px] text-muted-foreground">
+                        {REMOVAL_OBLIGATION_RESOLUTION[item.key]}
+                      </p>
+                    </div>
+                    {href && (
+                      <Button asChild variant="outline" className="min-h-10">
+                        <Link href={href} aria-label={`Open ${item.label}`}>
+                          Open
+                        </Link>
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {blocked && (
+            <p className="text-sm text-muted-foreground">
+              {mayForce
+                ? "As an owner you can remove them anyway. Their places on programs end now, everything else stays open, and the activity log records what was left."
+                : "Settle these first, or ask an owner to remove them anyway."}
+            </p>
+          )}
+          {blocked && mayForce && (
+            <div className="space-y-1.5">
+              <Label htmlFor={typedId}>
+                Type{" "}
+                <span className="break-all font-mono font-semibold">
+                  {confirmWord}
+                </span>{" "}
+                to remove them anyway
+              </Label>
+              <Input
+                id={typedId}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={remove.isPending}
+                className="min-h-10"
+              />
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
 
         <ResponsiveModalFooter>
           <Button

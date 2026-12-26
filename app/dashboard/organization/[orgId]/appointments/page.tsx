@@ -83,6 +83,9 @@ async function AppointmentsTabBody({
 
     return (
       <HydrationBoundary state={dehydrate(queryClient)}>
+        <p className="text-sm text-muted-foreground">
+          The latest bookings come first, whenever the session is.
+        </p>
         <AppointmentsPageClient orgId={orgId} />
         {/* #1852 — seats this org funds in sessions hosted elsewhere. */}
         {canSponsor && <SponsoredSeatsSection orgId={orgId} />}

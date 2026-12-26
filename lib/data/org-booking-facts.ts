@@ -28,7 +28,7 @@ export async function readBookingProgram(orgId: string, appointmentId: string) {
 export async function countBookingContent(appointmentId: string) {
   const [documents, recordings] = await Promise.all([
     prisma.appointmentDocument.findMany({
-      where: { appointmentId },
+      where: { appointmentId, deletedAt: null },
       select: { id: true, rootDocumentId: true },
     }),
     prisma.recording.count({
