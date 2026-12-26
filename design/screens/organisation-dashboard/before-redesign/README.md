@@ -17,3 +17,7 @@ Members was a table with an edit and a delete icon on each row, one dialog to ed
 ## Billing and settings
 
 Billing had three tabs and a More menu: invoices with figure tiles and a drawer for one invoice, a wallet or licence tab, a purchase-order table with its own tiles, and card disputes and member spend under More. Changing how the organisation pays was not offered: people wrote to support. Settings was a narrow list of six sections, and General was one long page with the profile, tax details, capabilities, refund rules, recordings and a "Danger Zone". The extra-session page was a stack of cards. The old files are under `src/`: `billing/`, `purchase-orders/`, `disputes/`, `reimbursements/`, `settings/` and `overage/page.tsx`. Route files, the list of sections and small readers are not kept.
+
+## Offerings, payouts and stopping them
+
+Catalog had a tab for each type of offering, each a table with an icon to withdraw a row, and the expert was picked above the tabs before "New webinar" or "New class" could be pressed. Co-hosts were stacked cards with every term open. Payouts had three tabs: a batch table with the deductions in a tooltip and only an Approve button, the latest 50 earnings under it, one form for the bank account, and rate cards with a choice of plan type that had no effect. The page behind the "this wasn’t me" email link said "Freeze" and named nobody. The old files are under `src/`: `catalog/`, `collaborations/`, `payouts/` and `dashboard/payouts/freeze/page.tsx`.
