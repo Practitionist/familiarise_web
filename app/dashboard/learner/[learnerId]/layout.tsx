@@ -1,11 +1,9 @@
-import { notFound } from "next/navigation";
-
-import { requireOnboarded } from "@/lib/auth-guard";
-import { viewerMayOpenProfile } from "@/lib/dashboard/profile-access";
+import { OperatorViewWindow } from "@/components/dashboard/OperatorViewWindow";
+import { requirePersonalDashboard } from "@/lib/dashboard/profile-access";
 import LearnerDashboardLayout from "./LearnerDashboardLayout";
 import { ViewerZone } from "@/app/support/_components/ViewerZone";
 
-/** A missing or not-owned profile id 404s here, above this segment's loading.tsx, so the status is real. */
+/** The guard runs here, above this segment's loading.tsx, so its 404 or redirect is a real status. */
 export default async function LearnerLayout({
   children,
   params,
@@ -14,10 +12,10 @@ export default async function LearnerLayout({
   params: Promise<{ learnerId: string }>;
 }>) {
   const { learnerId } = await params;
-  const { user } = await requireOnboarded();
-  if (!(await viewerMayOpenProfile("learner", learnerId, user))) notFound();
+  const { viewEndsAt } = await requirePersonalDashboard("learner", learnerId);
   return (
     <ViewerZone>
+      {viewEndsAt && <OperatorViewWindow endsAt={viewEndsAt.toISOString()} />}
       <LearnerDashboardLayout params={params}>
         {children}
       </LearnerDashboardLayout>

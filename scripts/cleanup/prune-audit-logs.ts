@@ -88,6 +88,7 @@ const OPS_SURFACE_WINDOW: Record<BackofficeSurface, "money" | "other"> = {
   "incidents.read": "money",
   "incidents.declare": "money",
   "opsLog.read": "other",
+  "lists.export": "money",
   "organizations.manage": "other",
   "announcements.manage": "other",
   "analytics.read": "other",

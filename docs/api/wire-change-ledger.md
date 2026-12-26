@@ -1084,6 +1084,18 @@ Nothing is renamed. One key and two read-only routes are added; both routes answ
 | the same route                           | res | new route | `{ rows, nextCursor }`: rows as in `earnings[]` of the route above, `nextCursor` `{ createdAt, id }` or null at the end; `Cache-Control: no-store` |
 | `GET /api/expert/earnings/export` (new)  | qry | new route | `fy`, such as `2026-27`; absent for every year. The answer is a CSV file, limited to 10 a minute                                                   |
 
+### 6.37 Back-office records and downloads (`claude/safety-records`)
+
+Nothing is renamed. These doors ask for more than before; all of them are for `STAFF` or `ADMIN` only.
+
+| Route                                                                                                                                                    | Dir | Old                                                     | New                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format=csv` on the admin payments, refunds, disputes, payouts, invoices, audit log, TDS and newsletter lists; the GST register and TDS return downloads | res | `STAFF` got the file where they held the list           | 403 `FORBIDDEN` unless the viewer holds `lists.export` (`ADMIN`)                                                                                     |
+| `POST /api/admin/users/[userId]/view-dashboard`                                                                                                          | req | `{ facet, reason }`                                     | `returnTo` is optional: a path under that dashboard, answered back as `href`; any other value is dropped                                             |
+| `POST /api/admin/erasure-requests/[id]/process`                                                                                                          | req | no body                                                 | `{ reason, confirm: "ERASE" }`; 400 `INVALID_BODY` without them, 403 `REAUTH_REQUIRED` on a sign-in older than 15 minutes                            |
+| the same route                                                                                                                                           | res | a refusal for a closed or missing request had no `code` | `ERASURE_REQUEST_CLOSED`, `ERASURE_ACCOUNT_REMOVED`, `NOT_FOUND`, `ERASURE_FAILED` or `ERASURE_UNFINISHED`; every success also carries `opsActionId` |
+| `POST /api/admin/erasure-requests/[id]/reject`                                                                                                           | req | `reason` of 1 to 2,000 characters                       | `reason` of 5 to 1,000 characters                                                                                                                    |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

@@ -23,6 +23,7 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { z } from "zod";
 
 const listeners = vi.hoisted(() => new Set<() => void>());
 const urlStore = vi.hoisted(() => ({
@@ -51,6 +52,9 @@ vi.mock("@/lib/navigation/history", () => ({
 
 import { CompliancePageClient } from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { registerReauthHandler } from "@/lib/auth/reauth-client";
+import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 
 const USER_ID = "0198c0de-0000-7000-8000-000000000001";
 
@@ -202,6 +206,88 @@ describe("erasure requests", () => {
     renderPage("?status=all&page=2");
     await waitFor(() =>
       expect(gets()).toContain("/api/admin/erasure-requests?page=2&limit=20"),
+    );
+  });
+});
+
+describe("deciding an erasure request", () => {
+  async function openDialog(button: "Process" | "Reject") {
+    renderPage();
+    const table = within(await screen.findByRole("table"));
+    fireEvent.click(table.getByRole("button", { name: button }));
+    return within(await screen.findByRole("dialog"));
+  }
+
+  it("says what is erased, what is kept and that it can't be undone, and sends a body the door accepts", async () => {
+    const dialog = await openDialog("Process");
+    expect(dialog.getByText(/can't be undone/)).toBeTruthy();
+    expect(dialog.getByText("Erased")).toBeTruthy();
+    expect(dialog.getByText("Kept, without their name")).toBeTruthy();
+
+    const erase = dialog.getByRole("button", { name: "Erase" });
+    fireEvent.change(dialog.getByLabelText(/^Reason/), {
+      target: { value: "Asked for by the account holder" },
+    });
+    expect(erase).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm$/), {
+      target: { value: "ERASE" },
+    });
+    fireEvent.click(erase);
+
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [{ url, body }] = posts();
+    expect(url).toBe("/api/admin/erasure-requests/er-1/process");
+    const accepted = z.strictObject({
+      ...requiredConfirmShape("ERASE"),
+      reason: opsReasonSchema,
+    });
+    expect(accepted.parse(body)).toEqual({
+      reason: "Asked for by the account holder",
+      confirm: "ERASE",
+    });
+  });
+
+  it("asks for a fresh sign-in when the door does, and sends the same body again", async () => {
+    const dialog = await openDialog("Process");
+    const listed = mockFetch.getMockImplementation();
+    let refused = false;
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method !== "POST" || refused) return listed?.(url, init);
+      refused = true;
+      const refusal = { code: "REAUTH_REQUIRED", error: "Confirm it's you." };
+      const json = async () => refusal;
+      return { ok: false, status: 403, json, clone: () => ({ json }) };
+    });
+    const reauthenticate = vi.fn(async () => true);
+    registerReauthHandler(reauthenticate);
+
+    fireEvent.change(dialog.getByLabelText(/^Reason/), {
+      target: { value: "Asked for by the account holder" },
+    });
+    fireEvent.change(dialog.getByLabelText(/to confirm$/), {
+      target: { value: "ERASE" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Erase" }));
+
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(reauthenticate).toHaveBeenCalledTimes(1);
+    expect(posts()[1].body).toEqual(posts()[0].body);
+    registerReauthHandler(null);
+  });
+
+  it("sends a refusal with its reason", async () => {
+    const dialog = await openDialog("Reject");
+    fireEvent.change(dialog.getByLabelText("Lawful ground for refusing"), {
+      target: { value: "Open dispute" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Reject" }));
+    await waitFor(() =>
+      expect(posts()).toEqual([
+        {
+          url: "/api/admin/erasure-requests/er-1/reject",
+          body: { reason: "Open dispute" },
+        },
+      ]),
     );
   });
 });

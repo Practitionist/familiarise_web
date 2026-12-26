@@ -5,6 +5,7 @@ import { formatDistanceToNow } from "date-fns";
 import { z } from "zod";
 
 import { FilterBar } from "@/components/dashboard/FilterBar";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 
 export const COMPLIANCE_PAGE_SIZE = 20;
@@ -33,13 +34,13 @@ export async function getPage<T extends z.ZodTypeAny>(
 
 const refusalSchema = z.object({ error: z.string() });
 
-/** Sends one compliance action; a refusal throws with the route's own words. */
+/** Sends one compliance action, asking for a fresh sign-in when the door needs one; a refusal throws with the route's own words. */
 export async function postJson(
   url: string,
   body?: Record<string, unknown>,
   method: "POST" | "PATCH" = "POST",
 ) {
-  const res = await fetch(url, {
+  const res = await fetchWithReauth(url, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),

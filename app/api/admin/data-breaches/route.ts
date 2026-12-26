@@ -3,7 +3,7 @@
  *      nav badge's predicate, oldest first (nearest its deadline); `?open=0` is
  *      the closed breaches, newest first.
  * POST /api/admin/data-breaches — records a breach with the time the team
- *      became aware of it. The 72-hour clock for the Board's detailed report
+ *      became aware of it, and who reported it in the audit log. The 72-hour clock for the Board's detailed report
  *      runs from that time, and the databreach-deadline-alerts job picks up a
  *      breach whose report is not yet recorded.
  *
@@ -15,6 +15,7 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { openFilterSchema, readPageParams } from "@/lib/backoffice/list-paging";
+import { opsActorOf, recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OPEN_BREACH_WHERE } from "@/lib/backoffice/queue-predicates";
 import { reportSentryError } from "@/lib/observability/report";
 import { readJsonBody } from "@/lib/api/parse";
@@ -99,25 +100,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const breach = await prisma.dataBreach.create({
-      data: {
-        detectedAt,
-        affectedUserIds: parsed.data.affectedUserIds,
-        rootCause: parsed.data.rootCause,
-      },
+    // The breach and who reported it commit together. The audit row counts the affected people and never names them.
+    const actor = opsActorOf(auth.session);
+    const breach = await prisma.$transaction(async (tx) => {
+      const created = await tx.dataBreach.create({
+        data: {
+          detectedAt,
+          affectedUserIds: parsed.data.affectedUserIds,
+          rootCause: parsed.data.rootCause,
+        },
+      });
+      await recordOpsAction(tx, {
+        actorUserId: actor.userId,
+        actorRole: actor.role,
+        surface: "compliance.manage",
+        action: "data-breach.report",
+        targetKind: "DataBreach",
+        targetId: created.id,
+        reason: "Breach reported; the root cause is on its record",
+        after: {
+          detectedAt: created.detectedAt.toISOString(),
+          affectedCount: parsed.data.affectedUserIds.length,
+        },
+      });
+      return created;
     });
-
-    // CR #1257 r1 — platform-wide breach has no organizationId; the
-    // OrgAuditLog model requires it as a string, so we log via SystemEvent
-    // instead and keep the DataBreach row as the compliance record.
-    console.log(
-      "[data-breach] reported",
-      JSON.stringify({
-        breachId: breach.id,
-        affectedCount: parsed.data.affectedUserIds.length,
-        detectedAt: breach.detectedAt.toISOString(),
-      }),
-    );
 
     return NextResponse.json({ breach }, { status: 201 });
   } catch (error) {

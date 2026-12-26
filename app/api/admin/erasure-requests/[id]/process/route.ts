@@ -1,17 +1,28 @@
 /**
  * POST /api/admin/erasure-requests/[id]/process
  *
- * Admin executes the scrub. The route flips the request status to
- * IN_PROGRESS (visible to a watching dashboard), re-arms any dead-lettered
- * vendor step, invokes `scrubUser`, and completes the request only once no
- * outbox step is owed. A repeat call on an erased user retries the vendor
- * legs; while a step is owed the request stays IN_PROGRESS and callable.
+ * Admin executes the scrub: with a reason, a fresh sign-in and the typed word.
+ * The door flips the request to IN_PROGRESS (visible to a watching dashboard),
+ * re-arms any dead-lettered vendor step, invokes `scrubUser`, and completes the
+ * request only once no outbox step is owed. A repeat call on an erased user
+ * retries the vendor legs; while a step is owed the request stays IN_PROGRESS
+ * and callable.
+ *
+ * The erasure spans several transactions and vendor calls, so its audit row is
+ * written before the first step and settled after the last. The row names the
+ * request and the account id, and nothing else of the person.
  */
 
 import * as Sentry from "@sentry/nextjs";
-import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import {
+  withOpsAction,
+  type OpsDoorResult,
+} from "@/lib/backoffice/ops-action-log";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+import { isId } from "@/schemas/common/id";
 import {
   describeLiveBookings,
   erasureBookingBlock,
@@ -31,29 +42,27 @@ import {
   returnUnscrubbedRequest,
 } from "@/lib/compliance/erasure/request-completion";
 
+const closedRefusal = (status: string) =>
+  new OpsRefusal("ERASURE_REQUEST_CLOSED", `Request is already ${status}`);
+
 /** The 409 for a request another attempt or the sweep settled while this one ran. */
-async function settledElsewhere(id: string): Promise<NextResponse> {
+async function settledElsewhere(id: string): Promise<OpsRefusal> {
   const current = await prisma.erasureRequest.findUnique({
     where: { id },
     select: { status: true },
   });
-  return NextResponse.json(
-    { error: `Request is already ${current?.status ?? "settled"}` },
-    { status: 409 },
-  );
+  return closedRefusal(current?.status ?? "settled");
 }
 
 /** The operator's 409 for a user who still hosts or holds a live booking: what is live, and what to do. */
-function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
+function bookingBlockRefusal(block: ErasureBookingBlock): OpsRefusal {
   if (block.kind === "hosted") {
     const { hosted } = block;
-    return NextResponse.json(
-      {
-        error: `Erasure is blocked while this user still hosts live bookings (${hosted.details ?? `${hosted.total} open`}). Cancel each one through its cancel door, or wait for it to finish, then process this request again. Erasure never cancels a booking itself.`,
-        code: "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
-        breakdown: hosted.breakdown,
-      },
-      { status: 409 },
+    return new OpsRefusal(
+      "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
+      `Erasure is blocked while this user still hosts live bookings (${hosted.details ?? `${hosted.total} open`}). Cancel each one through its cancel door, or wait for it to finish, then process this request again. Erasure never cancels a booking itself.`,
+      409,
+      { breakdown: hosted.breakdown },
     );
   }
   // A seat checkout has no cancel door: it ends when it is paid or its window passes.
@@ -61,184 +70,205 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
     block.held.openSeatOrders > 0
       ? " A seat awaiting payment clears on its own once its checkout is paid or its payment window passes."
       : "";
-  return NextResponse.json(
-    {
-      error: `Erasure is blocked while this user still holds live bookings (${describeLiveBookings(block.held)}). Cancel each booking through its cancel door, and release a class or webinar seat from its roster, then process this request again.${seatOrderNote} Erasure never cancels a booking itself.`,
-      code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
-      counts: block.held,
-    },
-    { status: 409 },
+  return new OpsRefusal(
+    "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
+    `Erasure is blocked while this user still holds live bookings (${describeLiveBookings(block.held)}). Cancel each booking through its cancel door, and release a class or webinar seat from its roster, then process this request again.${seatOrderNote} Erasure never cancels a booking itself.`,
+    409,
+    { counts: block.held },
   );
 }
 
-export async function POST(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const auth = await requireBackofficeSurface("compliance.manage");
-  if (auth.error) return auth.error;
-  const { id } = await params;
-
-  const request = await prisma.erasureRequest.findUnique({ where: { id } });
+/** The account an open request is about; a missing or closed request, or one whose account is gone, is refused. */
+async function openRequestUserId(id: string): Promise<string> {
+  const request = isId(id)
+    ? await prisma.erasureRequest.findUnique({
+        where: { id },
+        select: { status: true, userId: true },
+      })
+    : null;
   if (!request) {
-    return NextResponse.json({ error: "Request not found" }, { status: 404 });
+    throw new OpsRefusal("NOT_FOUND", "Request not found", 404);
   }
   if (request.status === "COMPLETED" || request.status === "REJECTED") {
-    return NextResponse.json(
-      { error: `Request is already ${request.status}` },
-      { status: 409 },
+    throw closedRefusal(request.status);
+  }
+  if (!request.userId) {
+    throw new OpsRefusal(
+      "ERASURE_ACCOUNT_REMOVED",
+      "The account has already been removed. The retry sweep closes this request on its next run.",
     );
   }
+  return request.userId;
+}
 
-  const { userId } = request;
-  if (!userId) {
-    return NextResponse.json(
-      {
-        error:
-          "The account has already been removed. The retry sweep closes this request on its next run.",
-      },
-      { status: 409 },
-    );
-  }
-
-  // #1598 P4-P0-05 — money still moving for this identity (payouts, unpaid
-  // earnings, invoices on an org they solely own, contested disputes) has to
-  // settle before the scrub; a typed 409 with the counts, never a scrub.
+/** Money still moving, an organisation left without an owner, or a live booking each refuse the scrub. */
+async function assertErasable(userId: string): Promise<void> {
+  // Money still moving for this identity (payouts, unpaid earnings, invoices on
+  // an org they solely own, contested disputes) has to settle before the scrub.
   const inFlight = await moneyInFlightForUser(prisma, userId);
   if (hasMoneyInFlight(inFlight)) {
-    return NextResponse.json(
-      {
-        error:
-          "Erasure is blocked while money is in flight for this user; settle the listed items first.",
-        code: "ERASURE_BLOCKED_MONEY_IN_FLIGHT",
-        counts: inFlight,
-      },
-      { status: 409 },
+    throw new OpsRefusal(
+      "ERASURE_BLOCKED_MONEY_IN_FLIGHT",
+      "Erasure is blocked while money is in flight for this user; settle the listed items first.",
+      409,
+      { counts: inFlight },
     );
   }
 
   const soleOwnedOrgs = await soleOwnerOrganizationsForUser(prisma, userId);
   if (soleOwnedOrgs.length > 0) {
-    return NextResponse.json(
-      {
-        error:
-          "Erasure is blocked while the user is the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
-        code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
-        organizations: soleOwnedOrgs,
-      },
-      { status: 409 },
+    throw new OpsRefusal(
+      "ERASURE_BLOCKED_SOLE_ORG_OWNER",
+      "Erasure is blocked while the user is the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
+      409,
+      { organizations: soleOwnedOrgs },
     );
   }
 
   // Erasure never cancels a booking: what the user still hosts or holds would
   // outlive an account that can no longer sign in, so the operator ends it first.
   const block = await erasureBookingBlock(prisma, userId);
-  if (block) return bookingBlockResponse(block);
+  if (block) throw bookingBlockRefusal(block);
+}
 
-  // Move PENDING → IN_PROGRESS so a second admin clicking the same
-  // button doesn't double-execute. The partial-unique index allows
-  // both PENDING and IN_PROGRESS to count as "open"; the explicit
-  // status flip is just for dashboard visibility.
-  const started = await prisma.erasureRequest.updateMany({
-    where: { id, status: { in: OPEN_STATUSES } },
-    data: { status: "IN_PROGRESS", processedByAdminId: auth.session.user.id },
-  });
-  if (started.count === 0) return settledElsewhere(id);
+/** Scrubs the person and settles the request as far as the vendors allow; returns what the operator is told. */
+async function eraseClaimed(
+  id: string,
+  userId: string,
+): Promise<{ status: 200 | 202; response: Record<string, unknown> }> {
   // Reprocessing is the operator's retry: a step the sweep gave up on is queued again.
   await rearmDeadLetteredVendorErasure(prisma, id);
-
-  try {
-    const result = await scrubUser(prisma, userId, { requestId: id });
-    if (result.vendorFailures.length > 0) {
-      // Another attempt may have completed the request while this one ran.
-      const stillOpen = await prisma.erasureRequest.updateMany({
-        where: { id, status: { in: OPEN_STATUSES } },
-        data: {
-          status: "IN_PROGRESS",
-          notes: `PII scrubbed (pseudonymousId=${result.pseudonymousId.slice(0, 12)}…); vendor erasure pending retry: ${result.vendorFailures.join("; ")}`,
-        },
-      });
-      if (stillOpen.count === 0) return settledElsewhere(id);
-      return NextResponse.json(
-        {
-          ok: true,
-          status: "IN_PROGRESS",
-          affectedOrganizationIds: result.affectedOrganizationIds,
-          pseudonymousId: result.pseudonymousId,
-          vendorFailures: result.vendorFailures,
-          owedSteps: await owedErasureSteps(prisma, id),
-        },
-        { status: 202 },
-      );
-    }
-
-    const completed = await completeErasureRequestIfSettled(
-      prisma,
-      id,
-      new Date(),
-      result.scrubbed
-        ? `Scrubbed across ${result.affectedOrganizationIds.length} org(s); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`
-        : `User was already erased (idempotent); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`,
-    );
-    if (!completed) {
-      const owedSteps = await owedErasureSteps(prisma, id);
-      const stillOpen = await prisma.erasureRequest.updateMany({
-        where: { id, status: "IN_PROGRESS" },
-        data: {
-          notes: `PII scrubbed (pseudonymousId=${result.pseudonymousId.slice(0, 12)}…); erasure steps still owed, re-driven by the retry sweep: ${owedSteps.join(", ")}`,
-        },
-      });
-      if (stillOpen.count === 0) return settledElsewhere(id);
-      return NextResponse.json(
-        {
-          ok: true,
-          status: "IN_PROGRESS",
-          affectedOrganizationIds: result.affectedOrganizationIds,
-          pseudonymousId: result.pseudonymousId,
-          owedSteps,
-        },
-        { status: 202 },
-      );
-    }
-    return NextResponse.json({
-      ok: true,
-      affectedOrganizationIds: result.affectedOrganizationIds,
-      pseudonymousId: result.pseudonymousId,
-    });
-  } catch (err) {
-    // A booking landed after the check above: the scrub rolled back whole.
-    if (err instanceof ErasureBlockedByBookingsError) {
-      await returnUnscrubbedRequest(prisma, { id, userId });
-      return bookingBlockResponse(err.block);
-    }
-    // Rejected or completed meanwhile: the scrub rolled back whole.
-    if (err instanceof ErasureRequestClosedError) return settledElsewhere(id);
-    // Back to PENDING only while nothing is scrubbed: the retry sweep completes a scrubbed
-    // request, and only from IN_PROGRESS. `notes` shows the admin what blew up either way.
-    const notes = err instanceof Error ? err.message : String(err);
-    const returned = await returnUnscrubbedRequest(
-      prisma,
-      { id, userId },
-      notes,
-    );
-    if (!returned) {
-      await prisma.erasureRequest.updateMany({
-        where: { id, status: "IN_PROGRESS" },
-        data: { notes },
-      });
-    }
-    Sentry.captureException(
-      err instanceof Error ? err : new Error(String(err)),
-      { tags: { subsystem: "admin" } },
-    );
-    return NextResponse.json(
-      {
-        error: returned
-          ? "Erasure failed; request returned to PENDING"
-          : "Erasure did not finish; the request stays open for the retry sweep",
-        details: notes,
+  const result = await scrubUser(prisma, userId, { requestId: id });
+  const { affectedOrganizationIds, pseudonymousId } = result;
+  const pseudonym = `pseudonymousId=${pseudonymousId.slice(0, 12)}…`;
+  if (result.vendorFailures.length > 0) {
+    // Another attempt may have completed the request while this one ran.
+    const stillOpen = await prisma.erasureRequest.updateMany({
+      where: { id, status: { in: OPEN_STATUSES } },
+      data: {
+        status: "IN_PROGRESS",
+        notes: `PII scrubbed (${pseudonym}); vendor erasure pending retry: ${result.vendorFailures.join("; ")}`,
       },
-      { status: 500 },
-    );
+    });
+    if (stillOpen.count === 0) throw await settledElsewhere(id);
+    return {
+      status: 202,
+      response: {
+        ok: true,
+        status: "IN_PROGRESS",
+        affectedOrganizationIds,
+        pseudonymousId,
+        vendorFailures: result.vendorFailures,
+        owedSteps: await owedErasureSteps(prisma, id),
+      },
+    };
   }
+
+  const completed = await completeErasureRequestIfSettled(
+    prisma,
+    id,
+    new Date(),
+    result.scrubbed
+      ? `Scrubbed across ${affectedOrganizationIds.length} org(s); ${pseudonym}`
+      : `User was already erased (idempotent); ${pseudonym}`,
+  );
+  if (!completed) {
+    const owedSteps = await owedErasureSteps(prisma, id);
+    const stillOpen = await prisma.erasureRequest.updateMany({
+      where: { id, status: "IN_PROGRESS" },
+      data: {
+        notes: `PII scrubbed (${pseudonym}); erasure steps still owed, re-driven by the retry sweep: ${owedSteps.join(", ")}`,
+      },
+    });
+    if (stillOpen.count === 0) throw await settledElsewhere(id);
+    return {
+      status: 202,
+      response: {
+        ok: true,
+        status: "IN_PROGRESS",
+        affectedOrganizationIds,
+        pseudonymousId,
+        owedSteps,
+      },
+    };
+  }
+  return {
+    status: 200,
+    response: { ok: true, affectedOrganizationIds, pseudonymousId },
+  };
 }
+
+/** The refusal a run that stopped part way answers, once its request is back where the next attempt expects it. */
+async function erasureStopped(
+  err: unknown,
+  { id, userId }: { id: string; userId: string },
+): Promise<OpsRefusal> {
+  if (err instanceof OpsRefusal) return err;
+  // A booking landed after the check above: the scrub rolled back whole.
+  if (err instanceof ErasureBlockedByBookingsError) {
+    await returnUnscrubbedRequest(prisma, { id, userId });
+    return bookingBlockRefusal(err.block);
+  }
+  // Rejected or completed meanwhile: the scrub rolled back whole.
+  if (err instanceof ErasureRequestClosedError) return settledElsewhere(id);
+  // Back to PENDING only while nothing is scrubbed: the retry sweep completes a scrubbed
+  // request, and only from IN_PROGRESS. `notes` shows the admin what blew up either way.
+  const notes = err instanceof Error ? err.message : String(err);
+  const returned = await returnUnscrubbedRequest(prisma, { id, userId }, notes);
+  if (!returned) {
+    await prisma.erasureRequest.updateMany({
+      where: { id, status: "IN_PROGRESS" },
+      data: { notes },
+    });
+  }
+  Sentry.captureException(err instanceof Error ? err : new Error(String(err)), {
+    tags: { subsystem: "admin" },
+  });
+  return new OpsRefusal(
+    returned ? "ERASURE_FAILED" : "ERASURE_UNFINISHED",
+    returned
+      ? "Erasure failed; request returned to PENDING"
+      : "Erasure did not finish; the request stays open for the retry sweep",
+    500,
+    { details: notes },
+  );
+}
+
+export const POST = withOpsAction(
+  "compliance.manage",
+  "erasure.process",
+  requiredConfirmShape(TYPED_CONFIRM_WORDS.erase),
+  {
+    mode: "gateway",
+    target: ({ params }) => ({ kind: "ErasureRequest", id: params.id }),
+    run: async ({ actor, params }, recordIntent): Promise<OpsDoorResult> => {
+      const { id } = params;
+      const userId = await openRequestUserId(id);
+      await assertErasable(userId);
+      // No step runs unless the row that names the operator is written.
+      await recordIntent({ accountId: userId });
+
+      // Claimed under its open status, so a second admin on the same button does not run it twice.
+      const started = await prisma.erasureRequest.updateMany({
+        where: { id, status: { in: OPEN_STATUSES } },
+        data: { status: "IN_PROGRESS", processedByAdminId: actor.userId },
+      });
+      if (started.count === 0) throw await settledElsewhere(id);
+
+      const done = await eraseClaimed(id, userId).catch(
+        async (err: unknown) => {
+          throw await erasureStopped(err, { id, userId });
+        },
+      );
+      return {
+        ...done,
+        target: { kind: "ErasureRequest", id },
+        after: {
+          accountId: userId,
+          requestStatus: done.status === 200 ? "COMPLETED" : "IN_PROGRESS",
+        },
+      };
+    },
+  },
+  { stepUp: true },
+);

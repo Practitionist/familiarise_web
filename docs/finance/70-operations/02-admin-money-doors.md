@@ -13,7 +13,7 @@ Every back-office action that moves money, holds money or runs a money job goes 
 
 ## The sections and who sees them
 
-`lib/backoffice/money-tabs.ts` declares the list once. The sidebar and the shared `[tab]` page both filter it through `BACKOFFICE_PERMISSIONS` (`lib/auth/backoffice-permissions.ts`), so a role never sees a section its route guard would refuse. `OPERATORS` below means ADMIN and STAFF.
+`lib/backoffice/money-tabs.ts` declares the list once. The sidebar and the shared `[tab]` page both filter it through `BACKOFFICE_PERMISSIONS` (`lib/auth/backoffice-permissions.ts`), so a role never sees a section its route guard would refuse. `OPERATORS` below means ADMIN and STAFF. Reading a section does not include taking it as a file: every CSV export and tax register download also needs `lists.export`, which only an admin holds.
 
 | Section   | Surface that gates it | Held by   | What it is for                                                                                                                                                                                                      |
 | --------- | --------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -7,6 +7,7 @@ import {
   csvOperatorTime,
   type CsvColumn,
 } from "@/lib/backoffice/csv-export";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { exportOpsLog, readOpsLog } from "@/lib/backoffice/ops-log-read";
 import type { OpsLogRow } from "@/lib/backoffice/ops-log-types";
@@ -57,6 +58,8 @@ export async function GET(req: NextRequest) {
     role: String(auth.session.user.role ?? ""),
   };
   if (format === "csv") {
+    const refused = refuseListExport(auth.session);
+    if (refused) return refused;
     try {
       const rows = await exportOpsLog({ viewer, filters });
       await recordCsvExport({

@@ -2,7 +2,7 @@
 
 import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -27,6 +27,11 @@ import {
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
 import { formatPerson } from "@/lib/backoffice/person";
 import type { User360 } from "@/lib/backoffice/user-360";
+import {
+  readDashboardViewRequest,
+  type DashboardKind,
+} from "@/lib/dashboard/dashboard-view";
+import { loadPage, replaceUrl } from "@/lib/navigation/history";
 import { OperatorTime } from "@/lib/time/operator-time";
 
 import { ErrorsDialog } from "./ErrorsDialog";
@@ -34,7 +39,7 @@ import { postDoor } from "./post-door";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 /** The personal dashboard a persona opens, as the view-dashboard action names it. */
-const FACET: Record<Persona, { facet: "expert" | "learner"; label: string }> = {
+const FACET: Record<Persona, { facet: DashboardKind; label: string }> = {
   EXPERT: { facet: "expert", label: "View expert dashboard" },
   LEARNER: { facet: "learner", label: "View learner dashboard" },
 };
@@ -43,11 +48,13 @@ const FACET: Record<Persona, { facet: "expert" | "learner"; label: string }> = {
  * Who the person is, with the email, phone and id copyable. "Open case" is the
  * one button; opening their dashboard, their trace and their errors sit in the
  * overflow menu. Opening a dashboard follows the audited action's own surface;
- * the error lookup is an admin's.
+ * the error lookup is an admin's. An operator sent here from a dashboard they
+ * gave no reason for finds the reason box open, and goes on to the page they asked for.
  */
 export function User360Header({ data }: Readonly<{ data: User360 }>) {
   const { basePath, can } = useBackofficeCapability();
-  const router = useRouter();
+  const pathname = usePathname();
+  const request = readDashboardViewRequest(useSearchParams());
   const { profile, status } = data;
   const person = formatPerson(profile);
   const [caseOpen, setCaseOpen] = useState(false);
@@ -62,6 +69,16 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
   const isAdmin = can("users.moderate");
   // The surface the view-dashboard action is gated on.
   const personas = can("users.read") ? personasOf(account) : [];
+  // The dashboard the guard asked a reason for; none when this person has no such side.
+  const asked =
+    (request &&
+      personas.find((persona) => FACET[persona].facet === request.kind)) ||
+    null;
+  const viewing = viewAs ?? asked;
+  const closeReasonBox = () => {
+    setViewAs(null);
+    if (request) replaceUrl(pathname);
+  };
   const canTrace = can("payments.read");
   const hasMenu = personas.length > 0 || canTrace || isAdmin;
 
@@ -140,19 +157,26 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
         />
       )}
       <ConfirmDialog
-        open={viewAs !== null}
-        onOpenChange={(open) => !open && setViewAs(null)}
+        open={viewing !== null}
+        onOpenChange={(open) => !open && closeReasonBox()}
         title={`Open ${person.primary}'s dashboard?`}
-        description="You see their dashboard as they do. Anything you do there runs as you and is logged, and this visit is recorded in the audit log."
+        description="You see their dashboard as they do. Anything you do there runs as you. This visit is recorded in the audit log, and after an hour you are asked again."
         confirmLabel="Open dashboard"
         requireReason={{ label: "Why are you opening it?" }}
         onConfirm={async ({ reason }) => {
-          if (!viewAs) return;
+          if (!viewing) return;
           const { href } = await postDoor(
             `/api/admin/users/${profile.id}/view-dashboard`,
-            { facet: FACET[viewAs].facet, reason },
+            {
+              facet: FACET[viewing].facet,
+              reason,
+              ...(viewAs === null && request?.returnTo
+                ? { returnTo: request.returnTo }
+                : {}),
+            },
           );
-          if (href) router.push(href);
+          // A full load: the client router may still hold the redirect that led here.
+          if (href) loadPage(href);
         }}
       />
       {isAdmin && (

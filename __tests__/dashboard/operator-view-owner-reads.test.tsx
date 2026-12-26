@@ -29,6 +29,13 @@ vi.mock("../../lib/auth-client", () => ({
 vi.mock("../../lib/auth-server", () => ({
   getSession: async () => ({ user: mockSessionUser }),
 }));
+// The operator gave a reason just now.
+vi.mock("../../lib/auth/operator-view-read", () => ({
+  readOperatorView: async () => ({
+    ownerUserId: "u_owner",
+    viewedAt: new Date(),
+  }),
+}));
 vi.mock("../../components/dashboard/account", () => ({
   AccountSettings: () => <p>operator account form</p>,
 }));
@@ -158,20 +165,22 @@ describe("learner Home renewal card", () => {
   );
 });
 
+const PROFILE_ID = "0193a8b2-0000-7000-8000-0000000000c1";
+
 describe("self-only settings in operator view", () => {
   it.each([
     [
       "learner",
       () =>
         LearnerAccountPage({
-          params: Promise.resolve({ learnerId: "cp_learner" }),
+          params: Promise.resolve({ learnerId: PROFILE_ID }),
         }),
     ],
     [
       "expert",
       () =>
         ExpertAccountPage({
-          params: Promise.resolve({ expertId: "cp_expert" }),
+          params: Promise.resolve({ expertId: PROFILE_ID }),
         }),
     ],
   ] as const)(

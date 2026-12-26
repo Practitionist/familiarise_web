@@ -34,7 +34,10 @@ vi.mock("../../lib/stream-client", async () => ({
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: vi.fn(async function () {
     return {
-      session: { user: { id: "admin_1" } },
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
     };
   }),
 }));
@@ -129,7 +132,9 @@ const tx = await vi.hoisted(async () => {
       }),
     },
     erasureRequest: {
-      updateManyAndReturn: vi.fn(async () => [{ id: "er_1" }]),
+      updateManyAndReturn: vi.fn(async () => [
+        { id: "0193a8b2-0000-7000-8000-0000000000e1" },
+      ]),
       updateMany: vi.fn(async function () {
         return { count: 1 };
       }),
@@ -152,7 +157,7 @@ vi.mock("../../lib/prisma", () => ({
     erasureRequest: {
       findUnique: vi.fn(async function () {
         return {
-          id: "er_1",
+          id: "0193a8b2-0000-7000-8000-0000000000e1",
           userId: "u1",
           status: "PENDING",
         };
@@ -192,6 +197,10 @@ vi.mock("../../lib/prisma", () => ({
     organizationInvoice: {
       count: vi.fn(async () => counts.organizationInvoice),
     },
+    opsActionLog: {
+      create: vi.fn(async () => ({ id: "audit" })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
     // The user hosts and holds no live booking; that gate has its own suite.
     expertProfile: { findFirst: vi.fn(async () => null) },
     consultation: { count: vi.fn(async () => 0) },
@@ -207,21 +216,15 @@ vi.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: vi.fn(async () => []),
   purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
-import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";
+import { eraseRequest } from "../fixtures/erasure-door";
 
-function post() {
-  return POST(
-    new NextRequest(
-      "http://localhost/api/admin/erasure-requests/er_1/process",
-      {
-        method: "POST",
-      },
-    ),
-    { params: Promise.resolve({ id: "er_1" }) },
-  );
-}
+const REQUEST_ID = "0193a8b2-0000-7000-8000-0000000000e1";
+const post = () =>
+  POST(eraseRequest(REQUEST_ID), {
+    params: Promise.resolve({ id: REQUEST_ID }),
+  });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -269,7 +272,11 @@ describe("erasure money gate and learner free text (#1598 P4-P0-05)", () => {
     // The transaction threw before its later writes, so it rolls back whole.
     expect(tx.account.deleteMany).not.toHaveBeenCalled();
     expect(tx.erasureRequest.updateMany).toHaveBeenCalledWith({
-      where: { id: "er_1", status: "IN_PROGRESS", user: { erasedAt: null } },
+      where: {
+        id: "0193a8b2-0000-7000-8000-0000000000e1",
+        status: "IN_PROGRESS",
+        user: { erasedAt: null },
+      },
       data: { status: "PENDING" },
     });
   });
@@ -285,7 +292,10 @@ describe("erasure money gate and learner free text (#1598 P4-P0-05)", () => {
     expect(body.vendorFailures).toHaveLength(1);
     expect(prisma.erasureRequest.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { id: "er_1", status: { in: ["PENDING", "IN_PROGRESS"] } },
+        where: {
+          id: "0193a8b2-0000-7000-8000-0000000000e1",
+          status: { in: ["PENDING", "IN_PROGRESS"] },
+        },
         data: expect.objectContaining({
           status: "IN_PROGRESS",
         }),

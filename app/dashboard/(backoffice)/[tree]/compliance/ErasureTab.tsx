@@ -20,6 +20,7 @@ import {
 import { useListParams } from "@/hooks/useListParams";
 import { OperatorTime } from "@/lib/time/operator-time";
 import type { Tone } from "@/lib/ui/tone";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 
 import {
   ago,
@@ -169,6 +170,29 @@ const COLUMNS: ResponsiveColumn<Erasure>[] = [
   },
 ];
 
+/** What an erasure removes and what the law or other people's records make us keep. */
+function ErasureScope() {
+  return (
+    <dl className="space-y-2 text-sm">
+      <div>
+        <dt className="font-medium">Erased</dt>
+        <dd className="text-muted-foreground">
+          Name, email, phone, bio, photos, profile files, bank details, saved
+          cards, messages, and recordings of their one-to-one sessions. Products
+          they sell are taken off sale and their files deleted.
+        </dd>
+      </div>
+      <div>
+        <dt className="font-medium">Kept, without their name</dt>
+        <dd className="text-muted-foreground">
+          Payment, invoice and tax records, bookings, star ratings, complaints
+          and support cases, and recordings of classes and webinars.
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 /**
  * Process while a request is open and its account row exists; a deletion the
  * account holder made is already scrubbed, so it offers a retry instead.
@@ -180,9 +204,23 @@ function ErasureActions({
 }: Readonly<{ erasure: Erasure; onDone: () => void }>) {
   const { user } = erasure;
   if (!isOpen(erasure) || !user) return null;
-  const runErasure = async () => {
-    await postJson(`${ERASURE_ROUTE}/${erasure.id}/process`);
+  const runErasure = async ({
+    reason,
+    typed,
+  }: {
+    reason?: string;
+    typed?: string;
+  }) => {
+    await postJson(`${ERASURE_ROUTE}/${erasure.id}/process`, {
+      reason,
+      confirm: typed,
+    });
     onDone();
+  };
+  const asksFor = {
+    requireReason: { label: "Reason, without personal details" },
+    requireTyped: TYPED_CONFIRM_WORDS.erase,
+    onConfirm: runErasure,
   };
   return (
     <div className="flex gap-2">
@@ -192,18 +230,20 @@ function ErasureActions({
           title="Retry what is still owed?"
           description="Their personal data is already scrubbed. This asks each service again and restarts any step that stopped retrying."
           confirmLabel="Retry"
-          onConfirm={runErasure}
+          {...asksFor}
         />
       ) : (
         <ConfirmDialog
           trigger={<Button size="sm">Process</Button>}
           title={`Erase ${user.email}?`}
-          description="Their personal data is scrubbed for good. Refused while money is still moving for them or they still hold a live booking."
+          description="Refused while money is still moving for them or they still have a live booking."
+          warning="This can't be undone. They are signed out and can't sign in again."
           confirmLabel="Erase"
           tone="destructive"
-          requireTyped="ERASE"
-          onConfirm={runErasure}
-        />
+          {...asksFor}
+        >
+          <ErasureScope />
+        </ConfirmDialog>
       )}
       {!erasure.selfService && erasure.status === "PENDING" && (
         <ConfirmDialog
@@ -213,7 +253,7 @@ function ErasureActions({
             </Button>
           }
           title="Reject this erasure request?"
-          description="The reason is stored on the request; the law allows a refusal only on a lawful ground."
+          description="The reason is stored on the request and in the audit log. The law allows a refusal only on a lawful ground."
           confirmLabel="Reject"
           requireReason={{ label: "Lawful ground for refusing" }}
           onConfirm={async ({ reason }) => {

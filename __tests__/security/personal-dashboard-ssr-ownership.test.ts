@@ -24,7 +24,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { readFileSync, existsSync } from "fs";
+import { readFileSync, readdirSync, existsSync } from "fs";
 import { join } from "path";
 
 const CE = "app/dashboard/learner/[learnerId]/(features)";
@@ -91,6 +91,28 @@ describe("server pages verify profile ownership before reading", () => {
     // `use client` would make the guard a no-op for the SSR payload, which is
     // exactly the bug this file exists to prevent.
     expect(read(rel).slice(0, 200)).not.toContain('"use client"');
+  });
+});
+
+describe("the layouts, which cover the pages that read nothing themselves", () => {
+  const layouts = ["app/dashboard/learner", "app/dashboard/expert"].flatMap(
+    (tree) =>
+      readdirSync(join(process.cwd(), tree), { recursive: true })
+        .map(String)
+        .filter((file) => file.endsWith("layout.tsx"))
+        .map((file) => `${tree}/${file}`)
+        .filter((file) => !read(file).startsWith('"use client"')),
+  );
+
+  it("are the two trees' own and their Support layouts", () => {
+    expect(layouts).toHaveLength(4);
+  });
+
+  it.each(layouts)("%s asks an operator for a reason", (rel) => {
+    const src = read(rel);
+    expect(src).toMatch(/await requirePersonalDashboard\("(expert|learner)", /);
+    // A role check of its own would let an operator past the recorded reason.
+    expect(src).not.toMatch(/"ADMIN"|"STAFF"|isBackofficeRole|isPrivileged/);
   });
 });
 

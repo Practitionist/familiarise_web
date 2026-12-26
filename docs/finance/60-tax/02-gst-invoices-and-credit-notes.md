@@ -184,7 +184,7 @@ The header is fixed for the accountant's import template: `doc_type,doc_number,d
 
 The lock is fail-closed and the job is financial (`FINANCIAL_JOB_NAMES`), because two runs could both take a number for one payment. A missing register is recoverable; a gap is not. Without the supplier identity the file would understate B2C supplies, so the run decides first (`platformSupplierForJob()`): unset skips, malformed throws.
 
-An administrator downloads a month from `GET /api/admin/compliance/gst-register?period=2026-10` (`compliance.manage`), a ten-minute signed URL, or 404 if the job has not produced it. To rebuild a month, call `/api/cleanup/gst-outward-register-export?period=YYYY-MM` with the cron secret; a malformed value answers 400 `INVALID_PERIOD`.
+An administrator downloads a month from `GET /api/admin/compliance/gst-register?period=2026-10` (`compliance.manage` and `lists.export`), a ten-minute signed URL, or 404 if the job has not produced it. To rebuild a month, call `/api/cleanup/gst-outward-register-export?period=YYYY-MM` with the cron secret; a malformed value answers 400 `INVALID_PERIOD`.
 
 ## Document dates are India dates
 

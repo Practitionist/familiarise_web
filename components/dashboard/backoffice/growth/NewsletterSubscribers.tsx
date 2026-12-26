@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { z } from "zod";
 
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
@@ -125,6 +126,7 @@ function filterQuery(
 
 /** Everyone on the mailing list: one line of totals and the list, its filters and page in the URL. */
 export function NewsletterSubscribers() {
+  const { can } = useBackofficeCapability();
   const list = useListParams({ filterKeys: FILTER_KEYS });
   const status = statusParam.parse(list.filters.status);
   const source = sourceParam.parse(list.filters.source);
@@ -166,11 +168,13 @@ export function NewsletterSubscribers() {
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {data ? subscriberLine(data.stats) : "Counting subscribers…"}
         </p>
-        <Button variant="outline" size="sm" asChild>
-          <a href={`${NEWSLETTER_API}?${exportQuery}`}>
-            <Download className="mr-2 h-4 w-4" /> Export CSV
-          </a>
-        </Button>
+        {can("lists.export") && (
+          <Button variant="outline" size="sm" asChild>
+            <a href={`${NEWSLETTER_API}?${exportQuery}`}>
+              <Download className="mr-2 h-4 w-4" /> Export CSV
+            </a>
+          </Button>
+        )}
       </div>
       <ResponsiveTable<MailingListMember>
         toolbar={
