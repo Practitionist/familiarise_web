@@ -26,11 +26,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.redirect(unsubscribePageUrl("error=1"), 303);
   }
   const column = EMAIL_CATEGORY_COLUMN[link.category];
-  if (!(await setEmailCategory(link.userId, column, true))) {
-    return NextResponse.json({ error: "resubscribe failed" }, { status: 500 });
-  }
+  // Only this site's own form posts here, so a failure is a page too.
+  const saved = await setEmailCategory(link.userId, column, true);
+  const state = saved ? "resubscribed=1" : "failed=on";
   return NextResponse.redirect(
-    unsubscribePageUrl(`resubscribed=1&${signedLinkQuery(link)}`),
+    unsubscribePageUrl(`${state}&${signedLinkQuery(link)}`),
     303,
   );
 }
