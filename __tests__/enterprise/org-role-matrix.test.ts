@@ -400,7 +400,7 @@ describe("API guard ↔ page/tab gate parity (#1527)", () => {
     [
       `${API}/programs/[programId]/assignments/route.ts`,
       "programs.assign",
-      `${DASH}/programs/page.tsx`,
+      `${DASH}/programs/[programId]/page.tsx`,
     ],
     [`${API}/programs/route.ts`, "programs.read", `${DASH}/programs/page.tsx`],
     [

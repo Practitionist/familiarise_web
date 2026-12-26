@@ -33,7 +33,10 @@ import {
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
-import { contractIsEditable } from "@/lib/labels/org-labels";
+import {
+  contractAutoRenewLabel,
+  contractIsEditable,
+} from "@/lib/labels/org-labels";
 import { useOrgRole, useRequireOrgAccess } from "../../useOrgRole";
 import {
   contractKey,
@@ -77,6 +80,10 @@ function TermsList({ contract }: Readonly<{ contract: Contract }>) {
           {
             label: "Purchase order",
             value: po ? `${po.poNumber}${left}` : "None",
+          },
+          {
+            label: "Renews by itself",
+            value: contractAutoRenewLabel(contract),
           },
           {
             label: "Signed",
@@ -263,9 +270,6 @@ export default function OrgContractPage({
         {contractIsEditable(c.status) && !can("contracts.manage") && (
           <p className="text-sm text-muted-foreground">
             Only an owner can change a contract.
-            {c.status === "ACTIVE" &&
-              c.effectiveTo &&
-              ` It ${c.autoRenew ? "renews" : "doesn’t renew"} by itself.`}
           </p>
         )}
         <ContractPrograms orgId={orgId} contractId={c.id} />

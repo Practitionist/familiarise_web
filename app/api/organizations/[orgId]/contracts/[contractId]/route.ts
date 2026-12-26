@@ -46,26 +46,28 @@ const TERM_FIELDS = [
 
 const CONTRACT_INVOICES_SHOWN = 20;
 
-/** What stops a contract in force from being ended: live places and unpaid invoices. */
-async function endBlockers(
-  db: Pick<Tx, "programAssignment" | "organizationInvoice">,
+/** Places still running or to come on the contract's programs: they block ending it. */
+const countLivePlaces = (
+  db: Pick<Tx, "programAssignment">,
   contractId: string,
   now: Date,
-) {
-  const [livePlaces, unpaidInvoices] = await Promise.all([
-    db.programAssignment.count({
-      where: {
-        program: { contractId },
-        status: { in: ["ACTIVE", "PAUSED"] },
-        periodEnd: { gte: now },
-      },
-    }),
-    db.organizationInvoice.count({
-      where: { contractId, status: { in: ["ISSUED", "OVERDUE"] } },
-    }),
-  ]);
-  return { livePlaces, unpaidInvoices };
-}
+) =>
+  db.programAssignment.count({
+    where: {
+      program: { contractId },
+      status: { in: ["ACTIVE", "PAUSED"] },
+      periodEnd: { gte: now },
+    },
+  });
+
+/** Invoices billed under it and still owed: they block ending it too. */
+const countUnpaidInvoices = (
+  db: Pick<Tx, "organizationInvoice">,
+  contractId: string,
+) =>
+  db.organizationInvoice.count({
+    where: { contractId, status: { in: ["ISSUED", "OVERDUE"] } },
+  });
 
 const ContractStatusSchema = z.enum([
   "DRAFT",
@@ -154,7 +156,10 @@ export async function GET(
     : null;
   return NextResponse.json({
     ...(billing && { invoices: billing[0], invoiceCount: billing[1] }),
-    blockers: await endBlockers(prisma, contractId, new Date()),
+    blockers: {
+      livePlaces: await countLivePlaces(prisma, contractId, new Date()),
+      unpaidInvoices: await countUnpaidInvoices(prisma, contractId),
+    },
     contract: {
       ...contract,
       billingAccount: withSettlementCurrency(contract.billingAccount),
@@ -280,8 +285,11 @@ export async function PATCH(
       // cancel the assignments (or wait for the cycle to roll) before
       // they can terminate. EXPIRED is fine: the cycle naturally ended.
       if (body.status === "TERMINATED" && current.status === "ACTIVE") {
-        const { livePlaces: liveAssignmentCount, unpaidInvoices } =
-          await endBlockers(tx, contractId, new Date());
+        const liveAssignmentCount = await countLivePlaces(
+          tx,
+          contractId,
+          new Date(),
+        );
         if (liveAssignmentCount > 0) {
           throw Object.assign(
             new Error(
@@ -293,7 +301,7 @@ export async function PATCH(
 
         // Ending a contract with invoices still owed would sever the money
         // trail. A draft invoice has not billed yet, so it does not block.
-        const outstandingInvoices = unpaidInvoices;
+        const outstandingInvoices = await countUnpaidInvoices(tx, contractId);
         if (outstandingInvoices > 0) {
           throw Object.assign(new Error("CONTRACT_HAS_OUTSTANDING_INVOICES"), {
             httpStatus: 409,

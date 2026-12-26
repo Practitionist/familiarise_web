@@ -35,19 +35,17 @@ describe("an ended contract", () => {
     expect(contractIsEditable("TERMINATED")).toBe(false);
   });
 
-  it("the page reads both helpers for the list, the detail and the row actions", () => {
+  it("offers the auto-renew switch and the renewal only on a contract in force", () => {
     const page = readFileSync(
       path.join(
         process.cwd(),
-        "app/dashboard/organization/[orgId]/contracts/page.tsx",
+        "app/dashboard/organization/[orgId]/contracts/[contractId]/page.tsx",
       ),
       "utf8",
     );
-    // The guard opens the Edit button itself, not the auto-renew note that shares it.
-    expect(page).toMatch(
-      /contractIsEditable\(c\.status\) && \(\s*<Button\b(?:(?!<\/Button>)[\s\S])*?<Pencil\b[^>]*\/> Edit\s*<\/Button>/,
-    );
-    expect(page).toMatch(/contractAutoRenewLabel\(c\)/);
-    expect(page).not.toMatch(/c\.autoRenew \? "Yes" : "No"/);
+    expect(page).toMatch(/c\.status === "ACTIVE" && manages && c\.effectiveTo && \(/);
+    expect(page).toMatch(/manages && c\.status === "ACTIVE"\) \{/);
+    expect(page).toMatch(/contractIsEditable\(c\.status\)/);
+    expect(page).toMatch(/contractAutoRenewLabel\(contract\)/);
   });
 });

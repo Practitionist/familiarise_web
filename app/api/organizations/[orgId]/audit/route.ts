@@ -117,18 +117,7 @@ export async function GET(
 
   const where: Prisma.OrgAuditLogWhereInput = {
     organizationId: orgId,
-    AND: [
-      rowScope,
-      ...(q.programId
-        ? [
-            {
-              OR: ["programId", "successorProgramId"].map((key) => ({
-                details: { path: [key], equals: q.programId },
-              })),
-            },
-          ]
-        : []),
-    ],
+    AND: [rowScope],
     ...(q.categories.length > 0 ? { category: { in: q.categories } } : {}),
     ...(q.actions.length > 0 ? { action: { in: q.actions } } : {}),
     ...(q.actorOrgMembershipId
@@ -157,6 +146,13 @@ export async function GET(
         }
       : {}),
   };
+
+  if (q.programId) {
+    const about = ["programId", "successorProgramId"].map((key) => ({
+      details: { path: [key], equals: q.programId },
+    }));
+    where.AND = [rowScope, { OR: about }];
+  }
 
   const rows = await prisma.orgAuditLog.findMany({
     where,
