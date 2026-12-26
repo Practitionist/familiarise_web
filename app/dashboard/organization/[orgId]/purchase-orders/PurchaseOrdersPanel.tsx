@@ -1,237 +1,251 @@
 "use client";
 
-/**
- * Purchase orders — a Billing tab since #1527 Q7 (India AP 3-way match).
- *
- * Thin orchestrator: state for filters + dialog open/close, plus the list
- * query. UI primitives live in `./components/*`, helpers in `./utils/*`. The
- * Billing page shows this tab for `purchaseOrders.read` on a sponsor org, so
- * POs can be created before `requiresPO` is switched on (the flag only makes
- * them mandatory on contracts and invoices); the server stays authoritative.
- */
+/** Billing › Purchase orders: what finance approved, and how much of each is left. */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
-import { useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Plus } from "lucide-react";
-
-import { useOrgRole } from "../useOrgRole";
-import { rolesHoldingLabel } from "@/lib/labels/org-labels";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
+import { More } from "@/components/dashboard/form/parts";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { UsageMeter } from "@/components/dashboard/UsageMeter";
 import { Button } from "@/components/ui/button";
+import { longDay, rupees, todayKey } from "@/lib/dashboard/org-commerce/days";
+import { refusalText } from "@/lib/dashboard/org-commerce/request";
+import { httpsHref } from "@/schemas/url";
+import { counted } from "../billing/billing-words";
+import { useOrgRole } from "../useOrgRole";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  deletePurchaseOrder,
+  fetchPurchaseOrders,
+  patchPurchaseOrder,
+  PO_STATE,
+  poState,
+  purchaseOrdersKey,
+  type PurchaseOrder,
+} from "./po-api";
+import { PurchaseOrderForm } from "./PurchaseOrderForm";
 
-import { CreatePurchaseOrderDialog } from "./components/CreatePurchaseOrderDialog";
-import { EditPurchaseOrderDialog } from "./components/EditPurchaseOrderDialog";
-import { DeletePurchaseOrderDialog } from "./components/DeletePurchaseOrderDialog";
-import {
-  PurchaseOrderStatCards,
-  type PurchaseOrderStats,
-} from "./components/PurchaseOrderStatCards";
-import { PurchaseOrdersTable } from "./components/PurchaseOrdersTable";
-import { fetchPurchaseOrders } from "./utils/api";
-import { PO_STATUS, PO_STATUSES } from "./utils/formatting";
-import type { PoStatus, PurchaseOrderRow } from "./utils/types";
-
-const STATUS_OPTIONS = [
-  { value: "ALL", label: "All statuses" },
-  ...PO_STATUSES.map((value) => ({ value, label: PO_STATUS[value].label })),
+const STATUSES = [
+  { value: "any", label: "Any status" },
+  { value: "use", label: "In use" },
+  { value: "spent", label: "Used up" },
+  { value: "expired", label: "Out of date" },
+  { value: "closed", label: "Closed" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
+const isUnused = (po: PurchaseOrder) =>
+  po._count.contracts === 0 && po._count.invoices === 0;
+
+function usedBy(po: PurchaseOrder): string {
+  if (isUnused(po)) return "Not used yet";
+  return [
+    po._count.contracts > 0 && counted(po._count.contracts, "contract"),
+    po._count.invoices > 0 && counted(po._count.invoices, "invoice"),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+type Dialog = { kind: "form" | "cancel" | "delete"; po: PurchaseOrder | null };
+
 export function PurchaseOrdersPanel({ orgId }: Readonly<{ orgId: string }>) {
-  // #1132 — PO mutations are `purchaseOrders.manage` (OWNER + BILLING_ADMIN).
   const { can } = useOrgRole(orgId);
-
-  const [statusFilter, setStatusFilter] = useState<PoStatus | "ALL">("ALL");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editTarget, setEditTarget] = useState<PurchaseOrderRow | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<PurchaseOrderRow | null>(
-    null,
-  );
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  const list = useQuery({
-    queryKey: ["org-purchase-orders", orgId, statusFilter],
-    // Filter/page live in the key, so each value is its own query. Without
-    // this, switching to one not yet fetched dropped `data` to undefined and
-    // re-showed the loading branch. Same fix as #346 on the appointments list.
-    placeholderData: keepPreviousData,
-    queryFn: () => fetchPurchaseOrders(orgId, statusFilter),
+  const manages = can("purchaseOrders.manage");
+  const queryClient = useQueryClient();
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("any");
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const orders = useQuery({
+    queryKey: purchaseOrdersKey(orgId),
+    queryFn: () => fetchPurchaseOrders(orgId),
   });
-
-  // BILLING_ADMIN gate is enforced server-side; the client check uses
-  // MAINTAINER-or-higher so OWNER and BILLING_ADMIN both pass without
-  // the page reaching into the disjunction rules. A MANAGER session
-  // never sees the affordances.
-  const canMutate = can("purchaseOrders.manage");
-
-  const rows = useMemo(() => {
-    const data = list.data?.data ?? [];
-    if (!searchTerm.trim()) return data;
-    const needle = searchTerm.trim().toLowerCase();
-    return data.filter((po) => po.poNumber.toLowerCase().includes(needle));
-  }, [list.data, searchTerm]);
-
-  const nearExhaustedPos = useMemo(() => {
-    const data = list.data?.data ?? [];
-    return data.filter(
-      (po) =>
-        po.status === "ACTIVE" &&
-        po.totalAmountPaise > 0 &&
-        (po.totalAmountPaise - po.remainingAmountPaise) / po.totalAmountPaise >=
-          0.8,
-    );
-  }, [list.data]);
-
-  const stats: PurchaseOrderStats = useMemo(() => {
-    const data = list.data?.data ?? [];
-    let activeCount = 0;
-    let totalCommittedINR = 0;
-    let totalRemainingINR = 0;
-    for (const po of data) {
-      if (po.status === "ACTIVE") {
-        activeCount += 1;
-        // Forex POs excluded from rollup — mixing currencies in a single
-        // sum is misleading. The stat-card labels say "(INR only)".
-        if (po.currency === "INR") {
-          totalCommittedINR += po.totalAmountPaise;
-          totalRemainingINR += po.remainingAmountPaise;
-        }
-      }
+  const close = () => setDialog(null);
+  const run = (change: () => Promise<unknown>) => async () => {
+    try {
+      await change();
+    } catch (error) {
+      throw new Error(refusalText(error));
     }
-    return {
-      total: data.length,
-      activeCount,
-      totalCommittedINR,
-      totalRemainingINR,
-    };
-  }, [list.data]);
+    await queryClient.invalidateQueries({ queryKey: purchaseOrdersKey(orgId) });
+  };
+
+  if (orders.isError && !orders.data) {
+    return (
+      <ErrorState
+        title="We couldn’t load your purchase orders"
+        description="They’re safe. Check your connection and try again."
+        onRetry={() => void orders.refetch()}
+      />
+    );
+  }
+  if (!orders.data) return <PanelRowsSkeleton />;
+
+  const today = todayKey();
+  const all = orders.data;
+  const rows = all.filter(
+    (po) =>
+      po.poNumber.toLowerCase().includes(q.trim().toLowerCase()) &&
+      (status === "any" || poState(po, today) === status),
+  );
+  const add = manages && (
+    <Button
+      variant="ghost"
+      className="min-h-10"
+      onClick={() => setDialog({ kind: "form", po: null })}
+    >
+      Add one
+    </Button>
+  );
+  const target = dialog?.po;
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Purchase orders back contracts and invoices.{" "}
-          {canMutate
-            ? "Cancel one to retire it once it is no longer in use."
-            : `You can view them here; adding, editing or cancelling one needs the ${rolesHoldingLabel("purchaseOrders.manage")} role.`}
-        </p>
-        {canMutate && (
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4 mr-1" /> New PO
-          </Button>
-        )}
-      </div>
-      {nearExhaustedPos.length > 0 && (
-        <output className="flex items-start gap-2.5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <div>
-            <p className="font-medium">
-              {nearExhaustedPos.length === 1
-                ? `Purchase order ${nearExhaustedPos[0].poNumber} is at or above 80% consumption`
-                : `${nearExhaustedPos.length} active purchase orders are at or above 80% consumption`}
-            </p>
-            <p className="text-xs text-amber-800 dark:text-amber-300">
-              Issue a replacement or supplemental PO with your AP team before
-              remaining committed balance runs out.
-            </p>
-          </div>
-        </output>
-      )}
-      <PurchaseOrderStatCards stats={stats} />
-
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            <div>
-              <CardTitle className="text-base">
-                {list.isLoading
-                  ? "Loading…"
-                  : `${rows.length} purchase order${rows.length === 1 ? "" : "s"}`}
-              </CardTitle>
-              <CardDescription>
-                PO numbers come from your accounts payable team, and each can be
-                used once in this organization.
-                {canMutate &&
-                  " A PO linked to a contract or invoice can be cancelled, not deleted."}
-              </CardDescription>
-            </div>
+      <p className="text-sm text-muted-foreground">
+        A purchase order is your finance team’s approval to spend up to an
+        amount. Its number is printed on our invoices.
+        {!manages && " Only an owner or finance can add or change one."}
+      </p>
+      <Panel title="Purchase orders" count={rows.length} action={add}>
+        {all.length === 0 ? (
+          <EmptyState
+            className="px-5"
+            title="No purchase orders yet"
+            description="You only need one if your finance team asks for it."
+          />
+        ) : (
+          <>
             <FilterBar
-              className="md:min-w-[22rem]"
+              className="border-b border-border px-4 py-3 sm:px-5"
               search={{
-                label: "Search PO number",
-                placeholder: "Search PO number…",
-                value: searchTerm,
-                onChange: setSearchTerm,
+                label: "Search by number",
+                value: q,
+                onChange: setQ,
               }}
               selects={[
                 {
                   key: "status",
-                  label: "Filter by status",
-                  value: statusFilter,
-                  options: STATUS_OPTIONS,
-                  onChange: (v) =>
-                    setStatusFilter(PO_STATUSES.find((s) => s === v) ?? "ALL"),
+                  label: "Status",
+                  value: status,
+                  onChange: setStatus,
+                  options: STATUSES,
                 },
               ]}
-              onClear={() => {
-                setSearchTerm("");
-                setStatusFilter("ALL");
-              }}
-              canClear={statusFilter !== "ALL" || searchTerm.trim() !== ""}
             />
-          </div>
-        </CardHeader>
-        <CardContent>
-          <PurchaseOrdersTable
-            rows={rows}
-            isLoading={list.isLoading}
-            isError={list.isError}
-            canMutate={canMutate}
-            searchTerm={searchTerm}
-            statusFilter={statusFilter}
-            onEdit={(po) => {
-              setActionError(null);
-              setEditTarget(po);
-            }}
-            onDelete={(po) => {
-              setActionError(null);
-              setDeleteTarget(po);
-            }}
-          />
-          {actionError && (
-            <p className="mt-3 text-sm text-red-600">{actionError}</p>
+            {rows.length === 0 && <NoResults />}
+            <PanelRows>
+              {rows.map((po) => {
+                const doc = httpsHref(po.uploadedDocUrl);
+                return (
+                  <PanelRow
+                    key={po.id}
+                    title={po.poNumber}
+                    detail={
+                      <>
+                        {usedBy(po)}
+                        {po.validUntil && ` · until ${longDay(po.validUntil)}`}
+                        {doc && (
+                          <>
+                            {" · "}
+                            <a
+                              href={doc}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline underline-offset-4"
+                              aria-label={`Document of ${po.poNumber}`}
+                            >
+                              document
+                            </a>
+                          </>
+                        )}
+                      </>
+                    }
+                    status={
+                      <span className="flex flex-wrap items-center gap-3">
+                        <UsageMeter
+                          used={po.totalAmountPaise - po.remainingAmountPaise}
+                          total={po.totalAmountPaise}
+                          label={`${rupees(po.remainingAmountPaise)} left`}
+                        />
+                        <StatusBadge
+                          {...PO_STATE[poState(po, today)]}
+                          size="sm"
+                        />
+                      </span>
+                    }
+                    actions={
+                      manages && (
+                        <More
+                          label={`More for ${po.poNumber}`}
+                          items={[
+                            {
+                              label: "Edit",
+                              onSelect: () => setDialog({ kind: "form", po }),
+                            },
+                            ...(po.status === "ACTIVE" && !isUnused(po)
+                              ? [
+                                  {
+                                    label: "Cancel it",
+                                    destructive: true,
+                                    onSelect: () =>
+                                      setDialog({ kind: "cancel", po }),
+                                  },
+                                ]
+                              : []),
+                            ...(isUnused(po)
+                              ? [
+                                  {
+                                    label: "Delete it",
+                                    destructive: true,
+                                    onSelect: () =>
+                                      setDialog({ kind: "delete", po }),
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                      )
+                    }
+                  />
+                );
+              })}
+            </PanelRows>
+          </>
+        )}
+      </Panel>
+      {dialog?.kind === "form" && (
+        <PurchaseOrderForm orgId={orgId} po={dialog.po} onClose={close} />
+      )}
+      {dialog?.kind === "cancel" && target && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && close()}
+          title={`Cancel ${target.poNumber}?`}
+          description="New invoices can’t use it. Past invoices keep its number."
+          confirmLabel="Cancel it"
+          cancelLabel="Keep it"
+          tone="destructive"
+          onConfirm={run(() =>
+            patchPurchaseOrder(orgId, target.id, { status: "CANCELLED" }),
           )}
-        </CardContent>
-      </Card>
-
-      <CreatePurchaseOrderDialog
-        orgId={orgId}
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-      />
-
-      <EditPurchaseOrderDialog
-        orgId={orgId}
-        po={editTarget}
-        open={!!editTarget}
-        onOpenChange={(v) => {
-          if (!v) setEditTarget(null);
-        }}
-      />
-
-      <DeletePurchaseOrderDialog
-        orgId={orgId}
-        po={deleteTarget}
-        onClose={() => setDeleteTarget(null)}
-        onError={(msg) => setActionError(msg)}
-      />
+        />
+      )}
+      {dialog?.kind === "delete" && target && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && close()}
+          title={`Delete ${target.poNumber}?`}
+          description="Nothing uses it yet, so it can go. You’d need to add it again to use the number."
+          confirmLabel="Delete"
+          tone="destructive"
+          onConfirm={run(() => deletePurchaseOrder(orgId, target.id))}
+        />
+      )}
     </>
   );
 }

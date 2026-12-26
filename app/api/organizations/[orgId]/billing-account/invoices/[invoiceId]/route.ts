@@ -11,6 +11,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { readInvoiceLineGroups } from "@/lib/data/org-invoice-lines";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
@@ -87,6 +89,17 @@ export async function GET(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
   const outstandingPaise = await invoiceOutstandingPaise(prisma, invoice.id);
+  const [lineGroups, term] = await Promise.all([
+    readInvoiceLineGroups(prisma, invoice.id, {
+      namesPrograms: hasOrgPermission(access.member, "programs.read"),
+    }),
+    invoice.contract && hasOrgPermission(access.member, "contracts.read")
+      ? prisma.contract.findUnique({
+          where: { id: invoice.contract.id },
+          select: { effectiveFrom: true, effectiveTo: true },
+        })
+      : null,
+  ]);
   return NextResponse.json({
     invoice: {
       ...withSettlementCurrency(invoice),
@@ -97,6 +110,8 @@ export async function GET(
       billedPayments: invoice.billedPayments.map(withSettlementCurrency),
       payment: invoice.payment && withSettlementCurrency(invoice.payment),
       outstandingPaise,
+      lineGroups,
+      contractTerm: term,
     },
   });
 }

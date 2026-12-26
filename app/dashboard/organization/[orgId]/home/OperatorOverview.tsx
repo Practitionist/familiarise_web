@@ -271,14 +271,14 @@ export function OperatorOverview({
       "Unpaid invoices",
       rupees(outstanding.amount),
       `${outstanding.invoiceCount} ${outstanding.invoiceCount === 1 ? "invoice" : "invoices"}${lateCount > 0 ? `, ${lateCount} late` : ""}`,
-      "billing",
+      "billing?tab=invoices",
     );
     if (pendingCharges && can("payouts.read")) {
       figure(
         "Not on an invoice yet",
         rupees(pendingCharges.amount),
         `${pendingCharges.paymentCount} bookings`,
-        "billing?tab=invoices#accrued-usage",
+        "billing?tab=usage",
       );
     }
   }

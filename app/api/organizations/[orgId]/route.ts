@@ -28,6 +28,7 @@ import {
   suspendedOrgDetails,
 } from "@/lib/data/org-details-include";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { CLOSING_BLOCKER_KEYS } from "@/lib/enterprise/closing-blockers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { transitionOrganization } from "@/lib/enterprise/transitions";
@@ -278,7 +279,7 @@ async function verifyCanDisableSponsor(
   if (walletBalancePaise > 0) {
     throw Object.assign(
       new Error(
-        "Cannot disable canSponsor while wallet has a non-zero balance",
+        "There’s still money in the wallet. Use it, or ask us to return it, before you turn this off.",
       ),
       { httpStatus: 409 },
     );
@@ -686,7 +687,7 @@ export async function PATCH(
           if (!nextCanSponsor && !nextCanHost) {
             throw Object.assign(
               new Error(
-                "Cannot disable both capabilities — at least one of canSponsor/canHost must remain true.",
+                "An organisation has to pay for members’ sessions, host experts, or both, so this one stays on.",
               ),
               { httpStatus: 409 },
             );
@@ -776,7 +777,8 @@ async function assertNoLiveOrgObligations(
             where: { status: { in: ["ISSUED", "OVERDUE"] } },
           },
           purchaseOrders: {
-            where: { remainingAmountPaise: { gt: 0 } },
+            // A cancelled or closed one approves nothing more, and its amount can't be edited.
+            where: { status: "ACTIVE", remainingAmountPaise: { gt: 0 } },
           },
           earnings: {
             where: { status: { in: UNSETTLED_EARNING_STATUSES } },
@@ -822,29 +824,40 @@ async function assertNoLiveOrgObligations(
     }),
   ]);
 
-  const live = [
-    current._count.contracts > 0 &&
-      `${current._count.contracts} draft/active contract(s)`,
-    current._count.invoices > 0 &&
-      `${current._count.invoices} unpaid invoice(s)`,
-    current._count.purchaseOrders > 0 &&
-      `${current._count.purchaseOrders} open purchase order(s)`,
-    current._count.earnings > 0 &&
-      `${current._count.earnings} unsettled earning(s)`,
-    current._count.payouts > 0 &&
-      `${current._count.payouts} in-flight payout(s)`,
-    (current.billingAccount?.walletBalancePaise ?? 0) !== 0 &&
-      "a non-zero wallet balance",
-    unbilledAccruals > 0 && `${unbilledAccruals} unbilled invoice accrual(s)`,
-    openOverages > 0 && `${openOverages} unsettled overage charge(s)`,
-  ].filter((item): item is string => Boolean(item));
+  const open = {
+    contracts: current._count.contracts,
+    invoices: current._count.invoices,
+    purchaseOrders: current._count.purchaseOrders,
+    earnings: current._count.earnings,
+    payouts: current._count.payouts,
+    walletBalance:
+      (current.billingAccount?.walletBalancePaise ?? 0) === 0 ? 0 : 1,
+    unbilledAccruals,
+    openOverages,
+  };
+  const words: Record<keyof typeof open, string> = {
+    contracts: `${open.contracts} draft/active contract(s)`,
+    invoices: `${open.invoices} unpaid invoice(s)`,
+    purchaseOrders: `${open.purchaseOrders} open purchase order(s)`,
+    earnings: `${open.earnings} unsettled earning(s)`,
+    payouts: `${open.payouts} in-flight payout(s)`,
+    walletBalance: "a non-zero wallet balance",
+    unbilledAccruals: `${open.unbilledAccruals} unbilled invoice accrual(s)`,
+    openOverages: `${open.openOverages} unsettled overage charge(s)`,
+  };
+  const live = CLOSING_BLOCKER_KEYS.filter((key) => open[key] > 0);
 
   if (live.length > 0) {
     throw Object.assign(
       new Error(
-        `Wind-down required before deletion: this organization still has ${live.join(", ")}.`,
+        `Wind-down required before deletion: this organization still has ${live.map((key) => words[key]).join(", ")}.`,
       ),
-      { httpStatus: 409 },
+      {
+        httpStatus: 409,
+        code: "ORG_WIND_DOWN_REQUIRED",
+        // The page lists each with a link to where it is finished.
+        counts: Object.fromEntries(live.map((key) => [key, open[key]])),
+      },
     );
   }
 }
@@ -1015,7 +1028,14 @@ export async function DELETE(
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;
-      return NextResponse.json({ error: err.message }, { status });
+      return NextResponse.json(
+        {
+          error: err.message,
+          ...("code" in err && { code: err.code }),
+          ...("counts" in err && { counts: err.counts }),
+        },
+        { status },
+      );
     }
     // CR #1234 — exhausted Serializable retries surface as a raw P2034
     // throw; the PATCH handler maps the same case to a retryable 503.

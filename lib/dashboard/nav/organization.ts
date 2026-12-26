@@ -274,7 +274,7 @@ export const ORGANIZATION_PAGE_LABELS: Record<string, string> = {
   analytics: "Reports",
   audit: "Activity log",
   consent: "Data permissions",
-  settings: "Organization settings",
+  settings: "Organisation settings",
   general: "General",
   branding: "Branding",
   sso: "Domains & SSO",

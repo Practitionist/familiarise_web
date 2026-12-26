@@ -373,7 +373,7 @@ export async function PATCH(
           },
         });
 
-        const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing`;
+        const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/contracts/${contractId}`;
         const operatorRows = tx.orgMembership?.findMany
           ? await tx.orgMembership.findMany({
               where: {

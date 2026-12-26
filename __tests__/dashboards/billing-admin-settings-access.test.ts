@@ -25,7 +25,7 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const SETTINGS_DIR = "app/dashboard/organization/[orgId]/settings";
 // #1527 — the tabs became route sections; the gates live in the registry.
 const TABS = "lib/dashboard/org-settings-sections.ts";
-const PANEL = `${SETTINGS_DIR}/BillingSettingsPanel.tsx`;
+const PANEL = `${SETTINGS_DIR}/BillingContactPanel.tsx`;
 const ORG_PATCH = "app/api/organizations/[orgId]/route.ts";
 
 describe("the matrix already drew this line", () => {
@@ -76,8 +76,9 @@ describe("the UI now matches the server contract", () => {
 
   it("the panel writes only the two fields the server allows", () => {
     const src = read(PANEL);
-    const body = src.slice(src.indexOf("body: JSON.stringify("));
-    const patch = body.slice(0, body.indexOf("});"));
+    // The contact form is the first save on the page; the owner's switch is another.
+    const body = src.slice(src.indexOf("save.mutate("));
+    const patch = body.slice(0, body.indexOf("onSuccess"));
 
     expect(patch).toContain("billingEmail");
     expect(patch).toContain("paymentTermsDays");
@@ -88,7 +89,10 @@ describe("the UI now matches the server contract", () => {
     }
   });
 
-  it("the panel carries the optimistic lock, since General edits the same row", () => {
-    expect(read(PANEL)).toContain("expectedVersion");
+  it("every section carries the optimistic lock, since they edit one row", () => {
+    expect(read(PANEL)).toContain("useSaveSettings(orgId, version)");
+    expect(read(`${SETTINGS_DIR}/settings-api.ts`)).toContain(
+      "expectedVersion: version",
+    );
   });
 });

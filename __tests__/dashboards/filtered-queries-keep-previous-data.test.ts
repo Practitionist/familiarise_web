@@ -38,7 +38,10 @@ const FILTER_DRIVEN_QUERIES = [
   // The Earnings and Organisations tabs of Payouts; its Payouts tab reads through useMoneyList.
   "components/dashboard/backoffice/payouts/EarningsTab.tsx",
   "components/dashboard/backoffice/payouts/OrgPayoutsTab.tsx",
-  "app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel.tsx",
+  "app/dashboard/organization/[orgId]/billing/InvoicesPanel.tsx",
+  "app/dashboard/organization/[orgId]/billing/TopUpsPanel.tsx",
+  "app/dashboard/organization/[orgId]/billing/WalletTab.tsx",
+  "app/dashboard/organization/[orgId]/reimbursements/MemberSpendPanel.tsx",
   "components/dashboard/backoffice/appointments/useAppointmentsList.ts",
   // Already correct before this sweep — kept so they cannot regress.
   // The Payments, Mentorships, Refunds and Disputes lists share this hook.
