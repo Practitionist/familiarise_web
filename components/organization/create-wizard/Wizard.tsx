@@ -1,13 +1,16 @@
 "use client";
 
-import React, {
+import {
   useCallback,
   useState,
   type Dispatch,
   type SetStateAction,
 } from "react";
 import Link from "next/link";
-import { Check, X } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
+
+import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/tailwind";
 
 import { getSteps, readOrgDraft } from "./types";
@@ -15,15 +18,13 @@ import type { OrgWizardData } from "./types";
 import type { OrganisationDraft } from "@/utils/onboarding-draft";
 import { OrgInfoStep } from "./OrgInfoStep";
 import { BillingStep } from "./BillingStep";
-import { RevenueRatesStep } from "./RevenueRatesStep";
 import { InviteTeamStep } from "./InviteTeamStep";
 import { ReviewStep } from "./ReviewStep";
 
 export interface CreateOrganizationWizardProps {
   /**
-   * Where the "Familiarise" brand link and the Cancel button point. When
-   * omitted the brand + cancel controls are hidden — used by the onboarding
-   * caller, which has its own header.
+   * Where Cancel and the first step's back link point. Omitted by the
+   * onboarding caller, which has its own header.
    */
   cancelHref?: string;
   /**
@@ -98,7 +99,6 @@ export function CreateOrganizationWizard({
     // The next step list may differ: Next can switch a capability on or off.
     const next = getSteps({
       canSponsor: stepData.canSponsor ?? wizardData.canSponsor ?? true,
-      canHost: stepData.canHost ?? wizardData.canHost ?? false,
     });
     const at = next.findIndex((s) => s.key === steps[step].key);
     keep(stepData);
@@ -147,9 +147,6 @@ export function CreateOrganizationWizard({
       )}
       {currentStep.key === "org-info" && <OrgInfoStep {...stepProps} />}
       {currentStep.key === "billing" && <BillingStep {...stepProps} />}
-      {currentStep.key === "revenue-rates" && (
-        <RevenueRatesStep {...stepProps} />
-      )}
       {currentStep.key === "invite-team" && <InviteTeamStep {...stepProps} />}
       {currentStep.key === "review" && <ReviewStep {...stepProps} />}
     </>
@@ -158,84 +155,60 @@ export function CreateOrganizationWizard({
   // Onboarding draws the heading and the step list itself.
   if (draft) return content;
 
+  const back =
+    "mb-2 inline-flex min-h-10 items-center gap-1 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
   return (
-    <div className="min-h-screen bg-zinc-50">
-      {/* Header */}
-      {cancelHref && (
-        <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b border-zinc-200/50">
-          <div className="container mx-auto px-4 py-4 flex items-center justify-between max-w-3xl">
-            <Link
-              href={cancelHref}
-              className="text-sm font-semibold text-zinc-900 hover:text-zinc-700"
-            >
-              Familiarise
-            </Link>
-            <div className="flex items-center gap-4">
-              <span className="text-sm text-zinc-500">
-                Step {step + 1} of {steps.length}
-              </span>
-              <Link
-                href={cancelHref}
-                className="flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-900 transition-colors"
-                title="Cancel setup"
-              >
-                <X className="w-4 h-4" />
-                <span className="hidden sm:inline">Cancel</span>
-              </Link>
-            </div>
-          </div>
-        </header>
+    <div className="mx-auto w-full max-w-4xl">
+      {step > 0 ? (
+        <button type="button" className={back} onClick={() => goTo(step - 1)}>
+          <ChevronLeft className="h-4 w-4" aria-hidden />
+          {steps[step - 1].label}
+        </button>
+      ) : (
+        cancelHref && (
+          <Link href={cancelHref} className={back}>
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+            All organisations
+          </Link>
+        )
       )}
-
-      {/* Main content */}
-      <main className="container mx-auto px-4 py-8 max-w-3xl">
-        {/* Stepper */}
-        <div className="flex items-start justify-between mb-8">
-          {steps.map((s, index) => (
-            <React.Fragment key={s.key}>
-              <div className="flex flex-col items-center">
-                <div
-                  className={cn(
-                    "w-9 h-9 rounded-full flex items-center justify-center text-sm font-medium border-2 transition-all",
-                    index < step &&
-                      "bg-primary border-primary text-primary-foreground",
-                    index === step &&
-                      "bg-primary border-primary text-primary-foreground ring-4 ring-primary/20",
-                    index > step &&
-                      "border-muted-foreground/30 text-muted-foreground",
-                  )}
-                >
-                  {index < step ? <Check className="w-4 h-4" /> : index + 1}
-                </div>
-                <span
-                  className={cn(
-                    "text-xs mt-1.5 text-center max-w-[96px]",
-                    index <= step
-                      ? "text-primary font-medium"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {s.label}
-                </span>
-              </div>
-              {index < steps.length - 1 && (
-                <div
-                  className={cn(
-                    "flex-1 h-0.5 mx-2 mt-[18px] transition-colors",
-                    index < step ? "bg-primary" : "bg-muted-foreground/20",
-                  )}
-                />
+      <PageHeader
+        title="New organisation"
+        description={`Step ${step + 1} of ${steps.length}: ${currentStep.label}`}
+        actions={
+          cancelHref && (
+            <Button asChild variant="outline" className="min-h-10">
+              <Link href={cancelHref}>Cancel</Link>
+            </Button>
+          )
+        }
+      />
+      <ol aria-label="Steps" className="mb-6 flex gap-2">
+        {steps.map((s, index) => (
+          <li
+            key={s.key}
+            aria-current={index === step ? "step" : undefined}
+            className="min-w-0 flex-1"
+          >
+            <span
+              className={cn(
+                "block h-1.5 rounded-full",
+                index <= step ? "bg-foreground" : "bg-foreground/15",
               )}
-            </React.Fragment>
-          ))}
-        </div>
-
-        <div className="mb-5 text-center">
-          <h1 className="text-2xl font-semibold">{currentStep.label}</h1>
-          <p className="mt-1 text-sm text-zinc-600">{currentStep.subtitle}</p>
-        </div>
-        {content}
-      </main>
+            />
+            <span
+              className={cn(
+                "mt-1.5 hidden text-[13px] sm:block",
+                index === step ? "font-medium" : "text-muted-foreground",
+              )}
+            >
+              {s.label}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {content}
     </div>
   );
 }
