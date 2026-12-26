@@ -30,6 +30,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -694,6 +695,19 @@ export async function POST(request: NextRequest) {
                 startsAt,
                 endsAt,
                 now: decidedAt,
+              });
+              await recordOperatorChange(tx, session.user, {
+                surface: "appointments.manage",
+                action: "trial.book",
+                targetKind: "Trial",
+                targetId: created.id,
+                after: {
+                  learnerProfileId,
+                  expertProfileId,
+                  mentorshipPlanId,
+                  startsAt: startsAt.toISOString(),
+                  paid: isPaidTrial,
+                },
               });
               // The confirmation notices commit with the booking.
               const notices = prepared

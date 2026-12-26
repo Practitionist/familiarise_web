@@ -9,7 +9,9 @@ import { bellAudience, MAX_BELL_AUDIENCE } from "@/lib/novu/policy";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS, type AnnouncementPayload } from "@/lib/novu/workflows";
 import { CreateAnnouncementSchema } from "@/schemas/announcements";
+import { announcementLogOf } from "@/lib/announcements/announcement-log";
 import { announcementStateWhere } from "@/lib/announcements/announcement-state";
+import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
 import { isTransientDbError, reportTransient } from "@/lib/data/fail-open";
 
@@ -188,6 +190,16 @@ export async function POST(request: NextRequest) {
             linkUrl: validatedData.linkUrl,
             linkText: validatedData.linkText,
             createdBy: session.user.id,
+          },
+        });
+        await recordOperatorChange(tx, session.user, {
+          surface: "announcements.manage",
+          action: "announcement.create",
+          targetKind: "Announcement",
+          targetId: announcement.id,
+          after: {
+            ...announcementLogOf(announcement),
+            postedToInboxes: validatedData.postToInbox,
           },
         });
         const payload: AnnouncementPayload = {

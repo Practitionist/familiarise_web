@@ -24,9 +24,9 @@ import { scheduleAfter } from "@/lib/api/after-safe";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { CSV_EXPORT_ROW_CAP } from "./csv-export";
-import { refusalCode, refusalResponse } from "./ops-refusal";
-import { OpsRefusal } from "./ops-refusal-error";
-import { opsReasonSchema } from "./ops-reason";
+import { refusalResponse } from "./ops-refusal";
+import { OpsRefusal, refusalCode } from "./ops-refusal-error";
+import { NO_REASON_GIVEN, opsReasonSchema } from "./ops-reason";
 import { newId } from "@/lib/ids/new-id";
 
 export interface OpsActionInput {
@@ -207,9 +207,6 @@ interface OpsActionOptions<B> {
   /** Whether this body must carry a reason; a body that need not, and sends none, is logged with NO_REASON_GIVEN. Absent: every body must. */
   reasonRequired?: (body: B) => boolean;
 }
-
-/** The audit row's reason when a door did not require one and none was sent. */
-export const NO_REASON_GIVEN = "No reason given";
 
 const SERIALIZABLE_TX = {
   isolationLevel: Prisma.TransactionIsolationLevel.Serializable,

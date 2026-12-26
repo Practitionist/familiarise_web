@@ -117,6 +117,7 @@ Is the route public (no login required)?
          │    ├─ An audited write (needs a reason and an OpsActionLog row) → withOpsAction(key, action, …)
          │    └─ Anything else → requireBackofficeSurface(key)
          ├─ The resource owner OR a privileged operator → requireApiAuth + checkOwnership
+         │    └─ A write an operator may make here → also recordOperatorChange (lib/backoffice/shared-route-log.ts)
          ├─ Event participants + operators (consult/mentorship/webinar/class) → requireApiAuth + authorizeEventAccess
          └─ Any authenticated user → requireApiAuth
 ```
