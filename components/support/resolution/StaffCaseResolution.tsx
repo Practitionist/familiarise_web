@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog,
@@ -140,6 +141,7 @@ function DecisionForm({
   run: Run;
   onDone: () => void;
 }>) {
+  const fieldId = useId();
   const outcomes = outcomesFor(data);
   const [outcome, setOutcome] = useState<DecisionOutcome>(
     outcomes[0] ?? "NO_REMEDY",
@@ -170,53 +172,69 @@ function DecisionForm({
   return (
     <>
       <form
-        className="space-y-2"
+        className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) setConfirming(true);
         }}
       >
-        <select
-          aria-label="Decision outcome"
-          className="min-h-10 w-full rounded-md border bg-background px-2"
-          value={outcome}
-          onChange={(event) => setOutcome(Outcome.parse(event.target.value))}
-        >
-          {outcomes.map((value) => (
-            <option key={value} value={value}>
-              {outcomeLabel(data, value)}
-            </option>
-          ))}
-        </select>
-        <Textarea
-          aria-label="Explanation for the customer"
-          value={explanation}
-          onChange={(event) => setExplanation(event.target.value)}
-          placeholder="Explanation the customer will receive"
-          required
-        />
-        <Textarea
-          aria-label="Private rationale"
-          value={privateRationale}
-          onChange={(event) => setPrivateRationale(event.target.value)}
-          placeholder="Private operator rationale (optional)"
-        />
+        <div className="space-y-1.5">
+          <Label htmlFor={`${fieldId}-outcome`}>What did you decide?</Label>
+          <select
+            id={`${fieldId}-outcome`}
+            className="min-h-10 w-full rounded-md border bg-background px-2"
+            value={outcome}
+            onChange={(event) => setOutcome(Outcome.parse(event.target.value))}
+          >
+            {outcomes.map((value) => (
+              <option key={value} value={value}>
+                {outcomeLabel(data, value)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${fieldId}-explanation`}>
+            What the customer will read
+          </Label>
+          <Textarea
+            id={`${fieldId}-explanation`}
+            value={explanation}
+            onChange={(event) => setExplanation(event.target.value)}
+            required
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${fieldId}-note`}>
+            Note for the team (optional)
+          </Label>
+          <Textarea
+            id={`${fieldId}-note`}
+            value={privateRationale}
+            onChange={(event) => setPrivateRationale(event.target.value)}
+          />
+        </div>
         {selfReview && (
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">
-              You made the decision under appeal. Say why you are reviewing it
-              yourself, in {SELF_REVIEW_REASON_MIN} to {SELF_REVIEW_REASON_MAX}{" "}
-              characters; the appellant is told it was reviewed by the same
-              officer and where else they can go.
-            </p>
+          <div className="space-y-1.5">
+            <Label htmlFor={`${fieldId}-self`}>
+              Why you are reviewing your own decision
+            </Label>
             <Textarea
-              aria-label="Self-review reason"
+              id={`${fieldId}-self`}
               value={selfReviewReason}
               onChange={(event) => setSelfReviewReason(event.target.value)}
-              placeholder={`Why you are reviewing your own decision (${SELF_REVIEW_REASON_MIN} to ${SELF_REVIEW_REASON_MAX} characters)`}
               maxLength={SELF_REVIEW_REASON_MAX}
+              aria-describedby={`${fieldId}-self-hint`}
               required
             />
+            <p
+              id={`${fieldId}-self-hint`}
+              className="text-[13px] text-muted-foreground"
+            >
+              {SELF_REVIEW_REASON_MIN} to {SELF_REVIEW_REASON_MAX} characters.
+              The customer is told the same person reviewed it, and where else
+              they can go.
+            </p>
           </div>
         )}
         <Button className="min-h-10" disabled={busy || !ready}>
@@ -510,7 +528,7 @@ function Decisions({ data }: Readonly<{ data: CaseResolution }>) {
       <p className="whitespace-pre-wrap">{decision.explanation}</p>
       {decision.privateRationale && (
         <p className="rounded border border-dashed border-border p-2 text-xs">
-          Private rationale: {decision.privateRationale}
+          Note for the team: {decision.privateRationale}
         </p>
       )}
       {decision.selfReviewReason && (
@@ -661,21 +679,13 @@ export function StaffCaseResolution({
           heading={`Refund ${person}`}
           description={
             amount
-              ? `${amount} was paid. A refund goes back the way it was paid and can’t be undone.`
-              : "A refund goes back the way it was paid and can’t be undone."
+              ? `${amount} was paid. A refund goes back the way it was paid and can’t be undone. Recommending one sends nothing until it is reviewed.`
+              : "A refund goes back the way it was paid and can’t be undone. Recommending one sends nothing until it is reviewed."
           }
           wide
         >
           {() => (
             <>
-              {refundHref && (
-                <Link
-                  href={refundHref}
-                  className="inline-block font-medium underline underline-offset-4"
-                >
-                  Issue refund on the payment
-                </Link>
-              )}
               <RefundPanel
                 caseId={caseId}
                 personName={personName}
@@ -685,6 +695,18 @@ export function StaffCaseResolution({
                 busy={busy}
                 run={run}
               />
+              {refundHref && (
+                <p className="border-t border-border pt-4 text-[13px] text-muted-foreground">
+                  Admins can also skip the review and{" "}
+                  <Link
+                    href={refundHref}
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    refund from the payment page
+                  </Link>
+                  .
+                </p>
+              )}
             </>
           )}
         </ActRow>

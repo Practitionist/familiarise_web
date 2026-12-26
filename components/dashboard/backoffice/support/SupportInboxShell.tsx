@@ -8,12 +8,14 @@ import { useEffect, useRef, useState } from "react";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { DateRangeMenu } from "@/components/dashboard/DateRangeMenu";
 import { FilterBar } from "@/components/dashboard/FilterBar";
+import { More } from "@/components/dashboard/form/parts";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { Panel } from "@/components/dashboard/Panel";
 import { Segmented } from "@/components/dashboard/Segmented";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useListParams } from "@/hooks/useListParams";
+import { useIsDesktop } from "@/hooks/use-media-query";
 import { pushUrl, replaceUrl } from "@/lib/navigation/history";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { CASE_TOPICS, CASE_TOPIC_LABEL } from "@/lib/support/case-topic";
@@ -114,6 +116,8 @@ export function SupportInboxShell({
 }>) {
   const list = useListParams({ filterKeys: INBOX_FILTER_KEYS });
   const { basePath, can } = useBackofficeCapability();
+  const figuresHref = `${basePath}/support/figures`;
+  const roomy = useIsDesktop();
   const counts = useInboxCounts().data;
   const f = list.filters;
   const { zone } = useViewerZone();
@@ -183,25 +187,41 @@ export function SupportInboxShell({
           sort === "sla" ? "Nearest deadline first." : "Latest message first."
         }
         actions={
-          // Wraps beside the title on a tablet, so the title is never covered.
-          <div className="flex flex-col gap-2 sm:max-w-[340px] sm:flex-row sm:flex-wrap sm:justify-end lg:max-w-none">
-            {can("analytics.read") && (
+          // One row on a phone, the other two behind a menu; wraps beside the title on a tablet.
+          <div className="flex items-center gap-2 sm:max-w-[340px] sm:flex-wrap sm:justify-end lg:max-w-none">
+            {roomy && can("analytics.read") && (
               <Button asChild variant="outline" className="min-h-10">
-                <Link href={`${basePath}/support/figures`}>
-                  How we’re doing
-                </Link>
+                <Link href={figuresHref}>How we’re doing</Link>
+              </Button>
+            )}
+            {roomy && (
+              <Button
+                variant="outline"
+                className="min-h-10"
+                onClick={() => setComplaintOpen(true)}
+              >
+                Note a complaint
               </Button>
             )}
             <Button
-              variant="outline"
-              className="min-h-10"
-              onClick={() => setComplaintOpen(true)}
+              className="min-h-10 flex-1 sm:flex-none"
+              onClick={() => setComposeOpen(true)}
             >
-              Note a complaint
-            </Button>
-            <Button className="min-h-10" onClick={() => setComposeOpen(true)}>
               Write to someone
             </Button>
+            {!roomy && (
+              <More
+                items={[
+                  ...(can("analytics.read")
+                    ? [{ label: "How we’re doing", href: figuresHref }]
+                    : []),
+                  {
+                    label: "Note a complaint",
+                    onSelect: () => setComplaintOpen(true),
+                  },
+                ]}
+              />
+            )}
           </div>
         }
       />

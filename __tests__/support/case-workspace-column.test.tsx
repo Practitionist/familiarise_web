@@ -31,7 +31,7 @@ vi.mock("../../lib/observability/sentry-issues", () => ({
   findUserIssues: (...args: unknown[]) => mockFindUserIssues(...args),
 }));
 
-import { CaseFacts } from "../../components/dashboard/backoffice/support/CaseFacts";
+import { CaseDetails } from "../../components/dashboard/backoffice/support/CaseDetails";
 import { readCaseWorkspace } from "../../lib/support/case-workspace";
 import type { CaseWorkspace } from "../../types/support-case";
 
@@ -97,7 +97,7 @@ function renderColumn(
   patch?: Partial<CaseWorkspace>,
 ) {
   mockCan.mockImplementation((surface: string) => role.has(surface));
-  render(<CaseFacts data={data(patch)} />);
+  render(<CaseDetails data={data(patch)} />);
 }
 
 beforeEach(() => vi.clearAllMocks());

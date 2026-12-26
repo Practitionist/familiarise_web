@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog,
@@ -306,7 +307,7 @@ function ReviewDialog({
               (preview.rail === "CREDITS"
                 ? (preview.note ??
                   "Restore the booking's credits in full. No cash refund is sent.")
-                : `${inr(preview.amountPaise)} through ${preview.rail}. Current refundable balance: ${inr(preview.refundablePaise)}.`)}
+                : `${inr(preview.amountPaise)} of the ${inr(preview.refundablePaise)} that can still be refunded.`)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {preview && <RefundCause preview={preview} />}
@@ -351,8 +352,14 @@ function ReviewDialog({
           id={reasonId}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
-          placeholder="At least 5 characters"
+          aria-describedby={`${reasonId}-hint`}
         />
+        <p
+          id={`${reasonId}-hint`}
+          className="text-[13px] text-muted-foreground"
+        >
+          At least 5 characters.
+        </p>
         {word && (
           <TypedConfirmField
             word={word}
@@ -438,7 +445,7 @@ function RecommendForm({
   const tooManyCovered = bySessions && covered.length > (sessions ?? 0);
   return (
     <form
-      className="space-y-2"
+      className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
         if (amountPaise === null) return;
@@ -471,9 +478,10 @@ function RecommendForm({
       }}
     >
       {plan && (
-        <div className="space-y-1">
+        <div className="space-y-1.5">
+          <Label htmlFor={`${seatId}-sessions`}>Sessions to refund</Label>
           <Input
-            aria-label="Plan sessions to refund"
+            id={`${seatId}-sessions`}
             type="number"
             min="1"
             max={plan.removable}
@@ -481,19 +489,22 @@ function RecommendForm({
             disabled={plan.removable === 0}
             value={sessionsText}
             onChange={(event) => setSessionsText(event.target.value)}
-            placeholder={`Sessions to refund (up to ${plan.removable})`}
+            aria-describedby={`${seatId}-sessions-hint`}
           />
-          <p className="text-xs text-muted-foreground">
+          <p
+            id={`${seatId}-sessions-hint`}
+            className="text-[13px] text-muted-foreground"
+          >
             {sessionsHint(plan, sessions, sessionAmount, bySessions)}
           </p>
         </div>
       )}
       {plan && bySessions && plan.voided.length > 0 && (
-        <fieldset className="space-y-1">
+        <fieldset className="space-y-2">
           <legend className="text-sm font-medium">
             Which lost sessions is this for?
           </legend>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[13px] text-muted-foreground">
             A session you tick is not refunded again if the plan is cancelled
             later. With none ticked, the refund counts for the session this case
             is about, if it is about one.
@@ -515,7 +526,7 @@ function RecommendForm({
             </label>
           ))}
           {tooManyCovered && (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-[13px] text-destructive">
               Tick at most as many sessions as you refund.
             </p>
           )}
@@ -523,19 +534,29 @@ function RecommendForm({
       )}
       {!bySessions && (
         <>
-          <p className="text-xs text-muted-foreground">
-            For a booking paid entirely with credits, enter 0 to request full
-            credit restoration.
-          </p>
-          <Input
-            aria-label="Recommended refund in rupees"
-            type="number"
-            min="0"
-            step="0.01"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            placeholder="Refund amount (₹)"
-          />
+          <div className="space-y-1.5">
+            <Label htmlFor={`${seatId}-amount`}>Amount (₹)</Label>
+            <Input
+              id={`${seatId}-amount`}
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              aria-describedby={
+                creditFunded ? `${seatId}-amount-hint` : undefined
+              }
+            />
+            {creditFunded && (
+              <p
+                id={`${seatId}-amount-hint`}
+                className="text-[13px] text-muted-foreground"
+              >
+                Paid with credits: enter 0 to give all the credits back.
+              </p>
+            )}
+          </div>
           {asksPurpose && (
             <RefundPurposeField
               value={purpose}
@@ -545,50 +566,56 @@ function RecommendForm({
           )}
         </>
       )}
-      <Textarea
-        aria-label="Reason for the refund recommendation"
-        value={reason}
-        onChange={(event) => setReason(event.target.value)}
-        placeholder="Why this refund is recommended"
-      />
-      <div className="flex items-start gap-2">
+      <div className="space-y-1.5">
+        <Label htmlFor={`${seatId}-reason`}>Reason</Label>
+        <Textarea
+          id={`${seatId}-reason`}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          aria-describedby={`${seatId}-reason-hint`}
+        />
+        <p
+          id={`${seatId}-reason-hint`}
+          className="text-[13px] text-muted-foreground"
+        >
+          Kept on the case. The reviewer adds their own, at least 5 characters.
+        </p>
+      </div>
+      <div className="flex items-start gap-3">
         <input
           id={seatId}
           type="checkbox"
-          className="mt-0.5"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-foreground"
           checked={releasesSeat}
           disabled={creditFunded}
           aria-describedby={`${seatId}-hint`}
           onChange={(event) => setReleaseChosen(event.target.checked)}
         />
-        <div>
-          <label htmlFor={seatId} className="font-medium">
-            Also release the customer&apos;s seat
+        <div className="space-y-1">
+          <label htmlFor={seatId} className="block font-medium">
+            Also take away their place
           </label>
-          {creditFunded && (
-            <p className="text-xs font-medium">
-              Credits always return the whole booking, so the seat is released.
-            </p>
-          )}
-          <p id={`${seatId}-hint`} className="text-xs text-muted-foreground">
-            Leave unchecked to refund money only: the customer keeps their seat.
-            When checked, the seat is marked refunded once the refund is sent:
-            the customer loses access to the sessions and recordings, and a
-            class or webinar seat can be booked by someone else. This does not
-            cancel the booking or its sessions; use Cancel booking in the
-            booking&apos;s Ops panel for that. A booking paid entirely with
-            credits always releases the seat when its credits are restored.
+          <p
+            id={`${seatId}-hint`}
+            className="text-[13px] text-muted-foreground"
+          >
+            {creditFunded
+              ? "Always on for credits. "
+              : "Unticked, only money goes back. "}
+            Ticked, they lose the sessions and recordings once the refund is
+            sent, and someone else can take a class or webinar seat. It does not
+            cancel the booking.
           </p>
         </div>
       </div>
       {limitPaise !== null && (
-        <p className="text-xs text-muted-foreground">
-          You can send up to {inr(limitPaise)} per payment, counted across all
-          support refunds on it. Larger amounts must be sent by an admin.
+        <p className="text-[13px] text-muted-foreground">
+          You can send up to {inr(limitPaise)} on one payment, counting all
+          support refunds on it. An admin sends more.
         </p>
       )}
       <Button
-        size="sm"
+        className="min-h-10 w-full sm:w-auto"
         disabled={
           busy ||
           !reason.trim() ||
@@ -651,13 +678,13 @@ export function RefundPanel({
   };
   return (
     <>
-      <div className="space-y-3">
+      <div className="space-y-4">
         {data.recommendations.map((rec) => {
           const unsent = unsentRefund(rec, now);
           return (
             <div
               key={rec.id}
-              className="space-y-1 rounded border border-border p-2 text-xs"
+              className="space-y-1.5 rounded-lg border border-border p-3 text-[13px]"
             >
               <p>
                 {inr(rec.amountPaise)} · {rec.reason}
@@ -734,11 +761,10 @@ export function RefundPanel({
             run={run}
           />
         )}
-        {canMoney && (
-          <p className="text-xs text-muted-foreground">
-            Reviewing a refund needs a reason of at least 5 characters.
-            {data.refundLimitPaise !== null &&
-              ` You can approve up to ${inr(data.refundLimitPaise)} per payment; an admin sends anything larger.`}
+        {canMoney && !paymentId && data.refundLimitPaise !== null && (
+          <p className="text-[13px] text-muted-foreground">
+            You can approve up to {inr(data.refundLimitPaise)} per payment; an
+            admin sends anything larger.
           </p>
         )}
       </div>

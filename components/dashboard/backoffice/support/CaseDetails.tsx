@@ -281,7 +281,7 @@ function RecentErrors({
  * The facts beside a case. Application errors are shown only to a viewer who
  * can escalate them.
  */
-export function CaseFacts({
+export function CaseDetails({
   data,
   bookingLink,
 }: Readonly<{ data: CaseWorkspace; bookingLink?: string }>) {

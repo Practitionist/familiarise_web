@@ -49,7 +49,10 @@ vi.mock(
   () => ({ StaffSupportComposeDialog: () => null }),
 );
 
-vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => false }));
+vi.mock("@/hooks/use-media-query", () => ({
+  useMediaQuery: () => false,
+  useIsDesktop: () => true,
+}));
 const ARTICLES = {} as Parameters<typeof SupportInboxShell>[0]["articles"];
 
 beforeEach(() => {

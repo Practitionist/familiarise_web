@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
 /** A one-off action that asks for its own reason inline before it runs. */
@@ -21,6 +22,7 @@ export function ReasonAction({
   defaultOpen?: boolean;
   onConfirm: (reason: string, done: () => void) => void;
 }>) {
+  const id = useId();
   const [open, setOpen] = useState(defaultOpen);
   const [reason, setReason] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
@@ -49,14 +51,22 @@ export function ReasonAction({
         });
       }}
     >
-      <Textarea
-        ref={field}
-        aria-label={`Reason: ${label}`}
-        value={reason}
-        onChange={(event) => setReason(event.target.value)}
-        placeholder="Reason (kept in the case's private history)"
-        required
-      />
+      <div className="space-y-1.5">
+        <Label htmlFor={id}>Reason</Label>
+        <Textarea
+          id={id}
+          ref={field}
+          aria-label={`Reason: ${label}`}
+          aria-describedby={`${id}-hint`}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          required
+        />
+        <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">
+          Kept in the case&apos;s private history.
+          {minLength > 1 && ` At least ${minLength} characters.`}
+        </p>
+      </div>
       <div className="flex gap-2">
         <Button size="sm" disabled={busy || reason.trim().length < minLength}>
           {confirmLabel}

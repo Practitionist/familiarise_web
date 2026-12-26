@@ -51,7 +51,7 @@ import type {
 import { AssignDialog } from "./CasePane";
 import { CaseChatRow, SupportInChatPill } from "./CaseChatPanel";
 import { CaseConversation } from "./CaseConversation";
-import { CaseFacts } from "./CaseFacts";
+import { CaseDetails } from "./CaseDetails";
 import { ResolveCaseDialog } from "./ResolveCaseDialog";
 import { SETTLED_CASE, useCaseComposer, useCaseData } from "./CaseConversation";
 import { useCaseMutations } from "./useCaseMutations";
@@ -496,7 +496,7 @@ function Workspace({
             </PanelRows>
           </Panel>
         </div>
-        <CaseFacts
+        <CaseDetails
           data={data}
           bookingLink={
             booking && can("appointments.manage")

@@ -51,8 +51,8 @@ vi.mock(
     ),
   }),
 );
-vi.mock("../../components/dashboard/backoffice/support/CaseFacts", () => ({
-  CaseFacts: () => null,
+vi.mock("../../components/dashboard/backoffice/support/CaseDetails", () => ({
+  CaseDetails: () => null,
 }));
 vi.mock("../../components/support/resolution/StaffCaseResolution", () => ({
   // The decision's dialog, reduced to its way to solve with a note.
