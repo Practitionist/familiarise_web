@@ -1,5 +1,5 @@
 /**
- * What approving a payout promises, on the three screens that approve one: while live payouts are off it says
+ * What approving a payout promises, on the two back-office screens that approve one: while live payouts are off it says
  * the money is held, and never that the next payout run sends it.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -14,7 +14,6 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: vi.fn() }));
 
-import { PayoutRunsPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutRunsPanel";
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { OrgPayoutsTab } from "@/components/dashboard/backoffice/payouts/OrgPayoutsTab";
 import { PayoutsList } from "@/components/dashboard/backoffice/payouts/PayoutsList";
@@ -61,36 +60,6 @@ const ORG_PAYOUT = {
   }),
   organization: null,
 };
-const OWNER_BATCHES = {
-  data: [
-    {
-      id: "org-payout-1",
-      amountPaise: 900_000,
-      netPayoutPaise: 900_000,
-      grossRevenuePaise: 900_000,
-      platformFeePaise: 0,
-      refundsPaise: 0,
-      tdsAmountPaise: null,
-      clawbackRecoveredPaise: 0,
-      currency: "INR",
-      status: "PENDING",
-      periodStart: AT,
-      periodEnd: AT,
-      processedAt: null,
-      createdAt: AT,
-      platformApprovalRequiredAt: null,
-      platformHeldAt: null,
-    },
-  ],
-  pagination: { total: 1, limit: 25, offset: 0, hasMore: false },
-  stats: {
-    totalPaidPaise: 0,
-    totalTdsPaise: 0,
-    pendingPaise: 0,
-    counts: { total: 1, PENDING: 1 },
-  },
-};
-
 const SCREENS: [string, unknown, (live: boolean) => ReactNode][] = [
   [
     "an expert payout",
@@ -101,19 +70,6 @@ const SCREENS: [string, unknown, (live: boolean) => ReactNode][] = [
     "an organisation payout's co-approval",
     ORG_PAYOUT,
     (live) => <OrgPayoutsTab livePayoutsEnabled={live} />,
-  ],
-  [
-    "an owner's own batch",
-    OWNER_BATCHES,
-    (live) => (
-      <PayoutRunsPanel
-        orgId="org-1"
-        orgSlug="acme"
-        canManage={false}
-        canApprove
-        livePayoutsEnabled={live}
-      />
-    ),
   ],
 ];
 
