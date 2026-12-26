@@ -1,23 +1,16 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { StaffSupportComposeDialog } from "@/components/dashboard/backoffice/support/StaffSupportComposeDialog";
+import { More } from "@/components/dashboard/form/parts";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import type { Persona } from "@/lib/auth/personas";
 import { personasOf } from "@/lib/auth/personas";
 import {
@@ -40,14 +33,13 @@ import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 /** The personal dashboard a persona opens, as the view-dashboard action names it. */
 const FACET: Record<Persona, { facet: DashboardKind; label: string }> = {
-  EXPERT: { facet: "expert", label: "View expert dashboard" },
-  LEARNER: { facet: "learner", label: "View learner dashboard" },
+  EXPERT: { facet: "expert", label: "See their expert dashboard" },
+  LEARNER: { facet: "learner", label: "See their learner dashboard" },
 };
 
 /**
- * Who the person is, with the email, phone and id copyable. "Open case" is the
- * one button; opening their dashboard, their trace and their errors sit in the
- * overflow menu. Opening a dashboard follows the audited action's own surface;
+ * Who the person is, with the email, phone and id copyable. Writing to them is
+ * the one button; their dashboard, timeline and errors sit in the menu. Opening a dashboard follows the audited action's own surface;
  * the error lookup is an admin's. An operator sent here from a dashboard they
  * gave no reason for finds the reason box open, and goes on to the page they asked for.
  */
@@ -80,7 +72,6 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
     if (request) replaceUrl(pathname);
   };
   const canTrace = can("payments.read");
-  const hasMenu = personas.length > 0 || canTrace || isAdmin;
 
   return (
     <>
@@ -90,7 +81,7 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
         meta={
           <>
             <span>{accountRoleWords(account).join(", ")}</span>
-            <StatusBadge {...accountStatusBadge(status)} size="sm" />
+            <StatusBadge {...accountStatusBadge(status)} />
             <span>
               Joined <OperatorTime value={profile.createdAt} kind="date" />
             </span>
@@ -102,41 +93,36 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
         actions={
           <>
             {can("tickets.manage") && (
-              <Button size="sm" onClick={() => setCaseOpen(true)}>
-                Open case
+              <Button className="min-h-10" onClick={() => setCaseOpen(true)}>
+                Write to {person.primary.split(" ")[0]}
               </Button>
             )}
-            {hasMenu && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="outline" aria-label="More actions">
-                    <MoreHorizontal className="h-4 w-4" aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {personas.map((persona) => (
-                    <DropdownMenuItem
-                      key={persona}
-                      onSelect={() => setViewAs(persona)}
-                    >
-                      {FACET[persona].label}
-                    </DropdownMenuItem>
-                  ))}
-                  {canTrace && (
-                    <DropdownMenuItem asChild>
-                      <Link href={traceHref(basePath, "user", profile.id)}>
-                        Open in Trace
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  {isAdmin && (
-                    <DropdownMenuItem onSelect={() => setErrorsOpen(true)}>
-                      Errors for this user
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+            <div className="flex justify-end">
+              <More
+                items={[
+                  ...personas.map((persona) => ({
+                    label: FACET[persona].label,
+                    onSelect: () => setViewAs(persona),
+                  })),
+                  ...(canTrace
+                    ? [
+                        {
+                          label: "Follow the money and events",
+                          href: traceHref(basePath, "user", profile.id),
+                        },
+                      ]
+                    : []),
+                  ...(isAdmin
+                    ? [
+                        {
+                          label: "Errors they hit",
+                          onSelect: () => setErrorsOpen(true),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </div>
           </>
         }
       />
@@ -160,7 +146,7 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
         open={viewing !== null}
         onOpenChange={(open) => !open && closeReasonBox()}
         title={`Open ${person.primary}'s dashboard?`}
-        description="You see their dashboard as they do. Anything you do there runs as you. This visit is recorded in the audit log, and after an hour you are asked again."
+        description="You see their dashboard as they do. Anything you do there runs as you. This visit is recorded in the activity log, and after an hour you are asked again."
         confirmLabel="Open dashboard"
         requireReason={{ label: "Why are you opening it?" }}
         onConfirm={async ({ reason }) => {
