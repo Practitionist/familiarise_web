@@ -35,13 +35,13 @@ What the distance means for a user, warm (ESTIMATE):
 
 The first user-facing ceiling is expected at about 300 to 500 concurrent active users, from pooler clients and round-trip time (ESTIMATE, on [the capacity ladder](../enterprise/50-operations/08-capacity-ladder.md)). A job service does not move it.
 
-Netlify's other limits that shape the app:
+Netlify's other limits that shape the app, with the numbers on [Netlify limits and build](./netlify-limits-and-build.md):
 
 - There is no Mumbai functions region on any plan (Netlify support, in writing, 11 November 2026). The nearest is Singapore.
 - One function instance serves one request, so its database pool is [exactly one connection](./database-connections.md).
 - Edge functions run at Indian points of presence, but their runtime cannot hold a Prisma connection pool, so database work cannot move there.
-- Functions have short time limits and a small request body, so long work goes to background functions, which run on production only, and large files go straight to storage.
-- A cold instance takes 2.7 to 2.9 s before a bare route runs and 6.4 to 7.1 s before a signed-in route runs (MEASURED on production, 13 November 2026). Moving the app next to the database would not fix this. Instances that serve more than one request, more CPU, or a smaller sign-in import graph would.
+- Functions have short time limits and a small request body, so long work goes to background functions, which do not run on deploy previews, and large files go straight to storage.
+- [A cold instance](./netlify-limits-and-build.md#3-cold-starts) takes about 2.7 s before a bare route runs and 6.4 s or more before a signed-in route runs (MEASURED on production, 13 November 2026). Moving the app next to the database would not fix this. Instances that serve more than one request, more CPU, or a smaller sign-in import graph would.
 
 ## 2. The decision
 
@@ -49,7 +49,7 @@ Netlify's other limits that shape the app:
 
 **Decided** on 31 October 2026. **Enforced by** `netlify.toml` and the one scheduler, `netlify/functions/cron-tick.mts`.
 
-The app is live on Netlify, and the worst cold-start stall was not the host's fault: it was Next.js preloading every route on each new instance, which it does with the way Netlify starts the server. `next.config.mjs` turns that preload off and `__tests__/lib/next-config-preload.test.ts` keeps it off. With the stall gone, nothing forced a move before launch. After launch the choice is between two options, set out on [the jobs page](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options):
+The app is live on Netlify, and the worst cold-start stall was not the host's fault: it was [Next.js preloading every route](./netlify-limits-and-build.md#why-route-preloading-is-off) on each new instance. That preload is now off. With the stall gone, nothing forced a move before launch. After launch the choice is between two options, set out on [the jobs page](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options):
 
 - **Option 1 (planned):** Vercel in Mumbai (`bom1`), with Vercel Workflows for the jobs.
 - **Option 3 (planned):** a Mumbai virtual machine running DBOS, a durable-workflow library that keeps its state in Postgres.
