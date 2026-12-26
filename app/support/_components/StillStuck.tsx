@@ -2,10 +2,7 @@
 
 import Link from "next/link";
 
-import {
-  ACK_PROMISE_COPY,
-  ANTI_SCAM_NOTICE,
-} from "@/app/(pages)/constants";
+import { ACK_PROMISE_COPY, ANTI_SCAM_NOTICE } from "@/app/(pages)/constants";
 import { FOCUS, PRIMARY } from "@/components/explore/details/styles";
 import { SUBHEADING, WRAP } from "@/components/marketing/Section";
 import { useSession } from "@/lib/auth-client";
