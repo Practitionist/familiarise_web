@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { FileViewer, FileViewerError } from "@/components/documents/FileViewer";
-import { Button } from "@/components/ui/button";
+import {
+  FileViewer,
+  FileViewerError,
+  FileViewerNotice,
+} from "@/components/documents/FileViewer";
+import { PRIMARY } from "@/components/explore/details/styles";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { authorizeAppointmentDocument } from "@/lib/documents/file-access";
 import { getDocumentViewerUrl } from "@/lib/documents/urls";
+import { cn } from "@/utils/tailwind";
 
 export const dynamic = "force-dynamic";
 
@@ -26,19 +31,17 @@ export default async function DocumentViewerPage({
     // through this page, which lives outside the back-office layout guard.
     if (auth.error.status === 428) {
       return (
-        <main className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
-          <h1 className="text-2xl font-semibold text-foreground">
-            Two-factor authentication required
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Set up two-factor authentication before opening a customer document.
-          </p>
-          <Button asChild>
-            <Link href="/auth/two-factor/setup">
-              Set up two-factor authentication
-            </Link>
-          </Button>
-        </main>
+        <FileViewerNotice
+          title="Turn on two-step sign-in first"
+          description="Our team’s accounts need it before they can open a customer’s file."
+        >
+          <Link
+            href="/auth/two-factor/setup"
+            className={cn(PRIMARY, "w-full sm:w-auto")}
+          >
+            Set it up
+          </Link>
+        </FileViewerNotice>
       );
     }
     const code =

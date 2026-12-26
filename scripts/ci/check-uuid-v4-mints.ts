@@ -42,7 +42,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
-  "app/dashboard/organization/[orgId]/members/BulkImportDialog.tsx": {
+  "app/dashboard/organization/[orgId]/members/import/ImportPeople.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },

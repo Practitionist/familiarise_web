@@ -52,11 +52,8 @@ export interface RemovalObligationItem {
 
 const NOUNS: Record<RemovalObligationKey, [string, string]> = {
   upcomingSessions: ["upcoming session", "upcoming sessions"],
-  liveSeats: ["live program seat", "live program seats"],
-  overageInflight: [
-    "overage charge in progress",
-    "overage charges in progress",
-  ],
+  liveSeats: ["place on a program", "places on programs"],
+  overageInflight: ["extra-session charge", "extra-session charges"],
   unpaidEarnings: ["unpaid earning", "unpaid earnings"],
   pendingRefunds: ["pending refund", "pending refunds"],
   openDisputes: ["open dispute", "open disputes"],
@@ -67,13 +64,12 @@ export const REMOVAL_OBLIGATION_RESOLUTION: Record<
   RemovalObligationKey,
   string
 > = {
-  upcomingSessions:
-    "Cancel these sessions from the Appointments page, or let them finish.",
-  liveSeats: "End the seat from the program's assignments.",
-  overageInflight: "Settle the overage charges from Billing first.",
-  unpaidEarnings: "Settle these earnings from Payouts first.",
+  upcomingSessions: "Cancel them, or let them happen first.",
+  liveSeats: "Take them off the program.",
+  overageInflight: "Settle these in Billing first.",
+  unpaidEarnings: "Settle these in Payouts first.",
   pendingRefunds: "Wait for the refunds to finish.",
-  openDisputes: "Settle the open disputes first.",
+  openDisputes: "Settle these first.",
 };
 
 /** The non-zero obligations, in a fixed order, with a short counted label. */

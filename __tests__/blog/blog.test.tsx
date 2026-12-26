@@ -6,6 +6,8 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
+
 import { generateStaticParams } from "@/app/blog/[slug]/page";
 import { ArticleBody } from "@/components/blog/ArticleBody";
 import {

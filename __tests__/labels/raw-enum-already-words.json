@@ -5,7 +5,7 @@
     "reason": "SessionInfo.status is already the words Upcoming / Completed / Happening Now, never a database enum."
   },
   {
-    "path": "app/meetings/[id]/components/MeetingRoom.tsx",
+    "path": "app/meetings/[id]/components/RoomHeader.tsx",
     "field": "status",
     "reason": "clock.status is a ready sentence from readClock (Starts in 5 min, 10 min over), not an enum."
   },

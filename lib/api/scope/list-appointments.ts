@@ -47,6 +47,8 @@ const LIST_OCCURRENCE_SELECT = {
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
 export interface ListAppointmentsParams {
+  /** Return sessions ending from this instant, e.g. one still open to rejoin. */
+  occurrencesSince?: Date;
   scope: Scope;
   /** The session user's id. Used as the personal-scope filter root. */
   userId: string;
@@ -269,7 +271,10 @@ export async function listAppointmentsScoped(
         // The next few live sessions (Join and the displayed time) plus a
         // count; a fully past row gets its latest session below instead.
         occurrences: {
-          where: { deletedAt: null, endsAt: { gte: now } },
+          where: {
+            deletedAt: null,
+            endsAt: { gte: params.occurrencesSince ?? now },
+          },
           select: LIST_OCCURRENCE_SELECT,
           orderBy: { startsAt: "asc" },
           take: LIST_UPCOMING_OCCURRENCES,
