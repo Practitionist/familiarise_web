@@ -9,22 +9,38 @@
  *               the old end, old → EXPIRED. A future start is refused, since
  *               the old contract closes at once.
  * Invoices keep their old contractId — the money trail stays on the term that
- * billed them. The `supersededByContractId @unique` is the double-run backstop.
+ * billed them. When the licence fee changes, the days used on the old terms are
+ * invoiced first, on the old contract (lib/payments/billing/used-licence.ts).
+ * The `supersededByContractId @unique` is the double-run backstop.
  */
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { renewedEnd } from "@/lib/enterprise/contract-term";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
+import {
+  licencePeriodCarriesOn,
+  type LicenceFeeTerms,
+} from "@/lib/enterprise/licence-period";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { rollupOrgInvoiceAccruals } from "@/lib/payments/billing/invoice-rollup";
 import { unexpiredPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
+import {
+  licenceBillChanged,
+  licenceUsedUntil,
+  reportHeldLicenceInvoice,
+  settleUsedLicence,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail as StagedEmail } from "@/lib/email/send-to-recipients";
+import { MONEY_EMAIL_TYPES } from "@/lib/email/senders/money";
 import {
   ONBOARDING_EMAIL_TYPES,
   stageOrgContractAndSeatEmail,
@@ -86,7 +102,7 @@ function resolveEffectiveWindow(
 
 function resolveNextSubscriptionModel(
   body: SupersedeBody,
-  oldModel: "FLAT_FEE" | "PER_SEAT" | null | undefined,
+  oldModel: LicenceFeeTerms["model"],
 ): "FLAT_FEE" | "PER_SEAT" {
   if (body.licenseModel !== undefined) {
     return body.licenseModel;
@@ -97,63 +113,22 @@ function resolveNextSubscriptionModel(
   if (body.licenseFeePaise !== undefined) {
     return "FLAT_FEE";
   }
-  return oldModel ?? "FLAT_FEE";
+  return oldModel;
 }
 
-function buildRepricedSubscriptionUpdateData(
-  oldSubscription: {
-    model: "FLAT_FEE" | "PER_SEAT" | null;
-    cycle: "MONTHLY" | "QUARTERLY" | "ANNUAL";
-    ratePerSeatPaise: number | bigint | null;
-    flatFeePaise: number | bigint | null;
-  },
-  successorId: string,
+function repricedFee(
+  old: LicenceFeeTerms,
   body: SupersedeBody,
-  effectiveFrom: Date,
-  effectiveTo: Date | null,
-  keepsClock: boolean,
-) {
-  const subCycle = body.licenseCycle ?? oldSubscription.cycle;
-  const subCycleEnd = nextPeriodEnd(effectiveFrom, subCycle);
-  const nextModel = resolveNextSubscriptionModel(body, oldSubscription.model);
-  const isPerSeat = nextModel === "PER_SEAT";
-
-  let ratePerSeatPaise: number | null = null;
-  if (isPerSeat) {
-    if (body.licenseRatePerSeatPaise !== undefined) {
-      ratePerSeatPaise = body.licenseRatePerSeatPaise;
-    } else if (oldSubscription.ratePerSeatPaise !== null) {
-      ratePerSeatPaise = Number(oldSubscription.ratePerSeatPaise);
-    }
-  }
-
-  let flatFeePaise: number | null = null;
-  if (!isPerSeat) {
-    if (body.licenseFeePaise !== undefined) {
-      flatFeePaise = body.licenseFeePaise;
-    } else if (oldSubscription.flatFeePaise !== null) {
-      flatFeePaise = Number(oldSubscription.flatFeePaise);
-    }
-  }
-
-  const terms = {
-    contractId: successorId,
-    model: nextModel,
-    cycle: subCycle,
-    ratePerSeatPaise,
-    flatFeePaise,
-    endsAt: effectiveTo ?? null,
-    renewalReminderSentAt: null,
-  };
-  // An early renewal leaves the running period alone, so it is billed once, at
-  // its own end. Any other replacement starts a period with the successor.
-  if (keepsClock) return terms;
+): LicenceFeeTerms {
+  const model = resolveNextSubscriptionModel(body, old.model);
+  const perSeat = model === "PER_SEAT";
   return {
-    ...terms,
-    currentCycleStart: effectiveFrom,
-    currentCycleEnd: subCycleEnd,
-    nextInvoiceAt: subCycleEnd,
-    startsAt: effectiveFrom,
+    model,
+    cycle: body.licenseCycle ?? old.cycle,
+    flatFeePaise: perSeat ? null : (body.licenseFeePaise ?? old.flatFeePaise),
+    ratePerSeatPaise: perSeat
+      ? (body.licenseRatePerSeatPaise ?? old.ratePerSeatPaise)
+      : null,
   };
 }
 
@@ -186,7 +161,7 @@ export async function POST(
   try {
     let stagedBells: StagedTrigger[] = [];
     let stagedEmails: StagedEmail[] = [];
-    const result = await prisma.$transaction(async (tx) => {
+    const replace = async (tx: Tx) => {
       stagedBells = [];
       stagedEmails = [];
       const old = await tx.contract.findFirst({
@@ -303,6 +278,31 @@ export async function POST(
         );
       }
 
+      const nextFee = oldSubscription && repricedFee(oldSubscription, body);
+      let nextPeriod: SettledLicence | null = null;
+      if (oldSubscription && nextFee) {
+        const carriesOn = licencePeriodCarriesOn({
+          reason: body.reason,
+          inTerm: old.effectiveTo === null || old.effectiveTo > now,
+          was: oldSubscription,
+          next: nextFee,
+        });
+        if (!carriesOn) {
+          nextPeriod = await settleUsedLicence(tx, {
+            organizationId: orgId,
+            actorOrgMembershipId: access.member.id,
+            sub: oldSubscription,
+            paymentTermsDays: old.paymentTermsDays,
+            until: licenceUsedUntil(effectiveFrom, old.effectiveTo),
+            nextStart: effectiveFrom,
+            ends: false,
+            expectedTotalPaise: body.licenceBillPaise,
+          });
+        } else if (body.licenceBillPaise) {
+          throw licenceBillChanged(null);
+        }
+      }
+
       // Insert successor as DRAFT first so `contract_one_active_per_billing_account_idx`
       // (`WHERE status = 'ACTIVE'`) is never violated while `old` is still ACTIVE.
       const draftSuccessor = await tx.contract.create({
@@ -359,27 +359,25 @@ export async function POST(
         data: { contractId: successor.id },
       });
 
-      // E2E-audit P0 fix — LICENSE CONTINUITY. The BillingSubscription is
-      // 1:1 with the contract (contractId @unique) AND with the billing
-      // account, and supersession used to leave it stranded on the retired
-      // term: the successor was unlicensed while the dead row kept its seat
-      // count frozen (and, before the invoice-cron guard, kept billing).
-      // Re-point the row onto the successor in the same tx — programs get
-      // the same treatment — re-pricing from the override fields when given
-      // and restarting the billing clock at the new effectiveFrom. No row is
-      // deleted; the money trail on invoices stays untouched.
-      if (oldSubscription) {
+      // The subscription is 1:1 with the contract and the billing account, so it
+      // moves to the successor. A period that carries on keeps its clock.
+      if (oldSubscription && nextFee) {
+        const start = nextPeriod?.nextStart;
+        const end = start && nextPeriodEnd(start, nextFee.cycle);
         await tx.billingSubscription.update({
           where: { id: oldSubscription.id },
-          data: buildRepricedSubscriptionUpdateData(
-            oldSubscription,
-            successor.id,
-            body,
-            effectiveFrom,
-            effectiveTo,
-            body.reason === "RENEWAL" &&
-              (old.effectiveTo === null || old.effectiveTo > now),
-          ),
+          data: {
+            contractId: successor.id,
+            ...nextFee,
+            endsAt: effectiveTo,
+            renewalReminderSentAt: null,
+            ...(start && {
+              currentCycleStart: start,
+              currentCycleEnd: end,
+              nextInvoiceAt: end,
+              startsAt: effectiveFrom,
+            }),
+          },
         });
       }
 
@@ -451,29 +449,36 @@ export async function POST(
           dashboardUrl,
         })) ?? [];
 
-      return successor;
-    });
+      return { successor, settled: nextPeriod };
+    };
+    // Retried on a deadlock with a job that locks the contract before its licence.
+    const { successor, settled } = await withSerializableRetry(() =>
+      prisma.$transaction(replace, { maxWait: 10_000, timeout: 15_000 }),
+    );
 
     try {
       await flushNotificationsAfter(
         {
-          bells: stagedBells,
-          emails:
-            stagedEmails.length > 0
-              ? [
-                  {
-                    rows: stagedEmails,
-                    emailType: ONBOARDING_EMAIL_TYPES.ORG_CONTRACT_AND_SEAT,
-                    budgetMs: EMAIL_BUDGET_MS.REQUEST,
-                  },
-                ]
-              : [],
+          bells: [...stagedBells, ...(settled?.bells ?? [])],
+          emails: [
+            {
+              rows: stagedEmails,
+              emailType: ONBOARDING_EMAIL_TYPES.ORG_CONTRACT_AND_SEAT,
+              budgetMs: EMAIL_BUDGET_MS.REQUEST,
+            },
+            {
+              rows: settled?.emails ?? [],
+              emailType: MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
+              budgetMs: EMAIL_BUDGET_MS.REQUEST,
+            },
+          ],
         },
         "org.contract.superseded",
       );
     } catch (notifyErr) {
       console.error("[org.contract.superseded] notify failed:", notifyErr);
     }
+    await reportHeldLicenceInvoice(orgId, settled?.invoice ?? null);
 
     if (
       body.reason === "AMENDMENT" &&
@@ -498,15 +503,16 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { contract: result, supersededContractId: contractId },
+      { contract: successor, supersededContractId: contractId },
       { status: 201 },
     );
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;
       const code = "code" in err ? err.code : undefined;
+      const detail = err instanceof OpsRefusal ? err.detail : undefined;
       return NextResponse.json(
-        { error: err.message, ...(code ? { code } : {}) },
+        { error: err.message, ...(code ? { code } : {}), ...detail },
         { status },
       );
     }

@@ -9,6 +9,12 @@ export const ContractStatusSchema = z.enum([
   "TERMINATED",
 ]);
 
+/**
+ * What the person was told they'll be invoiced, tax included, for the licence
+ * days already used. Omitted means nothing; the server refuses any other amount.
+ */
+export const LicenceBillPaiseSchema = z.number().int().min(0).optional();
+
 const LicenseCycleSchema = z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]);
 
 /** `POST /api/organizations/[orgId]/contracts`. */
@@ -67,5 +73,6 @@ export const SupersedeContractBodySchema = z
     licenseCycle: z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]).optional(),
     licenseFeePaise: z.coerce.number().int().positive().optional(),
     licenseRatePerSeatPaise: z.number().int().min(1).optional(),
+    licenceBillPaise: LicenceBillPaiseSchema,
   })
   .superRefine(validateContractLicenseInput);

@@ -1,6 +1,7 @@
 /** The terms a contract form holds and the fields of the requests they become. */
 import { dayKey, dayStart, todayKey } from "@/lib/dashboard/org-commerce/days";
 import { renewedEnd } from "@/lib/enterprise/contract-term";
+import { licencePeriodCarriesOn } from "@/lib/enterprise/licence-period";
 import type { Contract, Funding } from "./contract-api";
 import { hasPaymentDays } from "./contract-words";
 
@@ -130,6 +131,28 @@ export function readTerms(
     else fields.licenseRatePerSeatPaise = paise;
   }
   return { ok: true, fields };
+}
+
+/** Whether the licence period running now goes on under the new terms, by the server's own rule. */
+export function periodCarriesOn(
+  c: Contract,
+  t: Terms,
+  reason: "RENEWAL" | "AMENDMENT",
+): boolean {
+  const was = c.subscription;
+  if (!was) return true;
+  const typedFee = paiseOf(t.model === "FLAT_FEE" ? t.fee : t.rate);
+  return licencePeriodCarriesOn({
+    reason,
+    inTerm: !c.effectiveTo || Date.parse(c.effectiveTo) > Date.now(),
+    was,
+    next: {
+      model: t.model,
+      cycle: t.cycle,
+      flatFeePaise: typedFee ?? was.flatFeePaise,
+      ratePerSeatPaise: typedFee ?? was.ratePerSeatPaise,
+    },
+  });
 }
 
 interface DraftBody {

@@ -75,6 +75,8 @@ const PLAIN: Record<string, string> = {
     "That purchase order is closed or has expired. Choose another one.",
   NO_SUBSCRIPTION_TO_REPRICE:
     "This contract has no licence fee to change. Leave the fee empty.",
+  LICENCE_BILL_CHANGED:
+    "The amount for the days already used has just changed. Check the new amount, then confirm again.",
   INVALID_EFFECTIVE_WINDOW: "The end date must be after the start date.",
   FUTURE_START:
     "The new contract must start today or earlier, so that bookings carry on without a break.",

@@ -62,7 +62,10 @@ const mockTx = vi.hoisted(() => ({
     findUnique: mockBillingSubscriptionFindUnique,
     create: mockBillingSubscriptionCreate,
     update: mockBillingSubscriptionUpdate,
+    // The licence clock is claimed before the terms move to the successor.
+    updateMany: vi.fn(async () => ({ count: 1 })),
   },
+  organizationInvoice: { findFirst: vi.fn(async () => null) },
   programAssignment: { count: mockProgramAssignmentCount },
   program: { updateMany: mockProgramUpdateMany },
   purchaseOrder: { updateMany: mockPurchaseOrderUpdateMany },
@@ -296,6 +299,10 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
         cycle: "ANNUAL",
         flatFeePaise: BigInt(5000000),
         ratePerSeatPaise: null,
+        activeSeatCount: 0,
+        // The change starts on the period's first day, so no day has been used.
+        currentCycleStart: new Date("2026-05-01T00:00:00.000Z"),
+        currentCycleEnd: new Date("2027-05-01T00:00:00.000Z"),
       });
       mockContractCreate.mockResolvedValue({
         id: "con_new",

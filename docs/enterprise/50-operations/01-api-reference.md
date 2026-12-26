@@ -87,6 +87,7 @@ A 404 can mean "not yours". A 409 means the state moved or a rule blocks: read a
 | `EXPERT_HOSTS_SESSIONS`                                                                       | 409        | The expert still hosts bookings. Force does not pass it                                            |
 | `CANSPONSOR_WINDDOWN_REQUIRED`, `CANHOST_WINDDOWN_REQUIRED`, `HOST_ORGS_GATED`                | 409 or 400 | A capability cannot change yet                                                                     |
 | `CONTRACT_TERMS_LOCKED`, `CONTRACT_HAS_OUTSTANDING_INVOICES`, `PROGRAM_CONFIG_LOCKED`         | 409        | Terms in use cannot be edited: supersede instead                                                   |
+| `LICENCE_BILL_CHANGED`                                                                        | 409        | The amount for the licence days used is not `licenceBillPaise`. `licenceBill` holds the right one  |
 | `SEAT_PERIOD_REQUIRES_MAINTAINER`                                                             | 403        | Only an owner or maintainer changes a seat's period                                                |
 | `CREDIT_LIMIT_PLATFORM_ONLY`, `INVOICE_FUNDING_PLATFORM_ONLY`, `INVOICE_CHANGE_PLATFORM_ONLY` | 403        | Only the back office may do this                                                                   |
 | `INVOICE_STATE_CHANGED`, `ORDER_UNCONFIRMED`                                                  | 409 or 502 | Reload the invoice before paying again                                                             |

@@ -73,6 +73,8 @@ A licensed booking still posts a journal, because the expert has earned a share 
 | `LICENSE` | A licence contract in draft or in force, a licence period not invoiced yet, and everything that blocks `INVOICE`                                                     |
 | Any       | Moving to `LICENSE` is also blocked by an open contract without a licence fee (its sessions would be free) and by an earlier licence, which only we can set up again |
 
+Ending a licence contract by hand [invoices the days used](../30-programs-and-lifecycle/07-contract-lifecycle.md#days-used-before-a-change), so the period stops blocking by itself and the unpaid invoice blocks instead. A term that ran out, or a per-person licence ended with nobody counted, still needs an invoice from us.
+
 A wallet booking still ahead blocks because cancelling it returns money to a wallet nobody would look at. Moving to `INVOICE` stays the platform's.
 
 ## Programmes

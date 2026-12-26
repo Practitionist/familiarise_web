@@ -25,6 +25,7 @@ import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatc
 import { closeContractSeats } from "@/lib/api/organizations/seat-count";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail as StagedEmail } from "@/lib/email/send-to-recipients";
+import { MONEY_EMAIL_TYPES } from "@/lib/email/senders/money";
 import {
   ONBOARDING_EMAIL_TYPES,
   stageOrgContractAndSeatEmail,
@@ -34,6 +35,16 @@ import { notifyOrgContractStatusChanged } from "@/lib/novu/org-workflows";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { getAppUrl } from "@/lib/url";
 import { CONTRACT_STATUS_LABEL } from "@/lib/labels/org-labels";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import {
+  licenceUsedUntil,
+  quoteUsedLicence,
+  reportHeldLicenceInvoice,
+  settleUsedLicence,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
+import { LicenceBillPaiseSchema } from "@/schemas/contracts";
 
 // Term fields that lock once the contract leaves DRAFT or starts billing
 // (#777 §B). `autoRenew` is a safe forward-looking toggle — editable always.
@@ -86,6 +97,7 @@ const PatchBodySchema = z
     autoRenew: z.coerce.boolean().optional(),
     terms: z.unknown().optional(),
     purchaseOrderId: z.string().min(1).nullable().optional(),
+    licenceBillPaise: LicenceBillPaiseSchema,
   })
   .refine((v) => Object.keys(v).length > 0, {
     message: "PATCH body must contain at least one field",
@@ -154,7 +166,19 @@ export async function GET(
         prisma.organizationInvoice.count({ where: invoiceWhere }),
       ])
     : null;
+  // Only for whoever can replace or end it: what doing so today would invoice.
+  const licenceBill =
+    contract.status === "ACTIVE" &&
+    contract.subscription &&
+    hasOrgPermission(access.member, "contracts.manage")
+      ? await quoteUsedLicence(prisma, {
+          organizationId: orgId,
+          sub: contract.subscription,
+          until: licenceUsedUntil(new Date(), contract.effectiveTo),
+        })
+      : null;
   return NextResponse.json({
+    licenceBill,
     ...(billing && { invoices: billing[0], invoiceCount: billing[1] }),
     blockers: {
       livePlaces: await countLivePlaces(prisma, contractId, new Date()),
@@ -204,9 +228,10 @@ export async function PATCH(
   try {
     let stagedBells: StagedTrigger[] = [];
     let stagedEmails: StagedEmail[] = [];
-    const updated = await prisma.$transaction(async (tx) => {
+    const apply = async (tx: Tx) => {
       stagedBells = [];
       stagedEmails = [];
+      let settled: SettledLicence | null = null;
       const current = await tx.contract.findFirst({
         where: { id: contractId, organizationId: orgId },
       });
@@ -355,6 +380,25 @@ export async function PATCH(
               : body.status === "EXPIRED"
                 ? AUDIT_ACTIONS.CONTRACT.CONTRACT_EXPIRED
                 : AUDIT_ACTIONS.CONTRACT.CONTRACT_CREATED;
+        const closedAt = new Date();
+        const subscription =
+          current.status === "ACTIVE" && body.status !== "ACTIVE"
+            ? await tx.billingSubscription.findUnique({
+                where: { contractId },
+              })
+            : null;
+        if (subscription) {
+          settled = await settleUsedLicence(tx, {
+            organizationId: orgId,
+            actorOrgMembershipId: access.member.id,
+            sub: subscription,
+            paymentTermsDays: current.paymentTermsDays,
+            until: licenceUsedUntil(closedAt, current.effectiveTo),
+            nextStart: closedAt,
+            ends: true,
+            expectedTotalPaise: body.licenceBillPaise,
+          });
+        }
         await transitionContract(tx, {
           where: { id: contractId, organizationId: orgId },
           to: body.status,
@@ -463,7 +507,6 @@ export async function PATCH(
         // against in-period seats, so for it this only tidies seats whose
         // period already ended.
         if (body.status === "TERMINATED" || body.status === "EXPIRED") {
-          const closedAt = new Date();
           await closeContractSeats(tx, {
             contractId,
             organizationId: orgId,
@@ -505,25 +548,35 @@ export async function PATCH(
       }
 
       // updateMany returns no row — re-read in-tx for the response body.
-      return tx.contract.findUniqueOrThrow({ where: { id: contractId } });
-    });
+      const updated = await tx.contract.findUniqueOrThrow({
+        where: { id: contractId },
+      });
+      return { updated, settled };
+    };
+    // Retried on a deadlock with a job that locks the contract before its licence.
+    const { updated, settled } = await withSerializableRetry(() =>
+      prisma.$transaction(apply, { maxWait: 10_000, timeout: 15_000 }),
+    );
 
     await flushNotificationsAfter(
       {
-        bells: stagedBells,
-        emails:
-          stagedEmails.length > 0
-            ? [
-                {
-                  rows: stagedEmails,
-                  emailType: ONBOARDING_EMAIL_TYPES.ORG_CONTRACT_AND_SEAT,
-                  budgetMs: EMAIL_BUDGET_MS.REQUEST,
-                },
-              ]
-            : [],
+        bells: [...stagedBells, ...(settled?.bells ?? [])],
+        emails: [
+          {
+            rows: stagedEmails,
+            emailType: ONBOARDING_EMAIL_TYPES.ORG_CONTRACT_AND_SEAT,
+            budgetMs: EMAIL_BUDGET_MS.REQUEST,
+          },
+          {
+            rows: settled?.emails ?? [],
+            emailType: MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
+            budgetMs: EMAIL_BUDGET_MS.REQUEST,
+          },
+        ],
       },
       "org.contract.status-changed",
     );
+    await reportHeldLicenceInvoice(orgId, settled?.invoice ?? null);
 
     return NextResponse.json({ contract: updated });
   } catch (err) {
@@ -542,6 +595,7 @@ export async function PATCH(
           error: err.message,
           ...(code && { code }),
           ...(counts && { counts }),
+          ...(err instanceof OpsRefusal && err.detail),
         },
         { status },
       );

@@ -30,6 +30,7 @@ import {
 } from "@/lib/dashboard/org-commerce/days";
 import {
   orgApi,
+  RefusalError,
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
@@ -46,7 +47,12 @@ import {
   fetchContracts,
   type Contract,
 } from "../contract-api";
-import { howYouPay, replacedBy, STATE } from "../contract-words";
+import {
+  howYouPay,
+  licenceBillText,
+  replacedBy,
+  STATE,
+} from "../contract-words";
 import { ContractInvoices } from "./ContractInvoices";
 import { ContractPrograms } from "./ContractPrograms";
 import { DraftTerms } from "./DraftTerms";
@@ -158,6 +164,12 @@ export default function OrgContractPage({
     try {
       await sendJson(url, method, body);
     } catch (error) {
+      if (
+        error instanceof RefusalError &&
+        error.code === "LICENCE_BILL_CHANGED"
+      ) {
+        await refresh();
+      }
       throw new Error(refusalText(error));
     }
   };
@@ -167,7 +179,7 @@ export default function OrgContractPage({
   const inForce = all.data?.find((o) => o.status === "ACTIVE" && o.id !== c.id);
   const [state, tone] = STATE[c.status];
   const fact = factLine(c);
-  const { blockers } = page.data;
+  const { blockers, licenceBill } = page.data;
   const stuck = blockers.livePlaces > 0 || blockers.unpaidInvoices > 0;
 
   let actions: React.ReactNode = null;
@@ -395,10 +407,19 @@ export default function OrgContractPage({
           confirmLabel="End contract"
           tone="destructive"
           onConfirm={async () => {
-            await change("PATCH", { status: "TERMINATED" });
+            await change("PATCH", {
+              status: "TERMINATED",
+              ...(licenceBill && { licenceBillPaise: licenceBill.totalPaise }),
+            });
             await refresh();
           }}
-        />
+        >
+          {licenceBill && (
+            <p className="text-sm font-medium">
+              {licenceBillText(licenceBill, "ending")}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
       {dialog === "delete" && (
         <ConfirmDialog

@@ -4,7 +4,7 @@ type: reference
 band: 30-programs-and-lifecycle
 audience: engineers changing contracts, their jobs or their terms
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
 
 # Contract lifecycle
@@ -65,12 +65,15 @@ A `LICENSE` contract creates its `BillingSubscription` in the same transaction. 
 ```mermaid
 sequenceDiagram
   accTitle: Supersede transaction
-  accDescr: The route checks the old contract, inserts the successor as a draft, claims the old one, promotes the successor, then moves programmes and the subscription.
+  accDescr: The route checks the old contract, invoices the licence days used, inserts the successor as a draft, claims the old one, promotes the successor, then moves programmes and the subscription.
   participant O as Owner
   participant R as Route
   participant D as Postgres
   O->>R: supersede (AMENDMENT or RENEWAL)
   R->>D: check old ACTIVE and its purchase order
+  opt the licence fee changes
+    R->>D: claim the licence clock, invoice the days used
+  end
   R->>D: insert successor as DRAFT
   R->>D: claim old, set its end status
   alt claim lost
@@ -128,12 +131,37 @@ Nothing warns that a contract is about to end. Only a licence subscription sends
 The fee on a `BillingSubscription` is billed **after** each period, and only while the contract is `ACTIVE` and in term on an `ACTIVE` organisation ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)). Therefore:
 
 - A period that ends at or after `effectiveTo` is not invoiced by the job, which includes the last period of a term that is a whole number of cycles.
-- An early renewal leaves the billing clock as it is: the running period is invoiced once, at its own end, under the successor and at the successor's fee.
-- An amendment, or a renewal of a term that has already ended, restarts the clock at the successor's start, so the running period is not invoiced.
-- A platform admin raises either by hand (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`).
+- An early renewal leaves the billing clock as it is: the running period is invoiced once, at its own end, under the successor and at the successor's fee. An amendment that keeps the fee, the model and the cycle does the same (`licencePeriodCarriesOn()`), so it raises no extra invoice.
+- Any other amendment, a renewal of a term that has already ended, and a manual end [invoice the days used](#days-used-before-a-change) first.
+- When a term simply runs out, or the renewal job carries it on, the last period is still not invoiced. A platform admin raises it by hand (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`).
 - **Supersede a licence contract while it is `ACTIVE`.** A billing account has one subscription, and an expired contract keeps it. A new contract cannot then take fee fields (409), and one created without them is accepted and never billed.
 
 A manual `TERMINATED` or `EXPIRED` edit ends the subscription and zeroes its seat count. The expiry job leaves it.
+
+### Days used before a change
+
+`settleUsedLicence()` (`lib/payments/billing/used-licence.ts`) invoices them in the transaction that replaces or ends the contract, on the old contract and its payment terms, through the writer the licence job uses: GST, purchase order, number, journal, webhook and owners' notice, plus an `INVOICE_GENERATED` audit row.
+
+**The amount** for each period, before tax, is `fee × days used ÷ days in the period`, rounded once, half up, to a paisa.
+
+- Days are whole India days. The day of the change belongs to the new terms, and the day a contract is ended is not charged. A term that ran out is used up to its end.
+- The fee is the flat fee, or the rate times the people counted now, as the licence job counts them.
+- A period that ended before the licence job reached it is billed whole, as its own line.
+- Days already on an invoice for the account's contracts, one raised by hand in advance included, are not billed again: the new terms' first period then starts after them.
+
+**Example.** A flat ₹3,10,000.00 a month, from 1 January 2027, is changed on 13 January. Twelve of 31 days are ₹1,20,000.00, and with 18% GST the invoice is ₹1,41,600.00. The new fee's first period starts on 13 January.
+
+**Once.** The licence clock moves past those days by a compare-and-set on the terms as read, the same claim the licence job makes. So of two requests, or a request and the job, one bills a day; the other changes nothing.
+
+**The figure is agreed first.** `GET .../contracts/[contractId]` returns `licenceBill` to whoever may change the contract, the page shows it, and the request sends its total back as `licenceBillPaise`. Any other amount, or none when something is owed, answers 409 `LICENCE_BILL_CHANGED` with the right `licenceBill`.
+
+| Case                                                   | What happens                                                                                                |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| No purchase order covers it, or the address is missing | The invoice waits as a `DRAFT` for the platform to issue                                                    |
+| GST registration is missing                            | A new fee is refused (403 `GST_REGISTRATION_REQUIRED`). Ending is allowed and leaves the days open          |
+| A per-person licence is ended with nobody counted      | No invoice. The days stay open, and "The last licence period isn't invoiced yet" blocks a new way of paying |
+
+The last case is usual: ending needs every seat to be over first, and an ended seat is no longer counted.
 
 ## Terminating
 
@@ -149,7 +177,7 @@ flowchart TD
   C -->|"yes"| Y["409, cancel<br/>the seats first"]
   C -->|"no"| D{"ISSUED or OVERDUE<br/>invoice under it?"}
   D -->|"yes"| Z["409 CONTRACT_HAS_<br/>OUTSTANDING_INVOICES"]
-  D -->|"no"| E["TERMINATED,<br/>programmes EXPIRED"]
+  D -->|"no"| E["Used licence days invoiced,<br/>TERMINATED,<br/>programmes EXPIRED"]
 ```
 
 The guards cost an operator some steps. Without them a member would hold an allowance with no contract under it, and money owed would lose its term. A `DRAFT` invoice has billed nothing, so it does not block. **A `PATCH` to `EXPIRED` runs neither guard** and closes live seats at once. The dashboard offers only Terminate.
@@ -169,14 +197,14 @@ The guards cost an operator some steps. Without them a member would hold an allo
 
 ## Where in code
 
-| What                      | Where                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------ |
-| Routes and request shapes | `app/api/organizations/[orgId]/contracts/`, `schemas/contracts.ts`             |
-| Lock and allowed moves    | `lib/enterprise/config-lock.ts`, `lib/enterprise/transitions.ts`               |
-| Renewal and expiry        | `jobs/contracts/auto-renew-contracts.ts`, `jobs/contracts/expire-contracts.ts` |
-| Closing seats             | `closeContractSeats()` in `lib/api/organizations/seat-count.ts`                |
-| Licence billing           | `jobs/billing/generate-subscription-invoices.ts`                               |
-| Dashboard                 | `app/dashboard/organization/[orgId]/contracts/`                                |
+| What                      | Where                                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Routes and request shapes | `app/api/organizations/[orgId]/contracts/`, `schemas/contracts.ts`                                                                  |
+| Lock and allowed moves    | `lib/enterprise/config-lock.ts`, `lib/enterprise/transitions.ts`                                                                    |
+| Renewal and expiry        | `jobs/contracts/auto-renew-contracts.ts`, `jobs/contracts/expire-contracts.ts`                                                      |
+| Closing seats             | `closeContractSeats()` in `lib/api/organizations/seat-count.ts`                                                                     |
+| Licence billing           | `jobs/billing/generate-subscription-invoices.ts`, `lib/payments/billing/licence-invoice.ts`, `lib/payments/billing/used-licence.ts` |
+| Dashboard                 | `app/dashboard/organization/[orgId]/contracts/`                                                                                     |
 
 ## Deprecated & Superseded Approaches
 

@@ -25,6 +25,7 @@ import {
 } from "@/lib/dashboard/org-commerce/days";
 import {
   orgApi,
+  RefusalError,
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
@@ -35,14 +36,16 @@ import {
   fetchContract,
   fetchContracts,
   type Contract,
+  type LicenceBill,
 } from "../../contract-api";
 import {
+  periodCarriesOn,
   readTerms,
   renewalTerms,
   termsOf,
   type Terms,
 } from "../../contract-form";
-import { programCount } from "../../contract-words";
+import { licenceBillText, programCount } from "../../contract-words";
 import { LicenceFields, TermsFields } from "../../TermsFields";
 
 type Reason = "RENEWAL" | "AMENDMENT";
@@ -63,7 +66,13 @@ function WhatHappens({
   contract,
   terms,
   reason,
-}: Readonly<{ contract: Contract; terms: Terms; reason: Reason }>) {
+  licenceBill,
+}: Readonly<{
+  contract: Contract;
+  terms: Terms;
+  reason: Reason;
+  licenceBill: LicenceBill | null;
+}>) {
   const to = terms.to ? dayStart(terms.to) : null;
   const newEnd = to ? longDay(to.toISOString()) : "No end date";
   const rows = [
@@ -71,10 +80,18 @@ function WhatHappens({
     ["Programs", "None from today", programCount(contract.programs.length)],
     ["Invoices already sent", "Stay here", "New ones are under it"],
   ];
-  const billsAtNewFee =
-    reason === "RENEWAL" &&
-    contract.billingAccount?.fundingSource === "LICENSE" &&
-    (!contract.effectiveTo || Date.parse(contract.effectiveTo) > Date.now());
+  let licence: string | null = null;
+  if (contract.subscription) {
+    if (!periodCarriesOn(contract, terms, reason)) {
+      licence = licenceBillText(licenceBill, "changing");
+    } else if (reason === "RENEWAL") {
+      licence =
+        "The licence period running now is billed once, when it ends, at the new fee.";
+    } else {
+      licence =
+        "The licence fee stays the same, so the period running now is billed once, when it ends.";
+    }
+  }
   return (
     <>
       <p className="text-sm">
@@ -82,9 +99,12 @@ function WhatHappens({
           The new terms apply from today{to ? `, until ${newEnd}` : ""}.
         </strong>{" "}
         Bookings carry on without a break.
-        {billsAtNewFee &&
-          " The licence period running now is billed once, when it ends, at the new fee."}
       </p>
+      {licence && (
+        <p className="text-sm" aria-live="polite">
+          {licence}
+        </p>
+      )}
       <Panel title="What happens">
         <table className="w-full text-left text-[13px] sm:text-sm">
           <thead>
@@ -118,11 +138,13 @@ function RenewForm({
   contract,
   requiresPO,
   replacedEnd,
+  licenceBill,
 }: Readonly<{
   orgId: string;
   contract: Contract;
   requiresPO: boolean;
   replacedEnd: string | null;
+  licenceBill: LicenceBill | null;
 }>) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -160,7 +182,9 @@ function RenewForm({
         "Enter the fee when you change how the licence is charged.",
       );
     }
-    const read = readTerms(terms, funding);
+    // It starts on the day it is saved, even on a page opened the day before.
+    const { from } = startTerms(contract, reason, replacedEnd);
+    const read = readTerms({ ...terms, from }, funding);
     if (!read.ok) return setError(read.error);
     setSaving(true);
     setError(null);
@@ -176,6 +200,10 @@ function RenewForm({
           ...fields,
           ...(!keepsEnd && { effectiveTo }),
           ...(terms.po !== was.po && { purchaseOrderId: terms.po || null }),
+          ...(licenceBill &&
+            !periodCarriesOn(contract, terms, reason) && {
+              licenceBillPaise: licenceBill.totalPaise,
+            }),
         },
       );
       setTouched(false);
@@ -190,6 +218,12 @@ function RenewForm({
       );
       await queryClient.invalidateQueries({ queryKey: contractsKey(orgId) });
     } catch (error_) {
+      if (
+        error_ instanceof RefusalError &&
+        error_.code === "LICENCE_BILL_CHANGED"
+      ) {
+        await queryClient.invalidateQueries({ queryKey: contractsKey(orgId) });
+      }
       setError(refusalText(error_));
       setSaving(false);
     }
@@ -249,7 +283,12 @@ function RenewForm({
           />
         </div>
       </Panel>
-      <WhatHappens contract={contract} terms={terms} reason={reason} />
+      <WhatHappens
+        contract={contract}
+        terms={terms}
+        reason={reason}
+        licenceBill={licenceBill}
+      />
       {error && <Note tone="error">{error}</Note>}
       <SettingsSaveBar
         pinned
@@ -315,6 +354,7 @@ export default function RenewContractPage({
         orgId={orgId}
         contract={contract}
         requiresPO={requiresPO}
+        licenceBill={found.data?.licenceBill ?? null}
         replacedEnd={
           all.data.find(
             (o) =>
