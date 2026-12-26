@@ -110,7 +110,7 @@ A lock asks the host first only when a learner is sending sound or video, and na
 
 A press shows **Turning on…** until Stream's own `call.permissions_updated` arrives, because the SDK refuses to publish before it. A second press on the same button does nothing, and one on the other device joins the same request. If the learner leaves meanwhile, nothing turns on. When recording needs a yes, the question opens and the same device goes on after **Allow**. Every other refusal is a short message, and the button stays for another try.
 
-The page reads `GET …/lock` on joining, after a reconnect and when a voice is lost, and tries again by itself when that fails. An event always outranks an older read. While the lock is unknown the learner may press and the server decides. The words are in `class-room-copy.ts`.
+The page reads `GET …/lock` on joining, after a reconnect, after each lock event and when a voice is lost, and tries again by itself when that fails. An event shows at once, and the read after it corrects two hosts' events that arrive out of order. An event always outranks an older read. While the lock is unknown the learner may press and the server decides. The words are in `class-room-copy.ts`.
 
 ### How a lock and a voice never cross
 

@@ -639,15 +639,33 @@ describe("a lock, as a learner sees it", () => {
   });
 
   it("never lets an older read replace what an event said", async () => {
-    let reply!: (r: Reply) => void;
-    room.readLock = () => new Promise((resolve) => (reply = resolve));
+    const replies: ((r: Reply) => void)[] = [];
+    room.readLock = () => new Promise((resolve) => replies.push(resolve));
     await enter();
     // Until the lock is known nothing is offered that a moment later would change.
     expect(button("Unmute")).toBeNull();
     expect(button("Raise hand")).toBeNull();
     await lockEvent(true);
-    await act(async () => reply(ok({ locked: false })));
+    await act(async () => replies[0](ok({ locked: false })));
     expect(sign()).toBe("Room locked");
+  });
+
+  it("ends on what is saved when two hosts' events arrive in the wrong order", async () => {
+    await enter();
+    room.locked = true;
+    const replies: ((r: Reply) => void)[] = [];
+    room.readLock = () => new Promise((resolve) => replies.push(resolve));
+    const lockSays = (locked: boolean) =>
+      event({ type: STAGE_QA_EVENT_TYPES.ROOM_LOCK_CHANGED, locked });
+
+    // The room was opened and then locked, but the word of the opening comes last.
+    await lockSays(true);
+    await lockSays(false);
+    expect(sign()).toBe("Room open");
+
+    await act(async () => replies.at(-1)?.(ok({ locked: room.locked })));
+    expect(sign()).toBe("Room locked");
+    expect(button("Raise hand")).toBeInTheDocument();
   });
 
   it("lets them press while the lock can't be read, and reads it again by itself", async () => {

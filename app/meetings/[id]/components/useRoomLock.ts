@@ -20,8 +20,8 @@ const isFinal = (status: number) =>
   status >= 400 && status < 500 && status !== 429;
 
 /**
- * Whether a class room is locked: read on joining and after every reconnect, and kept by the room's
- * event in between. An event, or an answer to a later question, always outranks an older read.
+ * Whether a class room is locked: read on joining, after every reconnect and after each of the room's
+ * events, which show at once. An event, or an answer to a later question, always outranks an older read.
  */
 export function useRoomLock(
   call: Call | undefined,
@@ -70,9 +70,12 @@ export function useRoomLock(
     if (!call || !callId) return;
     return call.on("custom", ({ custom }) => {
       const changed = roomLockChangedEventSchema.safeParse(custom);
-      if (changed.success) settle(changed.data.locked);
+      if (!changed.success) return;
+      settle(changed.data.locked);
+      // Two hosts' events may arrive out of order, so what is saved has the last word.
+      void reload();
     });
-  }, [call, callId, settle]);
+  }, [call, callId, settle, reload]);
 
   // Whatever happened while the connection was down is read again, this person's own rights included.
   const wasJoined = useRef(false);
