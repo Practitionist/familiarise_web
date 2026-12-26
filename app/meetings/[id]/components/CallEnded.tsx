@@ -51,7 +51,7 @@ function words(outcome: CallOutcome, isHost: boolean) {
           }
         : {
             title: "That’s the end of your session.",
-            body: "The room has closed.",
+            body: "The room has closed. If the host reopens it, you can join again.",
           };
   }
 }
