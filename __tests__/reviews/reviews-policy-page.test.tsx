@@ -11,6 +11,8 @@ vi.mock("@/lib/reviews-display", async () => ({
   )),
   MIN_DISTINCT_REVIEWERS: 7,
 }));
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/data/expert-reviews", () => ({
   PUBLIC_REVIEWS_PAGE_SIZE: 17,
 }));
