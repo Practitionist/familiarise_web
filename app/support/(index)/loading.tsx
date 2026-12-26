@@ -1,34 +1,24 @@
+import { RULE } from "@/components/marketing/Reading";
+import { PALETTES } from "@/components/marketing/palettes";
+import { WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/utils/tailwind";
 
 export default function SupportLoading() {
   return (
-    <section className="w-full">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-        <div className="flex gap-10">
-          <div className="hidden w-64 shrink-0 lg:block xl:w-72">
-            <div className="space-y-2">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className="h-9 rounded-lg" />
-              ))}
-            </div>
+    <Shell palette={PALETTES.petrol}>
+      <output aria-busy="true" className={cn(WRAP, "block py-10 md:py-16")}>
+        <span className="sr-only">Loading</span>
+        <Skeleton className="h-12 w-4/5 max-w-[34rem] md:h-16" />
+        <Skeleton className="mt-7 h-14 w-full max-w-[44rem] rounded-2xl" />
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className={cn(RULE, "mt-6 pt-5")}>
+            <Skeleton className="h-6 w-2/3 max-w-[20rem]" />
+            <Skeleton className="mt-3 h-5 w-full max-w-[36rem]" />
           </div>
-          <div className="min-w-0 flex-1">
-            <Skeleton className="h-12 w-3/4 max-w-xl" />
-            <Skeleton className="mt-3 h-5 w-1/2 max-w-md" />
-            <Skeleton className="mt-8 h-14 w-full max-w-xl rounded-full" />
-            <div className="mt-10 space-y-0">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 rounded-none border-b" />
-              ))}
-            </div>
-            <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-44 rounded-2xl" />
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+        ))}
+      </output>
+    </Shell>
   );
 }

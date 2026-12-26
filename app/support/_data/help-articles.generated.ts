@@ -153,21 +153,23 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "booking",
     title: "What session types can I book?",
     excerpt:
-      "1-on-1 consultations, mentorships, classes, and webinars — how they differ.",
+      "One-to-one consultations, mentorships, classes, webinars, trials and digital products.",
     updated: "December 2026",
     contactCategory: "booking",
     related: ["booking/picking-slots", "payments/refunds-explained"],
     sections: [
       {
-        heading: "The four offerings",
+        heading: "What experts offer",
         paragraphs: [
-          "Experts publish four kinds of services. Each has different scheduling, pricing, and cancellation rules, so check the listing before you pay.",
+          "Each has different scheduling, pricing, and cancellation rules, so check the listing before you pay.",
         ],
         list: [
           "1-on-1 consultation: a private session with one expert at a mutually agreed slot.",
-          "Mentorship: ongoing mentoring over a period, with multiple sessions. You can cancel anytime: sessions not yet scheduled are refunded in full, scheduled ones by how much notice you give, and sessions already held are not refunded.",
+          "Mentorship: ongoing mentoring over a period, with multiple sessions. You can cancel anytime: sessions not yet scheduled are refunded in full, scheduled ones by how much notice you give, and sessions already held are not refunded. If you moved a session yourself, the shortest notice you gave counts. An organisation that pays can set its own terms, which may refund less than the full price even for sessions not yet scheduled.",
           "Class: a structured group course with a fixed schedule and tiered cancellation deadlines.",
           "Webinar: a large live event or workshop, usually a single date and time.",
+          "Trial: a short first session offered with a mentorship, free or paid. You can take one trial with each expert.",
+          "Digital product: something you buy once and open from your Library. There is no session to book.",
         ],
       },
     ],
@@ -260,7 +262,7 @@ export const generatedHelpArticles: SupportArticle[] = [
           "Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.",
         ],
         list: [
-          "Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded.",
+          "Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded. If you moved a session yourself, the shortest notice you gave when moving it is the notice that counts. If your organisation paid, its own terms apply, and they can refund less than the full price even for sessions not yet scheduled.",
           "Expert-initiated cancellations always refund in full.",
         ],
       },
@@ -460,23 +462,27 @@ export const generatedHelpArticles: SupportArticle[] = [
   {
     slug: "join-errors",
     category: "video",
-    title:
-      "“Doesn't exist”, “not authorized”, or “failed to join” — what to do?",
+    title: "“Access denied”, “not found”, or “couldn't join” — what to do?",
     excerpt: "What each join error means and the fix for each.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/how-to-join", "booking/cancel-and-no-show"],
     sections: [
       {
         heading: "Match the message",
         paragraphs: [
-          "Each error points at a different cause, so match yours before retrying.",
+          "Each message points at a different cause, so match yours before retrying.",
         ],
         list: [
-          "Need to log in: sign in with the account that made the booking, then rejoin.",
-          "Doesn't exist or ended: the session window closed or was cancelled — check Appointments for the current status.",
-          "Not authorized: you are signed in as a different user, or the booking belongs to another account or organisation seat.",
-          "Failed to join: usually network or permissions — refresh, allow camera/mic, and try a supported browser.",
+          '"You need to be logged in to join this meeting": sign in with the account that made the booking, then open the link again.',
+          '"Room Not Open Yet": you are early. The page shows when the session is and opens by itself; you can also press Check Again.',
+          '"Session Has Ended": the room is closed. Check Appointments for the booking\'s status. The host can sometimes reopen the room.',
+          '"Meeting Not Found": the link does not match a session. Open the session from Appointments instead.',
+          '"Access Denied": the line under it gives the reason, most often that you are signed in with a different account from the one that holds the booking.',
+          '"Enable Live Video & Audio Processing": we need your consent before you can join. Press Grant Consent & Join Session.',
+          '"Couldn\'t join the session": press Retry, check your connection, allow the camera and microphone, and try a supported browser.',
+          '"This session is full": if you are already in it on another device, close that tab and retry.',
+          '"Video provider unavailable": the video service is having trouble. The page retries by itself.',
         ],
       },
     ],

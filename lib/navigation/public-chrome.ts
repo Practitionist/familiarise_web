@@ -20,6 +20,9 @@ export const NO_CHROME_PREFIXES = [
   "/email/unsubscribe",
 ] as const;
 
+/** Routes with the header only: one task, and no newsletter or footer under it. */
+export const NO_FOOTER_PREFIXES = ["/organizations/invite", "/files"] as const;
+
 /**
  * Routes whose page begins with a full-bleed dark hero that the nav overlays.
  * On these the nav is transparent with white text until the user scrolls, and
@@ -39,6 +42,13 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
 
 export function isChromeHidden(pathname: string): boolean {
   return NO_CHROME_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix));
+}
+
+export function isFooterHidden(pathname: string): boolean {
+  return (
+    isChromeHidden(pathname) ||
+    NO_FOOTER_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))
+  );
 }
 
 /**
