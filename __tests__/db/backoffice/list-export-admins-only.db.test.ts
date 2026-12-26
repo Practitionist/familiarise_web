@@ -158,7 +158,7 @@ describe("a list's file is for admins", () => {
       const { GET } = routeModule.parse(await import(join(ROOT, file)));
       const res = await GET(new NextRequest(`http://test/${file}?fy=2026-27`));
       expect(res.status).toBe(200);
-      const body = z.record(z.unknown()).parse(await res.json());
+      const body = z.record(z.string(), z.unknown()).parse(await res.json());
       expect(
         Object.values(body).some(Array.isArray),
         `no list among ${Object.keys(body).join(", ")}`,

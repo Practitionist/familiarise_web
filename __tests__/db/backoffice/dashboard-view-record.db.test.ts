@@ -38,11 +38,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-async function seedBothSides() {
+type Person = { userId: string } & Record<DashboardKind, string>;
+
+async function seedBothSides(): Promise<Person> {
   const { userId, expertProfileId, learnerProfileId } = await seedDualRole();
   return { userId, expert: expertProfileId, learner: learnerProfileId };
 }
-type Person = Awaited<ReturnType<typeof seedBothSides>>;
 
 const giveReason = (person: Person, facet: DashboardKind, returnTo?: string) =>
   POST(post({ facet, returnTo }), {
