@@ -86,8 +86,6 @@ const UNLOGGED: Record<string, string> = {
     "Only the reviewed expert may write the reply.",
   "POST /api/bookings/consultations/[consultationId]/withdraw-approval":
     "The request's BookingStatusHistory row names the operator and the reason, in the withdrawal's own transaction.",
-  "DELETE /api/participants/class/[classId]": SEAT_HISTORY,
-  "DELETE /api/participants/webinar/[webinarId]": SEAT_HISTORY,
   "POST /api/participants/class/[classId]/remove": SEAT_HISTORY,
   "POST /api/participants/webinar/[webinarId]/remove": SEAT_HISTORY,
   "POST /api/meetings/[meetingId]/remove": SEAT_HISTORY,
