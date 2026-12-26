@@ -272,14 +272,18 @@ export default function OrgContractPage({
             Only an owner can change a contract.
           </p>
         )}
-        <ContractPrograms orgId={orgId} contractId={c.id} />
-        {page.data.invoices && (
-          <ContractInvoices
-            orgId={orgId}
-            invoices={page.data.invoices}
-            count={page.data.invoiceCount ?? page.data.invoices.length}
-          />
+        {/* A draft or ended contract shows these only when it holds any. */}
+        {(c.status === "ACTIVE" || c.programs.length > 0) && (
+          <ContractPrograms orgId={orgId} contractId={c.id} />
         )}
+        {page.data.invoices &&
+          (c.status === "ACTIVE" || page.data.invoices.length > 0) && (
+            <ContractInvoices
+              orgId={orgId}
+              invoices={page.data.invoices}
+              count={page.data.invoiceCount ?? page.data.invoices.length}
+            />
+          )}
         {successor && (
           <Panel title="What replaced it">
             <PanelRows>

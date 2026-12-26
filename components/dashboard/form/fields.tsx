@@ -6,7 +6,6 @@ import { useId, type ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -176,48 +175,46 @@ export function Choice<T extends string>({
       >
         {legend}
       </p>
-      <RadioGroup
-        value={value}
-        onValueChange={(next) => {
-          const picked = options.find((o) => o.value === next);
-          if (picked) onChange(picked.value);
-        }}
+      <div
+        role="radiogroup"
         aria-labelledby={legendId}
-        className="gap-0 divide-y divide-border overflow-hidden rounded-lg border border-border"
+        className="divide-y divide-border overflow-hidden rounded-lg border border-border"
       >
         {options.map((o) => (
           <div
             key={o.value}
             className={cn("px-4 py-3", value === o.value && "bg-muted/60")}
           >
-            <div className="flex items-start gap-3">
-              <RadioGroupItem
-                id={`${id}-${o.value}`}
+            <label
+              className={cn(
+                "flex cursor-pointer items-start gap-3",
+                o.disabled && "cursor-not-allowed opacity-60",
+              )}
+            >
+              <input
+                type="radio"
+                name={id}
                 value={o.value}
+                checked={value === o.value}
                 disabled={o.disabled}
-                className="mt-0.5"
+                onChange={() => onChange(o.value)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-foreground"
               />
-              <label
-                htmlFor={`${id}-${o.value}`}
-                className={cn(
-                  "min-w-0 flex-1 cursor-pointer",
-                  o.disabled && "cursor-not-allowed opacity-60",
-                )}
-              >
+              <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{o.title}</span>
                 {o.detail && (
                   <span className="block text-[13px] leading-5 text-muted-foreground">
                     {o.detail}
                   </span>
                 )}
-              </label>
-            </div>
+              </span>
+            </label>
             {value === o.value && o.extra && (
               <div className="mt-3 space-y-3 sm:pl-7">{o.extra}</div>
             )}
           </div>
         ))}
-      </RadioGroup>
+      </div>
     </div>
   );
 }
