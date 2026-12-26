@@ -63,10 +63,10 @@ export function deriveCapabilityKind(
 }
 
 export const CAPABILITY_LABEL: Record<CapabilityKind, string> = {
-  SPONSOR: "Sponsor",
-  HOST: "Host",
-  HYBRID: "Hybrid",
-  INERT: "Inactive",
+  SPONSOR: "Pays for members",
+  HOST: "Hosts experts",
+  HYBRID: "Pays and hosts",
+  INERT: "Not set up",
 };
 
 export const CAPABILITY_BADGE_CLASS: Record<CapabilityKind, string> = {
@@ -314,7 +314,7 @@ export const MEMBER_ROLE_DESCRIPTION: Record<OrgRole, string> = {
   BILLING_ADMIN:
     "Manages invoices, POs, payouts, rate cards, and outbound webhooks. No member or SSO changes.",
   MANAGER:
-    "Day-to-day operations: appointments, the catalog and consent, with a read-only view of members and money.",
+    "Day-to-day operations: appointments, offerings and data permissions, with a read-only view of members and money.",
   SUPPORT:
     "Sees appointments, members and support conversations to help members. No money figures.",
   MEMBER: "No management rights. Takes part as an expert or a learner.",

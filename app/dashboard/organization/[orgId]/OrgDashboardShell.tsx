@@ -26,9 +26,6 @@ import {
   memberRoleLabel,
   deriveCapabilityKind,
   CAPABILITY_LABEL,
-  CAPABILITY_BADGE_CLASS,
-  FUNDING_SOURCE_LABEL,
-  FUNDING_SOURCE_BADGE_CLASS,
 } from "@/lib/labels/org-labels";
 import {
   buildOrganizationNav,
@@ -238,7 +235,6 @@ function OrgDashboardShellInner({
     org.organization.canSponsor,
     org.organization.canHost,
   );
-  const fundingSource = org.organization.fundingSource;
   const settingsOpen =
     org.membership.status === "ACTIVE" &&
     canOpenOrgSettings(org.membership.role);
@@ -281,16 +277,8 @@ function OrgDashboardShellInner({
         badges: [
           {
             label: CAPABILITY_LABEL[capability],
-            className: CAPABILITY_BADGE_CLASS[capability],
+            className: "bg-zinc-100 text-zinc-700",
           },
-          ...(fundingSource
-            ? [
-                {
-                  label: FUNDING_SOURCE_LABEL[fundingSource],
-                  className: FUNDING_SOURCE_BADGE_CLASS[fundingSource],
-                },
-              ]
-            : []),
         ],
         breadcrumbs,
       }}

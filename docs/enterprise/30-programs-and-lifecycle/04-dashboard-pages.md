@@ -33,8 +33,8 @@ because the API behind each checks the same key:
 
 The active route set under `app/dashboard/organization/[orgId]/` (see
 [ADR 19](../70-design-decisions/19-personal-vs-org-dashboard-split.md)). The
-sidebar groups are Overview, My work, Messages, Library, People, Sponsor, Host,
-Insights and Help & support; Settings opens from the header avatar menu.
+sidebar holds the viewer's own pages, then People, Paying for members, Hosting
+experts, Records and Help & support; Settings opens from the header avatar menu.
 
 ```
 /dashboard/organization                        -> server-redirect: OrgWorkspace -> /dashboard/org-workspace/<id>/home,
@@ -46,9 +46,7 @@ Insights and Help & support; Settings opens from the header avatar menu.
                                                   EXPERT -> /compensation (canHost) else /appointments;
                                                   OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT -> /home;
                                                   no membership -> the personal dashboard
-/home                    Overview. Operators: action center + checklist + stats. BILLING_ADMIN:
-                         finance overview. SUPPORT: member-support queue counts. LEARNER and
-                         EXPERT: a card pointing at My Program or Compensation.
+/home                    Overview, shaped by role (see "`/home`" below).
 /my-program              LEARNER's allocation: assignments, cycle usage, coverage rules, upcoming
                          sessions, utilization history, Leave organization. A host-only org
                          shows an empty state.
@@ -58,10 +56,11 @@ Insights and Help & support; Settings opens from the header avatar menu.
                          page, with /documents and /recordings beneath it.
 /requests                Booking requests for members who deliver (an expert profile on a host org).
 /messages                Stream chat for this org's conversations only.
-/collaborations          Collaborators on this org's hosted webinar and class plans.
+/collaborations          Co-hosting: a delivering member's own plans. A viewer holding
+                         catalog.manage is forwarded to /catalog/cohosts.
 /library                 Session documents | Session recordings, each Mine | Everyone.
 /members                 Tabs Members (roster, or the names-only directory) | Invitations.
-/programs                Sponsorship programs: seats, assignments, amendments.
+/programs                Programs: seats, assignments, amendments.
 /contracts               Contracts and the programs attached to them.
 /billing                 Tabs Invoices & usage | Wallet & licence | Purchase orders |
                          Payment disputes | Member spend.
@@ -71,10 +70,12 @@ Insights and Help & support; Settings opens from the header avatar menu.
                          again, so none is offered.
                          Tab Products (while ENABLE_HOST_ORGS is on): the org's digital
                          products; /catalog/products/new and /catalog/products/[id].
+/catalog/cohosts         Offerings › Co-hosts: every hosted plan and its collaborators.
 /payouts                 Tabs Runs & earnings | Payout account | Rate cards & routing.
-/analytics               Rollups, session-quality aggregate, Utilization CSV.
-/audit                   Per-org OrgAuditLog with category filters.
-/consent                 ConsentArtifact roster; records withdrawal requests.
+/analytics               Reports: rollups, session-quality aggregate, Utilization CSV.
+/audit                   Activity log: per-org OrgAuditLog with category filters.
+/audit/consent           Activity log › Data permissions: the ConsentArtifact roster;
+                         records withdrawal requests. /consent forwards here.
 /support                 Help & support: Support cases | Evidence requests | Member support
                          activity (/support/activity); detail at /support/requests/[caseKey]
                          and /support/evidence/[requestId].
@@ -185,9 +186,9 @@ every dashboard sidebar and repeated in the mobile Menu sheet.
 The same `[orgId]` URL lands different people on different surfaces.
 `[orgId]/page.tsx` does the role-branched redirect; from there the sidebar shows
 only what that role's gate lets through. Capability gates apply on top: a
-`canHost=false` org hides Catalog, Collaborations and Payouts even from an
-OWNER, and a `canSponsor=false` org hides Sponsorship programs, Contracts,
-Billing and My Program.
+`canHost=false` org hides Offerings, Co-hosting and Payouts even from an
+OWNER, and a `canSponsor=false` org hides Programs, Contracts,
+Billing and My program.
 
 ```mermaid
 flowchart TD
@@ -197,8 +198,8 @@ flowchart TD
   ENTRY -->|OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT| HOME["/home"]
   ENTRY -->|SUSPENDED| SUS["/appointments, Mine only"]
 
-  HOME --> OPS["Operations roles (OWNER, MAINTAINER, MANAGER, SUPPORT):<br/>Analytics, Audit, Everyone tabs"]
-  HOME --> FIN["Finance roles (OWNER, MAINTAINER, BILLING_ADMIN, MANAGER):<br/>Billing and its tabs, Sponsorship programs"]
+  HOME --> OPS["Operations roles (OWNER, MAINTAINER, MANAGER, SUPPORT):<br/>Reports, Activity log, Everyone tabs"]
+  HOME --> FIN["Finance roles (OWNER, MAINTAINER, BILLING_ADMIN, MANAGER):<br/>Billing and its tabs, Programs"]
   HOME --> GOV["Governance (OWNER, MAINTAINER):<br/>Settings, Invitations, program design"]
 ```
 
@@ -219,41 +220,42 @@ SUSPENDED member keeps only Overview, Appointments (Mine) and Library (Mine).
 "(nav only)" in the Needs column means the capability gates the sidebar item,
 while the page itself renders an empty state when the capability is absent.
 
-| Route                                  | Needs                   | Gate (matrix key)                                                        | OWNER | MAINT. | BILLING | MANAGER | SUPPORT | EXPERT | LEARNER |
-| -------------------------------------- | ----------------------- | ------------------------------------------------------------------------ | :---: | :----: | :-----: | :-----: | :-----: | :----: | :-----: |
-| `/home`                                | —                       | any active member                                                        |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/my-program`                          | `canSponsor` (nav only) | `myProgram.read`                                                         |   —   |   —    |    —    |    —    |    —    |   —    |    ✓    |
-| `/compensation`                        | `canHost` (nav only)    | expert profile or EXPERT (`deliversForOrg`)                              |   p   |   p    |    p    |    p    |    p    |   ✓    |    p    |
-| `/appointments` Mine                   | —                       | active or suspended member                                               |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/appointments` Everyone               | —                       | `operations.read`                                                        |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/appointments` Unscheduled            | —                       | `appointments.unscheduled.read`                                          |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/appointments/[id]`                   | —                       | on the booking, or `operations.read`                                     |   ✓   |   ✓    |    —    |    ✓    |    ✓    | on it  |  on it  |
-| `/requests`                            | `canHost`               | expert profile (others are redirected)                                   |   p   |   p    |    p    |    p    |    p    |   p    |    p    |
-| `/messages`                            | —                       | active member                                                            |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/library` Mine                        | —                       | active or suspended member                                               |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/library` Everyone                    | —                       | `operations.read`, ACTIVE                                                |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/members` directory                   | —                       | `members.directory`                                                      |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/members` roster                      | —                       | `members.read`                                                           |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/members` Invitations                 | —                       | `invitations.manage`                                                     |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
-| `/programs`                            | `canSponsor`            | `programs.read`; manage `programs.manage`                                |   ✓   |   ✓    |  read   |  read   |    —    |   —    |    —    |
-| `/contracts`                           | `canSponsor`            | `contracts.read`; manage `contracts.manage`                              |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
-| `/billing`                             | `canSponsor`            | `billing.read`; manage `billing.manage`                                  |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
-| `/catalog`, `/catalog/[type]/new`      | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/catalog/class/[classId]/timings`     | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                  |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/catalog/products/*`                  | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/collaborations`                      | `canHost`               | `catalog.manage` sees every hosted plan; `deliversForOrg` sees their own |  all  |  all   |    —    |   all   |    —    |  own   | own (p) |
-| `/payouts`                             | `canHost`               | `payouts.read`; manage and approve `payouts.manage` / `payouts.approve`  |   ✓   |  read  |    ✓    |    —    |    —    |   —    |    —    |
-| `/analytics`                           | —                       | `operations.read`; money tiles `billing.read`                            |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/audit`                               | —                       | `audit.read`; CSV `dataExports.people`                                   |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
-| `/consent`                             | —                       | `consent.read`, `consent.requestWithdrawal`                              |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
-| `/support` Support cases               | —                       | `supportRequests.org` (others get an empty state)                        |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
-| `/support` Evidence requests           | —                       | any active member                                                        |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
-| `/support/activity`                    | —                       | `operations.read`                                                        |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
-| `/settings/general`, `/branding`       | —                       | `settings.manage`                                                        |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
-| `/settings/sso`                        | —                       | `identity.read`; writes `identity.manage`                                |   ✓   |  read  |    —    |    —    |    —    |   —    |    —    |
-| `/settings/billing` (Billing contacts) | —                       | `billing.manage`                                                         |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
-| `/settings/webhooks`                   | —                       | `integrations.manage`                                                    |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
-| `/settings/data-exports`               | —                       | `dataExports.people` or `dataExports.finance`                            |   ✓   |   ✓    |    ✓    |    —    |    —    |   —    |    —    |
+| Route                                  | Needs                   | Gate (matrix key)                                                       | OWNER | MAINT. | BILLING | MANAGER | SUPPORT | EXPERT | LEARNER |
+| -------------------------------------- | ----------------------- | ----------------------------------------------------------------------- | :---: | :----: | :-----: | :-----: | :-----: | :----: | :-----: |
+| `/home`                                | —                       | any active member                                                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/my-program`                          | `canSponsor` (nav only) | `myProgram.read`                                                        |   —   |   —    |    —    |    —    |    —    |   —    |    ✓    |
+| `/compensation`                        | `canHost` (nav only)    | expert profile or EXPERT (`deliversForOrg`)                             |   p   |   p    |    p    |    p    |    p    |   ✓    |    p    |
+| `/appointments` Mine                   | —                       | active or suspended member                                              |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/appointments` Everyone               | —                       | `operations.read`                                                       |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/appointments` Unscheduled            | —                       | `appointments.unscheduled.read`                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/appointments/[id]`                   | —                       | on the booking, or `operations.read`                                    |   ✓   |   ✓    |    —    |    ✓    |    ✓    | on it  |  on it  |
+| `/requests`                            | `canHost`               | expert profile (others are redirected)                                  |   p   |   p    |    p    |    p    |    p    |   p    |    p    |
+| `/messages`                            | —                       | active member                                                           |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/library` Mine                        | —                       | active or suspended member                                              |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/library` Everyone                    | —                       | `operations.read`, ACTIVE                                               |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/members` directory                   | —                       | `members.directory`                                                     |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/members` roster                      | —                       | `members.read`                                                          |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/members` Invitations                 | —                       | `invitations.manage`                                                    |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
+| `/programs`                            | `canSponsor`            | `programs.read`; manage `programs.manage`                               |   ✓   |   ✓    |  read   |  read   |    —    |   —    |    —    |
+| `/contracts`                           | `canSponsor`            | `contracts.read`; manage `contracts.manage`                             |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
+| `/billing`                             | `canSponsor`            | `billing.read`; manage `billing.manage`                                 |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
+| `/catalog`, `/catalog/[type]/new`      | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog/class/[classId]/timings`     | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                 |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog/products/*`                  | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/collaborations`                      | `canHost`               | `deliversForOrg`, own plans; `catalog.manage` is forwarded to Co-hosts  |   →   |   →    |    —    |    →    |    —    |  own   | own (p) |
+| `/catalog/cohosts`                     | `canHost`               | `catalog.manage`, every hosted plan                                     |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/payouts`                             | `canHost`               | `payouts.read`; manage and approve `payouts.manage` / `payouts.approve` |   ✓   |  read  |    ✓    |    —    |    —    |   —    |    —    |
+| `/analytics`                           | —                       | `operations.read`; money tiles `billing.read`                           |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/audit`                               | —                       | `audit.read`; CSV `dataExports.people`                                  |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
+| `/audit/consent`                       | —                       | `consent.read`, `consent.requestWithdrawal`                             |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/support` Support cases               | —                       | `supportRequests.org` (others get an empty state)                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   —    |    —    |
+| `/support` Evidence requests           | —                       | any active member                                                       |   ✓   |   ✓    |    ✓    |    ✓    |    ✓    |   ✓    |    ✓    |
+| `/support/activity`                    | —                       | `operations.read`                                                       |   ✓   |   ✓    |    —    |    ✓    |    ✓    |   —    |    —    |
+| `/settings/general`, `/branding`       | —                       | `settings.manage`                                                       |   ✓   |   ✓    |    —    |    —    |    —    |   —    |    —    |
+| `/settings/sso`                        | —                       | `identity.read`; writes `identity.manage`                               |   ✓   |  read  |    —    |    —    |    —    |   —    |    —    |
+| `/settings/billing` (Billing contacts) | —                       | `billing.manage`                                                        |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
+| `/settings/webhooks`                   | —                       | `integrations.manage`                                                   |   ✓   |   —    |    ✓    |    —    |    —    |   —    |    —    |
+| `/settings/data-exports`               | —                       | `dataExports.people` or `dataExports.finance`                           |   ✓   |   ✓    |    ✓    |    —    |    —    |   —    |    —    |
 
 Points the table compresses:
 
@@ -283,10 +285,10 @@ Points the table compresses:
 - **Payouts.** Three tabs. A BILLING_ADMIN cannot read the member list, so the
   Expert routing section on the Rate cards & routing tab is where it decides
   where experts are paid.
-- **Compensation and Requests are not role pages.** They follow the member's
-  own expert profile, which is why the sidebar offers Compensation only to
+- **My pay and Requests are not role pages.** They follow the member's
+  own expert profile, which is why the sidebar offers My pay only to
   the EXPERT role while the page also admits an OWNER who delivers.
-  Compensation and My Program render an empty state, not a 404, when the org
+  My pay and My program render an empty state, not a 404, when the org
   lacks the capability.
 - **Consent.** OWNER, MAINTAINER and MANAGER read the roster. Granting and
   withdrawing are the member's own acts; the operator's button only records a
@@ -294,7 +296,7 @@ Points the table compresses:
 - **Audit.** The categories a role may filter by follow `audit.read.ops` and
   `audit.read.money`; the CSV export needs `dataExports.people`. A draft
   invoice's generation row (`INVOICE_GENERATED`, status `DRAFT`) reaches the
-  Audit page, its CSV and Home Activity only for a role with `billing.manage`
+  Activity log, its CSV and the Overview's recent changes only for a role with `billing.manage`
   (`auditRowScope` in `lib/enterprise/audit-visibility.ts`).
 - **Support cases.** OWNER, MAINTAINER, BILLING_ADMIN, MANAGER and SUPPORT read
   and raise org-owned cases; the other roles see a pointer to their own
@@ -308,8 +310,8 @@ shapes:
 
 | Kind      | `canSponsor` | `canHost` | Routes it unlocks                                                            |
 | --------- | :----------: | :-------: | ---------------------------------------------------------------------------- |
-| `SPONSOR` |      ✓       |     —     | My Program, Sponsorship programs, Contracts, Billing                         |
-| `HOST`    |      —       |     ✓     | Compensation, Requests, Catalog, Collaborations, Payouts                     |
+| `SPONSOR` |      ✓       |     —     | My program, Programs, Contracts, Billing                                     |
+| `HOST`    |      —       |     ✓     | My pay, Requests, Offerings, Co-hosting, Payouts                             |
 | `HYBRID`  |      ✓       |     ✓     | both sets                                                                    |
 | `INERT`   |      —       |     —     | none; creation refuses it, so an existing INERT org is a configuration error |
 
@@ -338,47 +340,31 @@ can list every active member's name, avatar and role. Whether a LEARNER should
 see the other learners (and which fields) is undecided; the matrix pins the
 current grant, and narrowing it means a new key rather than a rank change.
 
-## `/home` — the state-aware activation center
+## `/home`: the Overview
 
-`/home` is not a static dashboard; it renders the org's **real next actions**
-from one derived model. `home/page.tsx` is a thin server shell that renders
-`HomePageClient`, which fetches `GET …/analytics` (+ `…/activity`), maps the
-payload → an `OrgActivationSnapshot`, and runs two **pure** derivations from
-`lib/enterprise/org-activation.ts`:
+What needs the viewer comes first, and each variant reads only what its role may.
 
-- **`deriveActionCenter(snapshot, orgId)`** → severity-ordered banners
-  (`critical` / `warning` / `info`) for conditions that need action _now_:
-  overdue invoices, credit-pool cap ≥ 80%,
-  contract expiring within 30 days, pending overages, **stuck payouts**, low
-  wallet (balance strictly below the organisation's own floor,
-  `BillingAccount.minBalancePaise`; no floor means no banner, the same test as
-  the `wallet-low-balance` job). Only conditions whose backing
-  data exists today render. Pending verification and suspension are not
-  repeated here: the dashboard shell's status banner owns them on every page.
-- **`deriveActivationChecklist(snapshot, orgId)`** → the Getting-Started steps,
-  capability-aware: a SPONSOR runs verify → KYB(INVOICE) → billing → contract →
-  program → invite → assign; a HOST-only org collapses to verify → invite. The
-  checklist auto-hides once every applicable step is done.
+| Viewer                     | What it shows                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| OWNER, MAINTAINER, MANAGER | Needs you, programs, recent changes and figures. A new organisation sees "Get started" or a note instead.     |
+| BILLING_ADMIN              | Late invoices and payouts to approve, the latest invoices, money rows of the Activity log and money figures.  |
+| SUPPORT                    | Needs you, members asking for help (subject and status only) and the queue by status.                         |
+| Learner, expert            | The next session, Needs you, what is left on each program or the pay, and what is coming (`org-overview.ts`). |
+| Suspended member           | Only that booked sessions still happen.                                                                       |
 
-Branching: the roles holding `activity.read` (OWNER, MAINTAINER, MANAGER) get
-the operator stat grid, checklist and activity feed; BILLING_ADMIN gets the
-finance overview (`FinanceLeadViewCard`); SUPPORT gets the member-support queue
-counts, each linking to Help & support › Member support activity with the
-matching status filter; LEARNER and EXPERT get a card pointing at My Program or
-Compensation. The header reads "Overview" for every role.
+Both lists are **pure** derivations in `lib/enterprise/org-activation.ts`:
 
-> **Honest "pending platform enablement" payout copy.** While
-> `ENABLE_LIVE_PAYOUTS=false`, the server counts `PROCESSING` payouts and the
-> action center renders _"N payouts pending platform enablement — payout
-> disbursement isn't live yet; these are held, not failed."_ The flag is read
-> **server-side** (in `resolveActivationSignals`); when it's on, the stuck-payout
-> count is forced to 0 so the banner disappears. The copy never calls a held
-> payout a failure (see [feature flags](06-feature-flags-and-rollout.md)).
+- **`deriveActionCenter`** ("Needs you") lists only pages the viewer can open,
+  offers only actions the role holds (otherwise the row says who can) and offers
+  no payment until the organisation is active. The wallet row uses the same
+  floor test as the `wallet-low-balance` job.
+- **`deriveActivationChecklist`** ("Get started"): a sponsor runs about, verify,
+  address (`buyerAddressProblem`), contract, program, invite, assign; a
+  host-only organisation about, verify, invite.
 
-The derivations are pure (unit-testable without a DB); the few extra reads the
-analytics payload doesn't carry (`hasContract`, expiring-soon count, KYB,
-pending-overage sum, stuck-payout count, cap-near %) are done by
-`resolveActivationSignals(orgId)`, which the analytics route merges in.
+The shell's banner owns pending verification and suspension. While
+`ENABLE_LIVE_PAYOUTS=false`, `PROCESSING` payouts read as held, never failed
+([feature flags](06-feature-flags-and-rollout.md)).
 
 ## Program / contract safe-field edit UI (config-lock)
 
@@ -498,11 +484,10 @@ updated without a full reload.
 
 Delete any of these if you meet them in the code; they were replaced on purpose.
 
-- **Two collaborator pages.** `/collaborators` (operators) and `/collaborations`
-  (experts) over the same panel are one `/collaborations` route now, and the
-  server picks the view. There is no `/collaborators` route.
-- **"Programs" as the page name.** The route is still `programs`, but the nav
-  label, header and breadcrumb read "Sponsorship programs".
+- **Two collaborator pages.** `/collaborators` over the same panel as
+  `/collaborations` is gone; managers read Offerings › Co-hosts.
+- **"Sponsorship programs" as the page name.** The nav label, header and
+  breadcrumb read "Programs".
 - **`requiresPO` as the Purchase orders tab gate.** The tab follows
   `purchaseOrders.read`; the flag only makes a PO mandatory.
 - **Raw `organizationId` as Library ownership.** The Everyone scope used the

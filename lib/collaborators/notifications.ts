@@ -349,9 +349,12 @@ export async function stageCollaboratorNotifications(
     ...(pendingInvite ? { pendingInvite: true } : {}),
   };
   const collaboratorUrl = goHref("expert", "collaborations");
-  const hostUrl = plan?.organizationId
-    ? `/dashboard/organization/${plan.organizationId}/collaborations`
-    : collaboratorUrl;
+  // The host is the owning expert, else the organisation's offering managers.
+  let hostUrl = collaboratorUrl;
+  if (plan?.organizationId) {
+    const org = `/dashboard/organization/${plan.organizationId}`;
+    hostUrl = owner ? `${org}/collaborations` : `${org}/catalog/cohosts`;
+  }
 
   const bells: (StagedTrigger | null)[] = [];
   const list: StagedRecipientEmail[] = [];

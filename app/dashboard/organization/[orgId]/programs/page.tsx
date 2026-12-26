@@ -2459,7 +2459,7 @@ export default function OrgProgramsPage({
   return (
     <>
       <DashboardHeader
-        title="Sponsorship programs"
+        title="Programs"
         subtitle="Typed commercial offerings attached to a Contract. Each Program controls what's covered per assigned member."
         actions={
           canManage && (

@@ -17,11 +17,17 @@
  */
 
 import type { AppointmentsType } from "@prisma/client";
+import prisma from "@/lib/prisma";
 import {
+  buildWhere,
   listAppointmentsScoped,
   type ListAppointmentsResult,
 } from "@/lib/api/scope/list-appointments";
 import { toPlain } from "@/lib/data/serialize";
+import {
+  liveOccurrenceWhere,
+  REJOIN_GRACE_MS,
+} from "@/lib/appointments/occurrences";
 import { suspendedMemberAttendeeWhere } from "@/lib/enterprise/suspended-member-sessions";
 
 export interface GetOrgAppointmentsArgs {
@@ -68,6 +74,40 @@ export async function getOrgMemberAppointments(
     appointmentType: args.appointmentType,
     page: args.page ?? 1,
     perPage: args.perPage ?? 20,
+  });
+  return toPlain(result);
+}
+
+/** How many of a member's bookings the Overview reads. */
+const UPCOMING_TAKE = 100;
+
+/**
+ * One member's bookings here with a session ahead or open to rejoin, the
+ * soonest sessions first into the limit.
+ */
+export async function getOrgMemberUpcoming(
+  orgId: string,
+  userId: string,
+  now: Date = new Date(),
+): Promise<ListAppointmentsResult> {
+  const scope = { kind: "orgMember" as const, orgId, userId };
+  const since = new Date(now.getTime() - REJOIN_GRACE_MS);
+  const ahead = { ...liveOccurrenceWhere, endsAt: { gte: since } };
+  // The shared list orders by booking date, so the ids are chosen by session time.
+  const soonest = await prisma.appointmentOccurrence.findMany({
+    where: { ...ahead, appointment: buildWhere({ scope, userId }) },
+    orderBy: { startsAt: "asc" },
+    distinct: ["appointmentId"],
+    take: UPCOMING_TAKE,
+    select: { appointmentId: true },
+  });
+  const result = await listAppointmentsScoped({
+    scope,
+    userId,
+    perPage: UPCOMING_TAKE,
+    now,
+    occurrencesSince: since,
+    extraWhere: { id: { in: soonest.map((o) => o.appointmentId) } },
   });
   return toPlain(result);
 }

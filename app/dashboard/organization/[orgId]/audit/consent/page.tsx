@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * /dashboard/organization/[orgId]/consent
+ * /dashboard/organization/[orgId]/audit/consent — Data permissions.
  *
  * DPDP (Digital Personal Data Protection Act 2023) consent-artifact
  * dashboard. Lists this org's `ConsentArtifact`s (active + withdrawn
@@ -15,7 +15,8 @@
 
 import { use, useEffect, useId, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useRequireOrgAccess } from "../useOrgRole";
+import { ActivityLogTabs } from "../../PageTabs";
+import { useRequireOrgAccess } from "../../useOrgRole";
 import {
   DashboardHeader,
   DashboardContent,
@@ -328,9 +329,10 @@ export default function ConsentPage({ params }: Readonly<PageProps>) {
   return (
     <>
       <DashboardHeader
-        title="Consent"
+        title="Data permissions"
         subtitle="Tamper-evident consent artifacts per the Digital Personal Data Protection Act 2023. Retained 7 years from the grant or the withdrawal, whichever is later."
       />
+      <ActivityLogTabs orgId={orgId} current="consent" />
       <DashboardContent>
         <Card>
           <CardHeader>

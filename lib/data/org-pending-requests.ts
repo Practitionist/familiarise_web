@@ -48,6 +48,47 @@ export interface OrgPendingRequest {
 /** A page of this is a queue, not a ledger; the org home links to the full view. */
 const PENDING_TAKE = 50;
 
+/** Approved, org-funded bookings with no confirmed live session: paid, with no time. */
+function withoutTimeWhere(orgId: string) {
+  return {
+    status: AppointmentStatus.APPROVED,
+    appointment: {
+      ...orgOwnedAppointmentWhere(orgId),
+      occurrences: { none: { ...liveOccurrenceWhere, isTentative: false } },
+      payments: {
+        some: {
+          ...orgFundedPaymentWhere(orgId),
+          paymentStatus: { in: ORG_FUNDING_PAYMENT_STATUSES },
+          deletedAt: null,
+        },
+      },
+    },
+  };
+}
+
+/** How many paid bookings still have no time, and when the oldest was asked for. */
+export async function countOrgBookingsWithoutTime(
+  orgId: string,
+): Promise<{ count: number; oldestRequestedAt: string | null }> {
+  const where = withoutTimeWhere(orgId);
+  const aggregate = {
+    where,
+    _count: { _all: true },
+    _min: { requestedAt: true },
+  } as const;
+  const [consultations, mentorships] = await Promise.all([
+    prisma.consultation.aggregate(aggregate),
+    prisma.mentorship.aggregate(aggregate),
+  ]);
+  const oldest = [consultations, mentorships]
+    .flatMap((a) => (a._min?.requestedAt ? [a._min.requestedAt] : []))
+    .sort((a, b) => a.getTime() - b.getTime())[0];
+  return {
+    count: consultations._count._all + mentorships._count._all,
+    oldestRequestedAt: oldest?.toISOString() ?? null,
+  };
+}
+
 export async function readOrgPendingRequests(
   orgId: string,
 ): Promise<OrgPendingRequest[]> {
@@ -56,20 +97,7 @@ export async function readOrgPendingRequests(
     OR: [
       { status: AppointmentStatus.PENDING, appointment: orgPin },
       // Only an org-funded approved booking is one the org may allocate.
-      {
-        status: AppointmentStatus.APPROVED,
-        appointment: {
-          ...orgPin,
-          occurrences: { none: { ...liveOccurrenceWhere, isTentative: false } },
-          payments: {
-            some: {
-              ...orgFundedPaymentWhere(orgId),
-              paymentStatus: { in: ORG_FUNDING_PAYMENT_STATUSES },
-              deletedAt: null,
-            },
-          },
-        },
-      },
+      withoutTimeWhere(orgId),
     ],
   };
   const planSelect = {

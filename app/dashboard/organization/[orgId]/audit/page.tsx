@@ -4,6 +4,7 @@ import { use, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import type { OrgAuditCategory } from "@prisma/client";
+import { ActivityLogTabs } from "../PageTabs";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import {
   DashboardHeader,
@@ -28,7 +29,7 @@ import {
 } from "@/components/ui/responsive-table";
 
 /**
- * /dashboard/organization/[orgId]/audit — org audit-log browser.
+ * /dashboard/organization/[orgId]/audit — the Activity log: org audit-log browser.
  *
  * `audit.read`-gated (matches the API endpoint), rows scoped per category
  * grant server-side (#1527: money rows for money readers only). Renders a
@@ -232,9 +233,10 @@ export default function AuditLogPage({ params }: Readonly<PageProps>) {
   return (
     <>
       <DashboardHeader
-        title="Audit"
+        title="Activity log"
         description="Every change in your organization, with who made it and when."
       />
+      <ActivityLogTabs orgId={orgId} current="log" />
       <DashboardContent>
         <FilterBar
           className="mb-4"

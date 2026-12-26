@@ -247,13 +247,10 @@ describe("org nav targets resolve for every role × capability", () => {
     expect(flattenNav(nav).length).toBeLessThanOrEqual(18);
     expect(nav.groups.map((g) => g.label ?? g.items[0].name)).toEqual([
       "Overview",
-      "My work",
-      "Messages",
-      "Library",
       "People",
-      "Sponsor",
-      "Host",
-      "Insights",
+      "Paying for members",
+      "Hosting experts",
+      "Records",
       "Help & support",
     ]);
     expect(nav.mobileTabs).toEqual([
@@ -286,24 +283,20 @@ describe("org nav role walk (#1527 matrix)", () => {
       "programs",
       "contracts",
       "catalog",
-      "collaborations",
       "billing",
       "payouts",
       ...OPS,
       "audit",
-      "consent",
     ],
     MAINTAINER: [
       ...BASE,
       "programs",
       "contracts",
       "catalog",
-      "collaborations",
       "billing",
       "payouts",
       ...OPS,
       "audit",
-      "consent",
     ],
     // Finance track: no operations, catalog or consent; contracts + programs
     // read; Support for org-tagged requests.
@@ -316,16 +309,7 @@ describe("org nav role walk (#1527 matrix)", () => {
       "audit",
     ],
     // Decision 1 (no Payouts) and no Contracts; programs for seat assignment.
-    MANAGER: [
-      ...BASE,
-      "programs",
-      "catalog",
-      "collaborations",
-      "billing",
-      ...OPS,
-      "audit",
-      "consent",
-    ],
+    MANAGER: [...BASE, "programs", "catalog", "billing", ...OPS, "audit"],
     SUPPORT: [...BASE, ...OPS, "audit"],
     EXPERT: [...BASE, "compensation", "collaborations"],
     LEARNER: [...BASE, "my-program"],
