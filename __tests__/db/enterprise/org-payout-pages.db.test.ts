@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { EarningStatus, OrgRole } from "@prisma/client";
+import type { EarningStatus, OrgRole, Prisma } from "@prisma/client";
 
 vi.mock("../../../lib/auth-server", async () =>
   (
@@ -494,7 +494,11 @@ describe("what the Stop payouts page is told", () => {
   it("says money is with the bank only when the gateway has said so", async () => {
     const org = await hostOrg();
     await bankAccount(org.orgId);
-    const payout = (amount: number, data: object) =>
+    const payout = (
+      amount: number,
+      data: Pick<Prisma.OrganizationPayoutUncheckedCreateInput, "status"> &
+        Partial<Prisma.OrganizationPayoutUncheckedCreateInput>,
+    ) =>
       prisma.organizationPayout.create({
         data: {
           organizationId: org.orgId,
@@ -508,7 +512,10 @@ describe("what the Stop payouts page is told", () => {
           ...data,
         },
       });
-    const sending = { status: "PROCESSING", tdsDeductedAt: daysFromNow(-1) };
+    const sending = {
+      status: "PROCESSING",
+      tdsDeductedAt: daysFromNow(-1),
+    } as const;
     await payout(1, { status: "PENDING" });
     await payout(20, { status: "APPROVED" });
     // Claimed, and nothing of it sent.

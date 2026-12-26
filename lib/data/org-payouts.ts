@@ -2,7 +2,7 @@
  * What the Payouts pages read beside the lists: one payout with who prepared it
  * and what this viewer may do, and what a payout prepared now would hold.
  */
-import type { OrgRole, Prisma } from "@prisma/client";
+import type { OrganizationPayout, OrgRole } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -221,9 +221,14 @@ const IN_FLIGHT = {
   gatewayPayoutId: true,
   gatewayStatus: true,
 } as const;
-type InFlight = Prisma.OrganizationPayoutGetPayload<{
-  select: typeof IN_FLIGHT;
-}>;
+type InFlight = Pick<
+  OrganizationPayout,
+  | "status"
+  | "tdsDeductedAt"
+  | "sendStartedAt"
+  | "gatewayPayoutId"
+  | "gatewayStatus"
+>;
 
 /** Where the money of an unsettled payout is, by what its row proves; claiming one records PROCESSING before anything is sent. */
 function whereItIs(p: InFlight): "waiting" | "with-bank" | "maybe-sent" {
