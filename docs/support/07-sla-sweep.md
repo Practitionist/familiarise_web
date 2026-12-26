@@ -18,7 +18,7 @@ Support has one job, `support-sla-sweep`, run by `runSupportSlaSweep()` in `lib/
 | Fact        | Value                                                                                                                                                                                                                                                                           |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Trigger     | The ticker posts `/api/cleanup/support-sla-sweep?limit=20` at :10 and :40 UTC (`lib/cron/schedule.ts`), and skips the call when `hasSupportSlaSweepWork()` finds nothing to do ([idle jobs](../jobs/02-cron-and-reconciliation-reference.md#why-an-idle-job-is-not-dispatched)) |
-| Lock        | A `RUNNING` row in `SystemJobExecution`, one per job name (`SystemJobExecution_running_jobName_key`). The lease is 90 seconds, renewed every 30 ([the lease](../jobs/03-job-machinery-catalog.md#3-the-lease)). The job fails open: without a usable lease table it still runs  |
+| Lock        | A `RUNNING` row in `SystemJobExecution`, one per job name (`SystemJobExecution_running_jobName_key`). The lease is 90 seconds, renewed every 30 ([the lease](../jobs/03-job-machinery-catalog.md#3-the-lease)). If the database cannot be reached the run stops with 503        |
 | Maintenance | `OFFLINE` stops it. `DEGRADED` does not, and the arms that release payout holds first ask whether the money doors (the admin money actions) are open                                                                                                                            |
 | Answer      | 200 when every row succeeded, 500 when any row failed (the body lists `errors`), 409 while another run is going                                                                                                                                                                 |
 | By hand     | An admin runs it from System health with a reason and the word REFUND, because a lapsed removal sends money ([runbook](12-runbooks.md#re-running-the-support-sweep))                                                                                                            |
@@ -54,7 +54,7 @@ A notice is staged in the outbox with a key that names what it is about, so a la
 An open case gets a notice when a deadline is near or was missed in the last 30 days: 2 hours before the first-reply deadline, and 24 hours before the resolution or statutory one (`slaNoticeCaseWhere()`). While a case waits for the customer its resolution clock is paused, so only its statutory date can fire.
 
 - **Who hears.** A bell and a `support-sla-alert` email go to the assignee, or to every operator when nobody is assigned. On a breach of an organisation's case, its escalation contact also gets `support-sla-alert-org`. A personal case never emails an organisation.
-- **Once per deadline.** The key is `sla:<caseId>:<ack or res>:<warn or breach>:<deadline in milliseconds>` (`slaNoticeKey()`). An unchanged deadline is noticed once. A reopen, or a raised priority, makes a new deadline and so a new notice.
+- **Once per deadline.** The key is `sla:<caseId>:<ack or res>:<warn or breach>:<deadline in milliseconds>` (`slaNoticeKey()`), where the deadline is the first-reply one, or the resolution target, or the statutory date when there is no target. An unchanged deadline is noticed once. A reopen, or a raised priority, makes a new deadline and so a new notice.
 
 **Example.** Priya's `HIGH` case is resolved on Thursday 12 November 2026, and she reopens it at 09:00 IST on Friday 20 November. A `HIGH` case has 3 days, so its new resolution deadline is 09:00 IST on Monday 23 November. The warning can fire from 09:00 on Sunday and the breach after 09:00 on Monday, even if the case was noticed before, because both keys name the new time. The first-reply notices do not fire again: the receipt sent at intake already counts as the acknowledgement ([clocks](01-intake-and-flows.md#references-and-clocks)).
 
@@ -80,7 +80,7 @@ flowchart TD
   accTitle: Whether the sweep closes a resolved case
   accDescr: A case resolved for twenty-eight days stays resolved while it is an undecided appeal, while a customer follow-up waits for staff, or while its payout holds may not be released. Otherwise it closes.
   A["RESOLVED for 28 days"] --> B{"Appeal with<br/>no decision?"}
-  B -->|yes| K1["Stays, staff must decide"]
+  B -->|yes| K1["Stays: staff reopen<br/>it and decide"]
   B -->|no| C{"Customer wrote since,<br/>no staff answer?"}
   C -->|yes| K2["Stays in Needs reply"]
   C -->|no| S["Attempt time stamped"]
@@ -171,12 +171,12 @@ When a host removes someone from a webinar or class for conduct, a `CONDUCT_REMO
 `sweepConductRemovalDeadlines()` in `lib/support/conduct-removal-case.ts` takes up to 5 cases past that deadline. A case qualifies when it has no lapse and no decision made between its latest removal and the deadline. A decision made later does not cancel the refund.
 
 1. One transaction locks the case row, checks again, and writes `REMOVAL_REVIEW_LAPSED`. It also changes the case's version, so a decision made from the old page is refused as stale.
-2. The same transaction marks a refund as owed under the key `conduct-removal:<caseId>:pay:<paymentId>`, and tells the attendee in the case.
+2. When something is owed, the same transaction marks the refund under the key `conduct-removal:<caseId>:pay:<paymentId>` and tells the attendee in the case. If an older refund is already owed on the payment, this one is recorded as a [held top-up](12-runbooks.md#a-refund-held-by-another-refund) for a person.
 3. After the commit the refund is sent the way the seat was paid. If that fails, the run reports it and `retry-auto-refunds` tries again.
 
 The row lock and the event make this fire once for each removal, even when two runs overlap. The lapse does not unblock the learner: only an overturn, or lifting the block, does.
 
-**What is refunded** is every session that had not ended when the learner was removed, measured at the removal and not at the lapse, because the class carries on without them. A session under way counts as not delivered. A free seat, or one whose sessions were all delivered, gets nothing. A seat paid by credits is restored whole if nothing was delivered; otherwise a person decides (`partial-credit:<paymentId>`), because credits cannot be split. For example, a late joiner who paid ₹6,000.00 for sessions 3 to 8 and is removed after session 4 is refunded ₹4,000.00. More examples, and what an overturned removal owes, are in [organiser removal](../booking/27-leaving-removal-and-freezes.md#3-organiser-removal).
+**What is refunded** is every session that had not ended when the learner was removed, measured at the removal and not at the lapse, because the class carries on without them. A session under way counts as not delivered. A free seat, or one whose sessions were all delivered, gets nothing. A seat paid by credits is restored whole if nothing was delivered; otherwise a person decides (`partial-credit:<paymentId>`), because credits cannot be split. For example, a late joiner who paid ₹6,000.00 for sessions 3 to 8 and is removed after session 4 is refunded ₹4,000.00. More examples, and what an overturned removal owes, are in [removal for conduct](../booking/27-leaving-removal-and-freezes.md#4-removal-for-conduct).
 
 ## Failure modes
 

@@ -83,7 +83,7 @@ An intervention lasts 24, 72 or 168 hours, and the form offers 72. No grant can 
 
 `scopeFor()` fixes the list of people when the grant opens.
 
-- **One-to-one chat:** always both members of the pair.
+- **One-to-one chat:** always both members of the pair. Picking anyone else gets `400 TARGET_NOT_PARTY`.
 - **Group chat:** the case's requester, if they are a party, plus up to 20 people staff pick. Everyone picked must be a live attendee or someone delivering the booking: its expert, or an accepted co-presenter, never crew. If the requester is an attendee and staff pick nobody, it covers the people delivering. Otherwise an empty pick gets `400 TARGETS_REQUIRED`, and someone outside the booking gets `400 TARGET_NOT_PARTY`.
 - **Time:** messages from 7 days before the booking was made (`CHAT_DM_LEAD_IN_MS`). There is no end date, because the grant's own expiry limits access.
 
@@ -127,7 +127,7 @@ A READ is only live, ended and noticed, and the database refuses Stream stamps o
 
 `readTranscriptPage()` in `lib/support/chat-transcript.ts` serves one page to the operator who opened the grant, READ or INTERVENE. Another operator opens their own.
 
-- It reads from Stream without watching the channel, 200 messages at a time and up to three times, until it has at least 50 messages to show or reaches the start of the window.
+- It reads from Stream without watching the channel, because a watch from the server can create a channel that never existed. It reads 200 messages at a time and up to three times, until it has at least 50 messages to show or reaches the start of the window.
 - It keeps messages from the people the grant covers, from Familiarise Support and from the system.
 - A deleted message shows its original text, marked as deleted by its sender, for up to 20 a page. An edited one shows its current text and the time of the edit. An attachment shows its type and name, never a link.
 - **Audit first.** A `SystemEvent` (`SUPPORT_CHAT_ACCESS`, with the grant and the message ids) is written before the page is returned. If that write fails, the operator gets a 500 and no messages.
@@ -167,13 +167,13 @@ sequenceDiagram
 - **Join** (`joinIntervention()`). The message is general, so a group never learns who reported. If the chat is frozen by then, nothing is stamped and the sweep tries again.
 - **Post** (`postSupportMessage()`). The text is 1 to 2,000 characters. Any operator with the permission may post on a live grant of the case, and the operator's name never goes to Stream. Before Support is seated the answer is `409 NOT_JOINED`. The message id is built from the grant and the client's key, so a retry is the same message; another operator reusing the key gets `409 IDEMPOTENCY_KEY_REUSED`.
 - **Leave** (`leaveIntervention()`). If another intervention is already seated in the same chat, the member stays and only the stamp is written. A deleted chat counts as left. Join and leave messages have fixed ids, so a retry never repeats them.
-- **What the parties see.** A banner while Support is a member, a line when it joins and leaves, and its messages. It never turns a one-to-one chat into a group on screen.
+- **What the parties see.** A banner while Support is a member, a line when it joins and leaves, and its messages, which have no edit, delete or report menu. It never turns a one-to-one chat into a group on screen.
 
 ## The Stream boundary
 
 While an intervention is live, `syncSupportBoundary()` in `lib/stream/support-boundary.ts` sets grants on that one channel which take member changes and clearing the history away from the `user` and `channel_moderator` roles. When the last live intervention ends, the same call clears them.
 
-It reads the wanted state from the database each time, so a repeat or a late retry ends in the right place, and nothing else writes that setting (`config_overrides`). A READ changes nothing at Stream. The chat job leaves the Support member alone while an intervention names the channel ([channel lifecycle](../stream/10-chat/02-channel-lifecycle.md)).
+It reads the wanted state from the database each time, so a repeat or a late retry ends in the right place, and nothing else writes that setting (`config_overrides`). Only an intervention touches this setting. The chat job leaves the Support member alone while an intervention names the channel ([channel lifecycle](../stream/10-chat/02-channel-lifecycle.md)).
 
 ## Ending, the sweep and the review notice
 
@@ -218,7 +218,7 @@ A moderation report never unlocks a chat by itself. `POST /api/staff/moderation/
 | Grant ended, Support still in the chat                         | The leave failed, `streamLeftAt` is empty                         | The sweep retries every run. Same runbook                                                                                    |
 | Parties got the "joined" bell, but nobody joined               | The bell commits with the grant, before the join                  | Wait for the retry, or end the grant                                                                                         |
 | Support is a member with no live grant and no `streamJoinedAt` | The member was added, but the stamp failed before the grant ended | `reconcile-chat-channels` removes it when it next processes that chat. To act sooner, remove `familiarise-support` in Stream |
-| Sweep error `chat-access boundary <channel>`                   | The lock or unlock call failed                                    | The sweep repeats it for an hour after a grant starts or ends                                                                |
+| Sweep error `chat-access boundary <channel>`                   | The lock or unlock call failed                                    | The sweep repeats it. See [the runbook](12-runbooks.md#intervention-seat-stuck)                                              |
 | `409 INTERVENTION_ACTIVE`                                      | Another case holds the seat in this chat                          | Work on that case, or end its intervention first                                                                             |
 
 ## Why it works this way
@@ -229,12 +229,12 @@ A moderation report never unlocks a chat by itself. `POST /api/staff/moderation/
 
 Staff need a sanctioned way to read a chat for a case, and the privacy copy promises that it is not done silently. So a read is tied to a case someone is working on, is short, carries a reason, leaves a record nobody can edit, and is followed by a notice.
 
-| Considered                                                 | Why not                                                                                                                                                 |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Staff never read a chat, and the parties paste in excerpts | Replaced by the grant. Excerpts are still accepted as evidence                                                                                          |
-| Extend a live grant                                        | A longer need is a new grant with a new reason                                                                                                          |
-| Mark the channel's own data as "under review"              | The banner follows membership instead, so it cannot disagree with who is in the chat                                                                    |
-| End an intervention when its chat is frozen                | Not built. A freeze is not always permanent: a new booking or a reactivated organisation can lift it. A fix would need a count of attempts on the grant |
+| Considered                                                 | Why not                                                                                                                          |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Staff never read a chat, and the parties paste in excerpts | Replaced by the grant. Excerpts are still accepted as evidence                                                                   |
+| Extend a live grant                                        | A longer need is a new grant with a new reason                                                                                   |
+| Mark the channel's own data as "under review"              | The banner follows membership instead, so it cannot disagree with who is in the chat                                             |
+| End an intervention when its chat is frozen                | A freeze is not always permanent: a new booking or a reactivated organisation can lift it, and the grant would have worked again |
 
 ## Where in code
 

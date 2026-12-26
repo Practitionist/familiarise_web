@@ -25,7 +25,7 @@
 
 - Edit `prisma/schema.prisma`, then `npx prisma generate`. Put CHECKs, partial uniques and triggers in `prisma/sql/check-constraints.sql`.
 - Read-only drift check: `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. Never `db push`.
-- List the exact DDL in the PR body; the owner applies it at the end (`docs/support/12-runbooks.md#ddl-end-phase-checklist`).
+- List the exact DDL in the PR body; the owner applies it at the end (`prisma/AGENTS.md`).
 
 ## Docs
 

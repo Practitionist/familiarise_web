@@ -127,7 +127,7 @@ sequenceDiagram
 
 The four without a priority go at `MEDIUM`. The side a person is asked about and the side their answer counts for are read the same way: `sessionHostUserIds()` gives the people who were hosting at that session's time, so a collaborator removed afterwards is still a host of it.
 
-**Counting it.** `judgeReports()` in `lib/booking/outcome-reports.ts` counts an answer only from the right side of the session, and only when `flowReasonAt` falls between the booked end and 48 hours after the verdict was written. The time the case was opened does not matter. An organisation operator's case never counts. What the window-close pass then does is in [confirming a negative verdict](../booking/26-session-outcomes.md#3-confirming-a-negative-verdict).
+**Counting it.** `judgeReports()` in `lib/booking/outcome-reports.ts` counts an answer only from the right side of the session, and only when `flowReasonAt` falls between the booked end and 48 hours after the verdict was written. The time the case was opened does not matter. An organisation operator's case never counts. A report can confirm or hold up a verdict, and never creates one. What the window-close pass then does is in [confirming a negative verdict](../booking/26-session-outcomes.md#3-confirming-a-negative-verdict).
 
 **Example.** Priya's consultation with Hannah ends at 11:00 IST on Monday 23 November 2026, and the outcome pass writes `LEARNER_ABSENT` at 17:15 IST. The window closes on Wednesday 25 November at 17:15 IST.
 

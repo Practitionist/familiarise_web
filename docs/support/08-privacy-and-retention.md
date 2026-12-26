@@ -24,16 +24,16 @@ What the law asks for, and the rest of the platform's data, is in [data privacy]
 
 `GET /api/user/privacy/export` gives a signed-in person a JSON file, which is never cached. `readSupportExport()` in `lib/support/privacy-export.ts` adds the support part:
 
-| Key                       | Holds                                                                                                                                                |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `supportTickets`          | Cases about them or filed by them. A case an organisation filed about them is only a summary. The callback phone appears only if they filed the case |
-| `supportGrievances`       | Those of the cases that are grievances or privacy complaints                                                                                         |
-| `supportMessages`         | The messages they wrote, never internal notes                                                                                                        |
-| `supportEvidenceRequests` | What they were asked for and what they answered                                                                                                      |
-| `supportAttachments`      | Details of files they uploaded, never the contents or a link                                                                                         |
-| `supportRatings`          | Their ratings of support                                                                                                                             |
-| `supportChatAccess`       | Staff access to their booking chats: date, kind, expiry and end. Never who, and never a message                                                      |
-| `supportExportComplete`   | False when a list was cut at 20,000 rows (`EXPORT_MAX_ROWS`)                                                                                         |
+| Key                       | Holds                                                                                                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `supportTickets`          | Cases about them or filed by them. A case an organisation filed about them is only a summary. The callback phone appears only if they filed the case                             |
+| `supportGrievances`       | Those of the cases that are grievances or privacy complaints                                                                                                                     |
+| `supportMessages`         | The messages they wrote, never internal notes                                                                                                                                    |
+| `supportEvidenceRequests` | What they were asked for and what they answered                                                                                                                                  |
+| `supportAttachments`      | Details of files they uploaded, never the contents or a link                                                                                                                     |
+| `supportRatings`          | Their ratings of support                                                                                                                                                         |
+| `supportChatAccess`       | Staff access to their booking chats: date, kind, expiry, end and why it ended. The person whose case it is also sees its reference and the basis. Never who, and never a message |
+| `supportExportComplete`   | False when a list was cut at 20,000 rows (`EXPORT_MAX_ROWS`)                                                                                                                     |
 
 **Chat access follows the notice.** A grant is listed only after its [review notice](06-chat-access-and-intervention.md#ending-the-sweep-and-the-review-notice) went out. If staff withheld the notice for any grant on the case, none of that case's grants is listed, so the file never says more than the person was told. Someone who did not file the case, such as the person reported, sees that access happened, but not whose case it was or why.
 
@@ -77,7 +77,7 @@ flowchart TD
 
 ## The evidence purge
 
-`purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts` is an arm of the [SLA sweep](07-sla-sweep.md#4-evidence-purge). It handles at most 5 cases a run, oldest close first.
+`purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts` is an arm of the [SLA sweep](07-sla-sweep.md#4-evidence-purge). It purges at most 5 cases a run, the text stage before the files stage and the oldest close first. It reads up to four times that many, so cases whose files cannot be removed do not hold every place.
 
 Look for what restarts the clocks: a reopen, because they run from the latest close.
 
