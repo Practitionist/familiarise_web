@@ -4,7 +4,7 @@
 
 /** What the back office's licence form sends, parsed by the route's schemas. */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 
 import { OrgLicenceDialog } from "@/components/dashboard/backoffice/organizations/OrgLicenceDialog";
 import { istDayStartOfKey } from "@/lib/compliance/ist-period";
@@ -17,8 +17,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
-it("sends the licence, then the figure it was refused with", async () => {
-  // Radix measures its controls; jsdom has no observer.
+beforeAll(() => {
+  // Radix measures its controls; jsdom has no observer and no viewport.
   global.ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -32,6 +32,9 @@ it("sends the licence, then the figure it was refused with", async () => {
       addListener: () => undefined,
       removeListener: () => undefined,
     });
+});
+
+it("sends the licence, then the figure it was refused with", async () => {
   const answers = [
     {
       ok: false,
@@ -49,7 +52,7 @@ it("sends the licence, then the figure it was refused with", async () => {
   render(
     <OrgLicenceDialog
       orgId="org-1"
-      changing={false}
+      current={null}
       requiresPO={false}
       purchaseOrders={[]}
       onClose={() => undefined}
@@ -57,7 +60,7 @@ it("sends the licence, then the figure it was refused with", async () => {
   );
   const type = (label: string, value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  type("Fee in rupees, before GST", "1200000");
+  type("Fee, before GST", "1200000");
   type("Starts", "2027-01-01");
   type("Reason", "Agreed on the call");
   fireEvent.click(screen.getByRole("button", { name: "Save licence" }));
@@ -83,4 +86,22 @@ it("sends the licence, then the figure it was refused with", async () => {
     14_160_000,
   );
   vi.unstubAllGlobals();
+});
+
+it("starts a fee change from the terms in force", () => {
+  render(
+    <OrgLicenceDialog
+      orgId="org-1"
+      current={{ model: "PER_SEAT", cycle: "MONTHLY", feePaise: 250_000 }}
+      requiresPO={false}
+      purchaseOrders={[]}
+      onClose={() => undefined}
+    />,
+  );
+  expect(
+    screen.getByRole("radio", { name: "A fee for each person" }),
+  ).toHaveProperty("checked", true);
+  expect(
+    screen.getByLabelText("Fee for each person, before GST"),
+  ).toHaveProperty("value", "2500");
 });

@@ -189,6 +189,16 @@ export function licenceInvoices(
   });
 }
 
+/** The days before `end` that no invoice covers; null when there are none. */
+export async function openLicenceDays(
+  db: PrismaLike,
+  sub: LicenceSubscription,
+  end: Date,
+): Promise<{ from: Date; lastDay: Date } | null> {
+  const used = usedLicence(sub, end, await licenceInvoices(db, sub));
+  return used && { from: used.from, lastDay: lastDayBefore(used.to) };
+}
+
 /** An ended term is used up to its end, however late it is replaced or closed. */
 export const licenceUsedUntil = (at: Date, effectiveTo: Date | null) =>
   effectiveTo && effectiveTo < at ? effectiveTo : at;

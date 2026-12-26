@@ -21,7 +21,6 @@ export const FUNDING_BLOCKER_CODES = [
   "LICENCE_IN_FORCE",
   "LICENCE_PERIOD_NOT_INVOICED",
   "CONTRACT_OPEN",
-  "LICENCE_BEFORE",
 ] as const;
 export type FundingBlockerCode = (typeof FUNDING_BLOCKER_CODES)[number];
 
@@ -115,11 +114,6 @@ export function describeFundingBlocker(b: FundingBlocker): {
         title: `${some(b.count, "contract is", "contracts are")} in force or in draft`,
         detail:
           "A licence needs its own contract with a fee. End these first, or delete the drafts.",
-      };
-    case "LICENCE_BEFORE":
-      return {
-        title: "You had a licence before",
-        detail: "Ask us to set up the new one.",
       };
   }
 }

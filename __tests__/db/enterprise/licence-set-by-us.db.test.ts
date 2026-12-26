@@ -13,7 +13,10 @@ import { POST as supersede } from "../../../app/api/organizations/[orgId]/contra
 import { POST as createContract } from "../../../app/api/organizations/[orgId]/contracts/route";
 import { POST as createOrganisation } from "../../../app/api/organizations/route";
 import { readOrgDetail } from "../../../lib/backoffice/org-detail";
-import { istDayStart } from "../../../lib/compliance/ist-period";
+import {
+  istDayStart,
+  istDayStartOfKey,
+} from "../../../lib/compliance/ist-period";
 import prisma from "../../../lib/prisma";
 import { seedUser } from "../seed";
 import {
@@ -59,11 +62,12 @@ beforeEach(async () => {
   });
 });
 
+const day = (key: string) => istDayStartOfKey(key)!;
 const orgParams = () => ({ params: Promise.resolve({ orgId: org.orgId }) });
 const contractParams = (contractId: string) => ({
   params: Promise.resolve({ orgId: org.orgId, contractId }),
 });
-const payBy = (fundingSource: "PERSONAL" | "LICENSE") =>
+const payBy = (fundingSource: "PERSONAL" | "LICENSE" | "WALLET") =>
   prisma.billingAccount.update({
     where: { id: org.billingAccountId },
     data: { fundingSource },
@@ -234,6 +238,126 @@ describe("the back office's door", () => {
       ratePerSeatPaise: null,
       contract: { status: "ACTIVE", effectiveTo: null },
     });
+  });
+
+  /** A licence set up, then ended with its days left uninvoiced or billed. */
+  async function endedLicence({ billed }: { billed: boolean }) {
+    await payBy("PERSONAL");
+    const { body } = await platform({
+      licence: { ...YEARLY, effectiveFrom: day("2027-01-01") },
+    });
+    await prisma.contract.update({
+      where: { id: body.contractId },
+      data: { status: "TERMINATED", effectiveTo: day("2027-03-01") },
+    });
+    const sub = await prisma.billingSubscription.update({
+      where: { contractId: body.contractId },
+      data: {
+        endsAt: day("2027-03-01"),
+        activeSeatCount: 4,
+        renewalReminderSentAt: day("2027-02-01"),
+        // Billed to the end, as the invoice that ended it leaves the clock.
+        ...(billed && { currentCycleStart: day("2027-03-01") }),
+      },
+    });
+    if (billed) {
+      await prisma.organizationInvoice.create({
+        data: {
+          organizationId: org.orgId,
+          billingAccountId: org.billingAccountId,
+          contractId: body.contractId,
+          invoiceNumber: `OLD-${randomUUID().slice(0, 8)}`,
+          status: "PAID",
+          subtotalPaise: 100,
+          totalPaise: 100,
+          dueDate: day("2027-04-01"),
+          billingCycleStart: day("2027-01-01"),
+          billingCycleEnd: day("2027-03-01"),
+        },
+      });
+    }
+    return { oldContractId: body.contractId as string, subscriptionId: sub.id };
+  }
+  const NEXT = { model: "PER_SEAT", cycle: "MONTHLY", feePaise: 70_000 };
+
+  it.each(["LICENSE", "WALLET"] as const)(
+    "sets up a new licence on the account's row after one ended, paying by %s",
+    async (funding) => {
+      const old = await endedLicence({ billed: true });
+      await payBy(funding);
+
+      const next = {
+        licence: {
+          ...NEXT,
+          effectiveFrom: day("2027-03-01"),
+          effectiveTo: day("2028-03-01"),
+        },
+      };
+
+      // Sent twice at once, one takes the row.
+      const answers = await Promise.all([platform(next), platform(next)]);
+
+      expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+      const { body } = answers.find((a) => a.status === 200)!;
+      expect(body.contractId).not.toBe(old.oldContractId);
+      expect(await licence()).toMatchObject({
+        id: old.subscriptionId,
+        contractId: body.contractId,
+        model: "PER_SEAT",
+        cycle: "MONTHLY",
+        ratePerSeatPaise: 70_000,
+        flatFeePaise: null,
+        activeSeatCount: 0,
+        startsAt: day("2027-03-01"),
+        endsAt: day("2028-03-01"),
+        currentCycleStart: day("2027-03-01"),
+        currentCycleEnd: day("2027-04-01"),
+        nextInvoiceAt: day("2027-04-01"),
+        renewalReminderSentAt: null,
+      });
+      expect(
+        await prisma.billingAccount.findUniqueOrThrow({
+          where: { id: org.billingAccountId },
+        }),
+      ).toMatchObject({ fundingSource: "LICENSE" });
+    },
+  );
+
+  it("names the old days not yet invoiced, and keeps them", async () => {
+    const old = await endedLicence({ billed: false });
+    const { status, body } = await platform({
+      licence: { ...NEXT, effectiveFrom: day("2027-03-01") },
+    });
+    expect(status).toBe(409);
+    expect(body.code).toBe("LICENCE_DAYS_NOT_INVOICED");
+    expect(body.error).toContain("1 Jan 2027 to 28 Feb 2027");
+    expect(await licence()).toMatchObject({
+      contractId: old.oldContractId,
+      currentCycleStart: day("2027-01-01"),
+    });
+  });
+
+  it("won't start the new licence on days already invoiced", async () => {
+    await endedLicence({ billed: true });
+    const { status, body } = await platform({
+      licence: { ...NEXT, effectiveFrom: day("2027-02-28") },
+    });
+    expect(status).toBe(409);
+    expect(body.code).toBe("LICENCE_DAYS_ALREADY_INVOICED");
+  });
+
+  it("won't replace a licence on a contract that isn't over", async () => {
+    await payBy("PERSONAL");
+    const { body } = await platform({ licence: YEARLY });
+    await prisma.contract.update({
+      where: { id: body.contractId },
+      data: { status: "DRAFT" },
+    });
+    expect(await platform({ licence: NEXT })).toMatchObject({
+      status: 409,
+      body: { code: "LICENCE_ALREADY_SET_UP" },
+    });
+    expect(await licence()).toMatchObject({ contractId: body.contractId });
   });
 
   it("waits for what the organisation still owes", async () => {

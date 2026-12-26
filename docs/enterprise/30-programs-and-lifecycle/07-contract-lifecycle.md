@@ -57,13 +57,23 @@ We pay the experts whatever the licence costs, so the fee is ours to agree. An o
 
 A platform admin does it on the organisation page, through `PATCH /api/admin/organizations/[orgId]/billing-account` with `licence` (`model`, `cycle`, `feePaise`) and a `reason` (`invoices.manage`, step-up, one ops-log row and the organisation's activity log):
 
-| The organisation         | What happens                                                                                                                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Has had no licence       | It moves to `LICENSE` once [nothing is open](../00-foundations/03-funding-and-programs.md#what-blocks-a-change), and gets a signed contract and its `BillingSubscription`               |
-| Has a licence in force   | An amendment from today with the new fee. The [days used](#days-used-before-a-change) are invoiced first, on the figure sent as `licenceBillPaise`. The same fee is `LICENCE_UNCHANGED` |
-| Had a licence that ended | 409 `LICENCE_ALREADY_SET_UP`: a billing account holds one subscription                                                                                                                  |
+| The organisation           | What happens                                                                                                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Has had no licence         | It moves to `LICENSE` once [nothing is open](../00-foundations/03-funding-and-programs.md#what-blocks-a-change), and gets a signed contract and its `BillingSubscription`               |
+| Has a licence in force     | An amendment from today with the new fee. The [days used](#days-used-before-a-change) are invoiced first, on the figure sent as `licenceBillPaise`. The same fee is `LICENCE_UNCHANGED` |
+| Had a licence that is over | A new signed contract takes the account's one subscription, with the new terms, a fresh billing clock and nobody counted yet ([what it refuses](#a-new-licence-after-one-has-ended))    |
 
 A draft licence contract written before this rule can only be deleted; then the admin sets the licence up.
+
+### A new licence after one has ended
+
+A billing account has one `BillingSubscription`, so the new licence takes over the row, by compare-and-set on it as read. The old contract keeps its invoices. No day is lost or billed twice:
+
+| Refusal                             | When                                                                                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 409 `LICENCE_ALREADY_SET_UP`        | The old licence's contract is not `EXPIRED` or `TERMINATED` (a draft licence counts)                                                                   |
+| 409 `LICENCE_DAYS_NOT_INVOICED`     | Days of the old term are on no invoice; the message names them. A job bills them, or an admin [raises the invoice by hand](#an-invoice-raised-by-hand) |
+| 409 `LICENCE_DAYS_ALREADY_INVOICED` | The new start falls before the last day already invoiced                                                                                               |
 
 ## Changing terms
 
@@ -96,12 +106,21 @@ sequenceDiagram
   end
 ```
 
-| `reason`    | Successor starts                                  | Successor ends by default | Old becomes  | Extra                                 |
-| ----------- | ------------------------------------------------- | ------------------------- | ------------ | ------------------------------------- |
-| `AMENDMENT` | now                                               | the old `effectiveTo`     | `TERMINATED` | Accrued bookings are invoiced at once |
-| `RENEWAL`   | now, or on the old `effectiveTo` if it has passed | one term after it         | `EXPIRED`    |                                       |
+| `reason`    | Successor starts                                  | Successor ends by default      | Old becomes  | Extra                                 |
+| ----------- | ------------------------------------------------- | ------------------------------ | ------------ | ------------------------------------- |
+| `AMENDMENT` | now                                               | the old `effectiveTo`          | `TERMINATED` | Accrued bookings are invoiced at once |
+| `RENEWAL`   | now, or on the old `effectiveTo` if it has passed | [one term](#one-term) after it | `EXPIRED`    |                                       |
 
-The old contract closes in the same transaction, so **a successor may not start in the future** (400 `FUTURE_START`); bookings carry on without a break. A contract renewed early spans more than one term, so the next renewal, by hand or by itself, measures the term from the replaced contract's end (`lib/enterprise/contract-term.ts`).
+The old contract closes in the same transaction, so **a successor may not start in the future** (400 `FUTURE_START`); bookings carry on without a break.
+
+### One term
+
+A renewal, by hand or by itself, runs as long as the term it renews (`renewedEnd()` in `lib/enterprise/contract-term.ts`):
+
+- **Whole India calendar months** renew for the same number of months, so a year stays a year across a leap year and a monthly term keeps its day. Month ends work as they do for [periods](08-cycle-engine-and-rollover.md#months-are-counted-in-india): 31 January to 28 February, then to 31 March.
+- **Anything else** renews for the same length in days.
+
+A contract renewed early spans more than one term, so the next renewal measures from the replaced contract's end.
 
 **Moves:** every programme (with its seats), and the licence subscription, which only the platform's door re-prices. **Stays:** invoices, rate cards owned by the old contract, and the free-form `terms`. The old row records `supersededByContractId`, which is unique, with `supersededAt` and the reason.
 
@@ -144,7 +163,7 @@ The fee on a `BillingSubscription` is billed **after** each period, and only whi
 - The last period ends with the term, and [is invoiced then](#the-end-of-a-term).
 - An early renewal leaves the billing clock as it is: the running period is invoiced once, at its own end, under the successor and at the successor's fee. An amendment that keeps the fee, the model and the cycle does the same (`licencePeriodCarriesOn()`), so it raises no extra invoice.
 - Any other amendment, a renewal of a term that has already ended, and a manual end [invoice the days used](#days-used-before-a-change) first.
-- **Renew a licence contract while it is `ACTIVE`.** A billing account has one subscription, and an expired contract keeps it. No organisation can add a contract on the account, and the platform can't set up a second licence on it.
+- **Renew a licence contract while it is `ACTIVE`.** No organisation can add a contract on the account, so after a licence has ended only the platform can [set up the next one](#a-new-licence-after-one-has-ended).
 
 A manual `TERMINATED` or `EXPIRED` edit ends the subscription and zeroes its seat count. The expiry job leaves it.
 
@@ -173,7 +192,7 @@ A per-person fee counts the people on the licence when the invoice is raised. Wi
 
 ### An invoice raised by hand
 
-A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing.
+A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing. Before this billing is first released, [check for hand invoices without days](../50-operations/02-runbooks.md#before-licence-term-billing-is-first-released).
 
 ### Days used before a change
 

@@ -539,13 +539,16 @@ describe("a licence", () => {
     },
   );
 
-  it("is not taken up again over an earlier one's ended terms", async () => {
+  it("is not taken up again over an earlier one's days not yet invoiced", async () => {
     const org = await sponsor("PERSONAL");
     await contract(org, "TERMINATED", {
       from: daysFromNow(-60),
       endsAt: daysFromNow(-1),
     });
-    await expectRefused(org, "LICENSE", ["LICENCE_BEFORE"]);
+    const res = await toLicence(org);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("LICENCE_DAYS_NOT_INVOICED");
+    expect((await account(org)).fundingSource).toBe("PERSONAL");
   });
 
   it("a contract being created meanwhile is refused, not saved without a fee", async () => {

@@ -6,7 +6,10 @@ import { Panel, PanelLink } from "@/components/dashboard/Panel";
 import { KeyValueList } from "@/components/dashboard/Section";
 import { longDay, rupees } from "@/lib/dashboard/org-commerce/days";
 import { useParams } from "next/navigation";
-import { AskAboutLicence } from "../contracts/AskAboutLicence";
+import {
+  AskAboutLicence,
+  AskAboutLicenceButton,
+} from "../contracts/AskAboutLicence";
 import { useOrgRole } from "../useOrgRole";
 import type { BillingSummary } from "./billing-api";
 
@@ -45,19 +48,16 @@ export function LicensePanel({
         <EmptyState
           className="px-5"
           title="No licence in force"
-          description="Its fee and dates show here once a contract with a licence fee starts. Until then members can’t book on your programs."
+          description="Only Familiarise sets up a licence and its fee. Its dates show here once it starts, and until then members can’t book on your programs."
           action={
-            can("contracts.read") && (
-              <PanelLink href={contracts}>Contracts</PanelLink>
-            )
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <AskAboutLicenceButton orgId={orgId} />
+              {can("contracts.read") && (
+                <PanelLink href={contracts}>Contracts</PanelLink>
+              )}
+            </div>
           }
         />
-        <div className="px-5 pb-4">
-          <AskAboutLicence
-            orgId={orgId}
-            text="Only Familiarise sets up a licence and its fee."
-          />
-        </div>
       </Panel>
     );
   }

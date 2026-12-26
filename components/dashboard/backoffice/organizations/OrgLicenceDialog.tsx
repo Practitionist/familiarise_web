@@ -9,13 +9,19 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 
+import {
+  Choice,
+  SelectField,
+  TextField,
+  Tick,
+  TwoFields,
+} from "@/components/dashboard/form/fields";
+import { Note } from "@/components/dashboard/form/parts";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   ResponsiveModal,
   ResponsiveModalContent,
+  ResponsiveModalDescription,
   ResponsiveModalFooter,
   ResponsiveModalHeader,
   ResponsiveModalTitle,
@@ -28,8 +34,8 @@ const billRefusal = z.object({
   licenceBill: z.object({ totalPaise: z.number() }),
 });
 
-const SELECT =
-  "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
+/** A select's value may not be empty, so "none chosen" has its own. */
+const NO_ORDER = "none";
 
 const BLANK = {
   model: "FLAT_FEE",
@@ -38,26 +44,36 @@ const BLANK = {
   to: "",
   days: "30",
   autoRenew: false,
-  po: "",
+  po: NO_ORDER,
   reason: "",
 };
 
 export function OrgLicenceDialog({
   orgId,
-  changing,
+  current,
   requiresPO,
   purchaseOrders,
   onClose,
 }: Readonly<{
   orgId: string;
-  /** A licence is in force, so only its fee can change. */
-  changing: boolean;
+  /** The licence in force, whose fee is all that can change; null to set one up. */
+  current: { model: string; cycle: string; feePaise: number | null } | null;
   requiresPO: boolean;
   purchaseOrders: { id: string; poNumber: string }[];
   onClose: () => void;
 }>) {
   const router = useRouter();
-  const [form, setForm] = useState(() => ({ ...BLANK, from: todayKey() }));
+  const changing = current !== null;
+  const [form, setForm] = useState(() => ({
+    ...BLANK,
+    from: todayKey(),
+    // A change starts from the terms in force, so nothing switches by accident.
+    ...(current && {
+      model: current.model,
+      cycle: current.cycle,
+      fee: current.feePaise === null ? "" : String(current.feePaise / 100),
+    }),
+  }));
   const [billPaise, setBillPaise] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -100,7 +116,7 @@ export function OrgLicenceDialog({
                 paymentTermsDays: Number(form.days),
                 autoRenew: form.autoRenew,
               }),
-              ...(form.po && { purchaseOrderId: form.po }),
+              ...(form.po !== NO_ORDER && { purchaseOrderId: form.po }),
             },
             ...(billPaise !== null && { licenceBillPaise: billPaise }),
             reason: form.reason.trim(),
@@ -126,112 +142,115 @@ export function OrgLicenceDialog({
     }
   };
 
-  const select = (
-    id: string,
-    label: string,
-    value: string,
-    onChange: (value: string) => void,
-    options: [string, string][],
-  ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <select
-        id={id}
-        className={SELECT}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {options.map(([option, text]) => (
-          <option key={option} value={option}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-  const field = (
-    id: string,
-    label: string,
-    key: "fee" | "from" | "to" | "days" | "reason",
-    type = "text",
-  ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type={type}
-        value={form[key]}
-        onChange={(e) => set({ [key]: e.target.value })}
-      />
-    </div>
-  );
+  const feeLabel =
+    form.model === "PER_SEAT"
+      ? "Fee for each person, before GST"
+      : "Fee, before GST";
 
   return (
     <ResponsiveModal open onOpenChange={(open) => !open && onClose()}>
-      <ResponsiveModalContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <ResponsiveModalContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <form onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
-          <ResponsiveModalHeader>
+          <ResponsiveModalHeader className="text-left">
             <ResponsiveModalTitle>
               {changing ? "Change the licence fee" : "Set up a licence"}
             </ResponsiveModalTitle>
+            <ResponsiveModalDescription>
+              {changing
+                ? "The new fee starts today. Days already used are invoiced at the old fee."
+                : "The fee is invoiced after each period, with GST."}
+            </ResponsiveModalDescription>
           </ResponsiveModalHeader>
-          {select(
-            "lic-model",
-            "Charged",
-            form.model,
-            (model) => set({ model }),
-            [
-              ["FLAT_FEE", "One fee for everyone"],
-              ["PER_SEAT", "A fee for each person"],
-            ],
-          )}
-          {field("lic-fee", "Fee in rupees, before GST", "fee", "number")}
-          {select("lic-cycle", "Paid", form.cycle, (cycle) => set({ cycle }), [
-            ["ANNUAL", "Every year"],
-            ["QUARTERLY", "Every three months"],
-            ["MONTHLY", "Every month"],
-          ])}
+          <Choice
+            legend="How is it charged?"
+            value={form.model}
+            onChange={(model) => set({ model })}
+            options={[
+              { value: "FLAT_FEE", title: "One fee for everyone" },
+              { value: "PER_SEAT", title: "A fee for each person" },
+            ]}
+          />
+          <TwoFields>
+            <TextField
+              label={feeLabel}
+              prefix="₹"
+              type="number"
+              value={form.fee}
+              onChange={(fee) => set({ fee })}
+            />
+            <SelectField
+              label="Paid"
+              value={form.cycle}
+              onChange={(cycle) => set({ cycle })}
+              options={[
+                { value: "ANNUAL", label: "Every year" },
+                { value: "QUARTERLY", label: "Every three months" },
+                { value: "MONTHLY", label: "Every month" },
+              ]}
+            />
+          </TwoFields>
           {!changing && (
             <>
-              {field("lic-from", "Starts", "from", "date")}
-              {field("lic-to", "Ends (optional)", "to", "date")}
-              {field("lic-days", "Days to pay an invoice", "days", "number")}
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="lic-renew"
-                  checked={form.autoRenew}
-                  onCheckedChange={(v) => set({ autoRenew: v === true })}
+              <TwoFields>
+                <TextField
+                  label="Starts"
+                  type="date"
+                  value={form.from}
+                  onChange={(from) => set({ from })}
                 />
-                <Label htmlFor="lic-renew">Renews by itself when it ends</Label>
-              </div>
+                <TextField
+                  label="Ends"
+                  optional
+                  type="date"
+                  value={form.to}
+                  onChange={(to) => set({ to })}
+                />
+              </TwoFields>
+              <TextField
+                label="Days to pay an invoice"
+                type="number"
+                hint="Between 1 and 120."
+                value={form.days}
+                onChange={(days) => set({ days })}
+              />
+              <Tick
+                label="Renew by itself when it ends"
+                checked={form.autoRenew}
+                onChange={(autoRenew) => set({ autoRenew })}
+              />
             </>
           )}
-          {purchaseOrders.length > 0 &&
-            select(
-              "lic-po",
-              requiresPO ? "Purchase order" : "Purchase order (optional)",
-              form.po,
-              (po) => set({ po }),
-              [
-                ["", changing ? "Keep the current one" : "None"],
-                ...purchaseOrders.map((o): [string, string] => [
-                  o.id,
-                  o.poNumber,
-                ]),
-              ],
-            )}
-          {field("lic-reason", "Reason", "reason")}
+          {purchaseOrders.length > 0 && (
+            <SelectField
+              label="Purchase order"
+              optional={!requiresPO}
+              value={form.po}
+              onChange={(po) => set({ po })}
+              options={[
+                {
+                  value: NO_ORDER,
+                  label: changing ? "Keep the current one" : "None",
+                },
+                ...purchaseOrders.map((o) => ({
+                  value: o.id,
+                  label: o.poNumber,
+                })),
+              ]}
+            />
+          )}
+          <TextField
+            label="Reason"
+            hint="Saved with the change, for our own records."
+            value={form.reason}
+            onChange={(reason) => set({ reason })}
+          />
           {billPaise !== null && (
-            <p role="alert" className="text-sm font-medium">
+            <Note>
               The days already used will be invoiced now: {rupees(billPaise)},
               GST included. Press again to confirm.
-            </p>
+            </Note>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          {error && <Note tone="error">{error}</Note>}
           <ResponsiveModalFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel

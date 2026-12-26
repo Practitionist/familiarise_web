@@ -190,37 +190,39 @@ export function InvoiceComposer({
           <div className="space-y-2">
             <Label>Line items</Label>
             {lineItems.map((li, i) => (
-              <div key={li.key} className="flex items-end gap-2">
-                <Input
-                  aria-label="Description"
-                  placeholder="Description"
-                  value={li.description}
-                  onChange={(e) => setLine(i, { description: e.target.value })}
-                  className="flex-1"
-                />
-                <Input
-                  aria-label="Quantity"
-                  placeholder="Qty"
-                  type="number"
-                  min={1}
-                  value={li.quantity}
-                  onChange={(e) =>
-                    setLine(i, {
-                      quantity: Number.parseInt(e.target.value) || 1,
-                    })
-                  }
-                  className="w-16"
-                />
-                <Input
-                  aria-label="Unit price in rupees"
-                  placeholder="Price (INR)"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={li.unitPrice}
-                  onChange={(e) => setLine(i, { unitPrice: e.target.value })}
-                  className="w-28"
-                />
+              <div key={li.key} className="flex flex-wrap items-end gap-2">
+                <label className="min-w-0 basis-full space-y-1 text-xs text-muted-foreground sm:flex-1 sm:basis-0">
+                  Description
+                  <Input
+                    value={li.description}
+                    onChange={(e) =>
+                      setLine(i, { description: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="w-20 space-y-1 text-xs text-muted-foreground">
+                  Quantity
+                  <Input
+                    type="number"
+                    min={1}
+                    value={li.quantity}
+                    onChange={(e) =>
+                      setLine(i, {
+                        quantity: Number.parseInt(e.target.value) || 1,
+                      })
+                    }
+                  />
+                </label>
+                <label className="min-w-0 flex-1 space-y-1 text-xs text-muted-foreground sm:w-36 sm:flex-none">
+                  Unit price in rupees
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={li.unitPrice}
+                    onChange={(e) => setLine(i, { unitPrice: e.target.value })}
+                  />
+                </label>
                 {lineItems.length > 1 && (
                   <Button
                     variant="ghost"
@@ -260,19 +262,25 @@ export function InvoiceComposer({
               <legend className="text-sm font-medium">
                 Licence days this invoice bills
               </legend>
-              <div className="flex gap-2">
-                <Input
-                  aria-label="First licence day"
-                  type="date"
-                  value={days.from}
-                  onChange={(e) => setDays({ ...days, from: e.target.value })}
-                />
-                <Input
-                  aria-label="Last licence day"
-                  type="date"
-                  value={days.last}
-                  onChange={(e) => setDays({ ...days, last: e.target.value })}
-                />
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="min-w-0 space-y-1">
+                  <Label htmlFor="inv-from">First licence day</Label>
+                  <Input
+                    id="inv-from"
+                    type="date"
+                    value={days.from}
+                    onChange={(e) => setDays({ ...days, from: e.target.value })}
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label htmlFor="inv-last">Last licence day</Label>
+                  <Input
+                    id="inv-last"
+                    type="date"
+                    value={days.last}
+                    onChange={(e) => setDays({ ...days, last: e.target.value })}
+                  />
+                </div>
               </div>
               <p className="text-xs text-muted-foreground">
                 Fill these when this invoice is the licence fee, so it isn’t

@@ -161,6 +161,21 @@ function HowYouPay({
             }
           />
         )}
+        {fundingSource !== "LICENSE" && (
+          <PanelRow
+            title="Would you rather pay a licence fee?"
+            detail="We agree the fee with you and set it up."
+            actions={
+              <Button
+                variant="outline"
+                className="min-h-10"
+                onClick={() => setOpen("licence")}
+              >
+                Ask us about a licence
+              </Button>
+            }
+          />
+        )}
       </PanelRows>
       {status !== "ACTIVE" && (
         <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5">

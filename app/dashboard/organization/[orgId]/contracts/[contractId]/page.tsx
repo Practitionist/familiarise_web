@@ -179,13 +179,13 @@ export default function OrgContractPage({
   const successor = all.data?.find((o) => o.id === c.supersededByContractId);
   const inForce = all.data?.find((o) => o.status === "ACTIVE" && o.id !== c.id);
   const [state, tone] = STATE[c.status];
-  const fact = factLine(c);
-  const { blockers, licenceBill } = page.data;
-  const stuck = blockers.livePlaces > 0 || blockers.unpaidInvoices > 0;
   // A draft that carries a licence fee is never started by the organisation.
   const licenceDraft =
     c.status === "DRAFT" &&
     (c.billingAccount?.fundingSource === "LICENSE" || c.subscription !== null);
+  const fact = licenceDraft ? "Nobody can use it" : factLine(c);
+  const { blockers, licenceBill } = page.data;
+  const stuck = blockers.livePlaces > 0 || blockers.unpaidInvoices > 0;
 
   let actions: React.ReactNode = null;
   if (manages && c.status === "ACTIVE") {
@@ -255,7 +255,7 @@ export default function OrgContractPage({
             />
           </Panel>
         )}
-        {c.status === "DRAFT" && manages && !c.locked ? (
+        {c.status === "DRAFT" && manages && !c.locked && !licenceDraft ? (
           <DraftTerms
             key={c.id}
             orgId={orgId}

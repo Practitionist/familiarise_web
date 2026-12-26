@@ -25,7 +25,12 @@ import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import { notifyOrgContractStatusChanged } from "@/lib/novu/org-workflows";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { unexpiredPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
+import {
+  openLicenceDays,
+  type LicenceSubscription,
+} from "@/lib/payments/billing/used-licence";
 import type { Tx } from "@/lib/prisma";
+import { formatInvoiceDate } from "@/lib/time/invoice-date";
 import { getAppUrl } from "@/lib/url";
 import type { AdminLicence } from "@/schemas/contracts";
 
@@ -105,19 +110,16 @@ export async function setUpLicenceInTx(
     };
   }
 
+  // A billing account has one subscription; the new licence takes over an old
+  // one that is over and fully invoiced.
+  const old = await tx.billingSubscription.findUnique({
+    where: { billingAccountId: account.id },
+    include: { contract: { select: { status: true, effectiveTo: true } } },
+  });
+  const term = licenceTerm(licence);
+  if (old) await assertLicenceOver(tx, old, term.effectiveFrom);
+
   if (account.fundingSource === "LICENSE") {
-    // One subscription to a billing account, and one contract in force.
-    if (
-      await tx.billingSubscription.findUnique({
-        where: { billingAccountId: account.id },
-        select: { id: true },
-      })
-    ) {
-      throw new OpsRefusal(
-        "LICENCE_ALREADY_SET_UP",
-        "This organisation has had a licence, and a billing account holds one. Change it while its contract is in force.",
-      );
-    }
     if (inForce) {
       throw new OpsRefusal(
         "CONTRACT_OPEN",
@@ -125,7 +127,7 @@ export async function setUpLicenceInTx(
       );
     }
   } else {
-    // Refuses anything still open, an earlier licence included.
+    // Refuses anything still open on the way of paying it leaves.
     await assertFundingSwitchable(tx, account, "LICENSE");
     const switched = await tx.billingAccount.updateMany({
       where: {
@@ -155,10 +157,11 @@ export async function setUpLicenceInTx(
     billingAccountId: account.id,
     purchaseOrderId: await signingOrder(tx, orgId, org, licence),
     status: "ACTIVE",
-    ...licenceTerm(licence),
+    ...term,
     paymentTermsDays: licence.paymentTermsDays ?? PAYMENT_DAYS,
     autoRenew: licence.autoRenew ?? false,
     licence,
+    ...(old && { reuses: old }),
   });
 
   const notices = await stageInForceNotices(tx, orgId, org.name, contract);
@@ -204,6 +207,56 @@ function licenceTerm(licence: AdminLicence) {
     );
   }
   return { effectiveFrom, effectiveTo };
+}
+
+/**
+ * Refuses a new licence over one that isn't over, over days of the old one not
+ * yet invoiced, or starting on days already invoiced.
+ */
+async function assertLicenceOver(
+  tx: Tx,
+  old: LicenceSubscription & {
+    endsAt: Date | null;
+    contract: { status: string; effectiveTo: Date | null };
+  },
+  start: Date,
+): Promise<void> {
+  const { status, effectiveTo } = old.contract;
+  if (status !== "EXPIRED" && status !== "TERMINATED") {
+    throw new OpsRefusal(
+      "LICENCE_ALREADY_SET_UP",
+      "This organisation’s licence is on a contract that isn’t over. End it, or delete the draft, first.",
+    );
+  }
+  // Ended by hand, the licence stopped before its term did.
+  const ends = [old.endsAt, effectiveTo].filter((end) => end !== null);
+  const end = ends.length
+    ? new Date(Math.min(...ends.map((at) => at.getTime())))
+    : new Date();
+  const open = await openLicenceDays(tx, old, end);
+  if (open) {
+    throw new OpsRefusal(
+      "LICENCE_DAYS_NOT_INVOICED",
+      `The last licence isn’t invoiced for ${formatInvoiceDate(open.from)} to ${formatInvoiceDate(open.lastDay)}. Invoice those days first, naming them, so none is lost.`,
+    );
+  }
+  const last = await tx.organizationInvoice.findFirst({
+    where: {
+      billingAccountId: old.billingAccountId,
+      contractId: { not: null },
+      status: { notIn: ["VOID", "CANCELLED"] },
+      billingCycleEnd: { not: null },
+    },
+    orderBy: { billingCycleEnd: "desc" },
+    select: { billingCycleEnd: true },
+  });
+  const invoicedTo = last?.billingCycleEnd;
+  if (invoicedTo && istDayStart(invoicedTo) > istDayStart(start)) {
+    throw new OpsRefusal(
+      "LICENCE_DAYS_ALREADY_INVOICED",
+      `Licence days before ${formatInvoiceDate(invoicedTo)} are already invoiced. Start the new licence on that day or later.`,
+    );
+  }
 }
 
 /** The purchase order a signed contract carries; required where the organisation is. */

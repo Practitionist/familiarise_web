@@ -66,7 +66,6 @@ const WHERE: Record<FundingBlockerCode, { path: string; link: string }> = {
   LICENCE_IN_FORCE: { path: "contracts", link: "Contracts" },
   LICENCE_PERIOD_NOT_INVOICED: { path: "billing?tab=licence", link: "Licence" },
   CONTRACT_OPEN: { path: "contracts", link: "Contracts" },
-  LICENCE_BEFORE: { path: "contracts", link: "Contracts" },
 };
 
 /** What Familiarise has to do, where the organisation can't. */
@@ -76,7 +75,6 @@ const NEEDS_US: ReadonlySet<FundingBlockerCode> = new Set([
   "INVOICE_DRAFT",
   "CHARGES_NOT_INVOICED",
   "LICENCE_PERIOD_NOT_INVOICED",
-  "LICENCE_BEFORE",
 ]);
 
 function OpenItems({
@@ -235,7 +233,7 @@ export function ChangePayDialog({
             </>
           )}
           {now !== "INVOICE" && (
-            <>
+            <span className="block">
               Monthly invoice is set up by us.{" "}
               <button
                 type="button"
@@ -245,11 +243,10 @@ export function ChangePayDialog({
                 Ask us for monthly invoices
               </button>
               .
-            </>
+            </span>
           )}
           {now !== "LICENSE" && (
-            <>
-              {" "}
+            <span className="block">
               A licence is set up by us.{" "}
               <button
                 type="button"
@@ -259,7 +256,7 @@ export function ChangePayDialog({
                 Ask us about a licence
               </button>
               .
-            </>
+            </span>
           )}
         </p>
       </>

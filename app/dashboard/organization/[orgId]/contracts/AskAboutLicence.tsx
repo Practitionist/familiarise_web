@@ -32,14 +32,10 @@ export function AskAboutLicenceDialog({
   );
 }
 
-export function AskAboutLicence({
-  orgId,
-  text,
-}: Readonly<{ orgId: string; text: string }>) {
+export function AskAboutLicenceButton({ orgId }: Readonly<{ orgId: string }>) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="space-y-3">
-      <p className="text-sm">{text}</p>
+    <>
       <Button
         type="button"
         variant="outline"
@@ -51,6 +47,18 @@ export function AskAboutLicence({
       {open && (
         <AskAboutLicenceDialog orgId={orgId} onClose={() => setOpen(false)} />
       )}
+    </>
+  );
+}
+
+export function AskAboutLicence({
+  orgId,
+  text,
+}: Readonly<{ orgId: string; text: string }>) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm">{text}</p>
+      <AskAboutLicenceButton orgId={orgId} />
     </div>
   );
 }

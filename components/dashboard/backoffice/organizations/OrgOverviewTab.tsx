@@ -109,12 +109,15 @@ export function OrgOverviewTab({
   const changing =
     org.billingAccount?.fundingSource === "LICENSE" &&
     licence?.contract.status === "ACTIVE";
-  // One licence to an account: one that has ended isn't set up again here.
+  // A new one can follow a licence whose contract is over; the server decides.
+  const over =
+    licence?.contract.status === "EXPIRED" ||
+    licence?.contract.status === "TERMINATED";
   const canLicence =
     org.billingAccount !== null &&
     org.canSponsor &&
     org.status === "ACTIVE" &&
-    (changing || !licence);
+    (changing || !licence || over);
 
   return (
     <>
@@ -232,7 +235,18 @@ export function OrgOverviewTab({
       {licenceOpen && (
         <OrgLicenceDialog
           orgId={org.id}
-          changing={changing}
+          current={
+            changing && licence
+              ? {
+                  model: licence.model,
+                  cycle: licence.cycle,
+                  feePaise:
+                    licence.model === "FLAT_FEE"
+                      ? licence.flatFeePaise
+                      : licence.ratePerSeatPaise,
+                }
+              : null
+          }
           requiresPO={org.requiresPO}
           purchaseOrders={org.purchaseOrders}
           onClose={() => setLicenceOpen(false)}

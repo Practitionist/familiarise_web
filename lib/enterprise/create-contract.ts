@@ -7,7 +7,12 @@ import type { BillingCycle, Prisma, SubscriptionModel } from "@prisma/client";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { formatAuditDate } from "@/lib/labels/org-labels";
+import {
+  licenceTermsAsRead,
+  type LicenceTerms,
+} from "@/lib/payments/billing/licence-invoice";
 import type { Tx } from "@/lib/prisma";
 
 export interface NewLicence {
@@ -30,6 +35,8 @@ export async function createContractInTx(
     paymentTermsDays: number;
     autoRenew: boolean;
     licence?: NewLicence;
+    /** The account's row of a licence that is over, which the new one takes. */
+    reuses?: LicenceTerms & { id: string };
   },
 ) {
   const { organizationId, billingAccountId, licence } = args;
@@ -49,24 +56,7 @@ export async function createContractInTx(
   });
 
   if (licence) {
-    const cycleEnd = nextPeriodEnd(args.effectiveFrom, licence.cycle);
-    const perSeat = licence.model === "PER_SEAT";
-    await tx.billingSubscription.create({
-      data: {
-        contractId: contract.id,
-        billingAccountId,
-        model: licence.model,
-        cycle: licence.cycle,
-        ratePerSeatPaise: perSeat ? licence.feePaise : null,
-        flatFeePaise: perSeat ? null : licence.feePaise,
-        activeSeatCount: 0,
-        currentCycleStart: args.effectiveFrom,
-        currentCycleEnd: cycleEnd,
-        nextInvoiceAt: cycleEnd,
-        startsAt: args.effectiveFrom,
-        endsAt: args.effectiveTo,
-      },
-    });
+    await writeSubscription(tx, contract.id, licence, args);
   }
 
   await tx.orgAuditLog.create({
@@ -110,4 +100,59 @@ export async function createContractInTx(
   }
 
   return contract;
+}
+
+/**
+ * The licence's clock starts with the contract and counts nobody yet. A billing
+ * account has one row, so one whose licence is over is taken over, by
+ * compare-and-set on it as read.
+ */
+async function writeSubscription(
+  tx: Tx,
+  contractId: string,
+  licence: NewLicence,
+  term: {
+    billingAccountId: string;
+    effectiveFrom: Date;
+    effectiveTo: Date | null;
+    reuses?: LicenceTerms & { id: string };
+  },
+): Promise<void> {
+  const { billingAccountId, effectiveFrom, effectiveTo, reuses } = term;
+  const cycleEnd = nextPeriodEnd(effectiveFrom, licence.cycle);
+  const perSeat = licence.model === "PER_SEAT";
+  const terms = {
+    contractId,
+    model: licence.model,
+    cycle: licence.cycle,
+    ratePerSeatPaise: perSeat ? licence.feePaise : null,
+    flatFeePaise: perSeat ? null : licence.feePaise,
+    activeSeatCount: 0,
+    currentCycleStart: effectiveFrom,
+    currentCycleEnd: cycleEnd,
+    nextInvoiceAt: cycleEnd,
+    startsAt: effectiveFrom,
+    endsAt: effectiveTo,
+    renewalReminderSentAt: null,
+  };
+  if (!reuses) {
+    await tx.billingSubscription.create({
+      data: { billingAccountId, ...terms },
+    });
+    return;
+  }
+  const claimed = await tx.billingSubscription.updateMany({
+    where: {
+      id: reuses.id,
+      ...licenceTermsAsRead(reuses),
+      contract: { status: { in: ["EXPIRED", "TERMINATED"] } },
+    },
+    data: terms,
+  });
+  if (claimed.count !== 1) {
+    throw new OpsRefusal(
+      "BILLING_ACCOUNT_CONFLICT",
+      "The licence changed while this ran. Reload and retry.",
+    );
+  }
 }
