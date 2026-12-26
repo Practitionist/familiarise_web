@@ -127,6 +127,9 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   first makes an operator's run roll back (`ErasureRequestClosedError`) and a
   self-service one open its own request. Hand a request back to `PENDING` only
   through `returnUnscrubbedRequest`.
+- The operator's process and reject are `withOpsAction` doors. Their audit row,
+  and a breach report's, holds ids and counts only: never a name, an email or
+  anything else of the erased person, because the row outlives the erasure.
 - A table that cascades from the account or a profile survives an erasure,
   because the row usually stays. A new one, or a new text column, fails
   `__tests__/db/erasure-inventory.db.test.ts` until

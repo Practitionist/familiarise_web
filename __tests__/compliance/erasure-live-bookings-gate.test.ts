@@ -54,7 +54,10 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: vi.fn(async function () {
     return {
-      session: { user: { id: "admin_1" } },
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
     };
   }),
 }));
@@ -112,7 +115,7 @@ vi.mock("../../lib/prisma", () => {
       erasureRequest: {
         findUnique: vi.fn(async function () {
           return {
-            id: "er_1",
+            id: "0193a8b2-0000-7000-8000-0000000000e1",
             userId: "learner-1",
             status: "PENDING",
           };
@@ -120,6 +123,10 @@ vi.mock("../../lib/prisma", () => {
         updateMany: vi.fn(async function () {
           return { count: 1 };
         }),
+      },
+      opsActionLog: {
+        create: async () => ({ id: "audit" }),
+        updateMany: async () => ({ count: 1 }),
       },
       vendorErasureOutbox: {
         updateMany: vi.fn(async function () {
@@ -182,19 +189,16 @@ vi.mock("../../lib/prisma", () => {
   return db;
 });
 
-import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
+import { eraseRequest } from "../fixtures/erasure-door";
 import { hostedBookingsForUser } from "../../lib/compliance/erasure/scrub-user";
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";
 
+const REQUEST_ID = "0193a8b2-0000-7000-8000-0000000000e1";
 const process = () =>
-  POST(
-    new NextRequest(
-      "http://localhost/api/admin/erasure-requests/er_1/process",
-      { method: "POST" },
-    ),
-    { params: Promise.resolve({ id: "er_1" }) },
-  );
+  POST(eraseRequest(REQUEST_ID), {
+    params: Promise.resolve({ id: REQUEST_ID }),
+  });
 
 beforeEach(() => {
   vi.clearAllMocks();
