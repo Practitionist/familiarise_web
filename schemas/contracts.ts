@@ -59,6 +59,8 @@ export const SupersedeContractBodySchema = z
     paymentTermsDays: z.coerce.number().int().min(1).max(120).optional(),
     autoRenew: z.coerce.boolean().optional(),
     rateCardId: z.string().min(1).nullable().optional(),
+    // Omitted keeps the old order; null drops it.
+    purchaseOrderId: z.string().min(1).nullable().optional(),
     // License overrides: when present, the carried-over
     // BillingSubscription is re-priced with these instead of the old terms.
     licenseModel: z.enum(["FLAT_FEE", "PER_SEAT"]).optional(),
