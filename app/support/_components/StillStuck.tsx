@@ -40,7 +40,7 @@ export function StillStuck({
             href={signedIn ? goHref("auto", "support") : contactHref}
             className={cn(PRIMARY, "mt-6 w-full sm:w-auto")}
           >
-            {signedIn ? "Open a support request" : "Contact us"}
+            {signedIn ? "Open a support case" : "Contact us"}
           </Link>
         </div>
         <ul className="[&>li]:border-t-[1.5px] [&>li]:border-page-line">

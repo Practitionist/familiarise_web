@@ -65,4 +65,4 @@ The previous `docs/support/` set described separate tickets and appointment thre
 
 ## The public help centre
 
-`/support` lists every guide on one page and narrows the list as the reader types (`?q=`). Every help page ends the same way: a support request for a signed-in person, the contact form for everyone else, the refund and grievance pages, and the safety notice. A topic's `heading` in `support-categories.ts` is its short name there; `title` names it in page titles and dashboard help panels.
+`/support` lists every guide on one page and narrows the list as the reader types (`?q=`). Every help page ends the same way: a support case for a signed-in person, the contact form for everyone else, the refund and grievance pages, and the safety notice. A topic's `heading` in `support-categories.ts` is its short name there; `title` names it in page titles and dashboard help panels.
