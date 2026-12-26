@@ -107,15 +107,15 @@ describe("StageQaDrawer & StageChatDrawer", () => {
     );
 
     const upvoteBtn = host.querySelector(
-      '[aria-label="Upvote question (1)"]',
+      '[aria-label="Ask this too, 1 so far"]',
     ) as HTMLButtonElement;
     act(() => {
       upvoteBtn.click();
     });
     expect(onToggleUpvote).toHaveBeenCalledWith("qa_1");
 
-    const openTab = Array.from(host.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Open (1)"),
+    const openTab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "Open",
     )!;
     act(() => {
       openTab.click();
@@ -131,7 +131,7 @@ describe("StageQaDrawer & StageChatDrawer", () => {
     });
 
     const input = host.querySelector(
-      'input[placeholder="Write a concise reply..."]',
+      'input[placeholder="Write a short reply"]',
     ) as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(
       window.HTMLInputElement.prototype,
@@ -156,7 +156,7 @@ describe("StageQaDrawer & StageChatDrawer", () => {
     expect(
       (
         host.querySelector(
-          'input[placeholder="Write a concise reply..."]',
+          'input[placeholder="Write a short reply"]',
         ) as HTMLInputElement
       )?.value,
     ).toBe("Keyset seek on (createdAt, id).");
@@ -170,7 +170,7 @@ describe("StageQaDrawer & StageChatDrawer", () => {
         );
     });
     expect(
-      host.querySelector('input[placeholder="Write a concise reply..."]'),
+      host.querySelector('input[placeholder="Write a short reply"]'),
     ).toBeNull();
   });
 

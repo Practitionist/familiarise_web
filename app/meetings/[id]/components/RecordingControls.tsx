@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useCall } from "@stream-io/video-react-sdk";
-import { Circle, Square, Loader2 } from "lucide-react";
+import { CircleDot } from "lucide-react";
 import { cn } from "@/utils/tailwind";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -13,6 +13,7 @@ import {
 import { useSessionInfo } from "../session-info";
 import type { RecordingChoice } from "../hooks/useRecordingNotice";
 import RecordingChoiceButton from "./RecordingChoiceButton";
+import { BarButton, FOCUS, Spinner } from "./ui";
 
 interface RecordingControlsProps {
   meetingId: string;
@@ -22,6 +23,7 @@ interface RecordingControlsProps {
   isHost?: boolean;
   /** This person's own recording answer, shown beside the indicator. */
   choice?: RecordingChoice;
+  className?: string;
 }
 
 /** How long a start/stop waits for Stream's recording event before re-reading the call. */
@@ -34,6 +36,7 @@ const RecordingControls = ({
   showOnlyIndicator = false,
   isHost: isHostProp,
   choice,
+  className,
 }: RecordingControlsProps) => {
   const call = useCall();
   const { toast } = useToast();
@@ -43,7 +46,6 @@ const RecordingControls = ({
   // Set once a start/stop POST succeeded; the ack fallback re-reads only then.
   const [awaitingAck, setAwaitingAck] = useState(false);
   const [ackAttempt, setAckAttempt] = useState(0);
-  const [recordingDuration, setRecordingDuration] = useState(0);
 
   // Derive host control from call metadata (`useSessionInfo`) so org experts and co-presenters can record.
   const isHost = isHostProp ?? sessionIsHost;
@@ -54,7 +56,7 @@ const RecordingControls = ({
     isRecordingRef.current = isRecording;
   }, [isRecording]);
 
-  // The host mounts a button-only and an indicator copy; only one may announce.
+  // The room mounts button copies and one indicator; only the indicator announces.
   const announces = !showOnlyButton;
 
   // Subscribe to call recording state changes
@@ -82,7 +84,6 @@ const RecordingControls = ({
     const unsubscribeStopped = call.on("call.recording_stopped", () => {
       setIsRecording(false);
       setIsLoading(false);
-      setRecordingDuration(0);
       if (announces)
         // Neutral: a consent decline also stops the recording, and discards it.
         toast({ title: "Recording stopped." });
@@ -107,7 +108,6 @@ const RecordingControls = ({
       } else if (!recording && isRecordingRef.current) {
         setIsRecording(false);
         setIsLoading(false);
-        setRecordingDuration(0);
       }
     });
 
@@ -141,32 +141,6 @@ const RecordingControls = ({
       clearTimeout(timer);
     };
   }, [isLoading, awaitingAck, ackAttempt, call]);
-
-  // Recording duration timer
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
-
-    if (isRecording) {
-      interval = setInterval(() => {
-        setRecordingDuration((prev) => prev + 1);
-      }, 1000);
-    }
-
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [isRecording]);
-
-  const formatDuration = (seconds: number) => {
-    const hrs = Math.floor(seconds / 3600);
-    const mins = Math.floor((seconds % 3600) / 60);
-    const secs = seconds % 60;
-
-    if (hrs > 0) {
-      return `${hrs.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-    }
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  };
 
   const handleStartRecording = async () => {
     if (!call || isLoading) return;
@@ -247,105 +221,66 @@ const RecordingControls = ({
       notice.decision !== "GRANTED" &&
       !stopPending;
     return (
-      <div className="flex items-center gap-2">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] empty:hidden",
+          className,
+        )}
+      >
         {isRecording && (
-          <div
-            className="flex items-center gap-2 px-3 py-2 bg-red-500/20 rounded-lg border border-red-500/30"
-            title="Recording in progress"
-          >
-            <Circle className="w-3 h-3 fill-red-500 text-red-500 animate-pulse" />
-            <span className="text-sm font-medium text-red-400">
-              REC {formatDuration(recordingDuration)}
-            </span>
-          </div>
+          <span className="flex items-center gap-2 font-bold">
+            <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-red-500" />
+            Recording
+          </span>
         )}
         {isRecording && notRecorded && (
-          <span role="status" className="text-xs text-zinc-300">
+          <span role="status" className="text-zinc-300">
             You are not being recorded
           </span>
         )}
-        {stopPending && (
-          <span role="alert" className="max-w-xs text-xs text-amber-300">
-            Your choice is saved, but the recording has not stopped yet. We keep
-            trying. Turn your microphone and camera off, or leave the call.
-          </span>
+        {choice && (
+          <RecordingChoiceButton choice={choice} isRecording={isRecording} />
         )}
         {isRecording && choice?.status === "failed" && (
-          <span role="alert" className="text-xs text-amber-300">
+          <span role="alert" className="text-amber-200">
             We could not check whether you are recorded.{" "}
             <button
               type="button"
-              className="underline underline-offset-2"
+              className={cn("underline underline-offset-4", FOCUS)}
               onClick={choice.reload}
             >
               Check again
             </button>
           </span>
         )}
-        {choice && (
-          <RecordingChoiceButton choice={choice} isRecording={isRecording} />
+        {stopPending && (
+          <span
+            role="alert"
+            className="basis-full rounded-xl bg-red-200 px-4 py-2.5 font-semibold text-black"
+          >
+            Your choice is saved, but the recording has not stopped yet. We keep
+            trying. Turn your microphone and camera off, or leave the call.
+          </span>
         )}
       </div>
     );
   }
 
-  // If showOnlyButton is true, only render the recording button
-  if (showOnlyButton) {
-    return (
-      <button
-        onClick={isRecording ? handleStopRecording : handleStartRecording}
-        disabled={isLoading}
-        className={cn(
-          "w-[46px] h-[46px] rounded-full transition-all duration-200 flex items-center justify-center",
-          "bg-zinc-800 hover:bg-zinc-700",
-          isLoading && "opacity-50 cursor-not-allowed",
-        )}
-        title={isRecording ? "Stop Recording" : "Start Recording"}
-      >
-        {isLoading ? (
-          <Loader2 className="w-5 h-5 animate-spin text-white" />
-        ) : isRecording ? (
-          <Square className="w-4 h-4 fill-red-500 text-red-500" />
-        ) : (
-          <div className="w-4 h-4 rounded-full bg-red-500" />
-        )}
-      </button>
-    );
-  }
-
-  // Default: render both button and indicator together
   return (
-    <div className="flex items-center gap-2">
-      {/* Recording indicator when active */}
-      {isRecording && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-red-500/20 rounded-lg border border-red-500/30 mr-1">
-          <Circle className="w-3 h-3 fill-red-500 text-red-500 animate-pulse" />
-          <span className="text-sm font-medium text-red-400">
-            {formatDuration(recordingDuration)}
-          </span>
-        </div>
-      )}
-
-      {/* Recording control button */}
-      <button
-        onClick={isRecording ? handleStopRecording : handleStartRecording}
-        disabled={isLoading}
-        className={cn(
-          "p-3 rounded-full transition-all duration-200 flex items-center justify-center",
-          "bg-zinc-800 hover:bg-zinc-700",
-          isLoading && "opacity-50 cursor-not-allowed",
-        )}
-        title={isRecording ? "Stop Recording" : "Start Recording"}
-      >
-        {isLoading ? (
-          <Loader2 className="w-5 h-5 animate-spin text-white" />
-        ) : isRecording ? (
-          <Square className="w-4 h-4 fill-red-500 text-red-500" />
+    <BarButton
+      onClick={isRecording ? handleStopRecording : handleStartRecording}
+      disabled={isLoading}
+      title={isRecording ? "Stop Recording" : "Start Recording"}
+      label={isRecording ? "Stop recording" : "Record"}
+      className={className}
+      icon={
+        isLoading ? (
+          <Spinner />
         ) : (
-          <div className="w-4 h-4 rounded-full bg-red-500" />
-        )}
-      </button>
-    </div>
+          <CircleDot className={cn("h-6 w-6", isRecording && "text-red-500")} />
+        )
+      }
+    />
   );
 };
 

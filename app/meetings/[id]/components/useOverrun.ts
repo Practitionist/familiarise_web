@@ -2,18 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { useCallStateHooks } from "@stream-io/video-react-sdk";
-import { Clock, PlusCircle, Loader2 } from "lucide-react";
 import {
   CALL_DURATION_GRACE_MS,
   MIN_CALL_DURATION_MS,
 } from "@/lib/meetings/duration-cap";
 import { useToast } from "@/hooks/use-toast";
-import { cn } from "@/utils/tailwind";
 
 const ENDING_SOON_THRESHOLD_MS = 5 * 60 * 1000;
 const CAP_IMMINENT_THRESHOLD_MS = 2 * 60 * 1000;
 const MAX_TIMEOUT_DELAY_MS = 2_147_483_647;
 const useDefaultCallSession = () => undefined;
+
+const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
 
 export type OverrunBannerPhase =
   "hidden" | "ending-soon" | "overrun-grace" | "cap-imminent";
@@ -112,7 +112,7 @@ export function computeOverrunBannerState(args: {
     const minsLeft = Math.max(1, Math.ceil(untilEndMs / 60_000));
     return {
       phase: "ending-soon",
-      label: `${minsLeft} min remaining in scheduled slot`,
+      label: `${minutes(minsLeft)} left.`,
       untilEndMs,
       untilCapMs,
     };
@@ -125,7 +125,7 @@ export function computeOverrunBannerState(args: {
     );
     return {
       phase: "cap-imminent",
-      label: `Room closes in ${minsToClose} min`,
+      label: `The room closes in ${minutes(minsToClose)}. Say goodbye, or save what you need.`,
       untilEndMs,
       untilCapMs,
     };
@@ -137,31 +137,33 @@ export function computeOverrunBannerState(args: {
   );
   return {
     phase: "overrun-grace",
-    label: `In ${graceMinsTotal}m overrun grace window`,
+    label: `You’re over time. The room stays open for up to ${minutes(graceMinsTotal)} after the end.`,
     untilEndMs,
     untilCapMs,
   };
 }
 
-interface OverrunBannerProps {
+interface OverrunArgs {
   callId: string | null;
   startsAt: Date | null;
   endsAt: Date | null;
   baseEndsAt?: Date | null;
   extendedSeconds?: number;
   extensionsUsed?: number;
-  isHost: boolean;
 }
 
-export function OverrunBanner({
+/**
+ * The time warning near and past the booked end, and the host's one free extension.
+ * It ticks once a second only while there is something to say, so keep it in a leaf.
+ */
+export function useOverrun({
   callId,
   startsAt,
   endsAt,
   baseEndsAt = null,
   extendedSeconds = 0,
   extensionsUsed = 0,
-  isHost,
-}: Readonly<OverrunBannerProps>) {
+}: Readonly<OverrunArgs>) {
   const { toast } = useToast();
   const hooks = useCallStateHooks();
   const useCallSession = hooks.useCallSession ?? useDefaultCallSession;
@@ -200,11 +202,7 @@ export function OverrunBanner({
     return () => clearInterval(intervalId);
   }, [endsAt, banner.phase]);
 
-  if (banner.phase === "hidden" || !banner.label) {
-    return null;
-  }
-
-  const handleExtend = async () => {
+  const extend = async () => {
     if (
       !callId ||
       isExtending ||
@@ -226,7 +224,7 @@ export function OverrunBanner({
           title: "Extension already used",
           description:
             data.error ||
-            "Free +15m extension has already been used for this session.",
+            "The free 15 minutes have already been used for this session.",
           variant: "destructive",
         });
         return;
@@ -254,8 +252,8 @@ export function OverrunBanner({
         (prev) => Math.max(prev, totalExtendedSeconds) + added,
       );
       toast({
-        title: "Extended by 15 minutes",
-        description: "The room duration cap has been extended by 15 minutes.",
+        title: "15 minutes added",
+        description: "This can be done once in a session.",
       });
     } catch (error) {
       toast({
@@ -269,49 +267,13 @@ export function OverrunBanner({
     }
   };
 
-  return (
-    <div
-      data-testid="overrun-banner"
-      data-phase={banner.phase}
-      className={cn(
-        "pointer-events-auto flex items-center gap-3 rounded-xl border px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md",
-        banner.phase === "cap-imminent"
-          ? "border-red-500/40 bg-red-950/90 text-red-200"
-          : "border-amber-500/40 bg-zinc-900/90 text-amber-200",
-      )}
-    >
-      <Clock className="h-3.5 w-3.5 shrink-0" />
-      <span>{banner.label}</span>
-      {isHost &&
-        callId &&
-        (isAlreadyExtended ? (
-          <span
-            data-testid="extended-badge"
-            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200"
-          >
-            Extended (+15m applied)
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={handleExtend}
-            disabled={isExtending || hasConflictingNextBooking}
-            data-testid="extend-session-button"
-            title={
-              hasConflictingNextBooking
-                ? "Cannot extend: another confirmed session starts within 15 minutes"
-                : "Extend room duration cap by 15 minutes for free"
-            }
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isExtending ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <PlusCircle className="h-3 w-3" />
-            )}
-            Extend +15m (Free)
-          </button>
-        ))}
-    </div>
-  );
+  return {
+    phase: banner.phase,
+    label: banner.label,
+    isExtended: isAlreadyExtended,
+    isExtending,
+    canExtend:
+      Boolean(callId) && !isAlreadyExtended && !hasConflictingNextBooking,
+    extend,
+  };
 }

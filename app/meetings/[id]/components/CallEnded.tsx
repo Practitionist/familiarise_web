@@ -1,88 +1,186 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { PhoneOff, RefreshCw, Home } from "lucide-react";
+
+import { goHref } from "@/lib/dashboard/go";
+
+import { useReopenRoom } from "../hooks/useReopenRoom";
+import { bookingSupportHref } from "./booking-links";
+import { type PageRow, roomButton, RoomPage, Spinner } from "./ui";
+
+/** How the room came to be over for this person. */
+export type CallOutcome = "removed" | "left" | "ended" | "ended-by-me";
 
 interface CallEndedProps {
-  message?: string;
+  outcome: CallOutcome;
+  isHost: boolean;
+  /** The Stream call id, for reopening. */
+  meetingId: string;
+  appointmentId: string | null;
+  /** The expert's name, for booking them again. */
+  expertName: string | null;
   onRejoin?: () => void;
-  onReturnHome?: () => void; // New prop for cleanup before navigation
+  /** Releases media and goes to the person's dashboard. */
+  onReturnHome: () => void;
 }
 
-const CallEnded = ({
-  message = "The call has been ended by the host",
+function words(outcome: CallOutcome, isHost: boolean) {
+  switch (outcome) {
+    case "removed":
+      return {
+        title: "You were removed from this session.",
+        body: "Our support team reviews every removal within 72 hours. You can tell them your side in the request, and the decision appears there too.",
+      };
+    case "left":
+      return {
+        title: "You left the call.",
+        body: isHost
+          ? "The room is still open for the others, and you can come back."
+          : "The session is still running, so you can come back.",
+      };
+    case "ended-by-me":
+      return {
+        title: "You ended the session.",
+        body: "Everyone was disconnected. If you closed it too soon, you can reopen it for a short while.",
+      };
+    default:
+      return isHost
+        ? {
+            title: "This session has ended.",
+            body: "The room is closed. If it was too soon, you can reopen it for a short while.",
+          }
+        : {
+            title: "That’s the end of your session.",
+            body: "The room has closed.",
+          };
+  }
+}
+
+function nextSteps(
+  appointmentId: string,
+  isHost: boolean,
+  expertName: string | null,
+): PageRow[] {
+  const booking = goHref("auto", `appointments/${appointmentId}`);
+  const support: PageRow = {
+    label: "Something went wrong?",
+    text: "Tell us, and we’ll look at what happened.",
+    href: bookingSupportHref(appointmentId, isHost),
+  };
+  if (isHost) {
+    return [
+      {
+        label: "Open the booking",
+        text: "Notes, files and what comes next.",
+        href: booking,
+      },
+      {
+        label: "Your recordings",
+        text: "A recording shows up here when it is ready.",
+        href: `${booking}/recordings`,
+      },
+      support,
+    ];
+  }
+  const firstName = expertName?.split(" ")[0];
+  return [
+    {
+      label: "Rate this session",
+      text: "A few seconds, on the booking.",
+      href: booking,
+    },
+    {
+      label: "Files and recording",
+      text: "What was shared, and a recording if there is one.",
+      href: `${booking}/documents`,
+    },
+    {
+      label: firstName ? `Book ${firstName} again` : "Book again",
+      text: "Pick another time from the booking.",
+      href: booking,
+    },
+    support,
+  ];
+}
+
+/** The page after the call, with what to do next. */
+export default function CallEnded({
+  outcome,
+  isHost,
+  meetingId,
+  appointmentId,
+  expertName,
   onRejoin,
   onReturnHome,
-}: CallEndedProps) => {
-  // When a cleanup callback is provided the home button runs it (the caller
-  // owns the navigation); otherwise a prefetchable <Link> takes the user
-  // home without remounting the app.
-  const showHomeLink = !onReturnHome;
+}: Readonly<CallEndedProps>) {
+  const { reopenRoom, isReopening, reopenError } = useReopenRoom(meetingId);
+  const { title, body } = words(outcome, isHost);
+  const removed = outcome === "removed";
+  const ended = outcome === "ended" || outcome === "ended-by-me";
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-dvh bg-gradient-to-br from-zinc-950 via-zinc-900 to-zinc-950">
-      {/* Background pattern */}
-      <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wMiI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-50" />
-
-      <div className="relative z-10 bg-zinc-900/80 backdrop-blur-xl border border-zinc-800 rounded-2xl p-8 max-w-md text-center shadow-2xl">
-        {/* Icon */}
-        <div className="flex justify-center mb-6">
-          <div className="relative">
-            <div className="absolute inset-0 bg-red-500/20 blur-xl rounded-full" />
-            <div className="relative w-20 h-20 bg-red-500/10 border border-red-500/30 rounded-2xl flex items-center justify-center">
-              <PhoneOff className="w-10 h-10 text-red-500" />
-            </div>
-          </div>
-        </div>
-
-        {/* Text */}
-        <h1 className="text-fluid-3xl font-bold tracking-tight text-white mb-2">
-          {message}
-        </h1>
-        <p className="text-zinc-400 mb-8">
-          {onRejoin
-            ? "You can return to the home page or try to rejoin the meeting."
-            : "You can return to the home page."}
-        </p>
-
-        {/* Actions */}
-        <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          {showHomeLink ? (
-            <Button
-              asChild
-              variant="outline"
-              className="bg-transparent border-zinc-700 text-white hover:bg-zinc-800 hover:border-zinc-600 px-6 py-2.5 h-auto"
+    <RoomPage
+      title={title}
+      rows={
+        appointmentId && !removed
+          ? nextSteps(appointmentId, isHost, expertName)
+          : undefined
+      }
+      actions={
+        <>
+          {removed && appointmentId && (
+            <Link
+              href={bookingSupportHref(appointmentId, false)}
+              className={roomButton("main")}
             >
-              <Link href="/" prefetch>
-                <Home className="w-4 h-4 mr-2" />
-                Return to Home
-              </Link>
-            </Button>
-          ) : (
-            <Button
-              onClick={onReturnHome}
-              variant="outline"
-              className="bg-transparent border-zinc-700 text-white hover:bg-zinc-800 hover:border-zinc-600 px-6 py-2.5 h-auto"
-            >
-              <Home className="w-4 h-4 mr-2" />
-              Return to Home
-            </Button>
+              See the support request
+            </Link>
           )}
-
-          {onRejoin && (
-            <Button
+          {outcome === "left" && onRejoin && (
+            <button
+              type="button"
               onClick={onRejoin}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 py-2.5 h-auto"
+              className={roomButton("main")}
             >
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Try to Rejoin
-            </Button>
+              Join again
+            </button>
           )}
-        </div>
-      </div>
-    </div>
+          {ended && isHost && (
+            <button
+              type="button"
+              onClick={() => void reopenRoom()}
+              disabled={isReopening}
+              className={roomButton("main")}
+            >
+              {isReopening && <Spinner />}
+              {isReopening ? "Reopening the room…" : "Reopen the room"}
+            </button>
+          )}
+          {outcome === "ended" && !isHost && onRejoin && (
+            <button
+              type="button"
+              onClick={onRejoin}
+              className={roomButton("ghost")}
+            >
+              Join again
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReturnHome}
+            className={roomButton("ghost")}
+          >
+            Back to your dashboard
+          </button>
+        </>
+      }
+    >
+      <p>{body}</p>
+      {reopenError && (
+        <p role="alert" className="font-semibold text-red-300">
+          {reopenError}
+        </p>
+      )}
+    </RoomPage>
   );
-};
-
-export default CallEnded;
+}

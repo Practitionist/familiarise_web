@@ -1,0 +1,182 @@
+/* The room's black and silver surfaces, and Stream's parts restyled to sit in them. */
+
+/* Gradients are background images, so they sit over any background colour a shared part sets. */
+.rm-page {
+  background-color: #09090b;
+  background-image: linear-gradient(
+    to bottom right,
+    #09090b,
+    #27272a 50%,
+    #09090b
+  );
+}
+.rm-panel {
+  background-color: #18181b;
+  background-image: linear-gradient(160deg, #27272a, #111113);
+}
+.rm-soft {
+  background-image: linear-gradient(135deg, #3f3f46, #27272a);
+}
+.rm-btn {
+  background-image: linear-gradient(180deg, #3f3f46, #27272a);
+}
+.rm-btn:hover {
+  background-color: #52525b;
+  background-image: none;
+}
+.rm-silver {
+  background-color: #f4f4f5;
+  background-image: linear-gradient(145deg, #fff, #f4f4f5 45%, #d4d4d8);
+}
+.rm-ink {
+  background-color: #18181b;
+  background-image: linear-gradient(135deg, #09090b, #3f3f46);
+}
+.rm-word {
+  background-image: linear-gradient(100deg, #fff, #d4d4d8 45%, #a1a1aa);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+/* The meter's segments, cut out of one bar so a level change only moves a width. */
+.rm-meter {
+  -webkit-mask-image: repeating-linear-gradient(
+    to right,
+    #000 0 calc(100% / 14 - 4px),
+    transparent 0 calc(100% / 14)
+  );
+  mask-image: repeating-linear-gradient(
+    to right,
+    #000 0 calc(100% / 14 - 4px),
+    transparent 0 calc(100% / 14)
+  );
+}
+
+/* Stream's preview ships a blue 4px border and a fixed 4:3 box. */
+.meeting-lobby-preview .str-video__video-preview-container {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.meeting-lobby-preview .str-video__video-preview-container video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The picture: Stream's layouts fill the space they are given. */
+.rm-stage .str-video__speaker-layout__wrapper,
+.rm-stage .str-video__paginated-grid-layout__wrapper {
+  height: 100%;
+  width: 100%;
+  max-height: none;
+  min-height: 0;
+}
+.rm-stage .str-video__speaker-layout {
+  gap: 0.75rem;
+  padding: 0;
+}
+.rm-stage .str-video__participant-view {
+  overflow: hidden;
+  border-radius: 1rem;
+  background: #27272a;
+}
+.rm-stage .str-video__participant-view--speaking {
+  outline: none;
+  box-shadow: inset 0 0 0 3px #fff;
+}
+.rm-stage
+  .str-video__speaker-layout
+  .str-video__speaker-layout__spotlight
+  .str-video__participant-view {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.rm-stage .str-video__video-placeholder {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: #27272a;
+}
+.rm-stage .str-video__speaker-layout__participant-tile {
+  width: 14rem;
+  min-width: 14rem;
+  max-width: none;
+  padding: 0;
+}
+.rm-stage
+  .str-video__speaker-layout__participants-bar-wrapper
+  .str-video__speaker-layout__participants-bar {
+  gap: 0.75rem;
+}
+.rm-stage .str-video__paginated-grid-layout {
+  gap: 0.5rem;
+}
+.rm-stage
+  .str-video__paginated-grid-layout
+  .str-video__paginated-grid-layout__group {
+  max-width: none;
+  padding-inline: 0;
+}
+
+/* One-to-one: the other person large, your own small tile in the corner. */
+.rm-pair .str-video__speaker-layout {
+  position: relative;
+}
+.rm-pair .str-video__speaker-layout__participants-bar-buttons-wrapper {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 1;
+  width: 38%;
+  max-width: 15rem;
+}
+@media (min-width: 640px) {
+  .rm-pair .str-video__speaker-layout__participants-bar-buttons-wrapper {
+    width: 24%;
+  }
+}
+.rm-pair .str-video__speaker-layout__participants-bar-wrapper {
+  width: 100%;
+}
+.rm-pair .str-video__speaker-layout__participant-tile {
+  width: 100%;
+  min-width: 0;
+}
+.rm-pair
+  .str-video__speaker-layout__participants-bar
+  .str-video__participant-view {
+  aspect-ratio: 16 / 9;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 60%);
+}
+.rm-pair .str-video__speaker-layout__spotlight .str-video__participant-details {
+  max-width: 52%;
+}
+
+/* Each tile: the name at the bottom left, its menu at the top right. */
+.rm-stage .str-video__participant-view .str-video__participant-details {
+  left: 0.5rem;
+  bottom: 0.5rem;
+  max-width: calc(100% - 1rem);
+  border-radius: 0.5rem;
+  background: rgb(0 0 0 / 80%);
+  color: #fff;
+}
+.rm-stage .str-video__participant-view .str-video__participant-details__name {
+  padding: 0.375rem 0.625rem;
+  font-weight: 600;
+}
+.rm-stage .rm-tile-menu {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+
+.rm-stats .str-video__call-stats {
+  max-width: 100%;
+}

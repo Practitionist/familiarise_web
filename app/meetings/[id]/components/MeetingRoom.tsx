@@ -2,134 +2,90 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  CallParticipantsList,
-  CallStatsButton,
   CallingState,
   SfuModels,
-  SpeakingWhileMutedNotification,
   useCall,
   useCallStateHooks,
-  ToggleAudioPublishingButton,
-  ToggleVideoPublishingButton,
-  ReactionsButton,
 } from "@stream-io/video-react-sdk";
+import { ListChecks, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useSession } from "@/lib/auth-client";
-import {
-  Users,
-  LayoutList,
-  Grid3X3,
-  Monitor,
-  X,
-  Radio,
-  MessageCircle,
-  MessageSquareText,
-} from "lucide-react";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import CallExitButton from "./EndCallButton";
-import CallEnded from "./CallEnded";
-import { ReportConcernButton } from "@/components/events/ReportConcernButton";
-import { AttendeeModeration } from "./AttendeeModeration";
-import { MuteAllButton } from "./MuteAllButton";
-import RecordingControls from "./RecordingControls";
-import { ScreenShareControl } from "./ScreenShareControl";
-import { StageControls } from "./StageControls";
-import { StagePinnedBannerOverlay } from "./StagePinnedBannerOverlay";
-import { StageChatDrawer } from "./StageChatDrawer";
-import { StageQaDrawer } from "./StageQaDrawer";
-import { OverrunBanner } from "./OverrunBanner";
-import { ConnectionQualityNotice } from "./ConnectionQualityNotice";
-import { ConnectionStateScreen } from "./ConnectionStateScreen";
-import { IncomingVideoQualityMenu } from "./IncomingVideoQualityMenu";
-import { afterCallHref } from "../after-call-href";
-import { useMeetingRecording } from "../hooks/useMeetingRecording";
-import { useRecordingNotice } from "../hooks/useRecordingNotice";
-import {
-  sessionHeading,
-  useSessionClock,
-  useSessionInfo,
-} from "../session-info";
-import {
-  DISCONNECTION_TIMEOUT_SECONDS,
-  describeCallingState,
-} from "@/lib/stream/connection-state";
-import { leaveCallAndReleaseMedia } from "@/lib/stream/media-teardown";
-import {
-  applyIncomingVideoSetting,
-  type IncomingVideoSetting,
-} from "@/lib/stream/incoming-video";
-import { cn } from "@/utils/tailwind";
 import { StreamVideoErrorBoundary } from "@/components/stream/StreamErrorBoundary";
-
+import { useSession } from "@/lib/auth-client";
 import {
   isAwaitingHostGoLive,
   isInCallChatAllowed,
   isOneToManyAppointmentType,
 } from "@/lib/meetings/room-ready";
+import {
+  DISCONNECTION_TIMEOUT_SECONDS,
+  describeCallingState,
+} from "@/lib/stream/connection-state";
+import {
+  applyIncomingVideoSetting,
+  type IncomingVideoSetting,
+} from "@/lib/stream/incoming-video";
+import { leaveCallAndReleaseMedia } from "@/lib/stream/media-teardown";
+import { cn } from "@/utils/tailwind";
+
+import { afterCallHref } from "../after-call-href";
+import { useMeetingRecording } from "../hooks/useMeetingRecording";
+import { useRecordingNotice } from "../hooks/useRecordingNotice";
+import { useSessionInfo } from "../session-info";
+import { AttendeeModeration } from "./AttendeeModeration";
 import { CallLayout, type CallLayoutType } from "./CallLayout";
-import { useRoomQaAndChat, type SideDrawerTab } from "./useRoomQaAndChat";
+import CallEnded, { type CallOutcome } from "./CallEnded";
+import { ConnectionStateScreen } from "./ConnectionStateScreen";
+import { ControlBar, type RoomPanel, useRoomRights } from "./ControlBar";
+import CallExitButton from "./EndCallButton";
+import { MorePanel } from "./MorePanel";
+import { MuteAllButton } from "./MuteAllButton";
+import { ReactionsControl } from "./ReactionsControl";
+import RecordingControls from "./RecordingControls";
+import { RoomHeader } from "./RoomHeader";
+import { RoomLine } from "./RoomLine";
+import { ScreenShareControl } from "./ScreenShareControl";
+import { SidePanel } from "./SidePanel";
+import { StageChatDrawer } from "./StageChatDrawer";
+import { AskToSpeakDialog, StageRequestList } from "./StageControls";
+import { StagePinnedBannerOverlay } from "./StagePinnedBannerOverlay";
+import { StageQaDrawer } from "./StageQaDrawer";
+import { BarButton, HEADLINE } from "./ui";
+import { useRoomQaAndChat } from "./useRoomQaAndChat";
+import { useStageControls } from "./useStageControls";
 
 export { isInCallChatAllowed };
 
 const useDefaultTrue = () => true;
 const useDefaultUndefined = () => undefined;
 
-const layoutOptions = [
-  { value: "grid", label: "Grid View", icon: Grid3X3 },
-  { value: "speaker-left", label: "Speaker (Left)", icon: Monitor },
-  { value: "speaker-right", label: "Speaker (Right)", icon: Monitor },
-];
+const PANEL_TITLES: Record<Exclude<RoomPanel, null>, string> = {
+  chat: "Chat",
+  qa: "Questions",
+  participants: "People",
+  more: "More",
+};
 
-/** Isolated clock pill that subscribes to per-second ticks without re-rendering the video stage. */
-function SessionClockPill({
-  startsAt,
-  endsAt,
-}: {
-  startsAt: Date | null;
-  endsAt: Date | null;
-}) {
-  const clock = useSessionClock(startsAt, endsAt);
-  if (!clock.elapsed) return null;
-
+/** What a webinar or class attendee sees before the host starts. */
+function WaitingToStart({ hostName }: Readonly<{ hostName: string | null }>) {
+  const firstName = hostName?.split(" ")[0];
   return (
     <div
-      className={cn(
-        "pointer-events-auto flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 backdrop-blur-sm",
-        clock.phase === "overrunning"
-          ? "border-amber-500/40 bg-amber-500/10"
-          : "border-zinc-800 bg-zinc-900/80",
-      )}
+      data-testid="backstage-waiting-room"
+      role="status"
+      className="grid h-full place-items-center p-6"
     >
-      <div
-        className={cn(
-          "h-2 w-2 shrink-0 rounded-full",
-          clock.phase === "overrunning"
-            ? "bg-amber-400"
-            : "animate-pulse bg-white",
-        )}
-      />
-      <span
-        className={cn(
-          "text-sm font-medium",
-          clock.phase === "overrunning" ? "text-amber-200" : "text-white",
-        )}
-      >
-        {clock.status}
-      </span>
-      <span
-        className={cn(
-          "hidden text-xs tabular-nums sm:inline",
-          clock.phase === "overrunning" ? "text-amber-300/80" : "text-zinc-500",
-        )}
-      >
-        {clock.elapsedLabel}
-      </span>
+      <div className="max-w-[34rem]">
+        <h2
+          className={cn(HEADLINE, "text-[clamp(2rem,4vw,3.5rem)] leading-none")}
+        >
+          We start when {firstName ?? "your host"} is ready.
+        </h2>
+        <p className="mt-4 text-lg text-zinc-300">
+          You’re in the right place. The picture appears here by itself, so
+          there is nothing to press.
+        </p>
+      </div>
     </div>
   );
 }
@@ -142,10 +98,6 @@ interface MeetingRoomProps {
 const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   const router = useRouter();
   const { data: session } = useSession();
-  const [layout, setLayout] = useState<CallLayoutType>("speaker-left");
-  const [activeSideTab, setActiveSideTab] = useState<SideDrawerTab>(null);
-  const [exit, setExit] = useState<"leaving" | "ending" | null>(null);
-  const handleEnding = useCallback(() => setExit("ending"), []);
   const call = useCall();
   const callStateHooks = useCallStateHooks();
   const { useCallCallingState, useCallEndedAt, useParticipantCount } =
@@ -154,6 +106,19 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   const useCallSettings = callStateHooks.useCallSettings ?? useDefaultUndefined;
   const useCallCustomData =
     callStateHooks.useCallCustomData ?? useDefaultUndefined;
+
+  const [panel, setPanel] = useState<RoomPanel>(null);
+  const [chosenLayout, setChosenLayout] = useState<CallLayoutType | null>(null);
+  // Both are tied to the call they happened to, so a rejoin's new call starts clean.
+  const [exit, setExit] = useState<{
+    call: typeof call;
+    kind: "leaving" | "ending";
+  } | null>(null);
+  const [after, setAfter] = useState<{
+    call: typeof call;
+    outcome: CallOutcome;
+  } | null>(null);
+  const exiting = exit && exit.call === call ? exit.kind : null;
 
   const { meetingId, recordingEnabled } = useMeetingRecording(call?.id);
   const recordingChoice = useRecordingNotice(
@@ -174,6 +139,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   const isCallLive = useIsCallLive();
   const callSettings = useCallSettings();
   const callCustomData = useCallCustomData();
+  const rights = useRoomRights();
 
   useEffect(() => {
     call?.setDisconnectionTimeout(DISCONNECTION_TIMEOUT_SECONDS);
@@ -191,17 +157,23 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
 
   const info = useSessionInfo(role);
   const isHost = info.isHost;
-  const inCallChatAllowed = isInCallChatAllowed(info.appointmentType);
-  const isOneToMany = isOneToManyAppointmentType(info.appointmentType);
-  const isBackstageEnabled = Boolean(callSettings?.backstage?.enabled);
+  const chatAllowed = isInCallChatAllowed(info.appointmentType);
+  const isGroup = isOneToManyAppointmentType(info.appointmentType);
   const awaitingGoLive = isAwaitingHostGoLive({
     appointmentType: info.appointmentType,
     isCallLive,
-    isBackstageEnabled,
+    isBackstageEnabled: Boolean(callSettings?.backstage?.enabled),
   });
-  const defaultIncomingVideoCap: IncomingVideoSetting = isOneToMany
+  const stage = useStageControls({
+    appointmentType: info.appointmentType,
+    isHost,
+    recordingChoice: recordingEnabled ? recordingChoice : undefined,
+  });
+  const defaultIncomingVideoCap: IncomingVideoSetting = isGroup
     ? "720p"
     : "480p";
+  const layout =
+    chosenLayout ?? (info.appointmentType === "CLASS" ? "grid" : "speaker");
 
   const {
     questions,
@@ -222,9 +194,9 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   } = useRoomQaAndChat({
     call,
     callCustomData,
-    inCallChatAllowed,
+    inCallChatAllowed: chatAllowed,
     isHost,
-    activeSideTab,
+    activeSideTab: panel === "more" ? null : panel,
   });
 
   useEffect(() => {
@@ -237,462 +209,293 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
     }
   }, [call, defaultIncomingVideoCap]);
 
-  const getDashboardUrl = () =>
-    afterCallHref(session?.user, {
-      isHost,
-      organizationId: info.organizationId,
-    });
+  const handleEnding = useCallback(
+    () => setExit({ call, kind: "ending" }),
+    [call],
+  );
+  const handleEnded = useCallback(
+    (closed: boolean) => {
+      setExit(null);
+      setAfter({ call, outcome: closed ? "ended-by-me" : "left" });
+    },
+    [call],
+  );
 
-  const cleanupAndNavigate = async (targetUrl: string) => {
-    setExit("leaving");
+  const releaseMedia = async () => {
     try {
       await leaveCallAndReleaseMedia(call);
     } catch (error) {
       console.error("Error releasing media while leaving call:", error);
-    } finally {
-      router.push(targetUrl);
     }
   };
 
-  const handleReturnHome = async () => {
-    await cleanupAndNavigate(getDashboardUrl());
+  const handleLeaveForSelf = async () => {
+    setExit({ call, kind: "leaving" });
+    await releaseMedia();
+    setExit(null);
+    setAfter({ call, outcome: "left" });
   };
 
-  if (removed && !exit) {
-    return (
-      <CallEnded
-        message="You were removed from this session."
-        onReturnHome={handleReturnHome}
-      />
+  const handleReturnHome = async () => {
+    await releaseMedia();
+    router.push(
+      afterCallHref(session?.user, {
+        isHost,
+        organizationId: info.organizationId,
+      }),
     );
-  }
+  };
 
-  if (callEndedAt && !exit) {
+  const outcome = ((): CallOutcome | null => {
+    if (after && after.call === call) return after.outcome;
+    if (exiting) return null;
+    if (removed) return "removed";
+    return callEndedAt ? "ended" : null;
+  })();
+  if (outcome) {
     return (
       <CallEnded
-        message={
-          isHost ? "The call has ended" : "The call has been ended by the host"
-        }
+        outcome={outcome}
+        isHost={isHost}
+        meetingId={call?.id ?? ""}
+        appointmentId={info.appointmentId}
+        expertName={info.hostName}
         onRejoin={onRejoin}
-        onReturnHome={handleReturnHome}
+        onReturnHome={() => void handleReturnHome()}
       />
     );
   }
 
-  const advice = exit
+  // Not connected: the header stays and the picture makes way for what is happening.
+  const advice = exiting
     ? {
         tone: "loading" as const,
-        title: exit === "ending" ? "Ending the call…" : "Leaving…",
+        title: exiting === "ending" ? "Ending the call…" : "Leaving…",
         description:
-          exit === "ending"
+          exiting === "ending"
             ? "Closing the room for everyone and releasing your camera and microphone."
             : "Releasing your camera and microphone.",
         canRejoin: false,
       }
     : describeCallingState(callingState);
-  if (advice) {
-    return (
-      <ConnectionStateScreen
-        advice={advice}
-        isOffline={callingState === CallingState.OFFLINE}
-        onRejoin={onRejoin}
-        onLeave={handleReturnHome}
-      />
-    );
-  }
+  const openPanel = advice ? null : panel;
+  const toggle = (next: Exclude<RoomPanel, null>) =>
+    setPanel((current) => (current === next ? null : next));
+  const openQuestions = questions.filter((q) => q.status !== "answered").length;
 
-  const openQuestionsCount = questions.filter(
-    (q) => q.status !== "answered",
-  ).length;
+  const record = (className?: string) =>
+    isHost && recordingEnabled && meetingId ? (
+      <RecordingControls
+        meetingId={meetingId}
+        recordingEnabled={recordingEnabled}
+        showOnlyButton
+        isHost={isHost}
+        className={className}
+      />
+    ) : null;
+  const hand = stage.needsStageRequest
+    ? {
+        raised: stage.hasRaisedHand,
+        onToggle: () => void stage.toggleHand(),
+      }
+    : undefined;
+
+  /** The bar's controls a phone has no room for, listed in More. */
+  const moreControls = (
+    <>
+      {rights.speak && <ScreenShareControl />}
+      {record()}
+      {rights.react && (rights.speak || hand) && <ReactionsControl />}
+      {chatAllowed && isGroup && rights.speak && (
+        <BarButton
+          label="Questions"
+          badge={openQuestions}
+          badgeLabel="open"
+          icon={<ListChecks className="h-6 w-6" />}
+          onClick={() => setPanel("qa")}
+        />
+      )}
+      <BarButton
+        data-testid="more-people"
+        label="People"
+        badge={stage.requests.length}
+        badgeLabel="would like to speak"
+        icon={<Users className="h-6 w-6" />}
+        onClick={() => setPanel("participants")}
+      />
+    </>
+  );
+
+  const panelBody = (name: Exclude<RoomPanel, null>) => {
+    if (name === "chat") {
+      return (
+        <StageChatDrawer
+          messages={chatMessages}
+          currentUserId={session?.user?.id}
+          onSendMessage={handleSendChatMessage}
+          onToggleReaction={handleToggleChatReaction}
+          isSubmitting={isChatSubmitting}
+          error={qaError}
+        />
+      );
+    }
+    if (name === "qa") {
+      return (
+        <StageQaDrawer
+          questions={questions}
+          activeBanner={activeBanner}
+          isHost={isHost}
+          currentUserId={session?.user?.id}
+          onAskQuestion={handleAskQuestion}
+          onToggleUpvote={handleToggleUpvote}
+          onAnswerQuestion={handleAnswerQuestion}
+          onReopenQuestion={handleReopenQuestion}
+          onPinQuestion={handlePinQuestion}
+          onUnpinQuestion={handleUnpinQuestion}
+          isSubmitting={isQaSubmitting}
+          error={qaError}
+        />
+      );
+    }
+    if (name === "more") {
+      return (
+        <MorePanel
+          extraControls={moreControls}
+          layout={layout}
+          onLayoutChange={setChosenLayout}
+          listenOnly={!rights.speak}
+          onWriteQuestion={
+            chatAllowed && !isGroup ? () => setPanel("qa") : undefined
+          }
+          callId={call?.id ?? null}
+        />
+      );
+    }
+    return (
+      <div
+        className="min-h-0 flex-1 overflow-y-auto p-4"
+        tabIndex={0}
+        role="region"
+        aria-label="Everyone here"
+      >
+        <StageRequestList stage={stage} />
+        <AttendeeModeration
+          eventTitle={info.offeringTitle ?? info.fallbackTitle}
+          canRemove={!info.isExtraSession}
+          canModerate={isHost && isGroup}
+        />
+        {isHost && (
+          <div className="mt-4 empty:hidden">
+            <MuteAllButton />
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <StreamVideoErrorBoundary>
       <section
-        data-in-call-chat-blocked={inCallChatAllowed ? "false" : "true"}
-        className="relative flex h-dvh w-full flex-col overflow-hidden bg-gradient-to-br from-zinc-950 via-zinc-900 to-zinc-950"
+        data-in-call-chat-blocked={chatAllowed ? "false" : "true"}
+        className="rm-page relative flex h-dvh w-full flex-col overflow-hidden text-white"
       >
-        <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wMiI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-50" />
-
-        {/* Below 640px the control bar takes its own rows, so it never covers the stage or a drawer. */}
-        <div className="relative flex min-h-0 w-full flex-1">
-          <div
-            data-testid="stage-area"
-            className="flex min-w-0 flex-1 items-center justify-center px-2 pt-16 pb-2 sm:px-6 sm:pb-24"
-          >
-            <div className="w-full h-full max-w-6xl flex items-center justify-center">
-              {awaitingGoLive && !isHost ? (
-                <div
-                  data-testid="backstage-waiting-room"
-                  className="flex max-w-md flex-col items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/80 px-8 py-10 text-center backdrop-blur-md"
-                >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-400">
-                    <Radio className="h-6 w-6 animate-pulse" />
-                  </div>
-                  <h2 className="text-lg font-semibold text-white">
-                    The session will begin shortly
-                  </h2>
-                  <p className="text-sm text-zinc-400">
-                    You are in the waiting room. The stage will appear
-                    automatically as soon as the host goes live.
-                  </p>
-                </div>
-              ) : (
-                <CallLayout layout={layout} />
-              )}
-            </div>
-          </div>
-
-          {inCallChatAllowed && (
-            <StagePinnedBannerOverlay
-              banner={activeBanner}
-              isHost={isHost}
-              onUnpin={handleUnpinQuestion}
-              isUpdating={isQaSubmitting}
-              error={qaError}
-            />
-          )}
-
-          <div
-            inert={!activeSideTab || undefined}
-            aria-hidden={!activeSideTab}
-            className={cn(
-              "absolute right-0 top-0 flex h-full w-full flex-col sm:fixed sm:w-80 bg-zinc-900/95 backdrop-blur-xl border-l border-zinc-800 transform transition-transform duration-300 ease-in-out z-40",
-              activeSideTab ? "translate-x-0" : "translate-x-full",
-            )}
-          >
-            <div className="flex shrink-0 items-center justify-between px-3 py-3 border-b border-zinc-800">
-              <div className="flex items-center gap-1 rounded-xl bg-zinc-950/70 p-1">
-                {inCallChatAllowed && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveSideTab("chat")}
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
-                      activeSideTab === "chat"
-                        ? "bg-zinc-800 text-white"
-                        : "text-zinc-400 hover:text-zinc-200",
-                    )}
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>Chat</span>
-                    {unreadChatCount > 0 && (
-                      <span className="rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300">
-                        {unreadChatCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {inCallChatAllowed && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveSideTab("qa")}
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
-                      activeSideTab === "qa"
-                        ? "bg-zinc-800 text-white"
-                        : "text-zinc-400 hover:text-zinc-200",
-                    )}
-                  >
-                    <MessageSquareText className="w-3.5 h-3.5" />
-                    <span>Q&amp;A</span>
-                    {openQuestionsCount > 0 && (
-                      <span className="rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300">
-                        {openQuestionsCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setActiveSideTab("participants")}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
-                    activeSideTab === "participants"
-                      ? "bg-zinc-800 text-white"
-                      : "text-zinc-400 hover:text-zinc-200",
-                  )}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>People ({participantCount})</span>
-                </button>
-              </div>
-              <button
-                type="button"
-                aria-label="Close panel"
-                onClick={() => setActiveSideTab(null)}
-                className="p-2 hover:bg-zinc-800 rounded-lg transition-colors"
-              >
-                <X className="w-5 h-5 text-zinc-400" />
-              </button>
-            </div>
-            {(() => {
-              if (activeSideTab === "chat" && inCallChatAllowed) {
-                return (
-                  <StageChatDrawer
-                    messages={chatMessages}
-                    currentUserId={session?.user?.id}
-                    onSendMessage={handleSendChatMessage}
-                    onToggleReaction={handleToggleChatReaction}
-                    isSubmitting={isChatSubmitting}
-                    error={qaError}
-                  />
-                );
-              }
-              if (activeSideTab === "qa" && inCallChatAllowed) {
-                return (
-                  <StageQaDrawer
-                    questions={questions}
-                    activeBanner={activeBanner}
-                    isHost={isHost}
-                    currentUserId={session?.user?.id}
-                    onAskQuestion={handleAskQuestion}
-                    onToggleUpvote={handleToggleUpvote}
-                    onAnswerQuestion={handleAnswerQuestion}
-                    onReopenQuestion={handleReopenQuestion}
-                    onPinQuestion={handlePinQuestion}
-                    onUnpinQuestion={handleUnpinQuestion}
-                    isSubmitting={isQaSubmitting}
-                    error={qaError}
-                  />
-                );
-              }
-              return (
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  {isHost && isOneToMany && (
-                    <AttendeeModeration
-                      eventTitle={info.offeringTitle ?? info.fallbackTitle}
-                      canRemove={!info.isExtraSession}
-                    />
-                  )}
-                  <CallParticipantsList
-                    onClose={() => setActiveSideTab(null)}
-                  />
-                  {isOneToMany && call && (
-                    <div className="border-t border-zinc-800 p-3">
-                      <ReportConcernButton
-                        endpoint={`/api/meetings/${encodeURIComponent(call.id)}/support`}
-                        className="text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-
-          {activeSideTab && (
-            <div
-              className="fixed inset-0 bg-black/50 z-30 lg:hidden"
-              onClick={() => setActiveSideTab(null)}
-            />
-          )}
-        </div>
+        <RoomHeader
+          info={info}
+          recording={
+            meetingId && recordingEnabled ? (
+              <RecordingControls
+                meetingId={meetingId}
+                recordingEnabled={recordingEnabled}
+                showOnlyIndicator
+                isHost={isHost}
+                choice={recordingChoice}
+                className="order-last w-full md:order-none md:w-auto"
+              />
+            ) : null
+          }
+        />
+        {!advice && (
+          <RoomLine
+            info={info}
+            isHost={isHost}
+            stage={stage}
+            waitingCount={Math.max(0, participantCount - 1)}
+          />
+        )}
 
         <div
-          data-testid="control-bar"
-          className="pointer-events-none relative z-50 shrink-0 sm:fixed sm:inset-x-0 sm:bottom-0"
+          className={cn(
+            "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 px-3 md:px-6",
+            openPanel &&
+              "lg:grid-cols-[minmax(0,1fr)_23rem] landscape-compact:grid-cols-[minmax(0,1fr)_20rem]",
+          )}
         >
-          <div className="flex items-center justify-center px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
-            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-4 py-3 bg-zinc-900/90 backdrop-blur-xl rounded-2xl border border-zinc-800 shadow-2xl max-w-[calc(100vw-2rem)]">
-              <SpeakingWhileMutedNotification>
-                <ToggleAudioPublishingButton />
-              </SpeakingWhileMutedNotification>
+          <div
+            data-testid="stage-area"
+            className={cn(
+              "rm-stage relative min-h-0 min-w-0",
+              openPanel && "hidden landscape-compact:block lg:block",
+            )}
+          >
+            {advice ? (
+              <ConnectionStateScreen
+                advice={advice}
+                isOffline={callingState === CallingState.OFFLINE}
+                onRejoin={onRejoin}
+                onLeave={() => void handleLeaveForSelf()}
+              />
+            ) : (
+              <>
+                {awaitingGoLive && !isHost ? (
+                  <WaitingToStart hostName={info.hostName} />
+                ) : (
+                  <CallLayout layout={layout} isGroup={isGroup} />
+                )}
+                {chatAllowed && (
+                  <StagePinnedBannerOverlay
+                    banner={activeBanner}
+                    isHost={isHost}
+                    onUnpin={handleUnpinQuestion}
+                    isUpdating={isQaSubmitting}
+                    error={qaError}
+                  />
+                )}
+              </>
+            )}
+          </div>
+          {openPanel && (
+            <SidePanel
+              key={openPanel}
+              title={PANEL_TITLES[openPanel]}
+              onClose={() => setPanel(null)}
+            >
+              {panelBody(openPanel)}
+            </SidePanel>
+          )}
+        </div>
 
-              <ToggleVideoPublishingButton />
-
-              <ReactionsButton />
-
-              <ScreenShareControl />
-
-              {isHost && <MuteAllButton />}
-
-              {isHost && recordingEnabled && meetingId && (
-                <RecordingControls
-                  meetingId={meetingId}
-                  recordingEnabled={recordingEnabled}
-                  showOnlyButton={true}
-                  isHost={isHost}
-                />
-              )}
-
+        {!advice && (
+          <ControlBar
+            panel={panel}
+            onToggle={toggle}
+            chatAllowed={chatAllowed}
+            isGroup={isGroup}
+            unreadChat={unreadChatCount}
+            openQuestions={openQuestions}
+            handsWaiting={stage.requests.length}
+            hand={hand}
+            record={record}
+            leave={
               <CallExitButton
                 isHost={isHost}
-                onLeaveForSelf={() => cleanupAndNavigate(getDashboardUrl())}
+                onLeaveForSelf={handleLeaveForSelf}
                 onEnding={handleEnding}
+                onEnded={handleEnded}
               />
-
-              <div className="w-px h-8 bg-zinc-700 mx-1" />
-
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Change layout"
-                    className="p-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 transition-colors"
-                  >
-                    <LayoutList className="w-5 h-5 text-white" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="center"
-                  className="bg-zinc-900 border-zinc-800 p-2 rounded-xl min-w-[180px]"
-                  sideOffset={12}
-                >
-                  {layoutOptions.map((option) => (
-                    <DropdownMenuItem
-                      key={option.value}
-                      onClick={() => setLayout(option.value as CallLayoutType)}
-                      className={cn(
-                        "flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer",
-                        layout === option.value
-                          ? "bg-zinc-800 text-white"
-                          : "text-zinc-400 hover:text-white hover:bg-zinc-800/50",
-                      )}
-                    >
-                      <option.icon className="w-4 h-4" />
-                      <span className="text-sm font-medium">
-                        {option.label}
-                      </span>
-                      {layout === option.value && (
-                        <div className="ml-auto w-2 h-2 rounded-full bg-white" />
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              <IncomingVideoQualityMenu />
-
-              <CallStatsButton />
-
-              {inCallChatAllowed && (
-                <button
-                  type="button"
-                  title="Session Chat"
-                  data-testid="toggle-chat-drawer"
-                  onClick={() =>
-                    setActiveSideTab((prev) =>
-                      prev === "chat" ? null : "chat",
-                    )
-                  }
-                  className={cn(
-                    "p-3 rounded-xl transition-colors relative",
-                    activeSideTab === "chat"
-                      ? "bg-white text-zinc-950"
-                      : "bg-zinc-800 hover:bg-zinc-700 text-white",
-                  )}
-                >
-                  <MessageCircle className="w-5 h-5" />
-                  {unreadChatCount > 0 && activeSideTab !== "chat" && (
-                    <span className="absolute -top-1 -right-1 w-5 h-5 bg-amber-400 text-zinc-950 rounded-full text-xs font-semibold flex items-center justify-center">
-                      {unreadChatCount}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              {inCallChatAllowed && (
-                <button
-                  type="button"
-                  title="Live Q&A"
-                  data-testid="toggle-qa-drawer"
-                  onClick={() =>
-                    setActiveSideTab((prev) => (prev === "qa" ? null : "qa"))
-                  }
-                  className={cn(
-                    "p-3 rounded-xl transition-colors relative",
-                    activeSideTab === "qa"
-                      ? "bg-amber-400 text-zinc-950"
-                      : "bg-zinc-800 hover:bg-zinc-700 text-white",
-                  )}
-                >
-                  <MessageSquareText className="w-5 h-5" />
-                  {openQuestionsCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-5 h-5 bg-amber-400 text-zinc-950 rounded-full text-xs font-semibold flex items-center justify-center">
-                      {openQuestionsCount}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              <button
-                onClick={() =>
-                  setActiveSideTab((prev) =>
-                    prev === "participants" ? null : "participants",
-                  )
-                }
-                className={cn(
-                  "p-3 rounded-xl transition-colors relative",
-                  activeSideTab === "participants"
-                    ? "bg-white text-zinc-900"
-                    : "bg-zinc-800 hover:bg-zinc-700 text-white",
-                )}
-              >
-                <Users className="w-5 h-5" />
-                {participantCount > 1 && (
-                  <span className="absolute -top-1 -right-1 w-5 h-5 bg-white text-zinc-900 rounded-full text-xs font-medium flex items-center justify-center">
-                    {participantCount}
-                  </span>
-                )}
-              </button>
-
-              {meetingId && recordingEnabled && (
-                <>
-                  <div className="w-px h-8 bg-zinc-700 mx-1" />
-                  <RecordingControls
-                    meetingId={meetingId}
-                    recordingEnabled={recordingEnabled}
-                    showOnlyIndicator={true}
-                    isHost={isHost}
-                    choice={recordingChoice}
-                  />
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="pointer-events-none fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex items-start justify-between gap-3">
-          <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-3 py-2 backdrop-blur-sm">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-white">
-                {sessionHeading(info)}
-              </p>
-              <p className="truncate text-xs text-zinc-500">
-                {[
-                  info.typeLabel,
-                  `${participantCount} participant${participantCount !== 1 ? "s" : ""}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-col items-end gap-2">
-            <SessionClockPill startsAt={info.startsAt} endsAt={info.endsAt} />
-            <OverrunBanner
-              callId={call?.id ?? null}
-              startsAt={info.startsAt}
-              endsAt={info.endsAt}
-              baseEndsAt={info.baseEndsAt}
-              extendedSeconds={info.extendedSeconds}
-              extensionsUsed={info.extensionsUsed}
-              isHost={isHost}
-            />
-          </div>
-        </div>
-
-        <div className="pointer-events-none fixed inset-x-4 top-[calc(5rem+env(safe-area-inset-top))] z-20 flex flex-col items-center gap-2">
-          <StageControls
-            appointmentType={info.appointmentType}
-            isHost={isHost}
-            recordingChoice={recordingEnabled ? recordingChoice : undefined}
+            }
           />
-          <ConnectionQualityNotice />
-        </div>
+        )}
+        <AskToSpeakDialog stage={stage} />
       </section>
     </StreamVideoErrorBoundary>
   );
