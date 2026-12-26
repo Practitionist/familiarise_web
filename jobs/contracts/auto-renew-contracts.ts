@@ -11,7 +11,7 @@
  * autoRenewedAt null):
  *   1. Claim by stamping autoRenewedAt (gate doubles as the distributed lock).
  *   2. Mint the RENEWAL successor as DRAFT (same org/billingAccount/terms;
- *      effectiveFrom = old effectiveTo; effectiveTo = +same duration).
+ *      effectiveFrom = old effectiveTo; effectiveTo = one term later).
  *   3. Flip old → EXPIRED with the supersession link, then the successor →
  *      ACTIVE: a billing account holds one ACTIVE contract at a time.
  *
@@ -216,13 +216,15 @@ async function autoRenewContracts(opts: {
             // Same term again: successor runs [oldTo, oldTo + one term].
             const replaced = await tx.contract.findUnique({
               where: { supersededByContractId: c.id },
-              select: { effectiveTo: true, supersessionReason: true },
+              select: {
+                effectiveFrom: true,
+                effectiveTo: true,
+                supersessionReason: true,
+              },
             });
             const newTo = renewedEnd(
               { effectiveFrom: oldFrom, effectiveTo: oldTo },
-              replaced?.supersessionReason === "RENEWAL"
-                ? replaced.effectiveTo
-                : null,
+              replaced?.supersessionReason === "RENEWAL" ? replaced : null,
             );
 
             const successor = await tx.contract.create({

@@ -45,7 +45,8 @@ vi.mock("../../../lib/novu/stage-then-attempt", async () => ({
 
 runAsRegisteredPlatform();
 
-const TERM = 90 * DAY_MS;
+// Never a whole number of months, so it renews by its length in days.
+const TERM = 75 * DAY_MS;
 
 async function seedRunningTerm() {
   const org = await seedSponsorOrg();

@@ -56,10 +56,10 @@ const answered = z.object({ contract: z.object({ id: z.string() }) });
 const startTerms = (
   c: Contract,
   reason: Reason,
-  replacedEnd: string | null,
+  replaced: Contract | null,
 ): Terms =>
   reason === "RENEWAL"
-    ? renewalTerms(c, replacedEnd)
+    ? renewalTerms(c, replaced)
     : { ...termsOf(c), from: todayKey() };
 
 /** This contract beside the one that takes over. */
@@ -138,13 +138,13 @@ function RenewForm({
   orgId,
   contract,
   requiresPO,
-  replacedEnd,
+  replaced,
   licenceBill,
 }: Readonly<{
   orgId: string;
   contract: Contract;
   requiresPO: boolean;
-  replacedEnd: string | null;
+  replaced: Contract | null;
   licenceBill: LicenceBill | null;
 }>) {
   const router = useRouter();
@@ -156,7 +156,7 @@ function RenewForm({
     renewable ? "RENEWAL" : "AMENDMENT",
   );
   const [terms, setTerms] = useState(() =>
-    startTerms(contract, reason, replacedEnd),
+    startTerms(contract, reason, replaced),
   );
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -174,7 +174,7 @@ function RenewForm({
     e.preventDefault();
     const was = termsOf(contract);
     // It starts on the day it is saved, even on a page opened the day before.
-    const { from } = startTerms(contract, reason, replacedEnd);
+    const { from } = startTerms(contract, reason, replaced);
     const read = readTerms({ ...terms, from }, funding);
     if (!read.ok) return setError(read.error);
     setSaving(true);
@@ -233,7 +233,7 @@ function RenewForm({
           value={reason}
           onChange={(next) => {
             setReason(next);
-            setTerms(startTerms(contract, next, replacedEnd));
+            setTerms(startTerms(contract, next, replaced));
             setTouched(true);
             setError(null);
           }}
@@ -349,12 +349,12 @@ export default function RenewContractPage({
         contract={contract}
         requiresPO={requiresPO}
         licenceBill={found.data?.licenceBill ?? null}
-        replacedEnd={
+        replaced={
           all.data.find(
             (o) =>
               o.supersededByContractId === contract.id &&
               o.supersessionReason === "RENEWAL",
-          )?.effectiveTo ?? null
+          ) ?? null
         }
       />
     );

@@ -1,17 +1,59 @@
+/** How long a renewed contract runs. Pure, so the renewal page offers what the server writes. */
+import {
+  addIstMonths,
+  istDayOfMonth,
+  istMonthKey,
+} from "@/lib/compliance/ist-period";
+import { chainAnchorDay } from "@/lib/enterprise/cycle-engine";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const isMonthEnd = (at: Date) =>
+  istDayOfMonth(new Date(at.getTime() + DAY_MS)) === 1;
+
+/** The IST calendar months from `from` to `to` when the term is exactly that long; else 0. */
+function wholeMonths(from: Date, to: Date, anchorDay?: number): number {
+  const [fromYear, fromMonth] = istMonthKey(from).split("-").map(Number);
+  const [toYear, toMonth] = istMonthKey(to).split("-").map(Number);
+  const months = (toYear - fromYear) * 12 + toMonth - fromMonth;
+  if (months < 1) return 0;
+  // A month's end to a month's end counts, whichever days the two months have.
+  const monthEnds =
+    isMonthEnd(from) &&
+    isMonthEnd(to) &&
+    (to.getTime() - from.getTime()) % DAY_MS === 0;
+  return monthEnds ||
+    addIstMonths(from, months, anchorDay).getTime() === to.getTime()
+    ? months
+    : 0;
+}
+
 /**
- * A contract renewed early starts before the one it replaces ends, so its own
- * span is longer than a term. The term runs from the replaced contract's end.
+ * The end of one more term after `contract`: as many IST calendar months when it
+ * spans whole months, else as many days. `replaced` is the contract it renewed;
+ * one renewed early starts before that ends, so its term runs from that end.
  */
 export function renewedEnd(
   contract: { effectiveFrom: Date; effectiveTo: Date },
-  replacedEnd: Date | null | undefined,
+  replaced?: { effectiveFrom: Date; effectiveTo: Date | null } | null,
 ): Date {
+  const { effectiveFrom, effectiveTo } = contract;
   const start =
-    replacedEnd && replacedEnd > contract.effectiveFrom
-      ? replacedEnd
-      : contract.effectiveFrom;
-  return new Date(
-    contract.effectiveTo.getTime() +
-      (contract.effectiveTo.getTime() - start.getTime()),
+    replaced?.effectiveTo && replaced.effectiveTo > effectiveFrom
+      ? replaced.effectiveTo
+      : effectiveFrom;
+  const months = wholeMonths(
+    start,
+    effectiveTo,
+    replaced ? istDayOfMonth(replaced.effectiveFrom) : undefined,
   );
+  return months
+    ? addIstMonths(
+        effectiveTo,
+        months,
+        chainAnchorDay(start, replaced?.effectiveFrom),
+      )
+    : new Date(
+        effectiveTo.getTime() + (effectiveTo.getTime() - start.getTime()),
+      );
 }

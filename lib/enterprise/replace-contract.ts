@@ -51,7 +51,7 @@ type SupersedeBody = z.infer<typeof SupersedeContractBodySchema>;
 function resolveEffectiveWindow(
   old: { effectiveFrom: Date; effectiveTo: Date | null },
   body: SupersedeBody,
-  replacedEnd: Date | null,
+  replaced: { effectiveFrom: Date; effectiveTo: Date | null } | null,
   now: Date,
 ): { effectiveFrom: Date; effectiveTo: Date | null } {
   // The old contract closes now, so the successor may not wait to start.
@@ -74,7 +74,7 @@ function resolveEffectiveWindow(
   if (body.reason === "RENEWAL" && old.effectiveTo) {
     defaultTo = renewedEnd(
       { effectiveFrom: old.effectiveFrom, effectiveTo: old.effectiveTo },
-      replacedEnd,
+      replaced,
     );
   }
   const effectiveTo =
@@ -231,13 +231,17 @@ export async function replaceContractInTx(
     body.reason === "RENEWAL"
       ? await tx.contract.findUnique({
           where: { supersededByContractId: old.id },
-          select: { effectiveTo: true, supersessionReason: true },
+          select: {
+            effectiveFrom: true,
+            effectiveTo: true,
+            supersessionReason: true,
+          },
         })
       : null;
   const { effectiveFrom, effectiveTo } = resolveEffectiveWindow(
     old,
     body,
-    replaced?.supersessionReason === "RENEWAL" ? replaced.effectiveTo : null,
+    replaced?.supersessionReason === "RENEWAL" ? replaced : null,
     now,
   );
 

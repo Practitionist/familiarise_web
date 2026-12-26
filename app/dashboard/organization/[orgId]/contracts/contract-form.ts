@@ -30,18 +30,22 @@ export const termsOf = (c: Contract): Terms => ({
   autoRenew: c.autoRenew,
 });
 
+type Replaced = Pick<Contract, "effectiveFrom" | "effectiveTo">;
+
 /**
  * A renewal starts today, or on the day a lapsed contract ended, and ends a
- * term after the old end. `replacedEnd` is the end of the contract this one
- * renewed, when it did.
+ * term after the old end. `replaced` is the contract this one renewed, if any.
  */
-export function renewalTerms(c: Contract, replacedEnd: string | null): Terms {
+export function renewalTerms(c: Contract, replaced: Replaced | null): Terms {
   const now = termsOf(c);
   if (!c.effectiveTo) return { ...now, from: todayKey() };
   const end = new Date(c.effectiveTo);
   const next = renewedEnd(
     { effectiveFrom: new Date(c.effectiveFrom), effectiveTo: end },
-    replacedEnd ? new Date(replacedEnd) : null,
+    replaced && {
+      effectiveFrom: new Date(replaced.effectiveFrom),
+      effectiveTo: replaced.effectiveTo ? new Date(replaced.effectiveTo) : null,
+    },
   );
   return {
     ...now,
