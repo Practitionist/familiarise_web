@@ -1,40 +1,25 @@
-import { cache } from "react";
+import { notFound } from "next/navigation";
+
+import { requireOnboarded } from "@/lib/auth-guard";
+import {
+  requirePersonalProfileAccess,
+  type PersonalProfileAccess,
+  type PersonalProfileKind,
+} from "@/lib/auth/personal-dashboard-access";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
-import prisma from "@/lib/prisma";
 
-const expertProfileExists = cache(async (id: string) => {
-  const row = await prisma.expertProfile.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  return row !== null;
-});
-
-const learnerProfileExists = cache(async (id: string) => {
-  const row = await prisma.learnerProfile.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  return row !== null;
-});
-
-type Viewer = {
-  role: string;
-  expertProfileId?: string | null;
-  learnerProfileId?: string | null;
-};
-
-/** False for a missing profile, or for someone else's unless the viewer is an operator. Owners and strangers cost no query. */
-export async function viewerMayOpenProfile(
-  kind: "expert" | "learner",
+/**
+ * The guard of every layout in the two personal dashboard trees, so a page
+ * that reads nothing itself is covered too. A missing profile, or someone
+ * else's, is not found; an operator needs a recorded reason, as on the pages.
+ */
+export async function requirePersonalDashboard(
+  kind: PersonalProfileKind,
   profileId: string,
-  viewer: Viewer,
-): Promise<boolean> {
+): Promise<PersonalProfileAccess> {
+  const { user } = await requireOnboarded();
   const owned =
-    kind === "expert" ? viewer.expertProfileId : viewer.learnerProfileId;
-  if (owned === profileId) return true;
-  if (!isBackofficeRole(viewer.role)) return false;
-  return kind === "expert"
-    ? expertProfileExists(profileId)
-    : learnerProfileExists(profileId);
+    kind === "expert" ? user.expertProfileId : user.learnerProfileId;
+  if (owned !== profileId && !isBackofficeRole(user.role)) notFound();
+  return requirePersonalProfileAccess(kind, profileId);
 }

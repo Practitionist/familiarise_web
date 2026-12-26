@@ -14,7 +14,10 @@ import {
   readManageTimingsTarget,
   type ManageTimingsTarget,
 } from "@/lib/data/manage-timings-target";
-import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
+import {
+  requirePersonalProfileAccess,
+  viewerOwnsPersonalProfile,
+} from "@/lib/auth/personal-dashboard-access";
 import { buildManageTimingsSubject } from "@/lib/scheduling/manage-timings-subject";
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 
@@ -64,10 +67,12 @@ export async function generateMetadata({
   params,
 }: Readonly<PageProps>): Promise<Metadata> {
   const { expertId, appointmentId } = await params;
+  // Metadata runs beside the page's guards and is not covered by them.
+  if (!(await viewerOwnsPersonalProfile("expert", expertId))) {
+    return { title: "Set times — Familiarise" };
+  }
   const target = await loadTarget(appointmentId).catch(() => null);
-  // Metadata runs BEFORE the body's guards and is not covered by them, so the
-  // same ownership check and gate run here: a tab is titled with the offering
-  // only where the body draws the grid.
+  // A tab is titled with the offering only where the body draws the grid.
   if (
     target?.door !== "timings" ||
     !target.planOwnerIds.includes(expertId) ||

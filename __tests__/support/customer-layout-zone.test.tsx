@@ -13,11 +13,11 @@ process.env.TZ = "UTC";
 vi.mock("@/lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => ({ zone: "America/Los_Angeles", own: true }),
 }));
-vi.mock("@/lib/auth-guard", () => ({
-  requireOnboarded: async () => ({ user: { id: "u-1" } }),
-}));
 vi.mock("@/lib/dashboard/profile-access", () => ({
-  viewerMayOpenProfile: async () => true,
+  requirePersonalDashboard: async () => ({
+    userId: "u-1",
+    isInspecting: false,
+  }),
 }));
 vi.mock("@/app/dashboard/learner/[learnerId]/LearnerDashboardLayout", () => ({
   __esModule: true,

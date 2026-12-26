@@ -200,7 +200,7 @@ function OperatorViewBanner({
       <span>
         Operator view — you&apos;re viewing{" "}
         <strong>{name ?? "this user"}</strong>&apos;s dashboard. Actions run as
-        you and are logged.
+        you, and this visit is in the audit log.
       </span>
       <Link
         href={`/dashboard/${tree}/users`}

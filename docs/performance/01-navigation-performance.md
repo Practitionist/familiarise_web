@@ -66,7 +66,7 @@ These are deliberate. A `loading.tsx` above a page that calls `redirect()` or `n
 
 ### 3.2.4 One Session Read per Guard
 
-`requirePersonalProfileAccess` decides from the session user alone. The session cookie cache is off (`lib/auth.ts`), so the session user is the live row, with its role, ban state and profile ids. The guard issues no query of its own, which removes one `User` read from every personal dashboard page. Under `PG_POOL_MAX=1` the statements run one after another, so each statement removed is time saved. The layouts' existence check for an inspected profile stays in `viewerMayOpenProfile`, cached per request.
+`requirePersonalProfileAccess` decides an owner and a stranger from the session user alone. The session cookie cache is off (`lib/auth.ts`), so the session user is the live row, with its role, ban state and profile ids. For them the guard issues no query of its own, which removes one `User` read from every personal dashboard page. Under `PG_POOL_MAX=1` the statements run one after another, so each statement removed is time saved. For an operator it issues one statement, cached per request and shared with the layout: whose profile it is, and when this operator last recorded a reason for opening it (`readOperatorView`).
 
 ### 3.3 Client-Router Cache Tuning
 

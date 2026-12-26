@@ -1088,9 +1088,10 @@ Nothing is renamed. One key and two read-only routes are added; both routes answ
 
 Nothing is renamed. These doors ask for more than before; all of them are for `STAFF` or `ADMIN` only.
 
-| Route                                                                                                                                                    | Dir | Old                                           | New                                                              |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------------------------------------------- | ---------------------------------------------------------------- |
-| `format=csv` on the admin payments, refunds, disputes, payouts, invoices, audit log, TDS and newsletter lists; the GST register and TDS return downloads | res | `STAFF` got the file where they held the list | 403 `FORBIDDEN` unless the viewer holds `lists.export` (`ADMIN`) |
+| Route                                                                                                                                                    | Dir | Old                                           | New                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `format=csv` on the admin payments, refunds, disputes, payouts, invoices, audit log, TDS and newsletter lists; the GST register and TDS return downloads | res | `STAFF` got the file where they held the list | 403 `FORBIDDEN` unless the viewer holds `lists.export` (`ADMIN`)                                         |
+| `POST /api/admin/users/[userId]/view-dashboard`                                                                                                          | req | `{ facet, reason }`                           | `returnTo` is optional: a path under that dashboard, answered back as `href`; any other value is dropped |
 
 ## 7. Pending: not on `dev` yet
 
