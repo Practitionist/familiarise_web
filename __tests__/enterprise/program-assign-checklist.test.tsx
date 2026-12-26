@@ -3,7 +3,7 @@
  * accepts: active members with the learner persona, other than the viewer.
  */
 import { beforeEach, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import AddPeoplePage from "@/app/dashboard/organization/[orgId]/programs/[programId]/add/page";

@@ -43,7 +43,9 @@ describe("an ended contract", () => {
       ),
       "utf8",
     );
-    expect(page).toMatch(/c\.status === "ACTIVE" && manages && c\.effectiveTo && \(/);
+    expect(page).toMatch(
+      /c\.status === "ACTIVE" && manages && c\.effectiveTo && \(/,
+    );
     expect(page).toMatch(/manages && c\.status === "ACTIVE"\) \{/);
     expect(page).toMatch(/contractIsEditable\(c\.status\)/);
     expect(page).toMatch(/contractAutoRenewLabel\(contract\)/);

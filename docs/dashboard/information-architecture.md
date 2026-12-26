@@ -62,6 +62,8 @@ Items appear only when the viewer's role and the organization's capabilities pas
 | Records            | Reports (`operations.read`, route `analytics`), Activity log (`audit.read`, route `audit`)                                                                                                                                                                                                         |
 | (unlabelled)       | Help & support, for every member; the page is the organization's triage, and each of its tabs carries its own gate                                                                                                                                                                                 |
 
+Programs and Contracts open as lists, and each record and form has its own address under them ([organisation pages](../enterprise/30-programs-and-lifecycle/04-dashboard-pages.md#programs-and-contracts-pages)).
+
 **Co-hosts** (`catalog/cohosts`) is a tab of Offerings and **Data permissions** (`audit/consent`) a tab of Activity log, each at its own address (`LinkTabs`); every `consent.read` role also holds `audit.read`.
 
 Co-hosting and Offerings › Co-hosts are two views of `InvitationsPanel`. A viewer holding `catalog.manage` reads every plan the organization hosts, whoever delivers it, and while the organization is active can invite, change a pending invitation's terms, cancel an invitation and remove a collaborator there (`resolveCollaborationViewer` in `lib/collaborators/viewer.ts` decides). Any other member who delivers for the organization (`deliversForOrg`) reads their own plans and invitations on Co-hosting. Both need `canHost`, and no viewer sees both.

@@ -104,9 +104,7 @@ async function renderPage(Page: typeof ContractPage) {
   await act(async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <Page
-          params={Promise.resolve({ orgId: "org-1", contractId: "c-1" })}
-        />
+        <Page params={Promise.resolve({ orgId: "org-1", contractId: "c-1" })} />
       </QueryClientProvider>,
     );
   });

@@ -105,10 +105,9 @@ it("refuses an expired order and another organisation's, changing nothing", asyn
 
 const read = async (role: OrgRole) => {
   access.member = { ...access.member, role };
-  const res = await readContract(
-    new NextRequest("https://x.test/contract"),
-    { params: Promise.resolve({ orgId: org.orgId, contractId }) },
-  );
+  const res = await readContract(new NextRequest("https://x.test/contract"), {
+    params: Promise.resolve({ orgId: org.orgId, contractId }),
+  });
   return res.json();
 };
 
