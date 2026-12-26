@@ -441,14 +441,21 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "How do I join my video session?",
     excerpt:
       "Joining from your dashboard or email, the lobby check, and permissions.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/join-errors", "video/dropped-call"],
     sections: [
       {
         heading: "Join from your booking",
         paragraphs: [
-          "Open the booking in Appointments shortly before start time and choose Join. The lobby lets you preview your camera and microphone, pick speaker and camera devices, and confirm permissions before entering.",
+          "Open the booking in Appointments shortly before start time and choose Join. Before you join you see your camera preview, buttons for your microphone and camera, a meter that shows we can hear you, and lists to pick your camera, microphone and speakers. Then press Join now.",
+        ],
+      },
+      {
+        heading: "In the room",
+        paragraphs: [
+          "The buttons sit in one bar at the bottom, each with its name: your microphone, camera and screen sharing on the left, then chat, questions, people, more and leave. On a phone, the less used ones are under More. To tell us something is wrong during a call, choose More, then Report a problem.",
+          "In a webinar or class you join to listen and watch. Press Raise hand to ask to speak.",
         ],
       },
       {
@@ -462,7 +469,7 @@ export const generatedHelpArticles: SupportArticle[] = [
   {
     slug: "join-errors",
     category: "video",
-    title: "“Access denied”, “not found”, or “couldn't join” — what to do?",
+    title: "I can’t get into my session. What do I do?",
     excerpt: "What each join error means and the fix for each.",
     updated: "December 2026",
     contactCategory: "technical",
@@ -475,14 +482,15 @@ export const generatedHelpArticles: SupportArticle[] = [
         ],
         list: [
           '"You need to be logged in to join this meeting": sign in with the account that made the booking, then open the link again.',
-          '"Room Not Open Yet": you are early. The page shows when the session is and opens by itself; you can also press Check Again.',
-          '"Session Has Ended": the room is closed. Check Appointments for the booking\'s status. The host can sometimes reopen the room.',
-          '"Meeting Not Found": the link does not match a session. Open the session from Appointments instead.',
-          '"Access Denied": the line under it gives the reason, most often that you are signed in with a different account from the one that holds the booking.',
-          '"Enable Live Video & Audio Processing": we need your consent before you can join. Press Grant Consent & Join Session.',
-          '"Couldn\'t join the session": press Retry, check your connection, allow the camera and microphone, and try a supported browser.',
-          '"This session is full": if you are already in it on another device, close that tab and retry.',
-          '"Video provider unavailable": the video service is having trouble. The page retries by itself.',
+          '"The room opens at …": you are early. The page shows when the session is and moves on by itself. You can also press Check again.',
+          '"This session has ended": the room is closed. Check Appointments for the booking\'s status. The host can sometimes reopen the room.',
+          '"We couldn\'t find this session": the link does not match a session. Open the session from Appointments instead.',
+          '"We can\'t let you in": the line under it gives the reason. Often you are signed in with a different account from the one that holds the booking, so choose Use another account.',
+          '"We need your yes for live video": we need your consent before you can join. Press Agree and continue.',
+          '"We couldn\'t get you in": press Try again, check your connection, allow the camera and microphone, and try a supported browser. If it keeps happening, choose Get help.',
+          '"This session is full": if you are already in it on another phone or computer, close it there and try again.',
+          '"Video isn\'t answering right now": the video service is having trouble. The page retries by itself.',
+          '"Joining is paused for maintenance": we are doing some work. Try again in a little while.',
         ],
       },
     ],
@@ -491,16 +499,15 @@ export const generatedHelpArticles: SupportArticle[] = [
     slug: "dropped-call",
     category: "video",
     title: "My call dropped — how do I rejoin?",
-    excerpt:
-      "Offline vs reconnecting states, the Rejoin button, and camera behavior.",
-    updated: "September 2026",
+    excerpt: "Offline and reconnecting messages, Join again, and your camera.",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/how-to-join", "recordings/finding-recordings"],
     sections: [
       {
         heading: "Rejoin, don't panic",
         paragraphs: [
-          "Brief drops reconnect automatically. If you see a Rejoin option, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A persistent “you are offline” message means your own connection is down: check Wi-Fi or mobile data first.",
+          "Brief drops reconnect automatically. If you see Join again, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A message saying your device is offline means your own connection is down: check Wi-Fi or mobile data first. If your connection is weak, choose Use less data to keep the sound steady.",
         ],
       },
       {
@@ -544,14 +551,14 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "video",
     title: "Where is the chat during and after my session?",
     excerpt: "In-call chat, post-session access, and retention windows.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["recordings/class-materials", "video/dropped-call"],
     sections: [
       {
         heading: "During and after",
         paragraphs: [
-          "Each session has its own chat channel for links, notes, and follow-ups shared during the call. The channel stays available after the session so you can retrieve what was posted.",
+          "In the room, choose Chat in the bar at the bottom. It opens beside the picture. Each session has its own chat channel for links, notes, and follow-ups shared during the call. The channel stays available after the session so you can retrieve what was posted.",
         ],
       },
       {
