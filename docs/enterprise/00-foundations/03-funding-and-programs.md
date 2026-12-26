@@ -64,7 +64,7 @@ A licensed booking still posts a journal, because the expert has earned a share 
 
 ### What blocks a change
 
-`assertFundingSwitchable` (`lib/enterprise/funding-switch.ts`) decides inside the transaction that writes, for the organisation's own route and the platform's. It locks the billing account first. A sponsored booking, a top-up and a new contract hold the same row while they commit, so either they finish and the change sees them, or the change wins and they are refused. The refusal is 409 with a list of `blockers`; `describeFundingBlocker` holds the words. `GET .../billing-account/funding-source` returns the same list for each way before anyone chooses.
+`assertFundingSwitchable` (`lib/enterprise/funding-switch.ts`) decides inside the transaction that writes, for the organisation's own route and the platform's. It locks the billing account first. A sponsored booking, a top-up and a new contract hold the same row while they commit, so either they finish and the change sees them, or the change wins and they are refused. The refusal is 409 with a list of `blockers`; `describeFundingBlocker` holds the words. `GET .../billing-account/funding-source` returns the same list before anyone chooses. The page offers only `WALLET` and `PERSONAL`: an owner writes their own licence fee and nothing checks the amount, so the page doesn't lead there, although the route still accepts it.
 
 | Leaving   | Blocked by                                                                                                                                                           |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

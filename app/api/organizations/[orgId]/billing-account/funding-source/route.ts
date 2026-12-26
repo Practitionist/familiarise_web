@@ -1,20 +1,19 @@
 /**
  * GET /api/organizations/[orgId]/billing-account/funding-source
  *
- * How the organisation pays now, and for each other way it may choose itself,
- * what is still open. Monthly invoice is left out: only Familiarise switches it
- * on. The switch is `PATCH …/billing-account`, which decides again under a lock.
+ * How the organisation pays now, and for each other way the page offers, what is
+ * still open. Monthly invoice is left out because only Familiarise switches it on,
+ * and a licence because an owner writes its fee and nothing checks the amount.
+ * The switch is `PATCH …/billing-account`, which decides again under a lock.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import {
-  joiningBlockers,
-  leavingBlockers,
-} from "@/lib/enterprise/funding-switch";
-import { SELF_SERVICE_FUNDING_SOURCES } from "@/lib/labels/org-labels";
+import { leavingBlockers } from "@/lib/enterprise/funding-switch";
 import prisma from "@/lib/prisma";
+
+const OFFERED = ["PERSONAL", "WALLET"] as const;
 
 export async function GET(
   _req: NextRequest,
@@ -44,14 +43,12 @@ export async function GET(
     );
   }
 
-  const leaving = await leavingBlockers(prisma, account);
-  const options = [];
-  for (const to of SELF_SERVICE_FUNDING_SOURCES) {
-    if (to === account.fundingSource) continue;
-    options.push({
+  const blockers = await leavingBlockers(prisma, account);
+  return NextResponse.json({
+    fundingSource: account.fundingSource,
+    options: OFFERED.filter((to) => to !== account.fundingSource).map((to) => ({
       to,
-      blockers: [...leaving, ...(await joiningBlockers(prisma, account, to))],
-    });
-  }
-  return NextResponse.json({ fundingSource: account.fundingSource, options });
+      blockers,
+    })),
+  });
 }

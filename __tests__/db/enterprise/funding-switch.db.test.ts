@@ -239,15 +239,14 @@ const contract = (
     select: { id: true },
   });
 
-/** Refused naming exactly `codes`, with nothing written; the options route names the same. */
+/** Refused naming exactly `codes`, with nothing written; the options route names the same, and never offers a licence. */
 async function expectRefused(org: Account, to: FundingSource, codes: string[]) {
   const before = await account(org);
   const shown = await (await options(jsonRequest("GET"), at(org))).json();
-  expect(
-    shown.options
-      .find((o: { to: string }) => o.to === to)
-      .blockers.map((b: { code: string }) => b.code),
-  ).toEqual(codes);
+  const offered = shown.options.find((o: { to: string }) => o.to === to);
+  expect(offered?.blockers.map((b: { code: string }) => b.code)).toEqual(
+    to === "LICENSE" ? undefined : codes,
+  );
 
   const res = await change(org, to);
   const body = await res.json();

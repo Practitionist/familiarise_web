@@ -321,7 +321,7 @@ export async function leavingBlockers(
 }
 
 /** What stops the account taking up `to`, whatever it leaves. */
-export async function joiningBlockers(
+async function joiningBlockers(
   db: PrismaLike,
   account: FundingAccount,
   to: FundingSource,
