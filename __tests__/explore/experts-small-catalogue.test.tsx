@@ -100,7 +100,7 @@ const heading = (name: string) => screen.queryByRole("heading", { name });
 describe("expert directory by catalogue size", () => {
   it("with nobody, offers the two ways on instead of a list and filters", () => {
     renderDirectory(0);
-    expect(heading("Who are you looking for?")).toBeInTheDocument();
+    expect(heading("Opening soon")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Become an expert" }),
     ).toHaveAttribute("href", "/become-an-expert");

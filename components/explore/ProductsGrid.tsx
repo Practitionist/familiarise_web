@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ProductCover } from "@/components/explore/ProductCover";
+import { OpeningSoon } from "@/components/explore/OpeningSoon";
 import {
-  NoProducts,
   PANEL_BUTTON,
   PANEL_LINK,
   WarmPanel,
@@ -34,11 +34,14 @@ export async function ProductsGrid({
   query,
   basePath = "/explore/products",
   domainId,
+  libraryTotal,
 }: Readonly<{
   query: ProductsQuery;
   /** The page's own path, so paging links stay on a topic page. */
   basePath?: string;
   domainId?: string;
+  /** Everything on sale in any field; null when it could not be counted. */
+  libraryTotal?: number | null;
 }>) {
   const {
     items: products,
@@ -83,7 +86,7 @@ export async function ProductsGrid({
     );
   }
 
-  if (products.length === 0 && domainId) {
+  if (products.length === 0 && domainId && libraryTotal !== 0) {
     return (
       <WarmPanel
         title="Nothing from this field right now"
@@ -99,7 +102,18 @@ export async function ProductsGrid({
     );
   }
 
-  if (products.length === 0) return <NoProducts />;
+  if (products.length === 0) {
+    return (
+      <OpeningSoon text="Guides, templates and packs from experts will be here. Until then, you can ask an expert your question one to one.">
+        <Link href="/explore/experts" className={PANEL_BUTTON}>
+          Find an expert
+        </Link>
+        <Link href="/become-an-expert" className={PANEL_LINK}>
+          Become an expert
+        </Link>
+      </OpeningSoon>
+    );
+  }
 
   const firstShown = (page - 1) * perPage + 1;
   const lastShown = firstShown + products.length - 1;

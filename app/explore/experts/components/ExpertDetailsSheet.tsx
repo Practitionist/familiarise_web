@@ -4,11 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { BadgeCheck } from "lucide-react";
 
-import {
-  ExpertFace,
-  jobLine,
-  sessionLength,
-} from "@/components/explore/ExpertMiniCard";
+import { ExpertFace } from "@/components/explore/ExpertMiniCard";
+import { jobLine, sessionLength } from "@/lib/explore/person-lines";
 import { useToast } from "@/hooks/use-toast";
 import {
   Sheet,

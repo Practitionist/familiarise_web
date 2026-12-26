@@ -28,7 +28,11 @@ import {
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
 import { FieldError } from "@/components/ui/field-error";
 import { Textarea } from "@/components/ui/textarea";
-import { ORG_SIZE_BUCKET_LABEL } from "@/lib/labels/org-labels";
+import {
+  ORG_DIRECTORY_TYPE_CHOICES,
+  ORG_DIRECTORY_TYPE_LABEL,
+  ORG_SIZE_BUCKET_LABEL,
+} from "@/lib/labels/org-labels";
 import { cn } from "@/utils/tailwind";
 
 const INDUSTRIES = [
@@ -67,6 +71,9 @@ export function OrgInfoStep({
       description: initialData.description ?? "",
       industry: initialData.industry ?? "",
       sizeBucket: initialData.sizeBucket ?? "",
+      directoryType: ORG_DIRECTORY_TYPE_CHOICES.find(
+        (type) => type === initialData.directoryType,
+      ),
       website: initialData.website ?? "",
       canSponsor: initialData.canSponsor ?? true,
       canHost: initialData.canHost ?? false,
@@ -172,6 +179,32 @@ export function OrgInfoStep({
               </button>
             )}
             <FieldError message={errors.billingEmail?.message} />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="directoryType" className={LABEL}>
+              Type of place (optional)
+            </Label>
+            <Select
+              value={watch("directoryType") ?? ""}
+              onValueChange={(value) =>
+                setValue(
+                  "directoryType",
+                  ORG_DIRECTORY_TYPE_CHOICES.find((type) => type === value),
+                )
+              }
+            >
+              <SelectTrigger id="directoryType" className={FIELD}>
+                <SelectValue placeholder="Choose" />
+              </SelectTrigger>
+              <SelectContent>
+                {ORG_DIRECTORY_TYPE_CHOICES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {ORG_DIRECTORY_TYPE_LABEL[type]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-2">

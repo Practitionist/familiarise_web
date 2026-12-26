@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 export const PANEL_BUTTON =
@@ -26,38 +25,5 @@ export function WarmPanel({
       <p>{text}</p>
       <div className="mt-5 flex flex-wrap items-center gap-4">{children}</div>
     </div>
-  );
-}
-
-export function NoProducts() {
-  return (
-    <WarmPanel
-      title="Ask the person who’d write the guide"
-      text="Talk your question through one to one. And if you have a guide, a template or a video worth sharing, you can sell it here."
-    >
-      <Link href="/explore/experts" className={PANEL_BUTTON}>
-        Find an expert
-      </Link>
-      <Link href="/become-an-expert" className={PANEL_LINK}>
-        Become an expert
-      </Link>
-    </WarmPanel>
-  );
-}
-
-export function NoPrograms({ kind }: Readonly<{ kind: string }>) {
-  return (
-    <WarmPanel
-      level="h3"
-      title={`No ${kind} to book right now`}
-      text="You can still talk something through one to one, or teach a class or webinar yourself."
-    >
-      <Link href="/explore/experts" className={PANEL_BUTTON}>
-        Find an expert for a one-to-one call
-      </Link>
-      <Link href="/become-an-expert" className={PANEL_LINK}>
-        Teach a class or webinar
-      </Link>
-    </WarmPanel>
   );
 }

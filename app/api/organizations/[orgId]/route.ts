@@ -17,6 +17,7 @@ import { z } from "zod";
 import {
   Prisma,
   MeetingEndReason,
+  OrgDirectoryType,
   type EarningStatus,
   type OrgRole,
 } from "@prisma/client";
@@ -78,6 +79,7 @@ const PatchBodySchema = z
     industry: z.string().max(120).nullable().optional(),
     website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
+    directoryType: z.nativeEnum(OrgDirectoryType).nullable().optional(),
     primaryColor: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
@@ -204,6 +206,7 @@ const MAINTAINER_FIELDS = new Set([
   "industry",
   "website",
   "sizeBucket",
+  "directoryType",
   "primaryColor",
   "secondaryColor",
   "supportContactEmail",
@@ -380,7 +383,8 @@ function buildBrandingProfileUpsert(
     body.description !== undefined ||
     body.industry !== undefined ||
     body.website !== undefined ||
-    body.sizeBucket !== undefined;
+    body.sizeBucket !== undefined ||
+    body.directoryType !== undefined;
   if (!hasBrandingField) return undefined;
 
   const fields = {
@@ -392,6 +396,9 @@ function buildBrandingProfileUpsert(
     ...(body.industry !== undefined && { industry: body.industry }),
     ...(body.website !== undefined && { website: body.website }),
     ...(body.sizeBucket !== undefined && { sizeBucket: body.sizeBucket }),
+    ...(body.directoryType !== undefined && {
+      directoryType: body.directoryType,
+    }),
   };
   return { upsert: { create: fields, update: fields } };
 }

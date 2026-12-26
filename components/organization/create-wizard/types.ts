@@ -3,6 +3,8 @@
 // (SelfServiceFundingSource / SelfServiceMemberRole). The wizard reuses
 // those directly rather than redeclaring them here — single source of
 // truth for the subset.
+import type { OrgDirectoryType } from "@prisma/client";
+
 import type {
   SelfServiceFundingSource,
   SelfServiceMemberRole,
@@ -20,6 +22,7 @@ export interface OrgWizardData {
   description: string;
   industry: string;
   sizeBucket: string;
+  directoryType?: OrgDirectoryType;
   website: string;
   billingEmail: string;
 

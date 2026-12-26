@@ -110,6 +110,6 @@ describe("listings", () => {
 
   it("say so when nothing is published", () => {
     write("wip.md", "Hidden draft", "Text.", true);
-    expect(render()).toContain("No articles yet.");
+    expect(render()).toContain("Opening soon");
   });
 });

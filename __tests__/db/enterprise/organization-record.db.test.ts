@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { DELETE, PATCH } from "../../../app/api/organizations/[orgId]/route";
+import { GET as SETTINGS } from "../../../app/api/organizations/[orgId]/settings/route";
 import { AUDIT_ACTIONS } from "../../../lib/enterprise/audit-actions";
 import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
@@ -48,6 +49,30 @@ describe("PATCH an organisation", () => {
     const org = await seedSponsorOrg();
 
     const res = await patch(org, { website: "ftp://acme.test" });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("shows the saved public profile in settings, so saving the form keeps it", async () => {
+    const org = await seedSponsorOrg();
+    const profile = {
+      description: "Practice interviews with people who hire.",
+      industry: "Education",
+      website: "https://acme.test",
+      directoryType: "CONSULTING_AGENCY",
+    };
+
+    expect((await patch(org, profile)).status).toBe(200);
+    const res = await SETTINGS(jsonRequest("GET"), route(org.orgId));
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).profile).toMatchObject(profile);
+  });
+
+  it("refuses a type of place it does not know", async () => {
+    const org = await seedSponsorOrg();
+
+    const res = await patch(org, { directoryType: "CLUB" });
 
     expect(res.status).toBe(400);
   });

@@ -1,12 +1,22 @@
 import Link from "next/link";
+import type { CSSProperties } from "react";
 
 import { ArticleMeta } from "@/components/blog/ArticleMeta";
 import { BlogSidebar } from "@/components/blog/BlogSidebar";
 import { HEADING_OFFSET_CLASS } from "@/components/blog/article-classes";
+import { OpeningSoon } from "@/components/explore/OpeningSoon";
+import { PANEL_BUTTON } from "@/components/explore/WarmPanel";
+import { PALETTES } from "@/components/marketing/palettes";
 import { Badge } from "@/components/ui/badge";
 import { categoryTree, placeOf } from "@/lib/blog/categories";
 import type { Article } from "@/lib/blog/loader";
 import { cn } from "@/utils/tailwind";
+
+/** The blog has no page palette, so its one panel brings its own. */
+const PANEL_COLOURS = {
+  "--page-deep": PALETTES.cobalt.deep,
+  "--page-soft": PALETTES.cobalt.soft,
+} as CSSProperties;
 
 function ArticleCard({
   article,
@@ -58,7 +68,13 @@ export function BlogHome({
           Practical articles for learners and experts.
         </p>
         {!lead ? (
-          <p className="mt-10 text-muted-foreground">No articles yet.</p>
+          <div className="mt-10 text-zinc-950" style={PANEL_COLOURS}>
+            <OpeningSoon text="Articles for learners and experts will be here. Until then, you can take your question to an expert.">
+              <Link href="/explore/experts" className={PANEL_BUTTON}>
+                Find an expert
+              </Link>
+            </OpeningSoon>
+          </div>
         ) : (
           <>
             <div className="mt-8">

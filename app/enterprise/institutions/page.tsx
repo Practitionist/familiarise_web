@@ -58,7 +58,7 @@ const FAQS = [
         {
           question: "Can our faculty or alumni be the experts?",
           answer:
-            "Yes. An institution can also list its own experts and plans in the partner organisations directory.",
+            "Yes. An institution can also list its own experts and plans on the Colleges and academies page.",
         },
       ]
     : []),

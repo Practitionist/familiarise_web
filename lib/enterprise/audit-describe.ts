@@ -118,6 +118,7 @@ const SETTING_LABEL: Readonly<Record<string, string>> = {
   industry: "industry",
   website: "website",
   sizeBucket: "size",
+  directoryType: "type of place",
   logo: "logo",
   bannerImage: "banner",
   primaryColor: "primary colour",
