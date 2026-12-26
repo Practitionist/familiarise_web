@@ -34,7 +34,11 @@ const open = (query: Record<string, string | string[]> = {}) =>
 
 const as = (role: string, persona: string | null = null) => {
   access.current = {
-    member: { role, persona, expertProfileId: persona === "EXPERT" ? "cp-1" : null },
+    member: {
+      role,
+      persona,
+      expertProfileId: persona === "EXPERT" ? "cp-1" : null,
+    },
     org: { name: "Academy" },
   };
 };

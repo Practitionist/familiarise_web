@@ -121,7 +121,7 @@ export async function resolveActivationSignals(orgId: string): Promise<{
         },
       },
     }),
-    // #1527 decision 6 — booked sessions of suspended members.
+    // Booked sessions of suspended members.
     countSuspendedMemberUpcomingSessions(orgId, now),
     prisma.invitation.findMany({
       where: {

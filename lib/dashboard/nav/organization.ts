@@ -229,7 +229,7 @@ export function buildOrganizationNav(
 
 /**
  * Operators get Overview · Appointments · Members · Billing|Payouts; members
- * get Overview · Appointments · Messages (#1527 §7.3).
+ * get Overview · Appointments · Messages.
  */
 function organizationMobileTabs(groups: NavGroup[], role: OrgRole): string[] {
   const paths = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));

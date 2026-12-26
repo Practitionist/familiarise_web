@@ -428,7 +428,11 @@ describe("API guard ↔ page/tab gate parity (#1527)", () => {
       "dataExports.people",
       `${DASH}/audit/page.tsx`,
     ],
-    [`${API}/consent/route.ts`, "consent.read", `${DASH}/audit/consent/page.tsx`],
+    [
+      `${API}/consent/route.ts`,
+      "consent.read",
+      `${DASH}/audit/consent/page.tsx`,
+    ],
     [
       `${API}/members/directory/route.ts`,
       "members.directory",

@@ -323,6 +323,21 @@ describe("needs per role", () => {
     },
   );
 
+  it("a program that bills members for extra sessions is not a fault", () => {
+    const snapshot = {
+      ...fresh,
+      status: "ACTIVE" as const,
+      memberBilledOverageProgramNames: ["Summer interns 2026"],
+    };
+    expect(needs(OWNER, snapshot)).toEqual([]);
+  });
+
+  it("adding money opens the wallet tab", () => {
+    expect(needs(OWNER).find((a) => a.key === "wallet-low")?.ctaHref).toBe(
+      "/dashboard/organization/org_1/billing?tab=wallet",
+    );
+  });
+
   it("no item puts a stored code on screen", () => {
     for (const role of ["OWNER", "MANAGER", "BILLING_ADMIN"] as const) {
       for (const item of needs(viewer(role))) {

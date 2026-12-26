@@ -341,46 +341,29 @@ current grant, and narrowing it means a new key rather than a rank change.
 
 ## `/home`: the Overview
 
-What needs the viewer comes first, and each variant reads only what its role
-may. `home/page.tsx` seeds the operator reads, or reads a member's own data on
-the server (`lib/data/org-overview.ts`), and `HomePageClient` picks the variant.
+What needs the viewer comes first, and each variant reads only what its role may.
 
-| Viewer                     | What the Overview shows                                                                                                                                                             |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OWNER, MAINTAINER, MANAGER | Needs you, programs this month, recent changes, and figures at the side. A new organisation sees "Get started" instead (its owner or maintainer) or a note that it is being set up. |
-| BILLING_ADMIN              | Late invoices and payouts waiting for approval, the latest invoices, the money rows of the Activity log, and the money figures.                                                     |
-| SUPPORT                    | Needs you, the members asking for help (subject and status only) and the queue by status.                                                                                           |
-| A learner                  | The next session, Needs you (extra sessions to pay for), what is left on each program, and what is coming.                                                                          |
-| An expert                  | The next session, Needs you (booking requests), what is coming, and pay at the side.                                                                                                |
-| A suspended member         | Only that booked sessions still happen.                                                                                                                                             |
+| Viewer                     | What it shows                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| OWNER, MAINTAINER, MANAGER | Needs you, programs, recent changes and figures. A new organisation sees "Get started" or a note instead.     |
+| BILLING_ADMIN              | Late invoices and payouts to approve, the latest invoices, money rows of the Activity log and money figures.  |
+| SUPPORT                    | Needs you, members asking for help (subject and status only) and the queue by status.                         |
+| Learner, expert            | The next session, Needs you, what is left on each program or the pay, and what is coming (`org-overview.ts`). |
+| Suspended member           | Only that booked sessions still happen.                                                                       |
 
-Both lists come from **pure** derivations in `lib/enterprise/org-activation.ts`:
+Both lists are **pure** derivations in `lib/enterprise/org-activation.ts`:
 
-- **`deriveActionCenter(snapshot, orgId, viewer)`** is "Needs you", most urgent
-  first: late invoices, a wallet below the organisation's own floor
-  (`BillingAccount.minBalancePaise`, the test the `wallet-low-balance` job
-  makes), a contract ending within 30 days, a program that has used 80% of what
-  its live places give, paid bookings with no time, invitations whose email was
-  not sent, booked sessions of suspended members, payouts waiting for approval,
-  sessions past a program's limit and held payouts. It lists only pages the
-  viewer can open, offers only actions the viewer's role holds (otherwise the
-  row says who can), and offers no payment until the organisation is active.
-  Absent when nothing waits.
-- **`deriveActivationChecklist(snapshot, orgId, viewer)`** is "Get started": a
-  sponsor runs about → verify → address → contract → program → invite → assign,
-  and a host-only organisation about → verify → invite. The address step is done
-  when the address an invoice must print is complete (`buyerAddressProblem`). A
-  step the viewer's role can't do says who does it. The list hides once every
-  step is done.
+- **`deriveActionCenter`** ("Needs you") lists only pages the viewer can open,
+  offers only actions the role holds (otherwise the row says who can) and offers
+  no payment until the organisation is active. The wallet row uses the same
+  floor test as the `wallet-low-balance` job.
+- **`deriveActivationChecklist`** ("Get started"): a sponsor runs about, verify,
+  address (`buyerAddressProblem`), contract, program, invite, assign; a
+  host-only organisation about, verify, invite.
 
-Pending verification and suspension are not repeated here: the dashboard shell's
-status banner owns them on every page.
-
-While `ENABLE_LIVE_PAYOUTS=false`, the server counts `PROCESSING` payouts and
-"Needs you" says they are held until payouts are switched on, never that they
-failed (see [feature flags](06-feature-flags-and-rollout.md)). The reads the
-analytics payload doesn't carry are done by `resolveActivationSignals(orgId)`,
-which the analytics route merges in.
+The shell's banner owns pending verification and suspension. While
+`ENABLE_LIVE_PAYOUTS=false`, `PROCESSING` payouts read as held, never failed
+([feature flags](06-feature-flags-and-rollout.md)).
 
 ## Program / contract safe-field edit UI (config-lock)
 
