@@ -635,6 +635,46 @@ describe("a second grant to a learner whose first is still on its way", () => {
     expect(await room.owed()).toHaveLength(1);
   });
 
+  it("never meets a first that was held up before Stream: that one is dropped, not sent late", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    for (const press of [
+      async () => (await room.speak(learner)).status,
+      () => room.stage(learner, "grant"),
+    ]) {
+      const realNow = Date.now;
+      const clock = vi.spyOn(Date, "now");
+      const evaluate = redis.eval.bind(redis);
+      let isSlow = false;
+      const slowed = vi
+        .spyOn(redis, "eval")
+        .mockImplementation(
+          async (script: string, keys: string[], args: string[]) => {
+            if (args.includes(learner)) {
+              isSlow = true;
+              clock.mockImplementation(() => realNow() + 6_000);
+            }
+            return evaluate(script, keys, args);
+          },
+        );
+      try {
+        expect([409, 429]).toContain(await press());
+        expect(isSlow).toBe(true);
+      } finally {
+        clock.mockRestore();
+        slowed.mockRestore();
+      }
+      const grants = room
+        .call()
+        .permissionWrites.filter((write) => "grant_permissions" in write);
+      expect(grants.map((write) => write.user_id)).not.toContain(learner);
+      expect(room.heard(learner)).toBe(false);
+      expect(await room.owed()).toEqual([]);
+    }
+  });
+
   it("is let through once the first can no longer land, after a refused silence too", async () => {
     const {
       room,

@@ -8,6 +8,7 @@ import {
   classRoomSeats,
   confirmClassVoice,
   dropClassVoice,
+  maySendGrant,
   readRoomLock,
 } from "@/lib/meetings/class-voice";
 import { announceStageChange } from "@/lib/meetings/room-events";
@@ -137,12 +138,12 @@ export async function POST(
       byHost: false,
     });
     if (voice === "locked") return answer({ outcome: "raise_hand" });
-    if (voice === "busy") {
-      return NextResponse.json(
+    const busy = () =>
+      NextResponse.json(
         { error: "One moment, please. Then press again." },
         { status: 429 },
       );
-    }
+    if (voice === "busy") return busy();
     try {
       // Listed before the grant, so a recording's start never meets a voice it does not know of.
       await addStageHolder(voice.streamCallId, userId);
@@ -151,6 +152,10 @@ export async function POST(
         grant_permissions: [...LEARNER_PERMISSIONS],
       };
       assertValidUpdateUserPermissions(grant);
+      if (!maySendGrant(voice)) {
+        await dropClassVoice(voice);
+        return busy();
+      }
       await withStreamCircuitBreaker(() =>
         videoCall(voice.streamCallId).updateUserPermissions(grant),
       );
