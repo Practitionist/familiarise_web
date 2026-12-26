@@ -4,172 +4,209 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-26
 ---
 
 # Decisions, appeals and supersede
 
-A **decision** is the platform's formal answer to a support case: an outcome, an explanation the customer reads, and an optional private rationale only staff read. Recording the first decision resolves the case and opens a seven-day **appeal window**. A decision row can never be edited or deleted. If staff got it wrong, an admin records a new decision that **supersedes** the old one, and the customer can still appeal. An **appeal** is a separate case, reviewed by a different operator, and its own decision is final.
+This page answers one question: what does a decision on a support case do, and how is it corrected or appealed?
 
-This page is the reference for those rules. The case states themselves are in [the case lifecycle](02-case-lifecycle.md), and the refunds that a decision may describe are in [money remedies](05-money-remedies.md).
+A **decision** is the platform's formal answer: an outcome, an explanation the customer reads, and an optional private rationale only staff read. The first decision resolves the case and opens a seven-day **appeal window**. A decision row is never edited. An admin corrects one by recording a new decision that **supersedes** it, and the customer can still appeal. An **appeal** is a separate case, and nobody can appeal its decision again.
 
-## The rules and who enforces them
+Case status moves are in [the lifecycle](02-case-lifecycle.md), and the refunds a decision describes in [money remedies](05-money-remedies.md).
 
-| Rule                                                                                                                                                                                                                                                                                                                                 | Enforcer                                                                                                                                                  | Test                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| A decision row is never updated or deleted.                                                                                                                                                                                                                                                                                          | The database: trigger `support_case_decision_immutable` (function `assert_support_decision_immutable`) in `prisma/sql/check-constraints.sql`.             | `__tests__/db/support/decision-race.db.test.ts`                                  |
-| A case has exactly one original decision; every later decision supersedes exactly one other.                                                                                                                                                                                                                                         | The database: partial unique index `support_decision_one_original_per_case` plus the unique `supersedesDecisionId` column.                                | `__tests__/db/support/decision-race.db.test.ts`                                  |
-| A second plain DECIDE on a decided case is refused with 409 `CASE_ALREADY_DECIDED`, including the loser of a race.                                                                                                                                                                                                                   | App check in `recordCaseDecisionTx()`, and the unique-violation handler in `performCaseAction()` (both `lib/support/case-actions.ts`).                    | `__tests__/support/lifecycle-decisions.test.ts`                                  |
-| A PROBLEM case is resolved, never decided (400 `DECISION_NOT_ALLOWED`); a CLOSED case cannot be decided (409 `CASE_CLOSED`).                                                                                                                                                                                                         | App check `assertDecisionFitsCase()`.                                                                                                                     | `__tests__/support/lifecycle-decisions.test.ts`                                  |
-| Appeals are decided only `UPHELD` or `OVERTURNED`; ordinary cases never are (400 `OUTCOME_NOT_ALLOWED`).                                                                                                                                                                                                                             | App check `assertDecisionFitsCase()`.                                                                                                                     | `__tests__/support/lifecycle-decisions.test.ts`                                  |
-| `REFUND_APPROVED` needs an approved recommendation whose refund is PENDING or SUCCEEDED; `REFUND_DECLINED` is refused while any approval stands.                                                                                                                                                                                     | App check `assertDecisionMatchesMoney()`.                                                                                                                 | `__tests__/support/case-money-hardening.test.ts`                                 |
-| No decision while a refund recommendation awaits review (409 `RECOMMENDATION_OPEN`).                                                                                                                                                                                                                                                 | App check `assertNoOpenRecommendation()`.                                                                                                                 | `__tests__/support/case-money-hardening.test.ts`                                 |
-| Only an admin supersedes, only the decision in force, only before its `appealUntil`, and never once an appeal exists on the chain.                                                                                                                                                                                                   | App checks in `supersedeDecisionTx()`.                                                                                                                    | `__tests__/support/lifecycle-decisions.test.ts`                                  |
-| The operator who made the appealed decision or moderation action may decide the appeal only with a self-review reason of at least 20 characters (403 `SELF_REVIEW_REASON_REQUIRED`); an ops-log row `support.appeal.self-review` on the decision records it, and the appellant's notice says so. Anyone else decides with no reason. | `selfReviewReasonTx()` and `recordSelfReviewTx()` in `lib/support/case-actions.ts`; `SelfReviewReasonSchema` in `schemas/support-case-decision.ts`.       | `__tests__/support/lifecycle-decisions.test.ts`                                  |
-| One appeal per decision per person.                                                                                                                                                                                                                                                                                                  | The database: `@@unique([appealOfDecisionId, submitterUserId])` and `@@unique([appealOfModerationActionId, submitterUserId])` on `SupportCase`.           | No dedicated test; the route replays the prior appeal before the index can fire. |
-| An appeal names exactly one thing it appeals.                                                                                                                                                                                                                                                                                        | The database: `support_case_ownership_and_appeal_shape` (`num_nonnulls(appealOfDecisionId, appealOfModerationActionId) <= 1`) and the route's Zod refine. | No dedicated test.                                                               |
-| A retried DECIDE with the same `clientActionId` replays the stored decision; the same key with other details is refused (409 `IDEMPOTENCY_KEY_REUSED`).                                                                                                                                                                              | App check `replayCaseActionTx()` plus `@@unique([caseId, clientActionId])` on `SupportCaseDecision`.                                                      | `__tests__/support/lifecycle-decisions.test.ts`                                  |
+## The life of a decision
 
-## Outcomes
-
-`DECIDE` accepts six outcomes (`CaseActionSchema` in `lib/support/case-actions.ts`). The column is a `VarChar(32)`, not a Postgres enum, so the Zod schema is the only list.
-
-| Outcome           | Allowed on           | Meaning                                                                                   |
-| ----------------- | -------------------- | ----------------------------------------------------------------------------------------- |
-| `NO_REMEDY`       | An ordinary incident | The complaint was reviewed and nothing is owed.                                           |
-| `SERVICE_REMEDY`  | An ordinary incident | A non-money fix was given (for example a reschedule done through the booking tools).      |
-| `REFUND_APPROVED` | An ordinary incident | Money is going back; a live refund must already exist under an approved recommendation.   |
-| `REFUND_DECLINED` | An ordinary incident | A refund was asked for and declined; no approval may stand.                               |
-| `UPHELD`          | An appeal case only  | The original decision or moderation action stands.                                        |
-| `OVERTURNED`      | An appeal case only  | The original is reversed. For a moderation appeal this runs the reversal described below. |
-
-Who may record each outcome follows the back-office surface the action needs (`caseActionSurface()`): the two refund outcomes need `supportRefunds.executeBounded`, every other outcome needs `tickets.manage`.
-
-## What recording a decision does
-
-`recordCaseDecisionTx()` runs inside the Serializable transaction that `performCaseAction()` opens (retried by `withSerializableRetry()`). In order, it:
-
-1. checks the case and outcome fit (`assertDecisionFitsCase()`), on an appeal of the actor's own decision that a self-review reason was given (`selfReviewReasonTx()`), that no decision exists yet, that the money matches the outcome, and that no recommendation is open;
-2. for an `OVERTURNED` moderation appeal, runs `reverseAppealedModeration()` (see below) and fails the whole decision if the reversal cannot be done;
-3. moves the case to RESOLVED through `executePatchLifecycleTx()` (in `lib/support/case-service.ts`), which applies the [transition table](02-case-lifecycle.md), the case's `expectedUpdatedAt` compare-and-set, the release of the case's payout holds and the delayed CSAT prompt;
-4. inserts the `SupportCaseDecision` row with `appealUntil = now + 7 days`;
-5. writes a `DECISION_RECORDED` case event whose `toValue` is the decision id and whose note is the outcome, and for a self-review an `OpsActionLog` row (`support.appeal.self-review`, target the decision, reason the self-review reason);
-6. stages notifications (`stageDecisionNotificationsTx()`): a bell to every case correspondent (or an email to an anonymous grievance requester), and a separate bell to each evidence recipient that links only to their own evidence page. A self-reviewed appeal's notice adds `SELF_REVIEW_APPEAL_NOTICE` (`lib/support/case-notice.ts`).
-
-Because resolving releases the case's payout holds, a DECIDE on a case that still holds a payment needs a fresh session (403 `REAUTH_REQUIRED` otherwise) and open money doors (`holdReleaseRefusalTx()` in `lib/support/case-service.ts`). The actions route also demands a fresh session for every `OVERTURNED` decision, because it may reverse a moderation action. See [money remedies](05-money-remedies.md#payout-holds).
-
-## Decision, appeal and supersede states
+Look for the three ways a decision in force ends.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Undecided: case received
-    Undecided --> InForce: DECIDE (case becomes RESOLVED, appealUntil = now + 7 days)
-    InForce --> InForce: admin supersede before appealUntil and before any appeal (new row, same appealUntil)
-    InForce --> Appealed: party files an appeal before appealUntil
-    InForce --> Final: appealUntil passes with no appeal
-    Appealed --> Upheld: an operator decides UPHELD (the original decider with a self-review reason)
-    Appealed --> Overturned: an operator decides OVERTURNED (the original decider with a self-review reason)
-    Upheld --> [*]
-    Overturned --> [*]
-    Final --> [*]
+  accTitle: States of a case decision
+  accDescr: An undecided case gets a decision in force. An admin may supersede it with a new row, a party may appeal it, or seven days pass and it is final. An appealed decision becomes final when the appeal is decided.
+  state "In force" as InForce
+  [*] --> Undecided: case received
+  Undecided --> InForce: DECIDE, case RESOLVED
+  InForce --> Superseded: admin records a new row
+  InForce --> Appealed: a party appeals in time
+  InForce --> Final: appealUntil passes
+  Appealed --> Final: appeal UPHELD or OVERTURNED
+  Superseded --> [*]: the new row is in force
+  Final --> [*]
 ```
 
-A superseded row stays in the table with a successor pointing at it. The **decision in force** is the one no later decision supersedes (`latestCaseDecisionTx()` in `lib/support/case-service.ts`).
+The decision in force is the one no later decision supersedes (`latestCaseDecisionTx()`). A case never reopens once it is decided.
+
+## Outcomes
+
+`CaseDecisionSchema` in `schemas/support-case-decision.ts` is the only list; the column is text, not a database enum.
+
+| Outcome           | Allowed on                     | Meaning                                                                                 |
+| ----------------- | ------------------------------ | --------------------------------------------------------------------------------------- |
+| `NO_REMEDY`       | An ordinary incident           | The complaint was reviewed and nothing is owed                                          |
+| `SERVICE_REMEDY`  | An ordinary incident           | Something other than money was given, such as a reschedule                              |
+| `REFUND_APPROVED` | An ordinary incident           | Money is going back: an approved recommendation has a `PENDING` or `SUCCEEDED` refund   |
+| `REFUND_DECLINED` | An ordinary incident           | A refund was asked for and declined: no approval may stand                              |
+| `UPHELD`          | An appeal or a conduct removal | The appealed decision or moderation action, or the host's removal, stands               |
+| `OVERTURNED`      | An appeal or a conduct removal | It is reversed. On an appeal of an ordinary case decision this moves no money by itself |
+
+The two refund outcomes need the permission `supportRefunds.executeBounded`, every other outcome `tickets.manage` (`caseActionSurface()`). Both belong to `STAFF` and `ADMIN`.
+
+## Recording a decision
+
+Look for how many checks stand between the button and the row. Each one that fails refuses the whole decision and writes nothing.
+
+```mermaid
+flowchart TD
+  accTitle: The checks a first decision passes
+  accDescr: A decision is checked for permission, for fit with the case, for self-review, for an earlier decision, for matching money, for a removal refund, for an open recommendation, for a moderation reversal and for releasing holds, and is then recorded.
+  A["DECIDE"] --> P{"Permission, and for<br/>OVERTURNED a fresh sign-in?"}
+  P -->|yes| F{"Outcome fits<br/>the case?"}
+  F -->|yes| S{"Appeal of the actor's own<br/>decision: reason given?"}
+  S -->|"yes, or not theirs"| D{"No decision yet?"}
+  D -->|yes| M{"Money matches<br/>the outcome?"}
+  M -->|yes| R{"Removal OVERTURNED:<br/>seat refunded?"}
+  R -->|"yes, or not a removal"| O{"No recommendation<br/>awaits review?"}
+  O -->|yes| V{"Moderation appeal<br/>OVERTURNED: reversed?"}
+  V -->|"yes, or not one"| H{"Holds may be<br/>released?"}
+  H -->|yes| K["Decision stored,<br/>case RESOLVED"]
+  P & F & S & D & M -->|no| X["Refused"]
+  R & O & V & H -->|no| X
+```
+
+| Check                                 | Refusal                                                                                                                          | What to do                                                                                                    |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Permission                            | 403 `FORBIDDEN`; for `OVERTURNED`, 403 `REAUTH_REQUIRED` without a fresh sign-in                                                 | Confirm it is you                                                                                             |
+| Maintenance, on an overturned removal | 503 while maintenance is on or its phase cannot be read, because the overturn may send a refund                                  | Wait                                                                                                          |
+| Case and outcome                      | 400 `DECISION_NOT_ALLOWED` on a problem; 409 `CASE_CLOSED`; 400 `OUTCOME_NOT_ALLOWED`                                            | A problem is resolved, never decided: decide its incidents                                                    |
+| Self-review                           | 403 `SELF_REVIEW_REASON_REQUIRED`                                                                                                | Give a reason, or let another operator decide                                                                 |
+| Already decided                       | 409 `CASE_ALREADY_DECIDED`, also for the loser of a race                                                                         | Before `appealUntil`, an admin supersedes or the customer appeals                                             |
+| Money                                 | 409 `REFUND_NOT_LIVE` for an approval with no live refund; 409 `REFUND_APPROVED_EXISTS` for a decline while an approval stands   | Send the refund first, or void the failed approval ([runbook](12-runbooks.md#stuck-or-failed-support-refund)) |
+| Removal                               | 409 `REFUND_FIRST`, naming the payment and what is left                                                                          | Refund the seat, then decide ([below](#conduct-removals))                                                     |
+| Open recommendation                   | 409 `RECOMMENDATION_OPEN`                                                                                                        | Review it: deciding releases the case's payout holds                                                          |
+| Moderation reversal                   | 409 `COMPENSATING_ACTION_REQUIRED`                                                                                               | See [overturning a moderation action](#overturning-a-moderation-action)                                       |
+| Resolving the case                    | 403 `REAUTH_REQUIRED` or 503 `MAINTENANCE` when the case holds a payment; 409 `CONFLICT` when the case changed since it was read | Confirm it is you, wait, or refresh ([payout holds](05-money-remedies.md#payout-holds))                       |
+
+One Serializable transaction (`performCaseAction()`, retried by `withSerializableRetry()`) then:
+
+1. inserts the decision with `appealUntil` seven days ahead;
+2. moves the case to `RESOLVED` through the same patch staff use, which releases its payout holds, ends its chat grants and stages the delayed rating prompt;
+3. writes a `DECISION_RECORDED` event with the decision's id and outcome, and for a self-review its audit row;
+4. stages the notices: a bell to everyone who corresponds on the case (an email with the explanation to an outside complainant), and a bell to each person asked for evidence that links only to their own evidence page.
+
+After the commit, an overturn sends whatever a removal still owes and clears the public review caches of a restored expert.
+
+### Conduct removals
+
+A host removing an attendee for conduct opens a `CONDUCT_REMOVAL` case ([the removal itself](../booking/27-leaving-removal-and-freezes.md#4-removal-for-conduct)). Support upholds or overturns it, and the removed learner may appeal like anyone else. Four rules apply only here, and to an appeal of such a decision:
+
+- **Refund first.** An overturn is refused while money or credit on the seat is still unrefunded. A first decision refunds through a recommendation and its [bounded review](05-money-remedies.md#recommendation-to-refund). An admin correcting an upheld removal uses **Issue refund** on the payment page, because a decided case takes no new approval.
+- **Only the removal's own order.** The case never refunds an order the learner bought after the removal (409 `PAYMENT_AFTER_REMOVAL`); a later removal's case does.
+- **An overturn cannot be taken back.** The seat was refunded and the call block lifted, so superseding it with `UPHELD` is refused (409 `COMPENSATING_ACTION_REQUIRED`).
+- **The learner is always told,** whatever their notification settings. After an overturn, a free seat on an event that is still free can register again; for any other seat the notice says support will help. The seat itself is not given back.
+
+A decision made after the 72-hour deadline does not cancel the refund that deadline owes ([the sweep](07-sla-sweep.md#9-conduct-removal-review-deadline)).
 
 ## Supersede
 
-Supersede is an admin correction, not a second opinion. `supersedeDecisionTx()` accepts it only when all of these hold:
+Superseding is an admin's correction, not a second opinion. `supersedeDecisionTx()` accepts it only when all of these hold:
 
-- the actor's role is ADMIN (otherwise 403 `FORBIDDEN`);
-- `supersedesDecisionId` names the decision in force (otherwise 409 `DECISION_SUPERSEDED`, with the id and `appealUntil` of the decision in force);
-- the current time is not past that decision's `appealUntil` (otherwise 409 `SUPERSEDE_WINDOW_CLOSED`);
-- no appeal case has been filed on any decision of the case (otherwise 409 `DECISION_APPEALED`);
-- the correction does not orphan an effect the decision in force already had. Moving away from `OVERTURNED` on a moderation appeal is refused, because reinstating a reversed moderation action is not automated (409 `COMPENSATING_ACTION_REQUIRED`). Moving away from `REFUND_APPROVED` is refused while a refund under it is PENDING or SUCCEEDED (409 `REFUND_APPROVED_EXISTS`).
+| Condition                                                                               | Otherwise                                                                             |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The actor is an `ADMIN`                                                                 | 403 `FORBIDDEN`                                                                       |
+| `supersedesDecisionId` names the decision in force                                      | 409 `DECISION_SUPERSEDED`, with the id and `appealUntil` of the one in force          |
+| Its `appealUntil` has not passed                                                        | 409 `SUPERSEDE_WINDOW_CLOSED`. No correction exists after it: record an internal note |
+| Nobody has appealed any decision of the case                                            | 409 `DECISION_APPEALED`                                                               |
+| It does not move away from an `OVERTURNED` moderation appeal or removal                 | 409 `COMPENSATING_ACTION_REQUIRED`                                                    |
+| It does not move away from `REFUND_APPROVED` while a refund under it is pending or sent | 409 `REFUND_APPROVED_EXISTS`                                                          |
 
-The new row inherits the original `appealUntil`, so a correction never extends the appeal deadline. The case is only touched (its `updatedAt` compare-and-set via `touchCase()`); `resolvedAt`, the 28-day auto-close clock and the CSAT prompt are left alone. The event is `DECISION_RECORDED` with `fromValue` set to the replaced decision.
+The fit, self-review, money and refund-first checks apply again. The new row keeps the first `appealUntil`, so a correction never extends the appeal. It leaves `resolvedAt`, the 28-day auto-close and the rating prompt alone, and its `DECISION_RECORDED` event names the replaced decision in `fromValue`.
 
 ## Appeals
 
-A party files an appeal with `POST /api/support/appeals` (`app/api/support/appeals/route.ts`). The body names exactly one of `decisionId` or `moderationActionId`, a reason, and a `clientIntakeId` for retries. The route is rate-limited (`spamLimiter`, key `support-appeal:<userId>`) and runs Serializable.
+A party appeals with `POST /api/support/appeals`, naming one `decisionId` or one `moderationActionId` and a reason, at most 5 requests an hour.
 
-**Who may appeal a case decision.** Anyone who can correspond on the original case, and any evidence recipient on it (`decisionAppealScope()`). The appeal inherits the original case's organization and ownership scope only for a correspondent; an evidence recipient's appeal is always PERSONAL, so it never lands in an organization's queue.
+| Appeal of           | Who may file it                                                                                        | Until                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------- |
+| A case decision     | Anyone who can correspond on the case, and anyone who was asked for evidence on it                     | `appealUntil`               |
+| A moderation action | The reporter, the reported person, the review's author or subject, or the author of the private rating | Six months after the action |
 
-**Who may appeal a moderation action.** The reporter, the reported user, the review's author or subject, or the rated feedback's author (`moderationAppealScope()`). The window is six months from the moderation action.
+Anyone else gets 404. A decision on an appeal answers 409 `FINAL_DECISION`, a replaced one 409 `DECISION_SUPERSEDED` with `latestDecisionId`, and a late one 400 `APPEAL_EXPIRED`.
 
-**What is refused.** A decision that already follows an appeal (409 `FINAL_DECISION`), a superseded decision (409 `DECISION_SUPERSEDED` with `latestDecisionId`), and an expired window (400 `APPEAL_EXPIRED`).
+The appeal is a new `SupportCase`: category `SERVICE_APPEAL` or `MODERATION_APPEAL`, channel `HUMAN`, priority `HIGH`, and the seven-day statutory deadline of a grievance. It inherits the first case's organisation only for someone who corresponds on that case. An evidence recipient's appeal is always `PERSONAL`, so it never lands in an organisation's queue. Every `STAFF` and `ADMIN` user who is not banned, the first decider included, gets the bell "Appeal review needed". Filing again returns the same appeal: one per person and decision.
 
-**What is created.** A new `SupportCase` with category `SERVICE_APPEAL` or `MODERATION_APPEAL`, `appealOfDecisionId` or `appealOfModerationActionId` set, scope key `CASE_DECISION:<id>` or `MODERATION_ACTION:<id>`, channel HUMAN, priority HIGH, the HIGH internal targets from `slaDeadlinesFor()`, and the `GRIEVANCE` statutory deadline from `supportDeadline()` (seven days, policy `IN-2026-02:GRIEVANCE`). Every non-banned STAFF and ADMIN user except the original decider gets an "Independent appeal review needed" bell keyed `appeal:<caseId>`. A retry with the same appeal target returns the existing appeal case.
+An undecided appeal cannot be resolved or closed by a status move (409 `APPEAL_DECISION_REQUIRED`). It ends with its decision, which an admin may still correct inside its own seven days.
 
-**Self-review.** With one admin, the person who made a decision is often the only one who can decide its appeal. The decider of the appealed decision, or the moderator who took the appealed action, may work the appeal case like anyone else (evidence, refunds, holds, assignment) and may decide it, but a DECIDE from them needs `selfReviewReason` (20 to 2,000 characters, `SelfReviewReasonSchema`); without it the action answers 403 `SELF_REVIEW_REASON_REQUIRED` and records nothing. `reviewsOwnDecisionTx()` decides who is conflicted. A retry of a self-reviewed DECIDE under the same `clientActionId` replays only with the same reason; another reason, or none, answers 409 `IDEMPOTENCY_KEY_REUSED` (`replayCaseActionTx()`). An undecided appeal cannot be resolved or closed by a status move (409 `APPEAL_DECISION_REQUIRED`): it ends with its decision. The reason is stored as an `OpsActionLog` row (`action` `support.appeal.self-review`, `targetKind` `SupportCaseDecision`, `targetId` the decision, `after` naming the case, what it appeals and the outcome) in the decision's transaction, so a reader tells a self-review from an independent decision by that row; the staff resolution panel shows it on the decision. The appellant's decision notice adds `SELF_REVIEW_APPEAL_NOTICE`: the appeal was reviewed by the same officer who made the original decision, and the National Consumer Helpline, a consumer commission and the Grievance Appellate Committee are named as outside routes, as information only. The staff decision form shows the reason field only when `readCaseResolution()` reports `selfReviewRequired`; the server decides. A different operator decides as before, with no reason. The decision record is [one admin decides](../decisions/2026-12-15-one-admin-decides.md).
+**Self-review.** Whoever made the appealed decision, or took the appealed moderation action, may work the appeal like anyone else. To decide it they must give a `selfReviewReason` of 20 to 2,000 characters. It is stored as an ops-log row `support.appeal.self-review` on the decision, in the same transaction, and the staff panel shows it. The appellant's notice says the same officer reviewed it and names routes outside the platform (`SELF_REVIEW_APPEAL_NOTICE`). Only the decider of the appealed row is asked, not of a row it replaced.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant P as Priya (customer)
-    participant API as POST /api/support/appeals
-    participant DB as Postgres (Serializable)
-    participant S as Other operators
-    P->>API: decisionId, reason, clientIntakeId
-    API->>DB: existing appeal by Priya for this decision?
-    alt already filed
-        DB-->>API: prior appeal case
-        API-->>P: 200, same case
-    else new
-        API->>DB: check access, not superseded, not final, now <= appealUntil
-        API->>DB: allocate FAM reference, create appeal case (HIGH, GRIEVANCE deadline)
-        API->>DB: stage bell for every STAFF/ADMIN, the original decider included
-        API-->>P: 201, appeal case key
-    end
-    S->>DB: DECIDE UPHELD or OVERTURNED (a self-review reason from the original decider)
-```
+### Overturning a moderation action
 
-## Overturning a moderation action
+`reverseAppealedModeration()` needs the admin permission `users.moderate`. It keeps the enforcement row and appends a reversing one:
 
-When an appeal of a moderation action is decided `OVERTURNED`, `reverseAppealedModeration()` (`lib/support/appeal-reversal.ts`) restores what can be restored and keeps the original enforcement row:
+| The appealed action                                       | What an overturn does                                                                                                           |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Review or reply removed, review excluded from the average | Restores it, writes `REVIEW_RESTORED`, `REVIEW_REPLY_RESTORED` or `RATING_REINSTATED`, and recomputes the expert's rating       |
+| Private rating excluded from the average                  | Reinstates it with `RATING_REINSTATED`                                                                                          |
+| Anything else, such as a suspension                       | Accepted only if a later `USER_REINSTATED` exists on the same report. Reverse it in the moderation workspace first, then decide |
 
-- it needs the `users.moderate` surface; otherwise the decision fails with 409 `COMPENSATING_ACTION_REQUIRED` and the message that an administrator must execute the reversal;
-- a removed review, removed reply or review excluded from the aggregate is restored, and a matching `REVIEW_RESTORED`, `REVIEW_REPLY_RESTORED` or `RATING_REINSTATED` moderation action is written;
-- a private rating excluded from the aggregate is reinstated with `RATING_REINSTATED`;
-- an account enforcement counts as reversed only if a later `USER_REINSTATED` action already exists on the same report. Otherwise the decision is refused until the moderator reverses it in the moderation workspace.
-
-After the transaction commits, `performCaseAction()` purges the public review caches for the restored expert (`purgeReviewSurfaces()`).
+It is refused when a newer moderation action exists on the same content, or when the author has changed or withdrawn the review.
 
 ## Worked example
 
-Priya Anderson paid ₹1,180 (118,000 paise) for a consultation with Hannah Anderson and reported that Hannah did not join.
+Priya Anderson paid ₹1,180.00 (118,000 paise) for a consultation with Hannah Anderson and reports that Hannah did not join. Maria Brown is staff and Olivia Brown the admin.
 
-1. **Mon 10:40 IST.** Staff member Asha asks Hannah for evidence, then recommends a full refund. An admin, Vikram, approves it; the refund of 118,000 paise is PENDING on the gateway.
-2. **Mon 12:05 IST.** Asha records `REFUND_APPROVED`. The checks pass because an approved recommendation has a PENDING refund. The case moves to RESOLVED, the decision gets `appealUntil = Mon 12:05 IST + 7 days`, and Priya and Hannah get bells.
-3. **Tue 09:00 IST.** Vikram notices the explanation cites the wrong session date. He supersedes with `REFUND_APPROVED` and a corrected explanation. That is allowed even though the refund is live, because the outcome is unchanged. The new decision keeps the original Monday-plus-seven-days deadline.
-4. **Wed 18:30 IST.** Hannah, an evidence recipient, appeals the decision in force (Vikram's row). Her appeal case is PERSONAL, HIGH priority, with a seven-day statutory deadline. Every operator, Vikram included, gets the "Appeal review needed" bell. If she had appealed the superseded Monday row, the route would answer 409 `DECISION_SUPERSEDED` with the id of Vikram's row.
-5. **Thu 11:00 IST.** Another operator, Neha, decides `UPHELD` with no extra reason. Had Vikram decided it himself, his DECIDE without a self-review reason would answer 403 `SELF_REVIEW_REASON_REQUIRED`; with one, his decision stands, an ops-log row marks it a self-review, and Hannah's notice says the same officer reviewed it and names the outside routes. The check looks only at the decider of the appealed row, so Asha, who decided the superseded row, needs no reason. The appeal decision is final, and a further appeal returns 409 `FINAL_DECISION`.
+1. **Monday 11 January 2027, 10:40 IST.** Maria asks Hannah for her side, then recommends and approves a full refund. It is `PENDING` at the gateway.
+2. **Monday 12:05 IST.** Maria records `REFUND_APPROVED`. The case is `RESOLVED`, Priya and Hannah get bells, and `appealUntil` is Monday 18 January, 12:05 IST.
+3. **Tuesday 09:00 IST.** The explanation names the wrong session date. Olivia supersedes it with the same outcome and corrected words. That is allowed although the refund is live, because the outcome does not change. The deadline stays 18 January.
+4. **Wednesday 18:30 IST.** Hannah appeals Olivia's row. The appeal is `PERSONAL` and `HIGH`. An appeal of Maria's row would answer 409 `DECISION_SUPERSEDED` with the id of Olivia's.
+5. **Thursday 11:00 IST.** Maria decides `UPHELD` with no extra reason, because the appealed row is Olivia's. Had Olivia decided it, she would need a self-review reason and Hannah would be told. A further appeal answers 409 `FINAL_DECISION`.
 
-What if Asha had tried to record `REFUND_APPROVED` before Vikram approved? The decision would fail with 409 `RECOMMENDATION_OPEN`, and after a decline it would fail with 409 `REFUND_NOT_LIVE`.
+**What if** Maria had recorded `REFUND_APPROVED` before the recommendation was reviewed? No refund is live yet, so she gets 409 `REFUND_NOT_LIVE`.
 
-## Failure modes
+## Rules and what enforces them
 
-| Symptom                                               | Cause                                                                                   | What to do                                                                                                                                                                                        |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 409 `CASE_ALREADY_DECIDED` on DECIDE                  | The case already has a decision in force, or another operator won the race.             | Refresh. Before `appealUntil`, ask an admin to supersede or tell the customer to appeal; after it, neither is open (the appeal returns 400 `APPEAL_EXPIRED`).                                     |
-| 409 `COMPENSATING_ACTION_REQUIRED` on an `OVERTURNED` | The account enforcement was not reversed first, or the operator lacks `users.moderate`. | If the operator lacks `users.moderate`, an operator who holds it decides instead. Otherwise reverse the enforcement in the moderation workspace (it writes `USER_REINSTATED`), then decide again. |
-| 409 `REFUND_APPROVED_EXISTS` on supersede or decline  | A refund under the decision is live, or an approval stands.                             | Void the approval if its refund failed ([runbook](12-runbooks.md#stuck-or-failed-support-refund)), then retry.                                                                                    |
-| 409 `SUPERSEDE_WINDOW_CLOSED`                         | `appealUntil` passed.                                                                   | No correction path exists after the window. Record the error in an internal note.                                                                                                                 |
-| Database error "Case decisions are immutable"         | Code tried to update or delete a decision row.                                          | Append a superseding decision instead; never edit the row.                                                                                                                                        |
+| Rule                                                                         | Enforcer                                                                                                                    | Test                                              |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| A decision row is never updated or deleted                                   | Database: trigger `support_case_decision_immutable`                                                                         | `__tests__/db/support/decision-race.db.test.ts`   |
+| One original decision a case; a decision is superseded at most once          | Database: `support_decision_one_original_per_case`, unique `supersedesDecisionId`                                           | the same                                          |
+| One appeal per person and decision; an appeal names one target               | Database: unique `(appealOfDecisionId, submitterUserId)` and its moderation twin; `support_case_ownership_and_appeal_shape` | none                                              |
+| Outcome fits the case; supersede is admin-only, in time and before an appeal | App: `assertDecisionFitsCase()`, `supersedeDecisionTx()`                                                                    | `__tests__/support/lifecycle-decisions.test.ts`   |
+| Money matches the outcome; no decision over an open recommendation           | App: `assertDecisionMatchesMoney()`, `assertNoOpenRecommendation()`                                                         | `__tests__/support/case-money-hardening.test.ts`  |
+| An overturned removal is refunded first, and never a later order             | App: `assertRemovalRefundedFirst()`, `removalCaseRefundsPaymentTx()`                                                        | `__tests__/db/booking/conduct-removal.db.test.ts` |
+| Self-review needs a logged reason                                            | App: `selfReviewReasonTx()`, `recordSelfReviewTx()`                                                                         | `__tests__/support/lifecycle-decisions.test.ts`   |
+
+The database guards are declared in `prisma/migrations/0_baseline_10_support_trust_guards`; the whole list is in [schema and invariants](11-schema-and-invariants.md#rules-and-what-enforces-them).
+
+## Why it works this way
+
+### Why a decision is superseded, never edited
+
+**Decided** 22 October 2026 by the owner. **Enforced by** the trigger `support_case_decision_immutable`, `support_decision_one_original_per_case` and `supersedeDecisionTx()`.
+
+The customer acts on what they were told, so what they were told must stay readable. If a decision could be repeated, each repeat would restart the seven-day appeal; if a decided case could be reopened by a reply, it would go round the appeal. So there is one original, a correction keeps its deadline, and after the window only an internal note is left.
+
+### Why an operator may decide the appeal of their own decision
+
+**Decided** 15 December 2026 by the owner. **Enforced by** `selfReviewReasonTx()`.
+
+With one admin, the person who decided is often the only one who can decide the appeal, and refusing them left such an appeal open for good. The logged reason and the notice to the appellant take the place of a second person. The wider rule is [one admin decides](../finance/70-operations/02-admin-money-doors.md#one-admin-decides).
+
+### Why a retry replays only when the details match
+
+**Enforced by** `replayCaseActionTx()` and the unique index `(caseId, clientActionId)` on evidence requests, recommendations and decisions.
+
+The same `clientActionId` returns the stored row only when the stored columns, the actor and, for a self-review, the reason are the same. Otherwise it answers 409 `IDEMPOTENCY_KEY_REUSED`, so a changed form is never mistaken for a repeated click. The stored columns are compared directly; no separate fingerprint is kept.
 
 ## Where in code
 
-- `lib/support/case-actions.ts`: `recordCaseDecisionTx()`, `supersedeDecisionTx()`, `assertDecisionFitsCase()`, `assertDecisionMatchesMoney()`, `assertNoOpenRecommendation()`, `assertSupersedeKeepsEffects()`, `reviewsOwnDecisionTx()`, `selfReviewReasonTx()`, `recordSelfReviewTx()`, `replayCaseActionTx()`, `stageDecisionNotificationsTx()`.
-- `lib/support/case-service.ts`: `latestCaseDecisionTx()`, `caseDecidedDetail()`, `executePatchLifecycleTx()`.
-- `lib/support/appeal-reversal.ts`: `reverseAppealedModeration()`.
-- `app/api/support/appeals/route.ts`, `app/api/support/cases/[caseId]/actions/route.ts`, `schemas/support-case-decision.ts`, `lib/support/case-notice.ts` (`SELF_REVIEW_APPEAL_NOTICE`).
-- `prisma/sql/check-constraints.sql`: `support_case_decision_immutable`, `support_decision_one_original_per_case`, `support_case_ownership_and_appeal_shape`.
+- `lib/support/case-actions.ts`: `performCaseAction()`, `recordCaseDecisionTx()`, `supersedeDecisionTx()`, `assertSupersedeKeepsEffects()`, `reviewsOwnDecisionTx()`, `stageDecisionNotificationsTx()`.
+- `lib/support/appeal-reversal.ts`, `case-notice.ts`, `conduct-removal-case.ts`, `conduct-removal-state.ts`.
+- `app/api/support/appeals/route.ts`, `app/api/support/cases/[caseId]/actions/route.ts`, `schemas/support-case-decision.ts`, `components/support/resolution/StaffCaseResolution.tsx`.
 
 ## Deprecated & Superseded Approaches
 
-- **Repeatable DECIDE.** A second DECIDE used to append a new decision and reset the seven-day appeal clock. It now needs an explicit admin supersede that keeps the original deadline, and the database refuses a second original decision.
-- **Reopening a decided case by replying.** A reply or a matching intake used to reopen a decided case, which bypassed the appeal. Decided cases now refuse reopening with 409 `CASE_DECIDED`; the only path is an appeal ([case lifecycle](02-case-lifecycle.md)).
-- **Decisions not tied to money.** `REFUND_APPROVED` could once be recorded with no refund behind it. `assertDecisionMatchesMoney()` now requires a live refund.
-- **Problem-case decisions broadcast to incidents.** Deciding a PROBLEM case used to copy its explanation onto other customers' incidents. Problems are now resolved, never decided, and the [bounded cascade](07-sla-sweep.md#3-problem-to-incident-cascade) carries the closing note.
-- **Outcomes not checked against the case.** Any outcome could be recorded on any case, including UPHELD on an ordinary complaint or a refund outcome on an appeal. `assertDecisionFitsCase()` now ties appeal outcomes to appeal cases and refuses decisions on problems and closed cases.
-- **One-click immutable decisions.** The first staff panel recorded an immutable decision, a close or a "mark duplicate" on a single click, with one reason box shared across appeal, hold, refund and handover forms. The staff resolution panel (`components/support/resolution/StaffCaseResolution.tsx`) now asks for confirmation before a decision, and each action keeps its own reason.
-- **Independent appeal review only.** Every action and status change on an appeal case once refused the decider of the appealed decision or the moderator of the appealed action (403 `INDEPENDENT_REVIEW_REQUIRED`, `assertIndependentReviewer()` and `hasConflictingAppealReviewerTx()`), and the intake bell skipped them. With one admin such an appeal could never be decided or closed. The same operator now decides by logged self-review.
+- A second `DECIDE` appended a decision and restarted the appeal window.
+- A reply reopened a decided case.
+- `REFUND_APPROVED` could be recorded with no refund behind it, and any outcome on any case.
+- Deciding a problem copied its explanation onto other customers' incidents; the [cascade](07-sla-sweep.md#3-problem-to-incident-cascade) carries a closing note instead.
+- One click recorded a decision, and one reason box served every action; the staff panel now asks for confirmation and keeps each action's own reason.
+- The first decider could not act on the appeal (403 `INDEPENDENT_REVIEW_REQUIRED`) and was not told of it.
