@@ -38,6 +38,7 @@ export interface OrgActivationSignals {
   buyerAddressComplete: boolean | null;
   pendingOverageCount: number | null;
   pendingOveragePaise: number | null;
+  overageProgramId?: string | null;
   stuckPayoutCount: number | null;
   cappedProgram: CappedProgram | null;
   suspendedMemberUpcomingCount: number;
@@ -98,7 +99,11 @@ export async function resolveActivationSignals(
       relationLoadStrategy: "join",
       where: expiringWhere,
       orderBy: { effectiveTo: "asc" },
-      select: { effectiveTo: true, _count: { select: { programs: true } } },
+      select: {
+        id: true,
+        effectiveTo: true,
+        _count: { select: { programs: true } },
+      },
     }),
     prisma.organization.findUnique({
       relationLoadStrategy: "join",
@@ -160,6 +165,9 @@ export async function resolveActivationSignals(
     countOrgBookingsWithoutTime(orgId),
   ]);
 
+  // Read only when something is pending, to send "Review" to that program.
+  const overageProgramId =
+    overageAgg._count._all > 0 ? await onlyOverageProgram(orgId) : null;
   const unsentInvitationCount = await countUnsentInvitations(
     pendingInvitations.map((i) => i.id),
   );
@@ -170,6 +178,7 @@ export async function resolveActivationSignals(
     contractExpiringSoonCount: expiringCount,
     expiringContract: soonest?.effectiveTo
       ? {
+          id: soonest.id,
           endsAt: soonest.effectiveTo.toISOString(),
           programCount: soonest._count.programs,
         }
@@ -180,6 +189,7 @@ export async function resolveActivationSignals(
         null,
     pendingOverageCount: overageAgg._count._all,
     pendingOveragePaise: sumPaise(overageAgg._sum.marginalPaise),
+    overageProgramId,
     stuckPayoutCount,
     cappedProgram: fullestProgram(meteredAssignments),
     suspendedMemberUpcomingCount,
@@ -203,6 +213,25 @@ interface MeteredAssignment {
   };
 }
 
+/** The program every pending extra session is on; null when they span several. */
+async function onlyOverageProgram(orgId: string): Promise<string | null> {
+  const programs = await prisma.program.findMany({
+    where: {
+      contract: { organizationId: orgId },
+      assignments: {
+        some: {
+          overageEvents: {
+            some: { chargeStatus: { in: ["PENDING", "ACCRUED"] } },
+          },
+        },
+      },
+    },
+    take: 2,
+    select: { id: true },
+  });
+  return programs.length === 1 ? programs[0].id : null;
+}
+
 /**
  * The program that has used most of what its live places give together; a
  * program with no limit has no share to report.
@@ -218,6 +247,7 @@ function fullestProgram(
       : a.program.licensedSeatConfig?.coveredEngagementsPerCycle;
     if (!each || each <= 0) continue;
     const row = programs.get(a.programId) ?? {
+      programId: a.programId,
       name: a.program.name,
       unit: money ? ("RUPEES" as const) : ("SESSIONS" as const),
       used: 0,

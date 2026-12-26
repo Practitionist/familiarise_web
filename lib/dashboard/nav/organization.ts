@@ -281,6 +281,9 @@ export const ORGANIZATION_PAGE_LABELS: Record<string, string> = {
   webhooks: "Webhooks",
   "data-exports": "Data exports",
   new: "New",
+  add: "Add people",
+  change: "Change what it gives",
+  renew: "Renew or change",
 };
 
 /**

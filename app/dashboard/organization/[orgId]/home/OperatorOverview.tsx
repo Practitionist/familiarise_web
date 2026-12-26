@@ -5,6 +5,8 @@
  * programs, recent changes and a few figures. A new organisation sees its
  * setting-up steps instead.
  */
+import { LinkRow } from "@/components/dashboard/LinkRow";
+import { UsageMeter } from "@/components/dashboard/UsageMeter";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 
@@ -40,13 +42,11 @@ import {
   Columns,
   CYCLE_WORD,
   FiguresPanel,
-  LinkRow,
   Needs,
   OverviewLoading,
   OverviewPage,
   RecentChanges,
   rupees,
-  UsageMeter,
   type FigureRow,
 } from "./OverviewParts";
 
@@ -111,7 +111,7 @@ function ProgramsPanel({
             return (
               <LinkRow
                 key={program.id}
-                href={href}
+                href={`${href}/${program.id}`}
                 title={program.name}
                 detail={line.detail}
               >
@@ -305,6 +305,13 @@ export function OperatorOverview({
     data.status === "ACTIVE" &&
     data.programs.active > 0;
 
+  // With one program running, "Add people" goes straight to it.
+  const running = programs.data?.filter((p) => p.status === "ACTIVE") ?? [];
+  const addPeople =
+    running.length === 1
+      ? `${base}/programs/${running[0].id}/add`
+      : `${base}/programs`;
+
   return (
     <OverviewPage
       description={description}
@@ -320,7 +327,7 @@ export function OperatorOverview({
             )}
             {canAssign && (
               <Button asChild variant="outline" className="min-h-10">
-                <Link href={`${base}/programs`}>Add people to a program</Link>
+                <Link href={addPeople}>Add people to a program</Link>
               </Button>
             )}
           </>

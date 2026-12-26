@@ -20,6 +20,7 @@ import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 export interface CappedProgram {
+  programId?: string;
   name: string;
   /** Sessions, or paise for a program that gives money. */
   unit: "SESSIONS" | "RUPEES";
@@ -31,6 +32,7 @@ export interface CappedProgram {
 }
 
 export interface ExpiringContract {
+  id?: string;
   endsAt: string;
   programCount: number;
 }
@@ -58,6 +60,8 @@ export interface OrgActivationSnapshot {
   expiringContract?: ExpiringContract | null;
   pendingOverageCount: number | null;
   pendingOveragePaise: number | null;
+  /** The program the pending extra sessions are on, when they are on one. */
+  overageProgramId?: string | null;
   stuckPayoutCount: number | null;
   walletBalancePaise: number | null; // null = not a wallet org
   /** BillingAccount.minBalancePaise; null = no floor configured, so no alert. */
@@ -216,6 +220,15 @@ export function isOrgActivated(s: OrgActivationSnapshot, orgId = "_"): boolean {
   return deriveActivationChecklist(s, orgId).every((step) => step.done);
 }
 
+const programHref = (base: string, programId: string | null | undefined) =>
+  programId ? `${base}/programs/${programId}` : `${base}/programs`;
+
+/** One contract opens its renewal for who can renew, else its own page. */
+function contractHref(base: string, id: string | undefined, renews: boolean) {
+  if (!id) return `${base}/contracts`;
+  return `${base}/contracts/${id}${renews ? "/renew" : ""}`;
+}
+
 /**
  * "Needs you": what the viewer should act on now, most urgent first, filtered
  * to pages the viewer can open. Organisation status is not repeated here: the
@@ -302,7 +315,7 @@ export function deriveActionCenter(
         : `${count(expiring, "contract")} end within 30 days`,
       body: `${one ? onIt : ""}${renews ? "Renew it so bookings carry on." : "An owner can renew it."}`,
       ctaLabel: renews ? "Renew" : "See it",
-      ctaHref: `${base}/contracts`,
+      ctaHref: contractHref(base, one ? contract.id : undefined, renews),
     });
   }
 
@@ -324,7 +337,7 @@ export function deriveActionCenter(
       title: `${capped.name} is almost used up`,
       body: days > 0 ? `${used}, and ${count(days, "day")} left.` : `${used}.`,
       ctaLabel: "Open",
-      ctaHref: `${base}/programs`,
+      ctaHref: programHref(base, capped.programId),
     });
   }
 
@@ -410,7 +423,7 @@ export function deriveActionCenter(
       title: `${count(overages, "session")} went past a program’s limit`,
       body: `${amount}${changes ? "Giving more on the program usually costs less." : "An owner or maintainer can change what it gives."}`,
       ctaLabel: changes ? "Review allocation" : "See programs",
-      ctaHref: `${base}/programs`,
+      ctaHref: programHref(base, s.overageProgramId),
     });
   }
 

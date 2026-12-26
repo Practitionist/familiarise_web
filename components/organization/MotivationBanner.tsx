@@ -1,14 +1,9 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Info, Sparkles } from "lucide-react";
-import type {
-  FundingSource,
-  OverageBehavior,
-  ProgramType,
-} from "@prisma/client";
+import type { FundingSource } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getPermutationGuidance } from "@/lib/enterprise/reachable-paths";
 
 export type MotivationTier = "RECOMMENDED" | "ADVANCED" | "DISCOURAGED";
 
@@ -192,65 +187,4 @@ export function resolveFundingRailMotivation(
           "Prepaid Wallet and Monthly B2B Invoice let learners book without personal card friction while preserving full B2B GST Input Tax Credit.",
       };
   }
-}
-
-/**
- * Computes the 3-tier motivation guidance for a program permutation
- * (FundingSource × ProgramType × OverageBehavior × Surcharge).
- */
-export function resolveProgramMotivation(params: {
-  fundingSource: FundingSource | null;
-  programType: ProgramType | null;
-  overageBehavior: OverageBehavior;
-  overageSurchargeBps?: number | null;
-}): Omit<MotivationBannerProps, "onAction" | "actionLabel"> & {
-  recommendedPatch?: {
-    programType?: "LICENSED_SEAT" | "CREDIT_POOL";
-    overageBehavior?: OverageBehavior;
-    overageSurchargeBps?: null;
-  };
-} {
-  const guidance = getPermutationGuidance(params);
-
-  let recommendedPatch:
-    | {
-        programType?: "LICENSED_SEAT" | "CREDIT_POOL";
-        overageBehavior?: OverageBehavior;
-        overageSurchargeBps?: null;
-      }
-    | undefined;
-
-  switch (guidance.code) {
-    case "WALLET_CHARGE_ORG_SURCHARGE":
-    case "CHARGE_ORG_WITH_SURCHARGE":
-      recommendedPatch = { overageSurchargeBps: null };
-      break;
-    case "LICENSE_CHARGE_ORG":
-    case "PERSONAL_CHARGE_ORG":
-      recommendedPatch = {
-        overageBehavior: "BLOCK",
-        overageSurchargeBps: null,
-      };
-      break;
-    case "LICENSE_CREDIT_POOL":
-      recommendedPatch = { programType: "LICENSED_SEAT" };
-      break;
-    case "SPLIT_TENDER_CHARGE_MEMBER":
-      recommendedPatch = {
-        overageBehavior:
-          params.fundingSource === "INVOICE" ? "CHARGE_ORG" : "BLOCK",
-        overageSurchargeBps: null,
-      };
-      break;
-    default:
-      recommendedPatch = undefined;
-  }
-
-  return {
-    tier: guidance.tier,
-    title: guidance.title,
-    message: guidance.message,
-    recommendation: guidance.recommendation,
-    ...(recommendedPatch ? { recommendedPatch } : {}),
-  };
 }

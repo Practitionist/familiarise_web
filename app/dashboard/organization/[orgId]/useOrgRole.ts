@@ -52,6 +52,10 @@ export function useOrgRole(orgId: string) {
   const canSponsor = data?.organization.canSponsor ?? false;
   const canHost = data?.organization.canHost ?? false;
   const fundingSource = data?.organization.fundingSource ?? null;
+  const orgName = data?.organization.name ?? "Your organisation";
+  // The server takes no change from an organisation that is not active.
+  const orgActive = data?.organization.status === "ACTIVE";
+  const requiresPO = data?.organization.requiresPO ?? false;
 
   /**
    * #1132 / #1851 — the only role check. The rank ladder cannot express the
@@ -72,6 +76,9 @@ export function useOrgRole(orgId: string) {
     canSponsor,
     canHost,
     fundingSource,
+    orgName,
+    orgActive,
+    requiresPO,
     can,
     isLoading,
   };

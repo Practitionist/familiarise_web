@@ -207,26 +207,49 @@ export async function POST(
       }
 
       const now = new Date();
-      // Supersede signs the successor, so it needs the same live PO a signing does.
-      if (access.org.requiresPO) {
-        const livePo = old.purchaseOrderId
-          ? await tx.purchaseOrder.count({
-              where: {
-                id: old.purchaseOrderId,
-                organizationId: orgId,
-                status: "ACTIVE",
-                ...unexpiredPurchaseOrder(now),
-              },
-            })
-          : 0;
-        if (livePo === 0) {
+      const purchaseOrderId =
+        body.purchaseOrderId !== undefined
+          ? body.purchaseOrderId
+          : old.purchaseOrderId;
+      const isLive = async (id: string) =>
+        (await tx.purchaseOrder.count({
+          where: {
+            id,
+            organizationId: orgId,
+            status: "ACTIVE",
+            ...unexpiredPurchaseOrder(now),
+          },
+        })) > 0;
+      // A newly chosen order passes the checks a new contract's does.
+      if (purchaseOrderId && purchaseOrderId !== old.purchaseOrderId) {
+        const po = await tx.purchaseOrder.findUnique({
+          where: { id: purchaseOrderId },
+          select: { organizationId: true },
+        });
+        if (!po || po.organizationId !== orgId) {
           throw Object.assign(
-            new Error(
-              "This organisation needs an active purchase order on every signed contract. Attach an active purchase order and try again.",
-            ),
-            { httpStatus: 409, code: "PO_REQUIRED" },
+            new Error("PurchaseOrder does not belong to this organization"),
+            { httpStatus: 400 },
           );
         }
+        if (!(await isLive(purchaseOrderId))) {
+          throw Object.assign(
+            new Error("That purchase order is closed or has expired."),
+            { httpStatus: 409, code: "PO_NOT_ACTIVE" },
+          );
+        }
+      }
+      // Supersede signs the successor, so it needs the same live PO a signing does.
+      if (
+        access.org.requiresPO &&
+        !(purchaseOrderId && (await isLive(purchaseOrderId)))
+      ) {
+        throw Object.assign(
+          new Error(
+            "This organisation needs an active purchase order on every signed contract. Attach an active purchase order and try again.",
+          ),
+          { httpStatus: 409, code: "PO_REQUIRED" },
+        );
       }
 
       const { effectiveFrom, effectiveTo } = resolveEffectiveWindow(
@@ -259,7 +282,7 @@ export async function POST(
         data: {
           organizationId: old.organizationId,
           billingAccountId: old.billingAccountId,
-          purchaseOrderId: old.purchaseOrderId,
+          purchaseOrderId,
           status: "DRAFT",
           // The supersede action is the signing event for the new terms.
           signedAt: now,
