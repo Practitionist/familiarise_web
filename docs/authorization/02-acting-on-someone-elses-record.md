@@ -128,7 +128,7 @@ The guard covers pages. An API route that an operator may call keeps its own che
 
 ## Where in code
 
-- `lib/auth/personal-dashboard-access.ts`, `lib/dashboard/profile-access.ts`, `lib/dashboard/dashboard-view.ts`, `components/dashboard/OperatorViewWindow.tsx`.
+- `lib/auth/personal-dashboard-access.ts`, `lib/auth/operator-view-read.ts`, `lib/dashboard/profile-access.ts`, `lib/dashboard/dashboard-view.ts`, `components/dashboard/OperatorViewWindow.tsx`.
 - `lib/booking/platform-cancel.ts`, `reschedule-side.ts`, `reschedule-withdraw.ts`, `list-selects.ts`, `app/api/staff/appointments/`.
 - `lib/enterprise/membership-guards.ts`, `app/api/plans/shared/materials-handler.ts`.
 - `app/api/user/learners/`, `app/api/user/[id]/route.ts`, `lib/data/expert-appointments.ts`, `lib/data/plan-viewable.ts`, `app/api/invitations/preview/route.ts`.

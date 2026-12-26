@@ -1,62 +1,32 @@
 /**
- * @vitest-environment node
- */
-
-/**
  * A file of a back-office list is an admin's to take. The routes are found by reading every
  * back-office route file, so a new CSV or bulk-file route is checked without being listed here. The
- * surface gate always passes below: only `lists.export` can refuse.
+ * surface gate always passes below: only `lists.export` can refuse. On real Postgres, every read a
+ * route makes is a statement the client sends, so a refusal that reads nothing sends none.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { NextRequest } from "next/server";
+import { Client } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import prisma from "@/lib/prisma";
 
-const mockViewer: { role: "ADMIN" | "STAFF" } = vi.hoisted(() => ({
+import { seedUser } from "../seed";
+
+const mockViewer: { id: string; role: "ADMIN" | "STAFF" } = vi.hoisted(() => ({
+  id: "",
   role: "STAFF",
 }));
 vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
-    session: { user: { id: "op-1", role: mockViewer.role } },
+    session: { user: { ...mockViewer } },
   }),
 }));
 
-const mockQuery = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/prisma", () => {
-  const answers: Record<string, unknown> = {
-    findMany: [],
-    groupBy: [],
-    count: 0,
-    create: { id: "row" },
-  };
-  const model = (name: string) =>
-    new Proxy(
-      {},
-      {
-        get: (_t, method: string) => async () => {
-          mockQuery(`${name}.${method}`);
-          return answers[method] ?? null;
-        },
-      },
-    );
-  const client = new Proxy(
-    {},
-    {
-      get: (_t, prop: string) =>
-        prop === "$queryRaw"
-          ? async () => {
-              mockQuery(prop);
-              return [];
-            }
-          : model(prop),
-    },
-  );
-  return { __esModule: true, default: client };
-});
 const mockSignedUrl = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/storage/private-finance-object", () => ({
   privateFinanceObjectExists: async () => true,
@@ -118,17 +88,22 @@ const routeModule = z.object({
   ),
 });
 
+/** Counts the statements sent to Postgres; the pool's clients share this method. */
+const statements = vi.spyOn(Client.prototype, "query");
+
+async function signIn(role: "ADMIN" | "STAFF") {
+  Object.assign(mockViewer, { id: (await seedUser(role)).userId, role });
+  statements.mockClear();
+}
+
 async function download(file: string, role: "ADMIN" | "STAFF") {
-  mockViewer.role = role;
+  await signIn(role);
   const { GET } = routeModule.parse(await import(join(ROOT, file)));
   const params = new URLSearchParams(QUERY);
   return GET(new NextRequest(`http://test/${file}?${params}`));
 }
 
-beforeEach(() => {
-  mockQuery.mockClear();
-  mockSignedUrl.mockClear();
-});
+beforeEach(() => mockSignedUrl.mockClear());
 
 describe("a list's file is for admins", () => {
   it("is one matrix surface, held by ADMIN alone", () => {
@@ -157,7 +132,7 @@ describe("a list's file is for admins", () => {
     const res = await download(file, "STAFF");
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
-    expect(mockQuery).not.toHaveBeenCalled();
+    expect(statements).not.toHaveBeenCalled();
     expect(mockSignedUrl).not.toHaveBeenCalled();
   });
 
@@ -165,12 +140,21 @@ describe("a list's file is for admins", () => {
     const res = await download(file, "ADMIN");
     const isFile = (res.headers.get("Content-Type") ?? "").includes("text/csv");
     expect(isFile || res.status === 302).toBe(true);
+    // The count is not blind: a CSV route's reads and its audit row are seen.
+    if (isFile) {
+      expect(statements).toHaveBeenCalled();
+      expect(
+        await prisma.opsActionLog.count({
+          where: { actorUserId: mockViewer.id },
+        }),
+      ).toBe(1);
+    }
   });
 
   it.each(listFileRoutes.filter((file) => !file.includes("/compliance/")))(
     "%s still answers STAFF the list on screen",
     async (file) => {
-      mockViewer.role = "STAFF";
+      await signIn("STAFF");
       const { GET } = routeModule.parse(await import(join(ROOT, file)));
       const res = await GET(new NextRequest(`http://test/${file}?fy=2026-27`));
       expect(res.status).not.toBe(403);
