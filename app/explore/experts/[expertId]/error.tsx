@@ -4,6 +4,12 @@ import { captureClientException } from "@/lib/observability/client-capture";
 import { useEffect } from "react";
 import Link from "next/link";
 
+import { Shell } from "@/components/marketing/Shell";
+import { PALETTES } from "@/components/marketing/palettes";
+import { HEADING, LEAD, WRAP } from "@/components/marketing/Section";
+import { PRIMARY, TEXT_LINK } from "@/components/explore/details/styles";
+import { cn } from "@/utils/tailwind";
+
 /**
  * Segment error boundary for the expert detail page. Since #1119 the known
  * cross-region transient (#932) is NO LONGER swallowed upstream — degrading gave
@@ -28,34 +34,25 @@ export default function ExpertProfileError({
   }, [error]);
 
   return (
-    <div className="bg-muted min-h-screen">
-      <div className="bg-card border-b border-border">
-        <div className="w-full px-4 py-4 md:px-8 lg:px-12">
-          <Link
-            href="/explore/experts"
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            ← Back to experts
-          </Link>
-        </div>
-      </div>
-      <div className="flex w-full items-center justify-center px-4 py-24 md:px-8 lg:px-12">
-        <div className="max-w-md space-y-4 text-center">
-          <h1 className="text-2xl font-semibold text-foreground">
-            Something went wrong
-          </h1>
-          <p className="text-muted-foreground">
+    <Shell palette={PALETTES.wine}>
+      <div className={cn(WRAP, "min-h-[70vh] pt-3")}>
+        <Link href="/explore/experts" className={TEXT_LINK}>
+          ← Back to Experts
+        </Link>
+        <div className="py-16">
+          <h1 className={HEADING}>Something went wrong</h1>
+          <p className={cn(LEAD, "mt-4")}>
             We hit an unexpected error loading this profile. Please try again.
           </p>
           <button
             type="button"
             onClick={() => reset()}
-            className="mt-2 inline-flex items-center justify-center rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className={cn(PRIMARY, "mt-6")}
           >
             Try again
           </button>
         </div>
       </div>
-    </div>
+    </Shell>
   );
 }

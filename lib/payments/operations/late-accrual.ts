@@ -150,7 +150,7 @@ export async function settleLateAccrualTx(
   paymentId: string,
 ): Promise<void> {
   // A credit seat's return never waits here: a credit sale writes its earnings inside checkout.
-  for (const hold of await holdsOfUnansweredShares(tx, paymentId)) {
+  for (const hold of await holdsOfUnansweredShares(tx, [paymentId])) {
     await holdPaymentEarnings(tx, [hold]);
   }
   const topUps = await topUpStatuses(tx, [paymentId]);

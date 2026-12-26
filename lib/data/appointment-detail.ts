@@ -67,15 +67,32 @@ const expertProfileSelect = {
   select: { id: true, userId: true, user: userSelect },
 } as const;
 
-// The plan's expert, plus the facts that say whether their public profile is served.
+// The plan's expert, the facts that say whether their public profile is served,
+// and the two public lines a learner reads about them.
 const hostProfileSelect = {
-  select: { ...expertProfileSelect.select, ...publicProfileFacts },
+  select: {
+    ...expertProfileSelect.select,
+    ...publicProfileFacts,
+    headline: true,
+    publishedRating: true,
+  },
 } as const;
 
-/** The detail ships the boolean, never the verification status it was read from. */
+/** The nested profile ships neither the verification status nor the public lines. */
 function withoutProfileFacts<
-  T extends { verificationStatus: unknown; deletedAt: unknown },
->({ verificationStatus: _status, deletedAt: _deletedAt, ...profile }: T) {
+  T extends {
+    verificationStatus: unknown;
+    deletedAt: unknown;
+    headline: unknown;
+    publishedRating: unknown;
+  },
+>({
+  verificationStatus: _status,
+  deletedAt: _deletedAt,
+  headline: _headline,
+  publishedRating: _rating,
+  ...profile
+}: T) {
   return profile;
 }
 
@@ -376,9 +393,17 @@ async function loadAppointmentDetail(appointmentId: string) {
     parked.occurrences > 0
       ? await parkedSessionIds(prisma, [row.id])
       : new Set<string>();
+  const hostIsPublic = !!host && isPublicExpertProfile(host);
   const detail = toPlain({
     reminderExpiresAt: reminder?.expiresAt.toISOString() ?? null,
-    expertProfileIsPublic: host ? isPublicExpertProfile(host) : false,
+    expertProfileIsPublic: hostIsPublic,
+    // Only what `/explore/experts/<id>` shows, and only while it is served.
+    expertFacts: hostIsPublic
+      ? {
+          headline: host.headline ?? null,
+          rating: host.publishedRating ?? null,
+        }
+      : null,
     appointment: withPlanCurrency({
       ...row,
       parkedSessions: parked.occurrences,

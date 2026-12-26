@@ -1,9 +1,9 @@
 # ADR: Scheduling surfaces, feasibility before money, and booking correctness
 
-- **Status**: Accepted on 2026-11-09 by the owner. Built in the scheduling surfaces pull request (branch `feat/booking-scheduling-surfaces`) and amended by the owner on 2026-11-12 (decisions 10 to 17). Items marked **(planned)** are not built yet. The decisions taken after the review of this pull request that are not built are in [the booking follow-up train](2026-11-12-booking-follow-up-train.md).
+- **Status**: Accepted on 2026-11-09 by the owner. Built in the scheduling surfaces pull request (branch `feat/booking-scheduling-surfaces`) and amended by the owner on 2026-11-12 (decisions 10 to 17). Items marked **(planned)** are not built yet. The decisions taken after the review of this pull request that are not built are in [bookable times](../booking/03-interval-math-and-calculations.md).
 - **Date**: 2026-11-09
 - **Author**: Platform engineering
-- **Related**: [Booking v2 direction](2026-11-03-booking-v2-direction.md), [plans and classes](../booking/16-recurring-events-journey.md), [Allocate heat-map UX](../calendar/allocate-heatmap-ux.md), issues [#2586](https://github.com/Practitionist/familiarise_web/issues/2586) (colour scheme, next pass), [#2595](https://github.com/Practitionist/familiarise_web/pull/2595) (Regular time, separate)
+- **Related**: [plans and classes](../booking/16-recurring-events-journey.md), [plans and classes](../booking/16-recurring-events-journey.md), [Allocate heat-map UX](../calendar/allocate-heatmap-ux.md), issues [#2586](https://github.com/Practitionist/familiarise_web/issues/2586) (colour scheme, next pass), [#2595](https://github.com/Practitionist/familiarise_web/pull/2595) (Regular time, separate)
 
 ## Context
 
@@ -32,7 +32,7 @@ Three read-only audits of `dev` at `b3d86d012` (math and quotas, event and trial
 
 3. **One single-session picker for hosts** (`SingleSessionPicker`). It shows a strip of days and every half-hour start, labelled Free, Outside your hours, Busy or Too soon, in the host's zone, and it works on a phone. It replaces the webinar editor's date-time input, the re-time dialog's date and time select, and the make-up input. A host may run an event outside their published hours: those starts stay pickable and are only labelled.
 
-   **Superseded in direction (2026-11-12, planned).** The owner replaced "each host surface gets its own matching picker" with three pickers, one per job, built after this pull request merges; see decision 2 of [the booking follow-up train](2026-11-12-booking-follow-up-train.md). `SingleSessionPicker` stays until then.
+   **Superseded in direction (2026-11-12, planned).** The owner replaced "each host surface gets its own matching picker" with three pickers, one per job, built after this pull request merges; see decision 2 of [bookable times](../booking/03-interval-math-and-calculations.md). `SingleSessionPicker` stays until then.
 
 4. **Classes are scheduled from a weekly pattern** (`ClassPatternScheduler`, `lib/booking/class-pattern.ts`).
    - The host gives a first day plus weekday and time rows. The scheduler previews the N sessions and labels each one against the host's calendar.
@@ -110,7 +110,7 @@ Three read-only audits of `dev` at `b3d86d012` (math and quotas, event and trial
 
 **Options considered.** Enforcing the plan's cadence in the scheduler, the series move and the allocator was rejected for now and stays the tracked fallback if learners complain. Allowing a faster cadence only before any seat is sold was rejected because it is a second rule for hosts to learn.
 
-17. **Expert cancellations strike, and strikes stay private** (2026-11-12, decided; built 2026-11-13). An expert cancelling any confirmed booking, free or paid, records a strike, and strikes are never shown on public pages. `recordExpertStrike` in the cancel route fires when the expert themself cancels a 1:1 booking that has a paid payment or is confirmed (`APPROVED`), or a webinar or class with a confirmed seat or a seat held under a SUCCEEDED payment; a trial's expert cancel strikes for a free trial too, and a platform cancel strikes nobody. The public reliability line in the expert profile (`ProfileHeader`) is deleted. Details: [the trial and public booking surfaces record](2026-11-13-trial-and-public-booking-surfaces.md), decisions 5 and 6. Until 2026-11-13 only a paid booking or a paid live seat struck.
+17. **Expert cancellations strike, and strikes stay private** (2026-11-12, decided; built 2026-11-13). An expert cancelling any confirmed booking, free or paid, records a strike, and strikes are never shown on public pages. `recordExpertStrike` in the cancel route fires when the expert themself cancels a 1:1 booking that has a paid payment or is confirmed (`APPROVED`), or a webinar or class with a confirmed seat or a seat held under a SUCCEEDED payment; a trial's expert cancel strikes for a free trial too, and a platform cancel strikes nobody. The public reliability line in the expert profile (`ProfileHeader`) is deleted. Details: [trials](../booking/09-trials.md), decisions 5 and 6. Until 2026-11-13 only a paid booking or a paid live seat struck.
 
 **Options considered.** Keeping the public reliability line in the profile header in softer wording was rejected. Moving it into the Reviews section was the owner's first choice on 2026-11-12 and was reversed the same day: "we don't need to degrade our own experts or show explicitly; reviews and ratings are sufficient; in the consultant dashboard all this criticism is fine." So the line is removed from public pages and strikes stay visible only to the expert and staff. The first choice is superseded.
 

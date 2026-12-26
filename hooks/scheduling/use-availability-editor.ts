@@ -12,6 +12,7 @@ import {
   copyDayWindows,
   customDateKey,
 } from "@/utils/schedule/editor-slots";
+import { addDayRange } from "@/utils/schedule/week-calendar";
 import type {
   AvailabilityEditorHours,
   SlotsType,
@@ -37,6 +38,8 @@ export function useAvailabilityEditor(
   const [scheduleType, setScheduleType] =
     useState<ScheduleType>(initialScheduleType);
 
+  // The hours of days switched off, so switching one on again gives them back.
+  const closedDays = useRef<SlotsType>({});
   // Set by every edit, cleared when a whole schedule is installed.
   const edited = useRef(false);
   const hasEdits = useCallback(() => edited.current, []);
@@ -44,6 +47,7 @@ export function useAvailabilityEditor(
   /** Puts one whole schedule in the editor and forgets earlier edits. */
   const install = useCallback((hours: AvailabilityEditorHours) => {
     edited.current = false;
+    closedDays.current = {};
     setWeeklySlots(hours.weeklySlots);
     setCustomSlots(hours.customSlots);
     setScheduleType(hours.scheduleType);
@@ -153,6 +157,38 @@ export function useAvailabilityEditor(
     });
   }, []);
 
+  /** Opens or closes a weekly day. */
+  const handleSetDayOpen = useCallback(
+    (day: string, open: boolean) => {
+      edited.current = true;
+      if (!open) closedDays.current[day] = weeklySlots[day] ?? [];
+      startTransition(() => {
+        setWeeklySlots((prev) => {
+          const next = { ...prev };
+          if (!open) delete next[day];
+          else if (closedDays.current[day]?.length) {
+            next[day] = closedDays.current[day];
+          } else next[day] = [{ ...EMPTY_SLOT }];
+          return next;
+        });
+      });
+    },
+    [weeklySlots],
+  );
+
+  /** Adds a range dragged onto a weekly day, or says why it cannot. */
+  const handleAddRange = useCallback(
+    (day: string, from: number, to: number) => {
+      const result = addDayRange(weeklySlots, day, from, to, timezone);
+      if ("slots" in result) {
+        edited.current = true;
+        startTransition(() => setWeeklySlots(result.slots));
+      }
+      return result;
+    },
+    [weeklySlots, timezone],
+  );
+
   const handlePrevMonth = useCallback(() => {
     setMonthOffset((offset) => offset - 1);
   }, []);
@@ -198,6 +234,8 @@ export function useAvailabilityEditor(
     handleUpdateSlot,
     handleDeleteSlot,
     handleCopyDay,
+    handleSetDayOpen,
+    handleAddRange,
     handlePrevMonth,
     handleNextMonth,
     handleToggleCustomDate,

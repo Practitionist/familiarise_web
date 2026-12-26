@@ -7995,7 +7995,7 @@ model ExpertProfileVerification {
   feedbackDetails String? @db.Text // Detailed feedback (e.g., "12th certificate appears to be forged")
 
   // Day-7 reminder stamp for an unanswered NEEDS_INFO; the day-14 sweep closes it.
-  // See docs/onboarding/05-schema-reference.md.
+  // See docs/onboarding/04-verification-lifecycle.md.
   reminderSentAt DateTime? @db.Timestamptz(3)
 
   documents ProfileVerificationDocument[]

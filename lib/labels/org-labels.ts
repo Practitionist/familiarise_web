@@ -40,11 +40,7 @@ import type {
 } from "@prisma/client";
 import { OrgRole, Persona } from "@prisma/client";
 import { ORG_ROLE_RANK } from "@/lib/auth/role-ranks";
-import {
-  hasOrgPermission,
-  rolesWithOrgPermission,
-  type OrgSurface,
-} from "@/lib/auth/org-permissions";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import type { Tone } from "@/lib/ui/tone";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
@@ -63,17 +59,10 @@ export function deriveCapabilityKind(
 }
 
 export const CAPABILITY_LABEL: Record<CapabilityKind, string> = {
-  SPONSOR: "Sponsor",
-  HOST: "Host",
-  HYBRID: "Hybrid",
-  INERT: "Inactive",
-};
-
-export const CAPABILITY_BADGE_CLASS: Record<CapabilityKind, string> = {
-  SPONSOR: "bg-blue-100 text-blue-900 border-blue-200",
-  HOST: "bg-emerald-100 text-emerald-900 border-emerald-200",
-  HYBRID: "bg-purple-100 text-purple-900 border-purple-200",
-  INERT: "bg-zinc-100 text-zinc-600 border-zinc-200",
+  SPONSOR: "Pays for members",
+  HOST: "Hosts experts",
+  HYBRID: "Pays and hosts",
+  INERT: "Not set up",
 };
 
 // ───────────────────────────── FundingSource ─────────────────────────────
@@ -273,15 +262,6 @@ export function memberRoleLabel(
   return `${MEMBER_ROLE_LABEL[role]} · ${PERSONA_LABEL[persona]}`;
 }
 
-/** The roles holding `surface`, as words ("Owner or Billing admin"), for who-can-act copy. */
-export function rolesHoldingLabel(surface: OrgSurface): string {
-  const labels = rolesWithOrgPermission(surface).map(
-    (role) => MEMBER_ROLE_LABEL[role],
-  );
-  if (labels.length < 2) return labels[0] ?? "";
-  return `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}`;
-}
-
 // Derived from the Prisma enums, so a value added to the schema is accepted here.
 export const MemberRoleSchema = z.nativeEnum(OrgRole);
 export const PersonaSchema = z.nativeEnum(Persona);
@@ -314,7 +294,7 @@ export const MEMBER_ROLE_DESCRIPTION: Record<OrgRole, string> = {
   BILLING_ADMIN:
     "Manages invoices, POs, payouts, rate cards, and outbound webhooks. No member or SSO changes.",
   MANAGER:
-    "Day-to-day operations: appointments, the catalog and consent, with a read-only view of members and money.",
+    "Day-to-day operations: appointments, offerings and data permissions, with a read-only view of members and money.",
   SUPPORT:
     "Sees appointments, members and support conversations to help members. No money figures.",
   MEMBER: "No management rights. Takes part as an expert or a learner.",
@@ -457,51 +437,22 @@ export function narrowSelfServiceRole(
 
 // ───────────────────────── Public directory taxonomy ─────────────────────────
 
-/**
- * What kind of organisation a visitor is looking at, for the public directory.
- * Distinct from CapabilityKind above: "Hybrid" is billing vocabulary that means
- * nothing to a marketplace visitor, whereas these are the categories the
- * marketing copy has always promised.
- *
- * No badge-class map — directory type is a neutral taxonomy, so it renders
- * monochrome (filled vs muted) like every other non-status categorical here.
- */
+/** What kind of place it is, as owners choose it and visitors read it. Not CapabilityKind, which is billing vocabulary. */
 export const ORG_DIRECTORY_TYPE_LABEL: Record<OrgDirectoryType, string> = {
-  EXPERT_NETWORK: "Expert network",
-  CONSULTING_AGENCY: "Consulting agency",
-  LEARNING_INSTITUTION: "Learning institution",
-  CORPORATE_ACADEMY: "Corporate academy",
+  LEARNING_INSTITUTION: "College or institute",
+  CONSULTING_AGENCY: "Coaching academy",
+  CORPORATE_ACADEMY: "Company",
+  EXPERT_NETWORK: "Group of experts",
   OTHER: "Organisation",
 };
 
-export const ORG_DIRECTORY_TYPE_DESCRIPTION: Record<OrgDirectoryType, string> =
-  {
-    EXPERT_NETWORK:
-      "Curates a panel of independent experts you can book directly.",
-    CONSULTING_AGENCY:
-      "A consulting firm offering its experts through the platform.",
-    LEARNING_INSTITUTION:
-      "A university, school, or research institute running programs.",
-    CORPORATE_ACADEMY:
-      "A company's internal learning arm, open to external learners.",
-    OTHER: "An organisation on Familiarise.",
-  };
-
-/**
- * Visitor-facing phrasing for the capability pair, for the public directory.
- * Distinct from CAPABILITY_LABEL above, which is the dashboard's internal
- * vocabulary ("Host" / "Hybrid") and means nothing to a marketplace visitor.
- * `inert` renders nothing rather than the internal "Inactive".
- */
-export const ORG_PUBLIC_CAPABILITY_LABEL: Record<
-  "host" | "sponsor" | "hybrid" | "inert",
-  string
-> = {
-  host: "Hosts experts",
-  sponsor: "Sponsors members",
-  hybrid: "Hosts & sponsors",
-  inert: "",
-};
+/** What owners pick from; anything else is left unset. */
+export const ORG_DIRECTORY_TYPE_CHOICES = [
+  "LEARNING_INSTITUTION",
+  "CONSULTING_AGENCY",
+  "CORPORATE_ACADEMY",
+  "EXPERT_NETWORK",
+] as const satisfies readonly OrgDirectoryType[];
 
 export const ORG_SIZE_BUCKET_LABEL: Record<OrgSizeBucket, string> = {
   SMALL_1_50: "1–50 people",

@@ -1,6 +1,6 @@
 /**
  * The public One-time dialog: a poll that takes the selected time clears the
- * pick and disables the button; "Book Now" on a second plan card books that
+ * pick and disables the button; "Book now" on a second plan card books that
  * card's plan; a time the request door says is held clears the pick, says so
  * inline and opens the taken list with "Notify me"; checkout's "choose another
  * time" link opens the refused plan's dialog with nothing picked, even over a
@@ -27,6 +27,7 @@ import {
 
 let mockMonth: Record<string, unknown[]> = vi.hoisted(() => ({}));
 let mockReadAt = vi.hoisted(() => 0);
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("@/lib/scheduling/use-availability-window", async () => ({
   ...(await vi.importActual<
     typeof import("@/lib/scheduling/use-availability-window")
@@ -178,7 +179,11 @@ afterEach(() => vi.useRealTimers());
 
 const time = (name: RegExp) => screen.getByRole("button", { name });
 const bookNow = (index: number) =>
-  fireEvent.click(screen.getAllByRole("button", { name: "Book Now" })[index]);
+  fireEvent.click(
+    screen.getAllByRole("button", { name: /^(Book now|Request to book)$/ })[
+      index
+    ],
+  );
 /** The step button that moves from the times to Review; it waits for a pick. */
 const continueToReview = () => screen.getByRole("button", { name: "Continue" });
 
@@ -582,7 +587,7 @@ it("a viewer who may not book still switches plans, and is offered no booking", 
   mockSession = { user: { id: "staff-1", role: "ADMIN" } };
   render(<Dialog />);
   expect(screen.getByText("Personal account required")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Book Now" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Book now" })).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: /^B/ }));
   expect(screen.getByRole("radio", { name: /^B/ })).toBeChecked();
 });

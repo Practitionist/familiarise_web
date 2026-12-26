@@ -166,6 +166,21 @@ describe("step-up two-factor lockout", () => {
     expect(mockDb.session.updateMany).not.toHaveBeenCalled();
   });
 
+  it("tells an operator with no authenticator to set one up, and counts nothing", async () => {
+    signedIn("STAFF");
+    mockVerifyTOTP.mockRejectedValue(
+      new APIError("BAD_REQUEST", { code: "TOTP_NOT_ENABLED" }),
+    );
+    const res = await call({ password: "pw", totpCode: "123456" });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "TOTP_NOT_ENABLED",
+      error: expect.stringContaining("Set up an authenticator app"),
+    });
+    expect(mockDb.twoFactor.update).not.toHaveBeenCalled();
+    expect(mockDb.session.updateMany).not.toHaveBeenCalled();
+  });
+
   it("resets the failure count after a correct code", async () => {
     signedIn("STAFF");
     const res = await call({ password: "pw", totpCode: "123456" });

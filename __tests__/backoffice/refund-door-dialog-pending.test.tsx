@@ -246,4 +246,44 @@ describe("an amount refunded on a plan says what it is for", () => {
     await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
     expect(sent()).not.toHaveProperty("purpose");
   });
+
+  it("names the held top-up on its amount, and none on a full refund, which returns more than it", async () => {
+    const presetTopUpRef = `owed-already-held:${PLAN_PAYMENT}:k`;
+    await openOn("CLASS", { presetTopUpRef });
+    fireEvent.click(screen.getByLabelText(/^Full refund of/));
+    send(/^Full refund of/);
+    await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+    expect(sent()).not.toHaveProperty("paysTopUp");
+  });
+});
+
+/** The dialog opened from a held top-up's ₹1,000 row, its reason filled in. */
+function openOnTopUp() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RefundDoorDialog
+        door="issue"
+        presetPaymentId="pay_1"
+        presetAmountRupees="1000"
+        presetTopUpRef="owed-already-held:pay_1:occ:s4:pay:pay_1"
+        onClose={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "the held session's top-up" },
+  });
+}
+
+it("shows the refusal of a top-up another operator already paid", async () => {
+  const error =
+    "What this top-up still owes has changed. Open the refund again.";
+  mockFetchWithReauth.mockReset().mockResolvedValue(
+    new Response(JSON.stringify({ error, code: "REFUND_QUOTE_CHANGED" }), {
+      status: 409,
+    }),
+  );
+  openOnTopUp();
+  fireEvent.click(screen.getByRole("button", { name: "Refund" }));
+  expect(await screen.findByText(error)).toBeInTheDocument();
 });

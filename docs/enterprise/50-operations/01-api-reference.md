@@ -52,15 +52,19 @@ Outside `[orgId]`:
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `GET, POST /api/organizations`               | Signed in. Creating needs the platform role `ORG_OPERATOR` (or `ADMIN`, or an account not yet onboarded)                      |
 | `GET /api/organizations/public`              | No session. Public organisations only                                                                                         |
-| `POST /api/organizations/invitations/accept` | Signed in, body `{ invitationId }`. 409 `ONBOARDING_REQUIRED` until the account is set up                                     |
+| `POST /api/organizations/invitations/accept` | Signed in, body `{ token, grantConsent? }`. Each refusal carries a `code` ([below](#invitation-accept-refusals))              |
 | `/api/org-workspace/[orgWorkspaceId]/…`      | Signed in, and the id must be the caller's own profile, else 404                                                              |
 | `/api/admin/organizations/…`                 | Back office: `organizations.manage` for lifecycle and SSO, `invoices.manage` for money ([below](#platform-admin-money-doors)) |
+
+<a id="invitation-accept-refusals"></a>
+
+**Invitation accept refusals.** `InvitationRefusalCodeSchema` (`schemas/organizations.ts`) lists the codes the invite page shows a screen for: `INVITATION_NOT_FOUND`, `INVITATION_NOT_FOR_YOU`, `INVITATION_EMAIL_UNVERIFIED`, `INVITATION_EXPIRED`, `INVITATION_CANCELLED`, `INVITATION_ALREADY_ACCEPTED`, `ALREADY_MEMBER`, `ONBOARDING_REQUIRED`, `CONSENT_REQUIRED`, `ORG_NOT_FOUND`, `ORG_NOT_ACCEPTING`, `MEMBERSHIP_ERASED` and `NOT_AN_EXPERT`. The organisation's id and name are returned only to the verified invitee.
 
 ## 2. Conventions
 
 - **Bodies and queries are parsed with Zod.** A bad one answers 400 with `error` and `detail`.
 - **Nested ids are checked against the organisation** in the path, so another organisation's id answers 404.
-- **Field rules.** `PATCH /api/organizations/[orgId]` admits any active member, then checks each field: `settings.ownerFields` may change all; `settings.manage` the name, description, industry, website, size, colours and two contact emails; `billing.manage` the billing email and payment terms. Otherwise 403 `FIELD_RBAC_FORBIDDEN` naming the fields. Logo and banner are written only by the image upload.
+- **Field rules.** `PATCH /api/organizations/[orgId]` admits any active member, then checks each field: `settings.ownerFields` may change all; `settings.manage` the name, description, industry, website, size, type of place, colours and two contact emails; `billing.manage` the billing email and payment terms. Otherwise 403 `FIELD_RBAC_FORBIDDEN` naming the fields. Logo and banner are written only by the image upload.
 - **Retired doors answer 405:** `POST /members` (people join by invitation, `USE_INVITATIONS`), every verb on `/members/bulk`, and `PUT` and `DELETE` on a webinar or class plan (`/api/plans/…`).
 - **Fresh sign-in.** Writes to the payout account, payouts and expert payout routing need one from the last 15 minutes (403 `REAUTH_REQUIRED`). The exception is `POST payout-account/freeze`, which needs only `payouts.account.manage`, on purpose: stopping payouts must be quick.
 - **Same user.** Invitation and member writes answer 409 `IDENTITY_CHANGED` if another account signed in in another tab.

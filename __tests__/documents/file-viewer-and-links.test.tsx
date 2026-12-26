@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const mockCreateSignedStorageUrl = vi.hoisted(() => vi.fn());
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: vi.fn() }));
 vi.mock("../../lib/documents/storage-verify", () => ({
@@ -92,7 +93,7 @@ describe("file viewer route", () => {
       />,
     );
     expect(container.textContent).toContain(
-      "You were signed out. Sign in again to open this file.",
+      "It belongs to a booking, so we need to know it’s you.",
     );
     expect(container.querySelector("a")?.getAttribute("href")).toBe(
       "/auth/signin?callbackUrl=%2Ffiles%2Fdocuments%2Fdoc-1",
@@ -113,6 +114,9 @@ describe("file viewer route", () => {
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.textContent).toContain(
       "Ask your expert to upload it again.",
+    );
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(
+      "/dashboard/go/auto/appointments/apt-1/documents",
     );
   });
 });

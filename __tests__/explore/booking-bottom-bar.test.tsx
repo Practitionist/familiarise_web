@@ -1,7 +1,7 @@
 /**
  * The phone and tablet bottom bar: it names the selected plan and its price,
  * hides while the booking panel or the site footer is on screen, scrolls to
- * the panel and focuses its chosen plan on Book, and is absent without a plan.
+ * the panel and focuses its chosen plan on a press, and is absent without a plan.
  */
 
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -42,7 +42,7 @@ beforeEach(() => {
   panel.id = "booking-card";
   panel.scrollIntoView = vi.fn();
   panel.innerHTML = `
-    <h3 id="booking-panel-heading" tabindex="-1">Book a Session</h3>
+    <h2 id="booking-panel-heading" tabindex="-1">Book a session</h2>
     <button role="radio" aria-checked="false">Quick call</button>
     <button role="radio" aria-checked="true">Deep dive</button>`;
   footer = document.createElement("footer");
@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 const PLAN = { title: "Deep dive", pricePaise: 2000 };
-const bookButton = () => screen.queryByRole("button", { name: "Book" });
+const bookButton = () => screen.queryByRole("button", { name: "See times" });
 
 it("names the selected plan and its price", () => {
   render(<BookingBottomBar plan={PLAN} />);
@@ -64,9 +64,9 @@ it("names the selected plan and its price", () => {
   expect(screen.getByText("₹2000")).toBeInTheDocument();
 });
 
-it("is never shown from xl up", () => {
+it("is never shown from lg up", () => {
   const { container } = render(<BookingBottomBar plan={PLAN} />);
-  expect(container.firstElementChild).toHaveClass("xl:hidden", "fixed");
+  expect(container.firstElementChild).toHaveClass("lg:hidden", "fixed");
   expect(container.firstElementChild?.className).toContain(
     "pb-[env(safe-area-inset-bottom)]",
   );
@@ -87,7 +87,7 @@ it("hides while the site footer is in view, so it covers nothing there", () => {
   expect(bookButton()).toBeNull();
 });
 
-it("Book scrolls to the panel and focuses its chosen plan", () => {
+it("The button scrolls to the panel and focuses its chosen plan", () => {
   render(<BookingBottomBar plan={PLAN} />);
   fireEvent.click(bookButton() as HTMLElement);
   expect(panel.scrollIntoView).toHaveBeenCalledWith({

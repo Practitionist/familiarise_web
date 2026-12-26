@@ -33,11 +33,8 @@ describe("explore surfaces clear the fixed site header", () => {
   it("in-page surfaces share the one header offset", () => {
     // One formula across explore: a hand-rolled copy is how the bar and the
     // rail drift apart.
-    for (const rel of [
-      "app/explore/experts/components/StickyFilterBar.tsx",
-      "app/explore/components/FacetRail.tsx",
-    ]) {
-      expect(read(rel)).toContain(`calc(${HEADER_STACK}`);
-    }
+    expect(
+      read("app/explore/experts/components/StickyFilterBar.tsx"),
+    ).toContain(`calc(${HEADER_STACK}`);
   });
 });

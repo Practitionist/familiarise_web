@@ -32,7 +32,7 @@ export async function assertProviderDomains(
       throw gateError(
         422,
         "DOMAIN_NOT_OWNED",
-        `Domain '${domain}' is not claimed by this organization. Claim and verify it first under Settings → SSO → Domains.`,
+        `Domain '${domain}' is not claimed by this organization. Claim and verify it first under Settings › Domains and sign-in.`,
       );
     }
     if (!claim.verifiedAt) {

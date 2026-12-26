@@ -19,7 +19,6 @@ import {
   ORG_STATUS_LABEL,
   PERSONA_LABEL,
   PROGRAM_STATUS_LABEL,
-  PROGRAM_TYPE_LABEL,
 } from "@/lib/labels/org-labels";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
@@ -118,6 +117,7 @@ const SETTING_LABEL: Readonly<Record<string, string>> = {
   industry: "industry",
   website: "website",
   sizeBucket: "size",
+  directoryType: "type of place",
   logo: "logo",
   bannerImage: "banner",
   primaryColor: "primary colour",
@@ -402,9 +402,12 @@ function composeFromDetails(
     case "PROGRAM_CREATED": {
       const p = d.programId ? book.programs.get(d.programId) : undefined;
       if (!p) return null;
-      const type = labelOf(PROGRAM_TYPE_LABEL, p.type);
       const under = contract(d.contractId);
-      return `Program "${p.name}"${type ? ` (${type.toLowerCase()})` : ""} created${under ? ` under ${under}` : ""}`;
+      return `Program "${p.name}" created${under ? ` under ${under}` : ""}`;
+    }
+    case "PROGRAM_SUPERSEDED": {
+      const p = program(d.programId);
+      return p ? `${capitalize(p)} was given new rules` : null;
     }
     case "PROGRAM_ARCHIVED": {
       const p = program(d.programId);

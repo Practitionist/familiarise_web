@@ -57,6 +57,8 @@ const QuerySchema = z.object({
         : [],
     ),
   actorOrgMembershipId: z.string().optional(),
+  // One program's history, the row that replaced another program included.
+  programId: z.string().uuid().optional(),
   q: z.string().max(200).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
@@ -144,6 +146,13 @@ export async function GET(
         }
       : {}),
   };
+
+  if (q.programId) {
+    const about = ["programId", "successorProgramId"].map((key) => ({
+      details: { path: [key], equals: q.programId },
+    }));
+    where.AND = [rowScope, { OR: about }];
+  }
 
   const rows = await prisma.orgAuditLog.findMany({
     where,

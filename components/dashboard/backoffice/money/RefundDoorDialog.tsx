@@ -196,8 +196,9 @@ export function RefundDoorDialog({
     const topUp = presetTopUpRef ? { paysTopUp: presetTopUpRef } : {};
     const saysFor = asksPurpose && purpose ? { purpose } : {};
     if (door === "issue")
+      // A full refund returns more than one top-up, so it names none.
       return full
-        ? { paymentId: id, ...session, ...topUp }
+        ? { paymentId: id, ...session }
         : {
             paymentId: id,
             amountPaise: paise,

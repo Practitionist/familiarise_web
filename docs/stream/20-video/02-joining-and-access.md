@@ -3,7 +3,7 @@ title: Joining a room
 type: explanation
 audience: engineers who change who may enter a video room, when, and what they see if they may not
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
 
 # Joining a room
@@ -81,6 +81,10 @@ A 1:1 seat needs only be live (`HELD`, `CONFIRMED` or `ATTENDED`), because the b
 
 A collaborator's own participant row is history and opens nothing. A webinar or class seat whose payment is under a bank dispute is suspended until the bank decides; the session goes on for every other seat.
 
+A class session the seat got back in full, or is owed, is closed to it: "This session was refunded to you, so its room is closed for you. Your other sessions are not affected." The answer is by session number (`readSessionsReturnedToSeats`, `lib/booking/session-number-refunds.ts`), the one every refund door reads, so the make-up's room is closed too, whether the learner gave the session up, a make-up was skipped or never came, a platform problem or staff refunded it, or the host [ended the class early](../../booking/08-cancellation-flow.md#a-class-its-host-ends-early). The seat is also left out when paid seats are added to open calls (`addSeatHoldersToOpenCalls`). These leave the room open: a part returned, a refund that failed at the bank, and a session returned in credit, whose refund names no session. The host, co-hosts and the class's extra sessions are not affected. Pinned in `__tests__/db/stream/refunded-session-room.db.test.ts`.
+
+**Example.** A learner takes ₹1,000.00 back for session 3 of eight. The make-up's room refuses them, and sessions 4 to 8 admit them as before.
+
 **Example.** A buyer is charged ₹99.99 for a ₹100.00 seat and the automatic refund call fails. The payment reads `SUCCEEDED` with the description `Auto-refund pending: …`, and the seat stays out of the room until the booking is recovered.
 
 The same seat rule decides who keeps a class's recordings ([who may watch](../30-recordings/03-who-may-watch.md)).
@@ -91,7 +95,7 @@ The same seat rule decides who keeps a class's recordings ([who may watch](../30
 
 `SUCCEEDED` says the gateway took money, not that the money bought a seat: a capture refused for a wrong amount, a released hold or a full event is still `SUCCEEDED`. Seat status alone is not enough either, because a confirmed seat can point at a failed payment in inconsistent data.
 
-The two arms differ on purpose. A confirmed seat ignores refund-owed markers, because a platform incident refunds one session of a class and the seat must keep opening the rest. It also ignores the manual-recovery marker, since an admin who recovers a booking confirms the seat. A confirmed seat with no payment is admitted, because re-seated learners and free seats have none. A held seat is admitted only for a capture that is still being applied.
+The two arms differ on purpose. A confirmed seat ignores refund-owed markers, because a platform incident refunds one session of a class and the seat must keep opening the rest; that one session is refused by its number, above. It also ignores the manual-recovery marker, since an admin who recovers a booking confirms the seat. A confirmed seat with no payment is admitted, because re-seated learners and free seats have none. A held seat is admitted only for a capture that is still being applied.
 
 | Considered                                                    | Why not                                                                                                                                                               |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -160,20 +164,21 @@ A typed refusal (`401`, `403` or `404`) is a **verdict** and shows the gate card
 
 | Verdict            | The gate card (`MeetingLobbyGateCard`)                                                                                                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TOO_EARLY`        | the start in the viewer's zone and a countdown to 15 minutes before it, then an automatic retry, three times at most, five seconds apart. The browser's clock may run ahead of the server's. After that, **Check Again** |
-| `SESSION_ENDED`    | "Session Has Ended", with **Reopen Session Room** for a host while `canReopen` is true ([reopening](03-ending-reopening-and-attendance.md#reopening-a-room))                                                             |
-| `CONSENT_REQUIRED` | its own card, "Enable Live Video & Audio Processing", whose button records consent and joins again                                                                                                                       |
-| any other refusal  | "Access Denied" with the server's message                                                                                                                                                                                |
+| `TOO_EARLY`        | the start in the viewer's zone and a countdown to 15 minutes before it, then an automatic retry, three times at most, five seconds apart. The browser's clock may run ahead of the server's. After that, **Check again** |
+| `SESSION_ENDED`    | "This session has ended", with **Reopen the room** for a host while `canReopen` is true ([reopening](03-ending-reopening-and-attendance.md#reopening-a-room))                                                            |
+| `CONSENT_REQUIRED` | its own page, "We need your yes for live video", whose **Agree and continue** records consent and joins again                                                                                                            |
+| any other refusal  | "We can't let you in" with the server's message, **Use another account** and **Get help**                                                                                                                                |
 
 ### When the join fails
 
-`classifyJoinFailure` (`app/meetings/[id]/join-failure.ts`) sorts each error into one of three faces (`JoinFailureCard`):
+`classifyJoinFailure` (`app/meetings/[id]/join-failure.ts`) sorts each error into one of four faces (`JoinFailureCard`):
 
-| Kind                   | What causes it                                                                                                                                      | Retry                                                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `provider_unavailable` | status `429` or `502` and above, a network failure, the video client not arriving within 45 seconds, or a media server error other than a full room | automatic, up to 4 times, delay `min(2 s × 2ⁿ, 30 s)` scaled by 50 to 100 %; **Retry** restarts the budget |
-| `room_full`            | Stream's participant limit (`CALL_PARTICIPANT_LIMIT_REACHED`, or a message naming it)                                                               | **Retry** only                                                                                             |
-| `unknown`              | anything else, including a `500` and a room that could not be healed                                                                                | **Retry** only                                                                                             |
+| Kind                   | What causes it                                                                                                                                      | Retry                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `provider_unavailable` | status `429` or `502` and above, a network failure, the video client not arriving within 45 seconds, or a media server error other than a full room | automatic, up to 4 times, delay `min(2 s × 2ⁿ, 30 s)` scaled by 50 to 100 %; **Try now** restarts the budget |
+| `room_full`            | Stream's participant limit (`CALL_PARTICIPANT_LIMIT_REACHED`, or a message naming it)                                                               | **Try again** only                                                                                           |
+| `maintenance`          | our own reduced-service mode refusing the join (`503` with `phase: "DEGRADED"`)                                                                     | **Try again** only                                                                                           |
+| `unknown`              | anything else, including a `500` and a room that could not be healed                                                                                | **Try again** only                                                                                           |
 
 The failure card stays up while a retry runs. An outage is logged as a warning, so automatic retries do not spend Sentry quota. The server has no "room is full" refusal: the participant limit is only checked when the browser connects to Stream's media server.
 
@@ -182,8 +187,8 @@ The lobby classifies a failed `call.join()` with the same function and shows the
 ### The lobby
 
 - **A webinar or class viewer** cannot publish until brought on stage, so the lobby opens no microphone, hides the microphone and camera controls and says they will join to listen and watch. A host or speaker kept silent by a running recording gets the same lobby, which tells them to allow recording to be heard.
-- **If the call ends while someone waits,** the Join button gives way to "This room has closed" (`LobbyEndedPanel`). The page runs the join once for that call, and the server's answer decides. It offers **Check again** and, to a host, **Reopen Session Room**.
-- **A connection that dies for good** shows a screen with **Rejoin session**, which runs the join route again with a new call handle and restores the microphone and camera as they were. **Leave** is always offered, so a person is never stuck behind a full-screen message.
+- **If the call ends while someone waits,** the Join button gives way to "This room has closed" (`LobbyEndedPanel`). The page runs the join once for that call, and the server's answer decides. It offers **Check again** and, to a host, **Reopen the room**.
+- **A connection that dies for good** says so in place of the picture, with **Join again**, which runs the join route again with a new call handle and restores the microphone and camera as they were. **Leave** is always offered, so a person is never stuck. Every page that refuses or ends a session links to a named dashboard page, so it works when the room was opened from an email.
 
 ## Where in code
 

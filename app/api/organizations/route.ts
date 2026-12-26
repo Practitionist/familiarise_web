@@ -19,7 +19,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { OrgDirectoryType, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { getOperatorOrganizations } from "@/lib/data/org-workspace";
@@ -110,6 +110,7 @@ const CreateBodySchema = z
     industry: z.string().max(120).nullable().optional(),
     website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
+    directoryType: z.nativeEnum(OrgDirectoryType).nullable().optional(),
     dataResidencyRegion: DataRegionSchema.default("IN"),
     // GSTIN / PAN: format-only validation here; live API verification
     // (NIC GST taxpayer search, sanctions screening) lands in PR-2.
@@ -309,7 +310,8 @@ export async function POST(req: NextRequest) {
           ...(body.description ||
           body.industry ||
           body.website ||
-          body.sizeBucket
+          body.sizeBucket ||
+          body.directoryType
             ? {
                 brandingProfile: {
                   create: {
@@ -317,6 +319,7 @@ export async function POST(req: NextRequest) {
                     industry: body.industry ?? null,
                     website: body.website ?? null,
                     sizeBucket: body.sizeBucket ?? null,
+                    directoryType: body.directoryType ?? null,
                   },
                 },
               }

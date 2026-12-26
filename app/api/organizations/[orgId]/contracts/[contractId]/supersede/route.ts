@@ -5,9 +5,9 @@
  * only way to change them is to SUPERSEDE: mint a successor with the new terms,
  * re-point the programs, and retire the old row with the chain recorded.
  *   AMENDMENT — mid-term change: successor starts now, old → TERMINATED.
- *   RENEWAL   — term rollover:   successor starts at old effectiveTo (same
- *               duration by default), old → EXPIRED. Mirrors the auto-renew
- *               cron (jobs/contracts/auto-renew-contracts.ts) for the manual path.
+ *   RENEWAL   — one more term:   successor starts now and ends a term after
+ *               the old end, old → EXPIRED. A future start is refused, since
+ *               the old contract closes at once.
  * Invoices keep their old contractId — the money trail stays on the term that
  * billed them. The `supersededByContractId @unique` is the double-run backstop.
  */
@@ -18,6 +18,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { renewedEnd } from "@/lib/enterprise/contract-term";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { rollupOrgInvoiceAccruals } from "@/lib/payments/billing/invoice-rollup";
@@ -40,23 +41,32 @@ type SupersedeBody = z.infer<typeof SupersedeContractBodySchema>;
 function resolveEffectiveWindow(
   old: { effectiveFrom: Date; effectiveTo: Date | null },
   body: SupersedeBody,
+  replacedEnd: Date | null,
   now: Date,
 ): { effectiveFrom: Date; effectiveTo: Date | null } {
-  // RENEWAL chains off the old term's end; AMENDMENT cuts over now.
-  const renewalDefaultStart = old.effectiveTo ?? now;
-  const defaultStart = body.reason === "RENEWAL" ? renewalDefaultStart : now;
-  const effectiveFrom = body.effectiveFrom ?? defaultStart;
-
-  // RENEWAL default = same duration as the old term; AMENDMENT keeps the
-  // old end date (the term length isn't changing, only the terms).
-  let defaultTo: Date | null = old.effectiveTo;
-  if (body.reason === "RENEWAL") {
-    defaultTo = old.effectiveTo
-      ? new Date(
-          effectiveFrom.getTime() +
-            (old.effectiveTo.getTime() - old.effectiveFrom.getTime()),
-        )
+  // The old contract closes now, so the successor may not wait to start.
+  if (body.effectiveFrom && body.effectiveFrom > now) {
+    throw Object.assign(
+      new Error(
+        "The new contract must start today or earlier, so that bookings carry on without a break.",
+      ),
+      { httpStatus: 400, code: "FUTURE_START" },
+    );
+  }
+  // A contract that already ran out is carried on from the day it ended.
+  const lapsedAt =
+    body.reason === "RENEWAL" && old.effectiveTo && old.effectiveTo < now
+      ? old.effectiveTo
       : null;
+  const effectiveFrom = body.effectiveFrom ?? lapsedAt ?? now;
+
+  // A renewal adds one term after the old end; an amendment keeps the old end.
+  let defaultTo = old.effectiveTo;
+  if (body.reason === "RENEWAL" && old.effectiveTo) {
+    defaultTo = renewedEnd(
+      { effectiveFrom: old.effectiveFrom, effectiveTo: old.effectiveTo },
+      replacedEnd,
+    );
   }
   const effectiveTo =
     body.effectiveTo !== undefined ? body.effectiveTo : defaultTo;
@@ -101,6 +111,7 @@ function buildRepricedSubscriptionUpdateData(
   body: SupersedeBody,
   effectiveFrom: Date,
   effectiveTo: Date | null,
+  keepsClock: boolean,
 ) {
   const subCycle = body.licenseCycle ?? oldSubscription.cycle;
   const subCycleEnd = nextPeriodEnd(effectiveFrom, subCycle);
@@ -125,18 +136,24 @@ function buildRepricedSubscriptionUpdateData(
     }
   }
 
-  return {
+  const terms = {
     contractId: successorId,
     model: nextModel,
     cycle: subCycle,
     ratePerSeatPaise,
     flatFeePaise,
+    endsAt: effectiveTo ?? null,
+    renewalReminderSentAt: null,
+  };
+  // An early renewal leaves the running period alone, so it is billed once, at
+  // its own end. Any other replacement starts a period with the successor.
+  if (keepsClock) return terms;
+  return {
+    ...terms,
     currentCycleStart: effectiveFrom,
     currentCycleEnd: subCycleEnd,
     nextInvoiceAt: subCycleEnd,
     startsAt: effectiveFrom,
-    endsAt: effectiveTo ?? null,
-    renewalReminderSentAt: null,
   };
 }
 
@@ -207,31 +224,64 @@ export async function POST(
       }
 
       const now = new Date();
-      // Supersede signs the successor, so it needs the same live PO a signing does.
-      if (access.org.requiresPO) {
-        const livePo = old.purchaseOrderId
-          ? await tx.purchaseOrder.count({
-              where: {
-                id: old.purchaseOrderId,
-                organizationId: orgId,
-                status: "ACTIVE",
-                ...unexpiredPurchaseOrder(now),
-              },
-            })
-          : 0;
-        if (livePo === 0) {
+      const purchaseOrderId =
+        body.purchaseOrderId !== undefined
+          ? body.purchaseOrderId
+          : old.purchaseOrderId;
+      const isLive = async (id: string) =>
+        (await tx.purchaseOrder.count({
+          where: {
+            id,
+            organizationId: orgId,
+            status: "ACTIVE",
+            ...unexpiredPurchaseOrder(now),
+          },
+        })) > 0;
+      // A newly chosen order passes the checks a new contract's does.
+      if (purchaseOrderId && purchaseOrderId !== old.purchaseOrderId) {
+        const po = await tx.purchaseOrder.findUnique({
+          where: { id: purchaseOrderId },
+          select: { organizationId: true },
+        });
+        if (!po || po.organizationId !== orgId) {
           throw Object.assign(
-            new Error(
-              "This organisation needs an active purchase order on every signed contract. Attach an active purchase order and try again.",
-            ),
-            { httpStatus: 409, code: "PO_REQUIRED" },
+            new Error("PurchaseOrder does not belong to this organization"),
+            { httpStatus: 400 },
+          );
+        }
+        if (!(await isLive(purchaseOrderId))) {
+          throw Object.assign(
+            new Error("That purchase order is closed or has expired."),
+            { httpStatus: 409, code: "PO_NOT_ACTIVE" },
           );
         }
       }
+      // Supersede signs the successor, so it needs the same live PO a signing does.
+      if (
+        access.org.requiresPO &&
+        !(purchaseOrderId && (await isLive(purchaseOrderId)))
+      ) {
+        throw Object.assign(
+          new Error(
+            "This organisation needs an active purchase order on every signed contract. Attach an active purchase order and try again.",
+          ),
+          { httpStatus: 409, code: "PO_REQUIRED" },
+        );
+      }
 
+      const replaced =
+        body.reason === "RENEWAL"
+          ? await tx.contract.findUnique({
+              where: { supersededByContractId: old.id },
+              select: { effectiveTo: true, supersessionReason: true },
+            })
+          : null;
       const { effectiveFrom, effectiveTo } = resolveEffectiveWindow(
         old,
         body,
+        replaced?.supersessionReason === "RENEWAL"
+          ? replaced.effectiveTo
+          : null,
         now,
       );
 
@@ -259,7 +309,7 @@ export async function POST(
         data: {
           organizationId: old.organizationId,
           billingAccountId: old.billingAccountId,
-          purchaseOrderId: old.purchaseOrderId,
+          purchaseOrderId,
           status: "DRAFT",
           // The supersede action is the signing event for the new terms.
           signedAt: now,
@@ -327,6 +377,8 @@ export async function POST(
             body,
             effectiveFrom,
             effectiveTo,
+            body.reason === "RENEWAL" &&
+              (old.effectiveTo === null || old.effectiveTo > now),
           ),
         });
       }
@@ -364,7 +416,7 @@ export async function POST(
         },
       });
 
-      const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing`;
+      const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/contracts/${successor.id}`;
       const kind =
         body.reason === "RENEWAL" ? "CONTRACT_RENEWED" : "CONTRACT_ACTIVATED";
       const effectiveDateVal = successor.effectiveFrom ?? new Date();

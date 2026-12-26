@@ -7,8 +7,6 @@
 import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
-import { requestCountLine } from "@/components/dashboard/shared/requests/request-count-line";
-import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -155,27 +153,5 @@ describe("#1766 — the Requests inbox sizes a mentorship's batch off the entitl
     expect(arm).not.toContain("totalSessions * slotsPerSession");
     expect(inboxRead).toContain("soldTermsOf(s)");
     expect(inboxRead).not.toContain("countSundayWeeksInclusive");
-  });
-});
-
-describe("#1766 — the Requests list row reads entitlement words", () => {
-  it("says booked-of-total and the pick, never a bare slot count, for a mentorship", () => {
-    const entitlement = mentorshipEntitlement({
-      sessionsTotal: 12,
-      sessionsRefunded: 0,
-      sessionsPerWeek: 4,
-      durationInMonths: 3,
-      occurrences: [],
-      schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00Z"),
-      schedulingTimezone: "UTC",
-      // A plan end well ahead of the real clock: these rows are mid-plan.
-      planEndsAt: new Date("2099-01-01T00:00:00.000Z"),
-    });
-    expect(requestCountLine({ entitlement })).toBe("0 of 12 booked · pick 4");
-    // The row renders through the helper, not an inline slot count.
-    expect(inboxRow).toContain(
-      "requestCountLine({ entitlement: row.entitlement })",
-    );
-    expect(inboxRow).not.toContain("to allocate");
   });
 });

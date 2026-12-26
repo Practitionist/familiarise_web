@@ -31,13 +31,13 @@ export function OnThisPage({
 
   return (
     <nav aria-label="On this page">
-      <ul className="space-y-1.5 text-sm">
+      <ul className="mt-1">
         {headings.map(({ id, text, level }) => (
           <li key={id} className={level === 3 ? "pl-4" : undefined}>
             <a
               href={`#${id}`}
               aria-current={id === active ? "location" : undefined}
-              className="block text-muted-foreground hover:text-foreground aria-[current=location]:font-medium aria-[current=location]:text-foreground"
+              className="flex min-h-10 items-center py-1.5 leading-snug text-zinc-600 underline-offset-4 hover:text-zinc-950 hover:underline aria-[current=location]:font-bold aria-[current=location]:text-zinc-950 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-page-deep"
             >
               {text}
             </a>

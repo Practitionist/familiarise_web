@@ -1,333 +1,139 @@
 ---
-title: The three authorization matrices
+title: Authorization matrices
 type: reference
+audience: engineers adding or changing a permission
+status: live
+last-reviewed: 2026-12-24
 ---
 
-# The three authorization matrices
+# Authorization matrices
 
-| Field         | Value                                                                                         |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| Status        | Stable                                                                                        |
-| Audience      | All engineers                                                                                 |
-| Last reviewed | 2026-11-16                                                                                    |
-| Source files  | `lib/auth/backoffice-permissions.ts`, `lib/auth/org-permissions.ts`, `lib/auth/role-ranks.ts` |
+This page answers one question: which matrix answers a permission question, and why there are three. The guards that read them are in [guards and status codes](./README.md).
 
-## 1. Background
-
-This folder documents **what a user may do**. That question has three answers in
-this codebase, held in three places, and the tempting move is to merge them. This
-document is the argument against that, because the three are not three views of
-one thing — they are three different questions that happen to arrive in the same
-request.
-
-| #   | Matrix                               | Cardinality | Key                  | Source                                                                           |
-| --- | ------------------------------------ | ----------- | -------------------- | -------------------------------------------------------------------------------- |
-| 1   | `PlatformRole`                       | 5 values    | `User.role`          | `prisma/schema.prisma:6618`                                                      |
-| 2   | `OrgRole` × `OrgSurface`             | 7 × 57      | `OrgMembership.role` | [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)               |
-| 3   | `PlatformRole` × `BackofficeSurface` | 5 × 49      | `User.role`          | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
-
-A fourth axis exists and is **not** in this folder: the session count, which is
-a property of one _purchased mentorship_ and is owned by
-`mentorshipEntitlement()` in [`lib/booking/entitlement.ts`](../../lib/booking/entitlement.ts)
-(#1766). There is no plan-entitlement matrix; §6 says why a session cap must not
-become one.
-
-## 2. Scope
-
-| In scope                                                                              | Out of scope                                                                      |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| What each matrix authorises and where it is enforced                                  | Session counts — see `lib/booking/entitlement.ts`                                 |
-| Why there are three and they are not merged                                           | `PlanLevel`, which is a catalogue facet and gates nothing                         |
-| Why a matrix beat a rank ladder                                                       | The `Refusal` rail — see [`docs/errors/01-refusals.md`](../errors/01-refusals.md) |
-| The capability gates and the 401/403/404/409 conventions ([`README.md`](./README.md)) |                                                                                   |
-
-## 3. Matrix 1 — `PlatformRole`: the platform axis
-
-| Value          | What it means                                                                    |
-| -------------- | -------------------------------------------------------------------------------- |
-| `USER`         | The default. `admin({ defaultRole: "USER" })`; grants nothing beyond the account |
-| `ORG_OPERATOR` | May create organisations and owns the workspace home; written with the first org |
-| `STAFF`        | Support and moderation. Privileged, bounded                                      |
-| `ADMIN`        | The account that answers for the irreversible ones                               |
-
-**What it authorises.** Platform-level reach only. Not a hierarchy: the _only_
-two privileged values are `ADMIN` and `STAFF`, and `isPrivileged()` and
-`isBackofficeRole()` are true for exactly those. Whether a person delivers or
-receives sessions is not a role: it is the persona their `ExpertProfile` and
-`LearnerProfile` rows give them (`personasOf()` in `lib/auth/personas.ts`), and a
-`STAFF` or `ADMIN` account holds none.
-
-**Where it is enforced.** `isPrivileged()` in
-[`lib/auth-helpers.ts`](../../lib/auth-helpers.ts) answers the coarse question
-inside a handler (for example, an operator recording their own consent, or a
-read that widens its scope for an operator). It never guards a back-office
-route: every `/api/admin/**` and `/api/staff/**` route asks matrix 3.
-
-## 4. Matrix 2 — `OrgRole`: the organisation axis
-
-6 roles, 57 surfaces, a rank ladder that is **display order only**, and a
-membership persona that grants the two member-facing surfaces.
-
-| Role            | Rank | Role      | Rank |
-| --------------- | ---- | --------- | ---- |
-| `OWNER`         | 100  | `MANAGER` | 60   |
-| `MAINTAINER`    | 80   | `SUPPORT` | 30   |
-| `BILLING_ADMIN` | 70   | `MEMBER`  | 10   |
-
-`OrgMembership.persona` (`EXPERT`, `LEARNER` or none) says which side of a session
-the member sits on there. Any rung may hold one and `MEMBER` must; two CHECK
-constraints in `prisma/sql/check-constraints.sql` keep the persona and its
-profile link together.
-
-**What it authorises.** What a member of one organisation may do inside it.
-`ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<OrgRole>>` and the sparse
-`ORG_PERSONA_PERMISSIONS` (`myProgram.read` for persona `LEARNER`,
-`myArrangement.read` for persona `EXPERT`) are the single source of truth; the sidebar, the page guards and the API routes all read it, so
-a surface cannot drift into the "tab shown, page redirects, API 403s" state the
-2026-07 role audit found nine of.
-
-**Where it is enforced.** `hasOrgPermission({ role, persona }, surface)`,
-`hasAnyOrgPermission`, and `rolesWithOrgPermission` — consumed by
-`requireOrgAccess(orgId, …)` and by the layout's visibility check. A unit pin
-walks `app/api/organizations/**` and fails on a handler with no matrix key or a
-raw rank check.
-
-**The rank ladder survives as an ordering, not a permission.**
-[`lib/auth/role-ranks.ts`](../../lib/auth/role-ranks.ts) is explicit: _"Display
-order for org roles — never an authorization input."_ One reader remains, and
-it is an ordering question: picking the most operator-like org to land on
-(`lib/labels/org-labels.ts`).
-
-## 5. Matrix 3 — `BackofficeSurface`: the internal axis
-
-50 surfaces, and a policy stated once at the top of the file:
-
-- **STAFF own support end-to-end** — tickets, feedback, moderation,
-  appointments, user verification. This is the job.
-- **STAFF read every money surface and mutate none of it.** A support agent who
-  cannot see a payment cannot resolve a billing ticket; one who can issue a
-  refund is not a support agent.
-- **STAFF read recording metadata; ADMIN alone plays a recording** (#1270). The
-  split is `recordings.read` / `recordings.play`, and the asymmetry is
-  deliberate: the session content belongs to the two people who agreed to record
-  it, not to the operator.
-- **ADMIN alone executes money, owns org lifecycle and platform config, and
-  takes the destructive user actions.**
-
-`refunds.manage` is admin-only while `refunds.read` is not;
-`payments.manage` likewise; `users.moderate` (suspend / reactivate, add staff,
-reset 2FA, force sign-out) is admin-only while `users.read` and `users.verify`
-are not. There is no in-app role change.
-
-`team.read` (#1927) is the newest row and the shape to copy. It is split out of
-`users.read` because "who else is on staff" is a normal ticket while a roster
-listing every operator's 2FA state and last activity is reconnaissance for the
-door that suspends them. Its **mutations** — add staff, resend setup link, reset
-2FA, suspend, reactivate — deliberately reuse `users.moderate` rather than a
-`team.manage` key, because they are the same act as "change someone's access"
-and a second key for the same act is a second place to get the policy wrong.
-See [`../authentication/staff-onboarding.md`](../authentication/staff-onboarding.md).
-
-**Where it is enforced.** `requireBackofficeSurface(surface)` in
-`lib/auth-helpers.ts`, backed by `hasBackofficePermission(role, surface)`. A
-bare `isPrivileged(session.user.role)` in a route is not merely coarse — it
-makes the grant invisible to the file that is supposed to enumerate every grant.
-If a surface needs a role distinction, add the key.
-
-**Why it exists at all.** Admin and staff were two ~85 %-identical dashboards
-whose only difference was which route tree you landed in. Merging them into one
-`(backoffice)/[tree]` (#1527) means the difference has to live somewhere real.
-
-### Backoffice surfaces by category
-
-| Backoffice Surface Category              | Surface Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |                  **`ADMIN`** (Olivia Brown)                  |                    **`STAFF`** (Maria Brown)                    | Policy Rationale                                                                                                                         |
-| :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------: | :-------------------------------------------------------------: | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| **Support & Triage**                     | `tickets.manage`, `threads.manage`, `feedback.manage`, `moderation.manage`, `supportChat.read`, `supportChat.intervene`, `appointments.manage`, `appointments.liftSeatRemoval` (allow a removed attendee back), `users.read`, `users.verify`, `team.read`, `analytics.read` (Metrics), `opsLog.read`                                                                                                                                                                                                                                                  |                       **Read + Write**                       | **Read + Write** (Staff see only their own `OpsActionLog` rows) | Staff own day-to-day support, appointment triage, and expert verification.                                                               |
-| **Class Series Non-Money Doors**         | `classSeries.support` (Cancel 1 session for host, grant make-up + 14d bypass, flag/clear reliability, add ops note)                                                                                                                                                                                                                                                                                                                                                                                                                                   |                         **Execute**                          |                           **Execute**                           | Moves schedule state, never moves money.                                                                                                 |
-| **Money Surfaces (Read vs Execute)**     | `payments.*`, `refunds.*`, `disputes.*`, `invoices.*`, `subscriptions.*`, `payouts.*`, `referrals.*`                                                                                                                                                                                                                                                                                                                                                                                                                                                  |           **`.read` + `.manage` (Execute Money)**            |                        **`.read` ONLY**                         | Staff can inspect every payment, refund, dispute, invoice, and payout to answer billing tickets, but **cannot execute money mutations**. |
-| **Admin-Only Money & Tax Doors**         | `classSeries.money` (Skip make-up early refund, cancel whole series with refunds, run 14d sweep), `approvalPayments.manage`, `tds.read`                                                                                                                                                                                                                                                                                                                                                                                                               |                        **Admin Only**                        |                                —                                | Directly moves cash/credits or exposes cross-org tax aggregates.                                                                         |
-| **Sensitive Content & Platform Control** | `recordings.play` (watch private video), `users.moderate` (suspend, reactivate, operator revoke), `organizations.manage` (KYB verify/suspend), `systemJobs.manage`, `maintenance.manage`, `compliance.manage` (DPDP erasure), `leads.manage`, `trialPricing.manage` (the platform trial-price floor), `discounts.manage` (discount codes: create, edit, pause), `videoConfig.manage` (call and recording quality, which drive the video bill), `announcements.manage`, `newsletter.manage` (the subscriber list, with every email), `newsletter.send` | **Admin Only** (`recordings.read` metadata is open to Staff) |                                —                                | Irreversible account/org actions and private video playback are restricted strictly to `ADMIN`.                                          |
-
-### Every back-office route asks the matrix
-
-A route is on the matrix when its first line is `requireBackofficeSurface(key)`, or when it is a `withOpsAction` door (`lib/backoffice/ops-action-log.ts`), which calls the same helper and then writes the audit row. A refused role gets 403 with `code: "FORBIDDEN"`. The routes below were moved from a raw role guard (one asked for ADMIN only, the other for ADMIN or STAFF) onto a key with the same people, and both raw guards are deleted:
-
-| Route                                                                                               | Key                    | Who passes     | What changed                                                                                                                                                                                              |
-| --------------------------------------------------------------------------------------------------- | ---------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/admin/leads`, `/api/admin/leads/[leadId]`                                                     | `leads.manage`         | ADMIN          | A direct STAFF call was allowed before; the Leads screen was already admin-only. A status change is audited; only marking a lead lost needs a reason.                                                     |
-| `/api/admin/trial-pricing` (`GET` and `PATCH`)                                                      | `trialPricing.manage`  | ADMIN          | Was ADMIN or STAFF. `PATCH` is now an audited door that needs a reason. Plan routes still enforce the floor for every expert.                                                                             |
-| `/api/admin/stats`, `/api/admin/analytics/cancellations`, `/api/staff/metrics`                      | `analytics.read`       | ADMIN or STAFF | Same people as before; the key now names the grant.                                                                                                                                                       |
-| `/api/admin/maintenance`, `maintenance/preflight`, `maintenance/booking-remediation`                | `maintenance.manage`   | ADMIN          | Same people as before. The actor of every transition is required and recorded.                                                                                                                            |
-| `/api/staff/appointments`, `/api/staff/appointments/[appointmentId]/timeline`                       | `appointments.manage`  | ADMIN or STAFF | Same people as before; the key now names the grant.                                                                                                                                                       |
-| `/api/admin/payments`, `/api/admin/payments/[paymentId]`                                            | `payments.read`        | ADMIN or STAFF | Same people as before. Both answer an allowlist: no payer hashes, idempotency keys or refund-owed notes.                                                                                                  |
-| `/api/admin/refunds` (`GET`)                                                                        | `refunds.read`         | ADMIN or STAFF | Same people as before. The list sends no gateway metadata or failure text. `POST` stays on `refunds.manage` (ADMIN).                                                                                      |
-| `/api/admin/disputes`, `/api/admin/disputes/[disputeId]` (`GET`)                                    | `disputes.read`        | ADMIN or STAFF | Same people as before. The buyer's email, evidence and the evidence pack still need `disputes.manage` (ADMIN).                                                                                            |
-| `/api/admin/mentorships` (`GET`)                                                                    | `mentorships.read`     | ADMIN or STAFF | Same people as before. `?limit` is clamped to 100.                                                                                                                                                        |
-| `/api/admin/compliance/tds-return`                                                                  | `tds.read`             | ADMIN          | Same people as before.                                                                                                                                                                                    |
-| `/api/admin/compliance/gst-register`, `erasure-requests/[id]/process` and `/reject`                 | `compliance.manage`    | ADMIN          | Same people as before. A refusal is a 403 with `code: "FORBIDDEN"`.                                                                                                                                       |
-| `/api/admin/settlements/lines`                                                                      | `payouts.read`         | ADMIN or STAFF | Same people as before; the key now names the grant.                                                                                                                                                       |
-| `/api/admin/users`                                                                                  | `users.read`           | ADMIN or STAFF | Same people as before. `?page` is read through zod, and the list breaks ties by `id`.                                                                                                                     |
-| `/api/admin/verification`, `/api/admin/verification/[verificationId]`, `/api/admin/documents`       | `users.verify`         | ADMIN or STAFF | Same people as before. A decision (`PATCH`) is an audited door that needs a reason. The list no longer sends a document's stored `fileUrl`.                                                               |
-| `/api/admin/organizations`                                                                          | `organizations.manage` | ADMIN          | Same people as before.                                                                                                                                                                                    |
-| `/api/staff/feedbacks`, `/api/staff/feedbacks/[feedbackId]`, `/api/staff/feedbacks/batch`           | `feedback.manage`      | ADMIN or STAFF | Same people as before. The batch route marks up to 25 feedback as seen, each through the single-feedback write.                                                                                           |
-| `/api/staff/moderation/reports`, `reports/[reportId]` and its `action` door                         | `moderation.manage`    | ADMIN or STAFF | Same people as before. A report status change and a moderation action are audited doors that need a reason; banning, suspending and removing a public review still need `users.moderate` inside the door. |
-| `/api/staff/moderation/reports/[reportId]/unban`, `DELETE /api/staff/moderation/reviews/[reviewId]` | `users.moderate`       | ADMIN          | Same people as before (each checked for ADMIN inside the handler). Both are audited doors that need a reason.                                                                                             |
-| `/api/admin/newsletter`                                                                             | `newsletter.manage`    | ADMIN          | The list shows every subscriber's email and staff have no send role, so staff are refused.                                                                                                                |
-| `/api/admin/newsletter/broadcast`                                                                   | `newsletter.send`      | ADMIN          | Same people as before. A send (test, warm-up or all) is an audited door that needs a reason; `preview` only counts.                                                                                       |
-| `/api/admin/support/compliance-report`                                                              | `compliance.manage`    | ADMIN          | Same people as before.                                                                                                                                                                                    |
-| `/api/admin/system-jobs/email-plan-limit` (POST, step-up, reason, audited)                          | `systemJobs.manage`    | ADMIN          | Sets the Resend plan's limits for the mail reserves; moves no money, so no typed word.                                                                                                                    |
-| `/api/admin/support/health`, `/api/admin/system-events`                                             | `systemJobs.manage`    | ADMIN          | Same people as before. None of them has a screen key of its own.                                                                                                                                          |
-
-`/api/admin/discount-codes` (`GET`, `POST`) and `/api/admin/discount-codes/[codeId]` (`PATCH`) were written on the matrix from the start: all three ask `discounts.manage` (ADMIN), and the two writes are audited doors that need a reason.
-
-`POST /api/user/consent` is an operator recording their own consent, not a back-office surface, so it asks `requireApiAuth()` and then `isPrivileged()` (ADMIN or STAFF), and answers 403 `FORBIDDEN` to anyone else. `GET /api/admin/users/[userId]` (no caller; it returned phone, bio and city) and `GET /api/staff/stats` (no caller) were deleted rather than moved.
-
-**Anonymous reviews.** STAFF and ADMIN see who wrote an anonymous review: the moderation reviews list (`moderation.manage`) sends the reviewer's name with `isAnonymous: true`, and the card shows the name with the label "Anonymous to the public". Only the public profile hides the author. Moderating an abusive review needs to know who wrote it. The decision is D13 in the back-office record.
-
-**Audited people doors.** A verification decision, a report status change, a moderation action, an unban, a review removal and a newsletter send each need a reason and write an `OpsActionLog` row (D12 in the back-office record). Holding the key is not enough to act without a reason.
-
-**Emails on the money rows.** STAFF see the emails a money row names: the creator and approvers on the Organisations tab of Payouts, the buyer on Payments, Refunds, the Earnings tab of Payouts and the refunds waiting for a human, and the person behind an Audit log target. This matches the payment detail. Three gates still withhold an email from STAFF: the disputes list and detail (`disputes.manage`), and Invoices & tax, its TDS tab included (`showPii`, ADMIN only). The decision is D10 in the back-office record.
-
-`__tests__/backoffice/route-surface-gates.test.ts` pins each moved route's key and its 403 for a refused role, and `__tests__/backoffice/raw-role-guards-removed.test.ts` fails if a role-named guard comes back. The decision record is [the 2026-11-16 back-office record](../decisions/2026-11-16-train-6-back-office.md).
-
-### What an operator sees: time and totals
-
-Every back-office screen prints times in India Standard Time (`Asia/Kolkata`), whatever the operator's profile zone or browser zone, and the tooltip on a time shows the exact UTC instant. The helper is `lib/time/operator-zone.ts` (`OperatorTime` is in `lib/time/operator-time.tsx`), and the back-office layout (`app/dashboard/(backoffice)/[tree]/layout.tsx`) pins the zone once for the whole tree, so the server render and the browser print the same text. Support times follow the same rule in the back office; the same support components on a customer's own pages print in that customer's profile zone instead (D16 in the back-office record).
-
-Metrics (`/dashboard/admin/metrics` and `/dashboard/staff/metrics`) is listed under Platform in both trees and needs `analytics.read`. It shows support figures only, for the last 7, 30 or 90 India days ending today: a case that reached staff at 03:00 IST on 1 December, which is 21:30 UTC on 30 November, counts on 1 December. `GET /api/staff/metrics` sends the per-person rows and the self-serve figures only to a viewer who holds `systemJobs.manage` (ADMIN); STAFF get the team figures.
-
-## 6. Why three, and why not merged
-
-### The load-bearing reason: privilege here is not one-dimensional
-
-A rank comparison is a total order. Our privileges are not, and the org ladder
-is the proof that has the sharpest teeth:
-
-> **`BILLING_ADMIN` outranks `MANAGER` numerically (70 > 60) yet must see
-> _fewer_ operational things.**
-
-An org has an **operations track** (`MANAGER`, `SUPPORT`), a **finance track**
-(`BILLING_ADMIN`), and **personas** (`EXPERT`, `LEARNER`) that are not a track
-at all — they say which side of a session a member sits on. `70 > 60` is true and means nothing. A rank ladder can only answer
-"is this role at least that role", and every interesting question about
-`BILLING_ADMIN` is "what is this role _not_ allowed to see".
-
-`MAINTAINER` (80) outranking `BILLING_ADMIN` (70) while holding **no money
-write** is the same fact from the other side. #1851 moved every org gate onto the
-matrix and the unit pin refuses a rank check under `app/api/organizations`.
-
-### Why not BetterAuth's `ac` / `hasPermission`
-
-The obvious move is to express all of this with the plugin's access-control
-statements, which is what the `admin` plugin is for — and `lib/auth.ts` _does_
-wire them (`roles: { ADMIN: adminAc, STAFF: staffAc, user: userAc }`,
-`adminRoles: ["ADMIN", "STAFF"]`). Three reasons it is the wrong home anyway.
-
-**1. `ac` is a statement list per role, which is a rank ladder wearing a
-different hat.** A statement is a set of verb/resource strings, and a role is a
-set of statements. To express "BILLING_ADMIN must _not_ see operations" you have
-to enumerate everything it _may_ see and hope nothing is left over. That is
-deny-by-omission, and the omission is invisible in review: there is no row
-saying "and nothing else". A matrix row is deny-by-default, because a surface
-with no row does not exist.
-
-**2. `ac` has no org scoping.** It answers "may this _role_ do X" and has no
-notion of _which_ organisation. `MAINTAINER` of org A and `MAINTAINER` of org B
-are the same string. The org axis is inherently two-keyed — `(orgId, role)` —
-and a statement list cannot be scoped per row of a `OrgMembership` table.
-
-**3. `hasPermission` is role-name lookup, not a policy engine, so we do not
-put a security guard on it.** In the installed `better-auth@1.7.30`
-(`node_modules/better-auth/dist/plugins/admin/has-permission.mjs`):
-
-```js
-const acRoles = input.options?.roles || defaultRoles;
-for (const role of roles)
-  if (acRoles[role]?.authorize(input.permissions)?.success) return true;
+```mermaid
+flowchart TB
+  accTitle: The three matrices and what composes them
+  accDescr: A request is authenticated first. An organisation route then reads the membership's role and persona, plus the organisation's capabilities. A back-office route reads the platform role against a surface map.
+  A["requireApiAuth:<br/>session, ban, operator 2FA"] --> P["Platform role<br/>User.role"]
+  A --> O["Organisation route"]
+  A --> B["Back-office route"]
+  O --> CAP["Capability gates:<br/>canSponsor, canHost, funding"]
+  CAP --> M["Organisation matrix:<br/>OrgMembership role and persona"]
+  B --> S["Back-office matrix:<br/>User.role on a surface"]
+  P --> B
 ```
 
-When `roles` is supplied, as `lib/auth.ts` does with an explicit uppercase map
-(`ADMIN`, `STAFF`), the built-in `defaultRoles` (`{ admin: adminAc, user:
-userAc }`) is never consulted. An earlier version of this page said a role named
-`admin` falls back to `defaultRoles` (better-auth issue #7822). That issue
-concerned the organization plugin's dynamic roles, is closed, and does not apply
-here. The real risks are narrower: if the `roles` option were ever dropped, every
-role would resolve against `defaultRoles`, and the check knows nothing about
-organisations (point 2).
+| Matrix        | Key                                | Size                               | Source                               | Enforced by                   |
+| ------------- | ---------------------------------- | ---------------------------------- | ------------------------------------ | ----------------------------- |
+| Platform role | `User.role`                        | 4 values                           | `PlatformRole` in the schema         | `isPrivileged()` in a handler |
+| Organisation  | `OrgMembership.role` and `persona` | 6 roles, 59 keys, 2 persona grants | `lib/auth/org-permissions.ts`        | `requireOrgAccess`            |
+| Back office   | `User.role` on a surface           | 4 roles, 52 keys                   | `lib/auth/backoffice-permissions.ts` | `requireBackofficeSurface`    |
 
-`staffAc` grants only `user: ["list", "get"]`: no `set-role`, no `ban`, no
-`session:*` (#1132 — `/admin/set-role` never compared actor to target rank, so
-holding it let STAFF make themselves ADMIN).
+A route that needs two axes checks both, and neither implies the other. A platform `ADMIN` reaching an organisation endpoint gets a synthetic `OWNER` membership only on `readOnly` gates; every write answers 403 `ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*` routes. Capability gates still apply, so an admin asking for a wallet-only endpoint of an invoiced organisation gets 404.
 
-None of the three matrices uses `hasPermission` as its guard. The plugin's
-statements are wired for the plugin's own endpoints, and those endpoints are
-all in `disabledPaths` (lib/auth.ts), so nothing reachable over HTTP consults
-them; our own guards read our own maps. That separation is the mitigation.
+## 1. Platform role
 
-### The deliberate non-merge: session caps belong to the mentorship
+| Value          | Meaning                                                                          |
+| -------------- | -------------------------------------------------------------------------------- |
+| `USER`         | The default. Grants nothing beyond the account                                   |
+| `ORG_OPERATOR` | May create organisations and owns the workspace home; written with the first one |
+| `STAFF`        | Support and moderation: privileged, bounded                                      |
+| `ADMIN`        | Answers for the irreversible actions                                             |
 
-This is the one that gets re-proposed roughly once a quarter, so it is worth
-stating with its consequence.
+It is not a hierarchy. Only `ADMIN` and `STAFF` are privileged (`isPrivileged()`, `isBackofficeRole()`). Whether a person delivers or receives sessions is not a role: it is the persona their `ExpertProfile` and `LearnerProfile` rows give (`personasOf()`), and an operator holds none. `isPrivileged()` answers the coarse question inside a handler. It never guards a back-office route.
 
-A **B2C session cap belongs to a purchased mentorship, not to a plan.**
-One person may hold three mentorships from three different
-experts, each with its own `sessionsTotal`, its own cycle and its own expiry.
-`mentorshipEntitlement()` in `lib/booking/entitlement.ts` is the ONE counter
-every surface reads (#1766): it freezes `sessionsTotal` at purchase and derives
-cycles from it.
+## 2. Organisation
 
-Add a per-plan session limit anywhere else and there are two answers to _"how
-many sessions are left"_. That is not a style disagreement — **two answers is
-how an allocator oversells a mentorship.** The allocator writes to one
-counter; the gate reads the other, and the two numbers are not comparable.
-Every session limit routes through the counter.
+What each role may do is on [roles and permissions](../enterprise/00-foundations/04-roles-and-permissions.md): `ORG_PERMISSIONS` maps each key to the roles that hold it, and `ORG_PERSONA_PERMISSIONS` adds `myProgram.read` for persona `LEARNER` and `myArrangement.read` for `EXPERT`. The sidebar, page guards and API routes read the same map, so a tab cannot be shown that its API refuses. `ORG_ROLE_RANK` orders roles for display and picks the landing organisation; it authorises nothing. `members.manage` lets a holder manage the operational roles, and touching an owner, maintainer or billing role also needs `members.role.grant.governance`. Why a matrix beats a rank ladder is on [that page](../enterprise/00-foundations/04-roles-and-permissions.md#why-a-matrix-and-not-a-rank-ladder), and every combination of platform role, persona and organisation role is in [identity and organisation permutations](../onboarding/02-identity-and-org-permutations.md).
 
-## 7. The three axes side by side
+## 3. Back office
 
-|                          | Platform                                 | Organisation                           | Back office                                       |
-| ------------------------ | ---------------------------------------- | -------------------------------------- | ------------------------------------------------- |
-| **Key**                  | `User.role`                              | `OrgMembership.role`                   | `User.role`                                       |
-| **Shape**                | 4 values                                 | 6 × 57 matrix plus 2 persona grants    | 5 × 49 matrix                                     |
-| **Answers**              | "is this person an operator?"            | "what may this member do in this org?" | "which internal surface may this operator reach?" |
-| **Enforced by**          | `isPrivileged` (inside a handler)        | `requireOrgAccess`                     | `requireBackofficeSurface`                        |
-| **Composed with**        | the operator 2FA gate                    | capability gates                       | the operator 2FA gate                             |
-| **Never merged because** | the other two are per-tenant or internal | the platform axis has no org           | the back-office axis is internal-only             |
+`ADMIN` and `STAFF` share one route tree, `(backoffice)/[tree]`, so what separates them lives in this map. There is no in-app role change. The policy is stated once at the top of the source file:
 
-The composition rule is the last row of that table: a route that needs two axes
-checks both, and neither is allowed to imply the other. A platform `ADMIN`
-reaching an org endpoint gets a _synthesized_ OWNER membership for
-`requireOrgAccess` only on `readOnly` gates; every write gate refuses it with
-403 `ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*`
-doors (`withOpsAction`). Capability gates still apply, so an admin hitting a
-WALLET-only endpoint on an INVOICE org gets a **404**, because that endpoint
-genuinely does not exist for that org shape. Authority to look is not authority
-to call a route that does not apply.
+- **Staff own support end to end:** tickets, feedback, moderation, appointments and user verification.
+- **Staff read every money surface** and, above bounded limits, mutate none of it. A support agent who cannot see a payment cannot answer a billing ticket.
+- **Staff read recording metadata, and only an admin plays a recording.** The content belongs to the two people in the session.
+- **Admins alone** execute money above the staff limits, own organisation lifecycle and platform configuration, and take destructive user actions. One admin's decision is final on a money action, behind step-up, budgets and the audit log.
 
-### Worked permutations of platform role, persona, organisation capability and organisation role
+A surface is a key. A route that needs a role distinction adds a key. A bare `isPrivileged()` in a route hides its grant from the file that lists every grant.
 
-Every combination, with the code that allows or refuses it, is in
-[identity and organisation permutations](../onboarding/02-identity-and-org-permutations.md).
-In short: any rung may hold one persona and `MEMBER` must; persona `EXPERT`
-needs `canHost` and persona `LEARNER` needs `canSponsor`; a persona never
-switches between `EXPERT` and `LEARNER` in place; a member who holds
-`programs.assign` cannot assign themselves a sponsored seat; and a platform
-`ADMIN` gets a synthetic `{ role: OWNER, persona: null }` stub on read-only
-gates only.
+### Keys both `STAFF` and `ADMIN` hold
 
-## 8. Open items
+| Area                 | Keys                                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Support              | `tickets.manage`, `threads.manage`, `feedback.manage`, `moderation.manage`, `supportChat.read`, `supportChat.intervene`                                                                   |
+| Bookings and people  | `appointments.manage`, `appointments.liftSeatRemoval`, `classSeries.support`, `users.read`, `users.verify`, `team.read`, `blog.review`, `incidents.read`, `analytics.read`, `opsLog.read` |
+| Money and recordings | `payments.read`, `refunds.read`, `disputes.read`, `invoices.read`, `mentorships.read`, `payouts.read`, `referrals.read`, `recordings.read`                                                |
+| Bounded money writes | `supportRefunds.executeBounded`, `supportHolds.manage`, `appointments.cancelForPlatform`                                                                                                  |
 
-| #   | Item                                            | Why it is open                                                                                                                                                                                                                         |
-| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `hasPermission` (#7822) is not pinned by a test | No guard uses it, and `__tests__/security/admin-plugin-fenced.test.ts` pins every admin endpoint (including `/admin/has-permission`) to `disabledPaths`. A pin on server-side `auth.api.userHasPermission` calls would close the rest. |
-| 2   | The role split goes live with the cutover       | Pull request B is built on `feat/cutover-baseline`; until the cutover merges, `dev` still runs the persona values in `PlatformRole` and `EXPERT` and `LEARNER` in `OrgRole`.                                                           |
+### Keys only `ADMIN` holds
 
-## 9. Related docs
+| Area             | Keys                                                                                                                                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money and tax    | `payments.manage`, `refunds.manage`, `disputes.manage`, `invoices.manage`, `mentorships.manage`, `payouts.manage`, `referrals.manage`, `approvalPayments.manage`, `classSeries.money`, `tds.read`    |
+| People and mail  | `users.moderate`, `recordings.play`, `leads.manage`, `newsletter.manage`, `newsletter.send`, `engineering.escalate`                                                                                  |
+| Platform control | `organizations.manage`, `announcements.manage`, `trialPricing.manage`, `discounts.manage`, `systemJobs.manage`, `maintenance.manage`, `videoConfig.manage`, `compliance.manage`, `incidents.declare` |
 
-- [`README.md`](./README.md) — the helper inventory, the capability gates and the
-  401/403/404/409 conventions, including the structural-404 pattern.
-- [`lib/booking/entitlement.ts`](../../lib/booking/entitlement.ts) — the one
-  session counter this folder does not duplicate.
-- [`../authentication/errors.md`](../authentication/errors.md) — why a
-  refusal's code must be one the client already knows.
-- [`../authentication/sso.md`](../authentication/sso.md) — `enforceSSO`, which
-  is a _policy_ about an axis, not a role.
+`team.read` is split from `users.read` because a roster with every operator's 2FA state and last activity is reconnaissance for the door that suspends them. Its changes reuse `users.moderate`, because a second key for "change someone's access" is a second place to get the policy wrong. No route asks `approvalPayments.manage` today.
+
+### Rules the matrix cannot show
+
+| Rule                    | Detail                                                                                                                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where it is enforced    | A route starts with `requireBackofficeSurface(key)` or is a `withOpsAction` door, which calls it and writes the audit row. A refused role gets 403 `FORBIDDEN`                            |
+| Reason                  | Every audited door needs a reason of at least 5 characters, except a lead status change (only "lost" needs one) and a newsletter test send                                                |
+| Fresh sign-in           | A door opts in with `stepUp`, so check the route; examples are in [step-up](../authentication/sign-in-flows.md#5-step-up-proving-it-again)                                                |
+| A second key inside     | Banning, suspending and removing a public review need `users.moderate` inside the `moderation.manage` door                                                                                |
+| Staff money limits      | Refunds and platform cancels by staff are bounded per payment and per rolling day (`lib/support/money-policy.ts`, [money remedies](../support/05-money-remedies.md))                      |
+| Emails and evidence     | A dispute's evidence, and the buyer's email on its list and detail, need `disputes.manage`; invoices and tax withhold emails from `STAFF`. Other money rows show the email they name      |
+| Metrics                 | The per-person rows and self-serve figures go only to a viewer who holds `systemJobs.manage`                                                                                              |
+| Audit log               | `STAFF` read only their own rows                                                                                                                                                          |
+| Allowlisted money reads | Admin payment and refund reads leave out payer instrument hashes, gateway metadata, failure text and refund-owed notes                                                                    |
+| Anonymous reviews       | Staff see the author on the report decision card, labelled "Anonymous to the public". Only the public profile hides them, because moderating an abusive review needs to know who wrote it |
+
+`POST /api/user/consent` is an operator recording their own consent, not a surface: it asks `requireApiAuth` and then `isPrivileged()`. The operator two-factor gate applies before any key ([guards](./README.md#1-api-route-guards)). `__tests__/backoffice/route-surface-gates.test.ts` pins routes to their key and 403, and `raw-role-guards-removed.test.ts` fails if a role-named guard returns. Back-office times print in India time ([the back-office record](../decisions/2026-11-16-train-6-back-office.md)).
+
+## 4. Why three matrices and not one
+
+Privilege here is not one-dimensional. An organisation's finance role outranks its operations role yet must see less of operations, and a platform role has no organisation at all. One combined map would need a column per organisation or a rank that lies.
+
+### Why a session cap is not a fourth matrix
+
+A limit on sessions belongs to a purchased mentorship, not to a plan level. `mentorshipEntitlement()` (`lib/booking/entitlement.ts`) is the one counter. **Rejected:** a session cap per plan level, because a second counter would let the allocator oversell.
+
+### Why not BetterAuth's access control
+
+`lib/auth.ts` does wire the admin plugin's roles (`adminRoles: ["ADMIN", "STAFF"]`, with `staffAc` granting `user: list, get` only), but no matrix uses `hasPermission` as its guard. `staffAc` has no `set-role` because the library's route does not compare the actor's rank with the target's.
+
+| Considered                             | Why not                                                                                                                 |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Statement lists per role               | Denying by leaving things out is invisible in review. A matrix row that does not exist grants nothing                   |
+| The plugin's check on organisation use | It knows a role name and no organisation, so `MAINTAINER` of one is the same string as `MAINTAINER` of another          |
+| Guarding with `hasPermission`          | It looks a role name up in the `roles` map. Drop that option and every role would resolve against the built-in defaults |
+
+The plugin's endpoints are all in `disabledPaths`, so nothing reachable over HTTP consults its statements.
+
+### Why there is no admin level
+
+**Decided** 8 April 2026. An `AdminLevel` enum (`SUPER_ADMIN`, `ADMIN`, `MODERATOR`) existed and no code read it for a decision, while every admin route treated `ADMIN` as full access. It was dropped, and `ADMIN` and `STAFF` are the two levels.
+
+| Considered                                  | Why not                                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------- |
+| Implement the three-level matrix            | No current use, and wasted if a real role and permission table comes later |
+| Two levels `ADMIN` and `MODERATOR` in place | A third concept beside `User.role`, which already tells the two apart      |
+| Keep the unused column                      | It drifts, and every new feature has to decide whether to read it          |
+
+**Look again when** finer permissions become necessary; the answer then is a permission and role table or a policy engine, not a third enum value.
+
+## Where in code
+
+- `lib/auth/org-permissions.ts`, `backoffice-permissions.ts`, `role-ranks.ts`, `personas.ts`, `lib/auth-helpers.ts`, `lib/backoffice/ops-action-log.ts`.
+- Tests: `__tests__/enterprise/org-route-matrix-pin.test.ts`, `__tests__/security/admin-plugin-fenced.test.ts`, `__tests__/backoffice/route-surface-gates.test.ts`.
+
+## Deprecated & Superseded Approaches
+
+- **Role-named guards** (ADMIN only, ADMIN or STAFF). Every route asks a matrix key.
+- **`AdminLevel`** and its column on `AdminProfile`.
+- **Personas in `PlatformRole` and `OrgRole`** (`EXPERT`, `LEARNER`). A persona comes from the profile rows, or from `OrgMembership.persona`.
+- **`isOperatorRole`, `OPERATOR_ROLES`, `createOperator`**: now `isBackofficeRole`, `BACKOFFICE_ROLES`, `createBackofficeUser`, so "operator" does not also mean an organisation operator.
+- **Organisation rank floors** in routes, replaced by the matrix.

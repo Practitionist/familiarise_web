@@ -29,6 +29,7 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { transitionContract } from "@/lib/enterprise/transitions";
+import { renewedEnd } from "@/lib/enterprise/contract-term";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -68,7 +69,7 @@ async function stageAutoRenewedNotifications(
   stagedEmails: StagedEmail[];
 }> {
   const { organizationId, orgName, successorId, oldTo } = args;
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
+  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/contracts/${successorId}`;
   const operatorRows = tx.orgMembership?.findMany
     ? await tx.orgMembership.findMany({
         where: {
@@ -194,10 +195,6 @@ async function autoRenewContracts(opts: {
     // effectiveTo is guaranteed non-null by the query filter.
     const oldFrom = c.effectiveFrom;
     const oldTo = c.effectiveTo as Date;
-    // Same duration: successor runs [oldTo, oldTo + (oldTo - oldFrom)].
-    const durationMs = oldTo.getTime() - oldFrom.getTime();
-    const newTo = new Date(oldTo.getTime() + durationMs);
-
     try {
       // #1132 follow-up — transient P2034 aborts now retry; persistent ones
       // keep the outer catch's skip semantics (next-day recovery).
@@ -210,6 +207,18 @@ async function autoRenewContracts(opts: {
               data: { autoRenewedAt: now },
             });
             if (claim.count === 0) return { renewed: false as const };
+
+            // Same term again: successor runs [oldTo, oldTo + one term].
+            const replaced = await tx.contract.findUnique({
+              where: { supersededByContractId: c.id },
+              select: { effectiveTo: true, supersessionReason: true },
+            });
+            const newTo = renewedEnd(
+              { effectiveFrom: oldFrom, effectiveTo: oldTo },
+              replaced?.supersessionReason === "RENEWAL"
+                ? replaced.effectiveTo
+                : null,
+            );
 
             const successor = await tx.contract.create({
               data: {

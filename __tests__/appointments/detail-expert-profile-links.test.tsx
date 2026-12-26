@@ -123,7 +123,7 @@ const profileLinks = (container: HTMLElement) =>
   );
 
 it.each([
-  ["VERIFIED", null, ["Continue with Michael Anderson", "Book again"]],
+  ["VERIFIED", null, ["Book again"]],
   ["PENDING_VERIFICATION", null, []],
   ["VERIFIED", new Date("2026-11-19T00:00:00.000Z"), []],
 ])(
@@ -145,6 +145,27 @@ it.each([
       />,
     );
     expect(profileLinks(container)).toEqual(links);
+  },
+);
+
+it.each([
+  ["VERIFIED", null, { headline: "Product lead", rating: 4.8 }],
+  ["PENDING_VERIFICATION", null, null],
+  ["VERIFIED", new Date("2026-11-19T00:00:00.000Z"), null],
+])(
+  "a %s expert (deleted %s) ships the headline and rating %j",
+  async (status, deletedAt, expected) => {
+    const { detail } = await vmFor(
+      consultationRow({
+        ...expert(status, deletedAt),
+        headline: "Product lead",
+        publishedRating: 4.8,
+      } as ReturnType<typeof expert>),
+    );
+    expect(detail.expertFacts).toEqual(expected);
+    expect(
+      JSON.stringify(detail.appointment.consultation?.consultationPlan),
+    ).not.toMatch(/headline|publishedRating/);
   },
 );
 

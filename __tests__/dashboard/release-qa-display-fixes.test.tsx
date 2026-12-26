@@ -2,7 +2,7 @@
  * Display rules found in release QA: an unverified expert's Home offers no
  * share link that would 404, the organisation catalog's "Delivered by" picker
  * labels and blocks unverified experts, and a learner's Home in operator view
- * never claims "All caught up" for items the operator cannot read.
+ * never claims nothing is waiting for items the operator cannot read.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -278,19 +278,47 @@ describe("learner Home empty state", () => {
       </QueryClientProvider>,
     );
 
-  it("tells the learner they are caught up", async () => {
+  /** Every read answers, with nothing in it. */
+  const answerEmpty = () => {
+    global.fetch = vi.fn((url: string) => {
+      let body: unknown = { success: true, data: [] };
+      if (url.includes("view=summary")) {
+        body = { data: { spentThisMonth: [], creditBalancePaise: 0 } };
+      } else if (url.includes("/documents")) {
+        body = { groups: [], total: 0, page: 1, pageSize: 10 };
+      } else if (url.includes("pending")) {
+        body = {
+          data: { pendingPayments: [], lapsedPayLinks: [], failedRefunds: [] },
+        };
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => body });
+    }) as unknown as typeof fetch;
+  };
+
+  it("never says nothing is waiting while a read is open or after one fails", async () => {
     mockFetch("VERIFIED");
     renderHome(true);
-    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+    expect(
+      await screen.findByText(/We couldn't check everything/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
   });
 
-  it("never says the learner is caught up in operator view", async () => {
-    mockFetch("VERIFIED");
+  it("tells the learner nothing is waiting", async () => {
+    answerEmpty();
+    renderHome(true);
+    expect(
+      await screen.findByText("Nothing is waiting on you right now."),
+    ).toBeInTheDocument();
+  });
+
+  it("never says nothing is waiting in operator view", async () => {
+    answerEmpty();
     renderHome(false);
     expect(
       await screen.findByText(/Items only Daniel Brown can see/),
     ).toBeInTheDocument();
-    expect(screen.queryByText("All caught up")).toBeNull();
     expect(screen.queryByText(/waiting on you/)).toBeNull();
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
   });

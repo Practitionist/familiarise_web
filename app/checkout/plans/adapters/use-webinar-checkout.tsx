@@ -3,7 +3,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
@@ -13,6 +12,7 @@ import {
   webinarSaleClosed,
 } from "@/lib/booking/webinar-sale";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
+import { SEAT_GATEWAY_TIMEOUT_MS } from "@/lib/payments/constants";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import {
@@ -35,6 +35,10 @@ import type {
 
 import {
   CheckoutDetailRow,
+  CheckoutWhen,
+  hoursText,
+} from "@/app/checkout/components/CheckoutSplit";
+import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
@@ -312,26 +316,38 @@ export function useWebinarCheckout(
       typeLabel: "Webinar",
       title: planDetails?.title || "Online Session",
     },
-    detailsTitle: "Webinar Details",
+    back: {
+      href: `/explore/programs/plans/webinars/${planId}`,
+      label: "Back to the webinar",
+    },
+    detailsTitle: "Webinar details",
     detailRows: (
       <>
         {nextSession && (
           <>
-            <CheckoutDetailRow label="Date">
-              {formatForViewer(
+            <CheckoutWhen
+              label="Date and time"
+              value={formatForViewer(
                 nextSession.startsAt,
                 viewer,
                 "EEEE, d MMMM yyyy",
               )}
-            </CheckoutDetailRow>
-            <CheckoutDetailRow label="Time">
-              {timeRange(
+              detail={timeRange(
                 new Date(nextSession.startsAt),
                 new Date(nextSession.endsAt),
                 viewer.zone,
                 { named: true },
               )}
-            </CheckoutDetailRow>
+              // The busy notice carries the same link when it shows.
+              change={
+                hasOtherDate && clashes.length === 0
+                  ? {
+                      label: "See other dates",
+                      href: `/explore/programs/plans/webinars/${planId}`,
+                    }
+                  : null
+              }
+            />
             <BuyerBusyNotice
               clashes={clashes}
               zone={viewer.zone}
@@ -347,7 +363,7 @@ export function useWebinarCheckout(
           </>
         )}
         <CheckoutDetailRow label="Duration">
-          {planDetails?.durationInHours || 1} hours
+          {hoursText(planDetails?.durationInHours || 1)}
         </CheckoutDetailRow>
         <CheckoutDetailRow
           label="Seats left"
@@ -368,32 +384,27 @@ export function useWebinarCheckout(
         <CheckoutDetailRow label="Prerequisites">
           {planDetails?.prerequisites || "None"}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Material Provided">
+        <CheckoutDetailRow label="Material provided">
           {planDetails?.materialProvided || "None"}
         </CheckoutDetailRow>
       </>
     ),
     groupDisclosure: true,
     basePricePaise: planDetails?.pricePaise || 0,
-    pricingTitle: "Webinar Pricing",
-    feeLabel: "Registration Fee",
+    pricingTitle: "Webinar pricing",
+    feeLabel: "Registration fee",
+    holdNote: `We hold your place while you pay, for up to ${SEAT_GATEWAY_TIMEOUT_MS / 60_000} minutes.`,
     includes: webinarIncludes(planDetails),
     renderFooter: (ctx) => (
       <>
-        {/* The host's free-cancellation window. */}
-        <FreeCancellationLine
-          startsAt={nextSession?.startsAt}
-          windowHours={planDetails?.refundWindowHours}
-          className="text-xs text-muted-foreground"
-        />
-        {/* The rule behind that deadline, and the rail the money comes back on. */}
+        {/* The host's free-cancellation window, and where the money returns. */}
         <CancellationPolicyNote
           eventKind="webinar"
           eventWindowHours={planDetails?.refundWindowHours}
           eventStartsAt={nextSession?.startsAt}
           funding={ctx.purchaseFunding}
           viewerZone={viewer}
-          className="border-t border-border pt-3 text-xs text-muted-foreground"
+          className="border-t border-border pt-4"
         />
         <CheckoutTotalNotes
           totalPaise={ctx.pricing.total}
