@@ -82,7 +82,7 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
     new RegExp(`/dashboard/organization/${organisation.id}/home$`),
   );
   const home = organisationHomeScreen(theirPage);
-  await expect(home.sponsoredSessions).toBeVisible();
+  await expect(home.allowance).toBeVisible();
   await expect(home.myProgram).toBeVisible();
   await expect(home.organisationName(ORGANISATION.name)).toBeVisible();
 

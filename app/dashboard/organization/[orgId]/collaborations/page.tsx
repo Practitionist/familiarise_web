@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -8,17 +8,20 @@ import {
   DashboardHeader,
   DashboardContent,
 } from "@/components/dashboard/PageScaffold";
+import { withQuery } from "@/lib/navigation/with-query";
 
 /**
- * Collaborators on this org's hosted webinar and class plans. The server picks
- * the view: operators (`catalog.manage`) read every hosted plan whoever
- * delivers it; any other delivering member reads their own plans. Both need
- * `canHost`. B2C plans stay on the personal expert dashboard.
+ * Co-hosting: a delivering member's own plans with this org. Viewers who
+ * manage offerings read the same plans in Offerings › Co-hosts, so this address
+ * forwards them there. Needs `canHost`. B2C plans stay on the personal expert
+ * dashboard.
  */
 export default async function OrgCollaborationsPage({
   params,
+  searchParams,
 }: Readonly<{
   params: Promise<{ orgId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }>) {
   const { orgId } = await params;
 
@@ -28,21 +31,24 @@ export default async function OrgCollaborationsPage({
   });
   if (access.error) notFound();
 
-  const orgView = hasOrgPermission(access.member, "catalog.manage");
-  if (!orgView && !deliversForOrg(access.member)) notFound();
+  if (hasOrgPermission(access.member, "catalog.manage")) {
+    redirect(
+      withQuery(
+        `/dashboard/organization/${orgId}/catalog/cohosts`,
+        await searchParams,
+      ),
+    );
+  }
+  if (!deliversForOrg(access.member)) notFound();
 
   return (
     <>
       <DashboardHeader
-        title="Collaborations"
-        description={
-          orgView
-            ? `The team on every webinar and class ${access.org.name} hosts: invite, change a pending invitation, or remove a collaborator.`
-            : `Invitations to answer, the plans you help deliver, and the teams on your own webinars and classes at ${access.org.name}.`
-        }
+        title="Co-hosting"
+        description={`Invitations to answer, the plans you help deliver, and the teams on your own webinars and classes at ${access.org.name}.`}
       />
       <DashboardContent>
-        <InvitationsPanel orgScope={orgId} orgView={orgView} />
+        <InvitationsPanel orgScope={orgId} orgView={false} />
       </DashboardContent>
     </>
   );

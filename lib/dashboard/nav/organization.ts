@@ -14,7 +14,6 @@ import {
   Library,
   LifeBuoy,
   MessageSquare,
-  ShieldCheck,
   UserCog,
   Users,
   Wallet,
@@ -33,7 +32,7 @@ import {
 export interface OrganizationNavInput {
   orgId: string;
   role: OrgRole;
-  /** The membership persona; grants My Program and Compensation. */
+  /** The membership persona; grants My program and My pay. */
   persona: Persona | null;
   canSponsor: boolean;
   canHost: boolean;
@@ -49,7 +48,7 @@ export interface OrganizationNavInput {
 type ItemSpec = NavItem & { show?: boolean };
 
 /**
- * The Compensation / Collaborations (own plans) page gate: the EXPERT persona,
+ * The My pay / Co-hosting page gate: the EXPERT persona,
  * or any member holding an expert profile. Every member the nav offers
  * those pages to passes it.
  */
@@ -90,9 +89,9 @@ export function buildOrganizationNav(
           items: [
             { name: "Overview", icon: Home, path: "home" },
             { name: "Appointments", icon: CalendarCheck, path: "appointments" },
+            ...library.items,
           ],
         },
-        library,
       ],
       support: null,
       mobileTabs: ["home", "appointments"],
@@ -100,23 +99,24 @@ export function buildOrganizationNav(
   }
   const can = (surface: OrgSurface) =>
     hasOrgPermission({ role, persona }, surface);
-  // Nav ⊆ page: the Compensation / Collaborations pages admit anyone who
+  // Nav ⊆ page: the My pay / Co-hosting pages admit anyone who
   // `deliversForOrg`; the nav offers them to experts only.
   const isExpertHost = can("myArrangement.read") && canHost;
-  // One Collaborations route: operators read every hosted plan from the Host
-  // group, experts their own from My work. Never both for one viewer.
-  const operatorCollaborations = canHost && can("catalog.manage");
+  // Viewers who manage offerings read co-hosts as a tab of Offerings, so
+  // Co-hosting is the entry of the experts who don't.
+  const managesOfferings = canHost && can("catalog.manage");
 
-  // Member-shaped: each item is gated, so most members see two or three.
-  const myWork: ItemSpec[] = [
+  // The viewer's own pages; each item is gated, so most members see few.
+  const own: ItemSpec[] = [
+    { name: "Overview", icon: Home, path: "home" },
     {
-      name: "My Program",
+      name: "My program",
       icon: GraduationCap,
       path: "my-program",
       show: can("myProgram.read") && canSponsor,
     },
     {
-      name: "Compensation",
+      name: "My pay",
       icon: UserCog,
       path: "compensation",
       show: isExpertHost,
@@ -132,11 +132,14 @@ export function buildOrganizationNav(
       show: input.expertProfileId !== null && canHost,
     },
     {
-      name: "Collaborations",
+      name: "Co-hosting",
       icon: Handshake,
       path: "collaborations",
-      show: isExpertHost && !operatorCollaborations,
+      show: isExpertHost && !managesOfferings,
     },
+    // Org-scoped by route; Stream only returns channels the viewer is in.
+    { name: "Messages", icon: MessageSquare, path: "messages" },
+    ...library.items,
   ];
 
   const people: ItemSpec[] = [
@@ -150,9 +153,9 @@ export function buildOrganizationNav(
     },
   ];
 
-  const sponsor: ItemSpec[] = [
+  const paying: ItemSpec[] = [
     {
-      name: "Sponsorship programs",
+      name: "Programs",
       icon: Briefcase,
       path: "programs",
       show: canSponsor && can("programs.read"),
@@ -171,18 +174,12 @@ export function buildOrganizationNav(
     },
   ];
 
-  const host: ItemSpec[] = [
+  const hosting: ItemSpec[] = [
     {
-      name: "Catalog",
+      name: "Offerings",
       icon: LayoutGrid,
       path: "catalog",
-      show: canHost && can("catalog.manage"),
-    },
-    {
-      name: "Collaborations",
-      icon: Handshake,
-      path: "collaborations",
-      show: operatorCollaborations,
+      show: managesOfferings,
     },
     {
       name: "Payouts",
@@ -192,37 +189,28 @@ export function buildOrganizationNav(
     },
   ];
 
-  const insights: ItemSpec[] = [
+  const records: ItemSpec[] = [
     {
-      name: "Analytics",
+      name: "Reports",
       icon: BarChart3,
       path: "analytics",
       show: can("operations.read"),
     },
     {
-      name: "Audit",
+      // Data permissions is a tab of this page (consent.read).
+      name: "Activity log",
       icon: ClipboardList,
       path: "audit",
       show: can("audit.read"),
     },
-    {
-      name: "Consent",
-      icon: ShieldCheck,
-      path: "consent",
-      show: can("consent.read"),
-    },
   ];
 
   const groups: NavGroup[] = [
-    { items: [{ name: "Overview", icon: Home, path: "home" }] },
-    { label: "My work", items: keep(myWork) },
-    // Org-scoped by route; Stream only returns channels the viewer is in.
-    { items: [{ name: "Messages", icon: MessageSquare, path: "messages" }] },
-    library,
+    { items: keep(own) },
     { label: "People", items: keep(people) },
-    { label: "Sponsor", items: keep(sponsor) },
-    { label: "Host", items: keep(host) },
-    { label: "Insights", items: keep(insights) },
+    { label: "Paying for members", items: keep(paying) },
+    { label: "Hosting experts", items: keep(hosting) },
+    { label: "Records", items: keep(records) },
     {
       // Org triage (metadata only) and org-tagged cases; each tab carries its
       // own gate. The Help menu's personal row reads "My support cases".
@@ -241,7 +229,7 @@ export function buildOrganizationNav(
 
 /**
  * Operators get Overview · Appointments · Members · Billing|Payouts; members
- * get their own landing · Appointments · Messages (#1527 §7.3).
+ * get Overview · Appointments · Messages.
  */
 function organizationMobileTabs(groups: NavGroup[], role: OrgRole): string[] {
   const paths = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));
@@ -259,23 +247,21 @@ function organizationMobileTabs(groups: NavGroup[], role: OrgRole): string[] {
       .filter((p): p is string => p !== null)
       .slice(0, 4);
   }
-  let landing = "home";
-  if (has("my-program")) landing = "my-program";
-  else if (has("compensation")) landing = "compensation";
-  return [landing, "appointments", "messages"];
+  return ["home", "appointments", "messages"];
 }
 
 export const ORGANIZATION_PAGE_LABELS: Record<string, string> = {
   home: "Overview",
-  "my-program": "My Program",
-  compensation: "Compensation",
-  collaborations: "Collaborations",
+  "my-program": "My program",
+  compensation: "My pay",
+  collaborations: "Co-hosting",
   appointments: "Appointments",
   messages: "Messages",
   requests: "Booking requests",
   members: "Members",
-  catalog: "Catalog",
-  programs: "Sponsorship programs",
+  catalog: "Offerings",
+  cohosts: "Co-hosts",
+  programs: "Programs",
   contracts: "Contracts",
   library: "Library",
   documents: "Session documents",
@@ -285,9 +271,9 @@ export const ORGANIZATION_PAGE_LABELS: Record<string, string> = {
   activity: "Member support activity",
   billing: "Billing",
   payouts: "Payouts",
-  analytics: "Analytics",
-  audit: "Audit",
-  consent: "Consent",
+  analytics: "Reports",
+  audit: "Activity log",
+  consent: "Data permissions",
   settings: "Organization settings",
   general: "General",
   branding: "Branding",
