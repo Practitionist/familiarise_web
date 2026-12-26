@@ -448,6 +448,27 @@ describe("a draft raised by hand", () => {
     expect((await res.json()).error).toContain("can't be cancelled");
     expect(await invoices()).toMatchObject([{ status: "DRAFT" }]);
   });
+
+  it("is kept once its contract has ended with days left open", async () => {
+    await licence({
+      ...MONTHLY,
+      model: "PER_SEAT",
+      flatFeePaise: null,
+      ratePerSeatPaise: 100_000,
+      activeSeatCount: 0,
+    });
+    const { invoice } = await billByHand("2027-01-01", "2027-01-11", 1, {
+      draft: true,
+    });
+    await prisma.contract.updateMany({
+      where: { organizationId: org.orgId },
+      data: { status: "TERMINATED", effectiveTo: day("2027-01-13") },
+    });
+    expect((await clock()).currentCycleStart).toEqual(day("2027-01-01"));
+
+    expect((await cancel(invoice.id)).status).toBe(409);
+    expect(await invoices()).toMatchObject([{ status: "DRAFT" }]);
+  });
 });
 
 describe("what a job passes over", () => {

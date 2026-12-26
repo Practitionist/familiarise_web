@@ -132,8 +132,8 @@ export function billableLicenceContractWhere(
 /**
  * Gives a cancelled draft's licence days back to billing; false when they would
  * never be billed again. An automatic draft gets its period back. One raised by
- * hand moved no clock, so it can go only while the licence clock, which also
- * moves to a new licence's start, has not passed its first day.
+ * hand moved no clock, so it can go only while the licence is in force and its
+ * clock, which also moves to a new licence's start, has not passed its first day.
  */
 export async function releaseLicenceDays(
   tx: Pick<Tx, "billingSubscription">,
@@ -150,22 +150,25 @@ export async function releaseLicenceDays(
   const { billingAccountId, contractId, billingCycleStart } = invoice;
   if (!contractId || !billingCycleStart || !invoice.billingCycleEnd)
     return true;
-  const licence = await tx.billingSubscription.findUnique({
-    where: { billingAccountId },
-    select: { id: true },
-  });
-  if (!licence) return true;
   // Held by compare-and-set, so a run cannot pass the days as they are given back.
   const held = await tx.billingSubscription.updateMany({
     where: {
-      id: licence.id,
+      billingAccountId,
       currentCycleStart: {
         lt: new Date(istDayStart(billingCycleStart).getTime() + DAY_MS),
       },
     },
     data: { updatedAt: now },
   });
-  return held.count === 1;
+  // Read under that claim, so a contract ended meanwhile is seen as ended.
+  const licence = await tx.billingSubscription.findUnique({
+    where: { billingAccountId },
+    select: { contract: { select: { status: true, effectiveTo: true } } },
+  });
+  if (!licence) return true;
+  const { status, effectiveTo } = licence.contract;
+  const stillBills = status === "ACTIVE" && (!effectiveTo || effectiveTo > now);
+  return held.count === 1 && stillBills;
 }
 
 /**
