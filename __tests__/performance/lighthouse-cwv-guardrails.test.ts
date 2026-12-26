@@ -12,13 +12,20 @@ function readRepoFile(relPath: string): string {
 }
 
 describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
-  it("renders HeroSection <h1> as a Server Component without Framer Motion or blur animate-blob repaints", () => {
-    const src = readRepoFile("components/home/HeroSection.tsx");
-    expect(src).toContain("<h1");
-    expect(src).not.toContain("<motion.h1");
-    expect(src).not.toContain("framer-motion");
-    expect(src).not.toContain("animate-blob");
-  });
+  it.each([
+    "components/home/HeroSection.tsx",
+    "app/explore/experts/components/ExpertsHead.tsx",
+    "app/explore/programs/components/ProgramsHead.tsx",
+  ])(
+    "%s renders its <h1> on the server without Framer Motion or blur animate-blob repaints",
+    (hero) => {
+      const src = readRepoFile(hero);
+      expect(src).toContain("<h1");
+      expect(src).not.toContain('"use client"');
+      expect(src).not.toContain("framer-motion");
+      expect(src).not.toContain("animate-blob");
+    },
+  );
 
   it("leaves the below-the-fold BenefitsSection photo lazy", () => {
     const src = readRepoFile("components/home/BenefitsSection.tsx");

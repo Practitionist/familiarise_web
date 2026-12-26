@@ -77,7 +77,9 @@ const BUILD_RETRY_DELAYS_MS = [500, 2000];
  * — strictly worse than the fast 500 the rethrow already gives. Do not reinstate
  * it without a per-render budget and fault-injected evidence. Tracked on #1124.
  */
-export async function withBuildTimeRetry<T>(read: () => Promise<T>): Promise<T> {
+export async function withBuildTimeRetry<T>(
+  read: () => Promise<T>,
+): Promise<T> {
   if (!isProductionBuild()) return read();
 
   let lastError: unknown;
@@ -88,7 +90,10 @@ export async function withBuildTimeRetry<T>(read: () => Promise<T>): Promise<T> 
       lastError = err;
       // Only the transient class is worth retrying; a mapper bug fails identically
       // every time and should surface immediately.
-      if (!isTransientDbError(err) || attempt === BUILD_RETRY_DELAYS_MS.length) {
+      if (
+        !isTransientDbError(err) ||
+        attempt === BUILD_RETRY_DELAYS_MS.length
+      ) {
         throw err;
       }
       // Visible in the CI build log, so a build that burned time retrying does
@@ -145,26 +150,9 @@ export function reportTransient(
   });
 }
 
-export function emptyOnTransientDbError(
-  context: string,
-  options?: FailOpenOptions,
-) {
-  return (err: unknown): never[] => {
-    if (!isTransientDbError(err)) throw err;
-    if (!mayDegrade(options)) throw err;
-    reportTransient(context, err);
-    return [];
-  };
-}
-
 /**
- * Object-shaped sibling of {@link emptyOnTransientDbError}: returns `fallback`
- * for the transient-timeout class and RETHROWS everything else. For a non-list
- * read on a `force-dynamic` route or a Route Handler whose response can still be
- * useful with a degraded value. Used by /explore/programs for the hero stats and
- * the viewer's org badges, both of which replaced hand-rolled `catch { return
- * placeholder }` blocks that swallowed every error class rather than the
- * transient one (#1125).
+ * Returns `fallback` for the transient-timeout class and rethrows everything else, for a read whose
+ * page is still useful without it on a `force-dynamic` route or in a Route Handler.
  */
 export function fallbackOnTransientDbError<T>(
   context: string,

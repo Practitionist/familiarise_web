@@ -102,6 +102,7 @@ Rules:
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Read data for a page                                                    | A Server Component reading Prisma directly, wrapped in `cache()` or `unstable_cache` |
 | Read viewer-specific data in an interactive client island               | A `GET` Route Handler fetched from the client                                        |
+| The first page of a public list with client-side filters                | The Server Component reads it and seeds React Query through `useFreshSeed()`         |
 | A mutation from this app's own UI (a form, a button)                    | A Server Action (`"use server"` in `actions/**`)                                     |
 | A webhook, a cron, a mobile or third-party caller, or a cacheable `GET` | A Route Handler                                                                      |
 
@@ -115,7 +116,7 @@ Not enabled here. `next.config.mjs` sets neither `experimental.useCache` nor `ca
 
 ### Route handlers (`app/api/**/route.ts`)
 
-- **Runtime.** Handlers default to the Node.js runtime. Four handlers declare `export const runtime = "nodejs"` and seven declare `export const dynamic = "force-dynamic"`. Prisma, `pg` and vendor SDKs need Node, so never choose `edge` for a handler that touches the database. Netlify runs edge-declared SSR on the Node functions region anyway ([Netlify Next.js overview](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/)).
+- **Runtime.** Handlers default to the Node.js runtime. Prisma, `pg` and vendor SDKs need Node, so never choose `edge` for a handler that touches the database. Netlify runs edge-declared SSR on the Node functions region anyway ([Netlify Next.js overview](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/)).
 - **Parse everything untrusted with Zod.** Bodies, `request.nextUrl.searchParams` and path params are strings or `unknown`. Define a schema (see `subscribeSchema` in `app/api/newsletter/route.ts`, or `schemas/**`), call `safeParse`, return 400 with the issues, and derive types with `z.infer`. A page's `searchParams` follows the same rule: `parseProductsTab` in the explore products page narrows the raw value. AGENTS.md §4.1 requires it.
 - **`params` and `searchParams` are Promises** in Next 15 handlers and pages ([route.js](https://nextjs.org/docs/15/app/api-reference/file-conventions/route)).
 - **Webhook bodies are read raw** (`await request.text()`) so signature verification sees the exact bytes, and only then parsed.
@@ -165,7 +166,7 @@ Details live in the deployment and jobs skills. The facts that bite App Router c
 
 ## Deprecated & Superseded Approaches
 
-- **`export const dynamic = "force-dynamic"` as a default for any page with a session read.** It made public listings uncacheable at the CDN. Public pages are now ISR with client-only auth chrome (`app/explore/experts/(index)/page.tsx`).
+- **`export const dynamic = "force-dynamic"` as a default for any page with a session read.** It made public listings uncacheable at the CDN. Public pages are now ISR with client-only auth chrome (`app/explore/experts/(index)/page.tsx`, `app/explore/programs/(index)/page.tsx`).
 - **A root or ancestor `loading.tsx` over checking layouts.** It turned every missing id into a soft 404. Replaced by the layout check and `(index)` groups above.
 - **Synchronous `cookies()`, `params` and `searchParams`.** Next 15 made them async, and the synchronous form only warns until the next major.
 - **Relying on `fetch` defaults for caching.** Next 14 cached `fetch` and `GET` handlers by default. Next 15 does not.

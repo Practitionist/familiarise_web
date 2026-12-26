@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withServerTiming } from "@/lib/observability/server-timing";
 import { Prisma } from "@prisma/client";
 import {
   expertCardInclude,
@@ -43,6 +44,10 @@ function pricePaiseParam(raw: string | null): number | undefined {
 }
 
 export async function GET(request: NextRequest) {
+  return withServerTiming(() => listExperts(request));
+}
+
+async function listExperts(request: NextRequest) {
   // Hoisted out of the try so the fail-open branch can echo them back in `meta`.
   const searchParams = request.nextUrl.searchParams;
   const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);

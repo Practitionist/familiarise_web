@@ -1,3 +1,4 @@
+import { PageTiming } from "@/components/PageTiming";
 import { PlanReviews } from "@/app/explore/programs/plans/components/PlanReviews";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -86,6 +87,7 @@ export default async function WebinarDetailsPage({
 
   return (
     <>
+      <PageTiming />
       <WebinarDetails
         plan={{ ...webinarData, collaborators }}
         nextSession={nextSession}

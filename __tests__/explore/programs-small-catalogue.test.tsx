@@ -109,4 +109,9 @@ describe("programs page with a small catalogue", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByLabelText("Search programs")).toBeTruthy();
   });
+
+  it("leaves out a run that started while the page was cached", () => {
+    renderPage(1, [{ ...run, startsAt: "2020-01-05T13:30:00.000Z" }]);
+    expect(heading("Coming up")).toBeNull();
+  });
 });

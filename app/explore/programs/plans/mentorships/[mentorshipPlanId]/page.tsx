@@ -1,3 +1,4 @@
+import { PageTiming } from "@/components/PageTiming";
 import { notFound } from "next/navigation";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getOptionalSession } from "@/lib/auth-server";
@@ -70,10 +71,13 @@ export default async function MentorshipDetailsPage({
   ]);
 
   return (
-    <MentorshipDetails
-      plan={plan}
-      fullyBooked={fullyBooked}
-      trialOffer={trialOffer}
-    />
+    <>
+      <PageTiming />
+      <MentorshipDetails
+        plan={plan}
+        fullyBooked={fullyBooked}
+        trialOffer={trialOffer}
+      />
+    </>
   );
 }

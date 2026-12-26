@@ -254,6 +254,20 @@ export function planListCacheHeaders(
   return filters.expertId ? PLAN_LIST_PRIVATE_HEADERS : PLAN_LIST_CACHE_HEADERS;
 }
 
+/** One page of a plan list, as the list routes answer it. */
+export function planListBody<T extends object>(
+  data: T[],
+  total: number,
+  page: number,
+  limit: number,
+) {
+  return {
+    // Every row is a webinar or class plan: its price names the settlement currency.
+    data: data.map(withSettlementCurrency),
+    meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+  };
+}
+
 export function paginatedResponse(
   data: object[],
   total: number,
@@ -261,17 +275,10 @@ export function paginatedResponse(
   limit: number,
   headers: Record<string, string> = PLAN_LIST_CACHE_HEADERS,
 ) {
-  return NextResponse.json(
-    {
-      // Every row is a webinar or class plan: its price names the settlement currency.
-      data: data.map(withSettlementCurrency),
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
-    },
-    {
-      status: 200,
-      headers,
-    },
-  );
+  return NextResponse.json(planListBody(data, total, page, limit), {
+    status: 200,
+    headers,
+  });
 }
 
 /**

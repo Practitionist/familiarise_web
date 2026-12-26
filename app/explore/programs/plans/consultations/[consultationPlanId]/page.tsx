@@ -1,3 +1,4 @@
+import { PageTiming } from "@/components/PageTiming";
 import { notFound } from "next/navigation";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getOptionalSession } from "@/lib/auth-server";
@@ -58,5 +59,10 @@ export default async function ConsultationDetailsPage({
     notFound();
   }
 
-  return <ConsultationDetails plan={plan} />;
+  return (
+    <>
+      <PageTiming />
+      <ConsultationDetails plan={plan} />
+    </>
+  );
 }

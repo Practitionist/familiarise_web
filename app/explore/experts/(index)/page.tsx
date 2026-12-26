@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Shell } from "@/components/marketing/Shell";
 import { PALETTES } from "@/components/marketing/palettes";
+import { PageTiming } from "@/components/PageTiming";
 import { WRAP } from "@/components/marketing/Section";
 import { countsWorthShowing, showsShelves } from "@/lib/explore/shelves";
 import { cn } from "@/utils/tailwind";
 import { ExpertsHead } from "../components/ExpertsHead";
 import { FeaturedExperts } from "../components/FeaturedExperts";
 import ExpertsInteractiveContent from "../ExpertsInteractiveContent";
+import { DEFAULT_EXPERT_FILTERS, EXPERTS_PER_PAGE } from "../utils";
 import {
   getExpertsMetadata,
   getCuratedExperts,
+  getDefaultExpertsPage,
 } from "@/lib/data/explore-experts";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
 import { buildExpertHeroStats } from "@/lib/data/public-stats";
@@ -75,12 +78,15 @@ export default async function ExploreExperts() {
   // These used to degrade to empty rows on a transient timeout. This route is ISR,
   // so that empty page would be cached and served to everyone until the window
   // expired; retry once and otherwise throw, which caches nothing (#1119).
-  const [metadata, featuredExperts, trendingExperts, newestExperts] =
+  const [metadata, featuredExperts, trendingExperts, newestExperts, firstPage] =
     await Promise.all([
       withBuildTimeRetry(getExpertsMetadata),
       withBuildTimeRetry(() => getCuratedExperts("rating", 5)),
       withBuildTimeRetry(() => getCuratedExperts("trending", 8)),
       withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
+      withBuildTimeRetry(() =>
+        getDefaultExpertsPage(DEFAULT_EXPERT_FILTERS.sort, EXPERTS_PER_PAGE),
+      ),
     ]);
 
   const stats = countsWorthShowing(
@@ -93,6 +99,7 @@ export default async function ExploreExperts() {
       palette={PALETTES.wine}
       cta={{ label: "Find your person", href: "#all-experts" }}
     >
+      <PageTiming />
       {/* The list reads the address, so it renders in the browser; the fallback keeps the top of the page in the HTML. */}
       <Suspense
         fallback={
@@ -108,6 +115,7 @@ export default async function ExploreExperts() {
           featuredExperts={featuredExperts}
           trendingExperts={trendingExperts}
           newestExperts={newestExperts}
+          firstPage={firstPage}
         />
       </Suspense>
     </Shell>

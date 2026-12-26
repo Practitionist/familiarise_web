@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 import {
-  emptyOnTransientDbError,
   fallbackOnTransientDbError,
   isTransientDbError,
   withBuildTimeRetry,
@@ -39,12 +38,6 @@ describe("fail-open transient classification", () => {
 describe("cacheable render (fail closed by default)", () => {
   beforeEach(() => setBuildPhase(false));
 
-  // The #1119 regression guard: without `perRequest`, a transient failure must
-  // NOT become a 200 that Netlify writes into the durable cache.
-  it("emptyOnTransientDbError rethrows when the call site is not per-request", () => {
-    expect(() => emptyOnTransientDbError("ctx")(transient)).toThrow(transient);
-  });
-
   it("fallbackOnTransientDbError rethrows when the call site is not per-request", () => {
     expect(() => fallbackOnTransientDbError("ctx", null)(transient)).toThrow(
       transient,
@@ -54,12 +47,6 @@ describe("cacheable render (fail closed by default)", () => {
 
 describe("per-request render (fail open)", () => {
   beforeEach(() => setBuildPhase(false));
-
-  it("emptyOnTransientDbError degrades a transient error to []", () => {
-    expect(
-      emptyOnTransientDbError("ctx", { perRequest: true })(transient),
-    ).toEqual([]);
-  });
 
   it("fallbackOnTransientDbError degrades a transient error to the fallback", () => {
     expect(
@@ -73,9 +60,6 @@ describe("per-request render (fail open)", () => {
 
   it("still rethrows non-transient errors", () => {
     expect(() =>
-      emptyOnTransientDbError("ctx", { perRequest: true })(real),
-    ).toThrow(real);
-    expect(() =>
       fallbackOnTransientDbError("ctx", null, { perRequest: true })(real),
     ).toThrow(real);
   });
@@ -83,12 +67,6 @@ describe("per-request render (fail open)", () => {
 
 describe("production build phase (fail closed even when opted in)", () => {
   beforeEach(() => setBuildPhase(true));
-
-  it("emptyOnTransientDbError rethrows rather than baking an empty page", () => {
-    expect(() =>
-      emptyOnTransientDbError("ctx", { perRequest: true })(transient),
-    ).toThrow(transient);
-  });
 
   it("fallbackOnTransientDbError rethrows rather than baking a fallback page", () => {
     expect(() =>

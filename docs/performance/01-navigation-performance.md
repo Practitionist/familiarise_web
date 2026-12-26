@@ -158,9 +158,7 @@ The following items were considered during this round and deliberately deferred.
 
 The first is a fast-path for `customSession` membership reads, which would let session enrichment skip the membership query when memberships are already known. It is off the table by design: the session cookie cache is disabled in `lib/auth.ts`, so every session read goes to the database and returns live role, ban and membership state. Any fast-path would have to keep that guarantee.
 
-The second is converting the public landing, explore, and detail pages to React Server Components. These pages are currently client-rendered, and an RSC conversion would cut their client JavaScript and improve their first paint, but it is a larger refactor than the navigation round scoped for and is left for a dedicated effort.
-
-The third is adopting `framer-motion`'s `LazyMotion` to defer the animation runtime. This would shrink the animation portion of the bundle for routes that animate, and it pairs naturally with the package-import work in [Section 4.1](#41-package-import-optimization), but it was out of scope here.
+The second is adopting `framer-motion`'s `LazyMotion` to defer the animation runtime. This would shrink the animation portion of the bundle for routes that animate, and it pairs naturally with the package-import work in [Section 4.1](#41-package-import-optimization), but it was out of scope here.
 
 ## 9. References
 

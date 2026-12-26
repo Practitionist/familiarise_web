@@ -1,46 +1,37 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageTiming } from "@/components/PageTiming";
+import { WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { getFirstProgramsPage } from "@/app/api/plans/shared/plan-lists";
 import {
   getCuratedPrograms,
   getTopicsWithCount,
   getProgramCounts,
 } from "@/lib/data/explore-programs";
-import {
-  emptyOnTransientDbError,
-  fallbackOnTransientDbError,
-} from "@/lib/data/fail-open";
+import { withBuildTimeRetry } from "@/lib/data/fail-open";
+import { buildProgramHeroStats } from "@/lib/data/public-stats";
 import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { sortPlanLevels } from "@/lib/labels/plan-labels";
-import { getUpcomingPrograms } from "@/lib/data/upcoming-programs";
+import {
+  getUpcomingPrograms,
+  type UpcomingProgram,
+} from "@/lib/data/upcoming-programs";
+import { countsWorthShowing } from "@/lib/explore/shelves";
+import { COMING_UP_ROWS } from "@/lib/explore/upcoming";
+import { cn } from "@/utils/tailwind";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
-import { getOptionalSession } from "@/lib/auth-server";
+import ComingUp from "../components/ComingUp";
+import { ProgramsHead } from "../components/ProgramsHead";
 import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
 
-// #664 — the viewer's ACTIVE org memberships, as { orgId: orgName }. Viewer-
-// specific, so it must NOT enter the shared curated cache — it's fetched
-// per-request here and prop-drilled to the card, which badges a plan
-// "Recommended by <org>" when the viewer's org sponsors that plan's program.
-//
-// Signed-out returns {} here because that is an ANSWER, not a failure. Failure
-// is handled at the call site by the same fail-open helper the four sibling
-// reads use — this used to be a bare `catch { return {} }`, which swallowed
-// every error class and would have silently dropped every org badge on a mapper
-// or schema regression, indefinitely and with no signal. (#1125)
-async function getViewerOrgs(): Promise<Record<string, string>> {
-  const session = await getOptionalSession();
-  const userId = session?.user?.id;
-  if (!userId) return {};
-  const memberships = await prisma.orgMembership.findMany({
-    where: { userId, status: "ACTIVE" },
-    select: { organization: { select: { id: true, name: true } } },
-  });
-  return Object.fromEntries(
-    memberships.map((m) => [m.organization.id, m.organization.name]),
-  );
-}
+// ISR: the render reads no session and no searchParams, so every visitor gets the same HTML and a
+// cached copy needs no function. What belongs to the viewer (seats held, organisation badges) loads
+// in the browser. Two minutes is the shortest window of the reads below; a plan write purges sooner.
+export const revalidate = 120;
 
-// Stream behind the static layout's instant skeleton; don't prerender at build (#932).
-export const dynamic = "force-dynamic";
+const PALETTE = { deep: "#14264f", soft: "#fff0b8", line: "#e2c65a" };
 
 export const metadata: Metadata = {
   title: "Live classes and webinars | Familiarise",
@@ -49,75 +40,103 @@ export const metadata: Metadata = {
   alternates: { canonical: "/explore/programs" },
 };
 
+/** Stands in for the list until the browser has read the address. */
+function ListLoading({
+  stats,
+  upcoming,
+}: Readonly<{
+  stats: ReturnType<typeof buildProgramHeroStats>;
+  upcoming: UpcomingProgram[];
+}>) {
+  return (
+    <>
+      <ProgramsHead stats={stats}>
+        <div className="flex flex-wrap gap-2">
+          {["w-16", "w-28", "w-32"].map((width) => (
+            <div
+              key={width}
+              className={cn(
+                "h-12 rounded-full border-2 border-page-line",
+                width,
+              )}
+            />
+          ))}
+        </div>
+      </ProgramsHead>
+      <ComingUp programs={upcoming} />
+      <div className={cn(WRAP, "space-y-4 py-9")} aria-busy="true">
+        {["first", "second", "third", "fourth"].map((row) => (
+          <div
+            key={row}
+            className="h-24 animate-pulse rounded-xl bg-zinc-100 motion-reduce:animate-none"
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 /**
- * Server-fetch the trending / newest curated rows, the topic list, and the
- * stats counts in parallel. The interactive client component receives them
- * as props and uses them as `initialData` for its React Query hooks, so the
- * first paint after navigation doesn't wait on a client fetch.
- *
- * Mirrors the architecture of `/explore/experts/page.tsx`. Tab switches
- * still trigger client-side React Query refetches via the existing
- * `useCuratedPrograms` / `useTopicsWithCount` hooks.
+ * A failed read throws instead of rendering an empty row: this page is cached, so an empty row would
+ * be replayed to every visitor. The last good copy keeps serving while a refresh fails.
  */
 export default async function ExplorePrograms() {
-  // Degrade gracefully: a heavy curated read that times out (cold query brushing
-  // the pg query budget) renders an empty row instead of erroring the whole page.
   const [
-    trendingPrograms,
-    newestPrograms,
-    topicsWithCount,
-    stats,
-    viewerOrgs,
+    trending,
+    newest,
+    topics,
+    counts,
     levels,
     languages,
     upcoming,
+    firstPage,
   ] = await Promise.all([
-    getCuratedPrograms("all", "trending", 8).catch(
-      emptyOnTransientDbError("trending programs", { perRequest: true }),
-    ),
-    getCuratedPrograms("all", "newest", 8).catch(
-      emptyOnTransientDbError("newest programs", { perRequest: true }),
-    ),
-    getTopicsWithCount("all").catch(
-      emptyOnTransientDbError("topics", { perRequest: true }),
-    ),
-    // #1490 — `null` now means "show no numbers", not "show the marketing
-    // numbers": there are no placeholder figures left to fall back to. Routed
-    // through the helper rather than a local catch so a real defect surfaces.
-    getProgramCounts().catch(
-      fallbackOnTransientDbError("program stats", null, { perRequest: true }),
-    ),
-    getViewerOrgs().catch(
-      fallbackOnTransientDbError<Record<string, string>>(
-        "viewer orgs",
-        {},
-        {
-          perRequest: true,
-        },
-      ),
-    ),
-    getCachedProgramLevels().catch(
-      emptyOnTransientDbError("program levels", { perRequest: true }),
-    ),
-    getCachedProgramLanguages().catch(
-      emptyOnTransientDbError("program languages", { perRequest: true }),
-    ),
-    getUpcomingPrograms().catch(
-      emptyOnTransientDbError("upcoming programs", { perRequest: true }),
-    ),
+    withBuildTimeRetry(() => getCuratedPrograms("all", "trending", 8)),
+    withBuildTimeRetry(() => getCuratedPrograms("all", "newest", 8)),
+    withBuildTimeRetry(() => getTopicsWithCount("all")),
+    withBuildTimeRetry(getProgramCounts),
+    withBuildTimeRetry(getCachedProgramLevels),
+    withBuildTimeRetry(getCachedProgramLanguages),
+    withBuildTimeRetry(getUpcomingPrograms),
+    withBuildTimeRetry(getFirstProgramsPage),
   ]);
 
+  const stats = countsWorthShowing(buildProgramHeroStats(counts));
+  const isEmpty =
+    counts.publishedClassCount + counts.publishedWebinarCount === 0;
+
   return (
-    <ProgramsInteractiveContent
-      initialTrending={trendingPrograms}
-      initialNewest={newestPrograms}
-      initialTopics={topicsWithCount}
-      initialStats={stats}
-      viewerOrgs={viewerOrgs}
-      availableLevels={levels}
-      availableLanguages={languages}
-      upcoming={upcoming}
-    />
+    <Shell
+      palette={PALETTE}
+      cta={
+        isEmpty
+          ? { label: "Find an expert", href: "/explore/experts" }
+          : { label: "See all programs", href: "#all-programs" }
+      }
+    >
+      <PageTiming />
+      {/* The list reads the address, so it renders in the browser; the fallback keeps the top of the page in the HTML. */}
+      <Suspense
+        fallback={
+          <ListLoading
+            stats={stats}
+            upcoming={upcoming.slice(0, COMING_UP_ROWS)}
+          />
+        }
+      >
+        <ProgramsInteractiveContent
+          initialTrending={trending}
+          initialNewest={newest}
+          initialTopics={topics}
+          initialStats={counts}
+          stats={stats}
+          firstPage={firstPage}
+          availableLevels={levels}
+          availableLanguages={languages}
+          upcoming={upcoming}
+        />
+      </Suspense>
+    </Shell>
   );
 }
 

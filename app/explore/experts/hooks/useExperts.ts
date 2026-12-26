@@ -2,11 +2,24 @@
 
 import { useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { useFreshSeed } from "@/app/explore/hooks/useFreshSeed";
 import type { IExpertCardData } from "@/types/expert";
-import { EXPERTS_PER_PAGE, type IExpertFilters } from "../utils";
+import {
+  EXPERTS_PER_PAGE,
+  filtersToSearchParams,
+  type IExpertFilters,
+} from "../utils";
+
+const STALE_MS = 2 * 60 * 1000;
+
+/** One page of `/api/user/experts`. */
+export interface ExpertsPage {
+  data: IExpertCardData[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+}
 
 // Enhanced React Query fetcher function with error handling for experts
-const fetchExpertsData = async (url: string) => {
+const fetchExpertsData = async (url: string): Promise<ExpertsPage> => {
   const res = await fetch(url);
 
   if (!res.ok) {
@@ -24,7 +37,8 @@ const fetchExpertsData = async (url: string) => {
   return res.json();
 };
 
-export function useExperts(filters: IExpertFilters) {
+/** `firstPage` seeds the unfiltered list, so it needs no request of its own. */
+export function useExperts(filters: IExpertFilters, firstPage?: ExpertsPage) {
   const {
     domain: selectedDomain,
     subdomain: selectedSubdomain,
@@ -82,6 +96,9 @@ export function useExperts(filters: IExpertFilters) {
     ],
   );
 
+  const freshFirstPage = useFreshSeed(firstPage, STALE_MS);
+  const isUnfiltered = filtersToSearchParams(filters) === "";
+
   const {
     data,
     error,
@@ -114,8 +131,12 @@ export function useExperts(filters: IExpertFilters) {
         ? pages.length
         : undefined,
     initialPageParam: 0,
+    initialData: () => {
+      const page = isUnfiltered ? freshFirstPage() : undefined;
+      return page && { pages: [page], pageParams: [0] };
+    },
     placeholderData: keepPreviousData,
-    staleTime: 2 * 60 * 1000,
+    staleTime: STALE_MS,
     gcTime: 10 * 60 * 1000,
     retry: 3,
     retryDelay: 3000,
