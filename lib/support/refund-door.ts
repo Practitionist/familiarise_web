@@ -43,6 +43,18 @@ async function assertReviewConfirmed(
   );
 }
 
+/** What the refund lock names: the booking the recommendation's payment is for, or the payment itself on none. */
+async function bookingRefOf(
+  caseId: string,
+  { recommendationId }: { recommendationId: string },
+): Promise<string> {
+  const row = await prisma.supportFinancialRecommendation.findFirst({
+    where: { id: recommendationId, caseId },
+    select: { payment: { select: { id: true, appointmentId: true } } },
+  });
+  return row?.payment.appointmentId ?? row?.payment.id ?? recommendationId;
+}
+
 export function rethrowCaseRefusal(error: unknown): never {
   if (error instanceof CaseActionError)
     throw new OpsRefusal(error.code, error.message, error.status);
@@ -118,12 +130,12 @@ export const reviewSupportRefundDoor = withOpsAction(
         userId: actor.userId,
         role: UserRoleEnum.parse(actor.role),
       };
-      const release = body.approve
-        ? await lockStaffRefunds(reviewer)
-        : () => Promise.resolve();
-      // Under the lock and before money can move, a STAFF approval reserves its priced
+      // Under the locks and before money can move, a STAFF approval reserves its priced
       // value on its own audit row, so the rolling limit counts it whatever happens next.
       const reserves = body.approve && reviewer.role === "STAFF";
+      const release = reserves
+        ? await lockStaffRefunds(reviewer, await bookingRefOf(caseId, body))
+        : () => Promise.resolve();
       let reservedPaise = 0;
       if (reserves) {
         reservedPaise = await prisma
@@ -145,7 +157,7 @@ export const reviewSupportRefundDoor = withOpsAction(
         : reviewer;
       const data = await performCaseAction(caseId, runner, body).catch(
         async (error: unknown) => {
-          // A typed 4xx refusal is decided before money moves and releases the lock and
+          // A typed 4xx refusal is decided before money moves and releases the locks and
           // the reservation; anything else keeps both, so an unknown refund stays counted.
           if (!refusedBeforeMoney(error)) return rethrowCaseRefusal(error);
           await release();

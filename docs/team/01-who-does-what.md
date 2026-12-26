@@ -29,8 +29,8 @@ The matrix that decides every screen and every route is `BACKOFFICE_PERMISSIONS`
 - Own support from end to end: the Support inbox and cases, feedback, moderation reports, appointment triage, and the case-linked chat read and visible join.
 - Verify expert profiles (`users.verify`) and read the user directory and the Team roster.
 - Read every money screen: Payments with its Mentorships tab, Refunds, Disputes, Payouts, Invoices & tax, and the fee schedule and referral tabs of Pricing & referrals. Reading is how they answer billing tickets.
-- Move money only through the bounded support doors: a support-case refund, a platform cancel that refunds, and a payout hold on a support case. `assertBoundedRefund` in `lib/support/money-policy.ts` refuses a refund above the per-payment limit (403 `ADMIN_REQUIRED`) or the rolling 24-hour limit (403 `STAFF_DAILY_LIMIT`). The limits are `STAFF_REFUND_PER_PAYMENT_PAISE` and `STAFF_REFUND_ROLLING_PAISE` in `lib/support/staff-refund-limits.ts`.
-- Read recording metadata, run class-series support moves that move no money, read Metrics, and read their own rows of the Audit log.
+- Move money only through the bounded doors: a support-case refund, a platform cancel that refunds, a session outcome or class-session cancel that refunds now or later, an attendee removal that refunds the seat, and a payout hold on a support case. `assertBoundedRefund` in `lib/support/money-policy.ts` refuses a refund above the per-payment limit (403 `ADMIN_REQUIRED`) or the rolling 24-hour limit (403 `STAFF_DAILY_LIMIT`). The limits are `STAFF_REFUND_PER_PAYMENT_PAISE` and `STAFF_REFUND_ROLLING_PAISE` in `lib/support/staff-refund-limits.ts`.
+- Read recording metadata, run the class-series support moves, read Metrics, and read their own rows of the Audit log.
 - Read declared platform incidents and their remedy counts on the Incidents tab of System health (`incidents.read`), the only tab of that page they are shown. Declaring or settling an incident is the founder's.
 
 **What only `ADMIN` (the founder) can do:**

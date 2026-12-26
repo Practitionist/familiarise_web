@@ -13,7 +13,7 @@ order: 5
 
 Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.
 
-- Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded.
+- Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded. If you moved a session yourself, the shortest notice you gave when moving it is the notice that counts. If your organisation paid, its own terms apply, and they can refund less than the full price even for sessions not yet scheduled.
 - Expert-initiated cancellations always refund in full.
 
 ## No-shows

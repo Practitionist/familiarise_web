@@ -210,7 +210,10 @@ function createOrgDoor(onboarding?: Record<string, unknown>): Door {
 
 const NOT_ADDRESSED = {
   status: 403,
-  body: { error: "This invitation is not addressed to you" },
+  body: {
+    code: "INVITATION_NOT_FOR_YOU",
+    error: "This invitation is not addressed to you",
+  },
 };
 const NOT_AN_ORG_OWNER = {
   status: 403,
