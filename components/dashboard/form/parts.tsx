@@ -22,6 +22,17 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/utils/tailwind";
 
+const NOTE_CLASS = {
+  warning: "border-amber-200 bg-amber-50 text-amber-950",
+  error: "border-rose-200 bg-rose-50 text-rose-950",
+  plain: "border-border bg-muted/50 text-foreground",
+} as const;
+const NOTE_ROLE = {
+  warning: { role: "status" },
+  error: { role: "alert" },
+  plain: { "aria-live": "polite" },
+} as const;
+
 /** Something the person should know before going on, with what to do about it. */
 export function Note({
   children,
@@ -30,16 +41,15 @@ export function Note({
 }: Readonly<{
   children: ReactNode;
   action?: ReactNode;
-  tone?: "warning" | "error";
+  /** `plain` is progress to follow, not a warning; it is read out as its words change. */
+  tone?: keyof typeof NOTE_CLASS;
 }>) {
   return (
     <div
-      role={tone === "error" ? "alert" : "status"}
+      {...NOTE_ROLE[tone]}
       className={cn(
         "flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm sm:px-5",
-        tone === "error"
-          ? "border-rose-200 bg-rose-50 text-rose-950"
-          : "border-amber-200 bg-amber-50 text-amber-950",
+        NOTE_CLASS[tone],
       )}
     >
       <div className="min-w-0 flex-1 basis-60">{children}</div>
@@ -170,5 +180,17 @@ export function Blocked({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A list whose next page is on its way: the old rows stay, dimmed and marked busy. */
+export function Refreshing({
+  when,
+  children,
+}: Readonly<{ when: boolean; children: ReactNode }>) {
+  return (
+    <div aria-busy={when} className={when ? "opacity-60" : undefined}>
+      {children}
+    </div>
   );
 }

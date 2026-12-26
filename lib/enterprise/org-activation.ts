@@ -77,6 +77,8 @@ export interface OrgActivationSnapshot {
     amountPaise: number;
     periodStart: string;
     periodEnd: string;
+    /** The payout itself, when only one waits. */
+    payoutId: string | null;
   } | null;
 }
 
@@ -168,7 +170,7 @@ export function deriveActivationChecklist(
         "address",
         "Add your registered address and GST state",
         s.buyerAddressComplete === true,
-        "settings/billing",
+        "settings/tax",
         "settings.ownerFields",
         owner,
       ),
@@ -278,7 +280,7 @@ export function deriveActionCenter(
       title,
       body: pays ? body : `${body} ${whoPays("pay it")}`,
       ctaLabel: pays ? "Pay it" : "See it",
-      ctaHref: one ? `${href}?invoice=${one.id}` : href,
+      ctaHref: one ? `${href}/invoices/${one.id}` : `${href}?tab=invoices`,
     });
   }
 
@@ -407,7 +409,9 @@ export function deriveActionCenter(
         ? `${money(payouts.amountPaise)} for ${date(payouts.periodStart)} to ${date(payouts.periodEnd)}.`
         : `${money(payouts.amountPaise)} in total.`,
       ctaLabel: "Review",
-      ctaHref: `${base}/payouts`,
+      ctaHref: payouts.payoutId
+        ? `${base}/payouts/${payouts.payoutId}`
+        : `${base}/payouts?state=waiting`,
     });
   }
 

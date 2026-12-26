@@ -13,3 +13,15 @@ Each was one long page: a table with up to six buttons a row, and dialogs for cr
 ## People
 
 Members was a table with an edit and a delete icon on each row, one dialog to edit, one to add a single address and one to paste a list; invitations were a second table with icon buttons. My program and My pay were stacked tables with their own upcoming sessions, and leaving was a form post that came back with an error code. Appointments ordered a table by booking date, searched only the page on screen and called the third tab Unscheduled. The old files are under `src/`: `members/`, `my-program/`, `compensation/`, `appointments/` and `LeaveOrganization.tsx`.
+
+## Billing and settings
+
+Billing had three tabs and a More menu: invoices with figure tiles and a drawer for one invoice, a wallet or licence tab, a purchase-order table with its own tiles, and card disputes and member spend under More. Changing how the organisation pays was not offered: people wrote to support. Settings was a narrow list of six sections, and General was one long page with the profile, tax details, capabilities, refund rules, recordings and a "Danger Zone". The extra-session page was a stack of cards. The old files are under `src/`: `billing/`, `purchase-orders/`, `disputes/`, `reimbursements/`, `settings/` and `overage/page.tsx`. Route files, the list of sections and small readers are not kept.
+
+## Offerings, payouts and stopping them
+
+Catalog had a tab for each type of offering, each a table with an icon to withdraw a row, and the expert was picked above the tabs before "New webinar" or "New class" could be pressed. Co-hosts were stacked cards with every term open. Payouts had three tabs: a batch table with the deductions in a tooltip and only an Approve button, the latest 50 earnings under it, one form for the bank account, and rate cards with a choice of plan type that had no effect. The page behind the "this wasn’t me" email link said "Freeze" and named nobody. The old files are `catalog/` and `payouts/` under `src/app/dashboard/organization/[orgId]/`, and `src/app/dashboard/payouts/freeze/page.tsx.txt`. The co-hosts' cards are still the expert's own Collaborations page (`components/collaborators`).
+
+## Records, help and All organisations
+
+Reports was two rows of figure tiles and tables, with the last 30 days of wallet movements totalled by reason at the end. The activity log was a five-column table with one Category filter, and Data permissions two tables. Inside an organisation, Help & support listed cases in a table and repeated the session ratings on its activity page. All organisations showed figure tiles, cards grouped by role and a collapsed "Not active" group. The create wizard had a step of its own for revenue rates, which it never saved. The old files are under `src/`: `analytics/`, `audit/`, `support/`, `org-workspace/` and `components/organization/create-wizard/`.

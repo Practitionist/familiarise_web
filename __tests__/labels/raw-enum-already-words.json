@@ -30,11 +30,6 @@
     "reason": "entry.reason is already copy: the booking-history read maps scheduling tokens to words."
   },
   {
-    "path": "app/dashboard/organization/[orgId]/billing/InvoiceDetailSheet.tsx",
-    "field": "reason",
-    "reason": "Credit-note reason is prose an operator typed."
-  },
-  {
     "path": "components/dashboard/shared/PaymentDetailPage.tsx",
     "field": "reason",
     "reason": "Refund.reason is the operator's prose reason for the refund."

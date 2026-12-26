@@ -25,6 +25,7 @@ const mockExpert = vi.hoisted(() => ({
 }));
 const mockPlan = vi.hoisted(() => ({
   classes: [],
+  webinars: [],
   id: "plan-1",
   title: "Plan",
   pricePaise: 50_000,

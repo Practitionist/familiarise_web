@@ -416,7 +416,7 @@ export async function POST(
         },
       });
 
-      const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing`;
+      const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/contracts/${successor.id}`;
       const kind =
         body.reason === "RENEWAL" ? "CONTRACT_RENEWED" : "CONTRACT_ACTIVATED";
       const effectiveDateVal = successor.effectiveFrom ?? new Date();

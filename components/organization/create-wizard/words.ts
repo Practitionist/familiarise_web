@@ -1,3 +1,4 @@
+import { DEFAULT_RATE_CARD } from "@/lib/api/organizations/rate-card";
 import type { SelfServiceFundingSource } from "@/lib/labels/org-labels";
 
 /** How an organisation pays, in plain words, for the choice and the review. */
@@ -18,3 +19,8 @@ export const PAY_WORDS: Record<
     text: "Members pay with their own card or UPI. The booking is marked as your organisation’s, for reports only.",
   },
 };
+
+const percent = (bps: number) => `${bps / 100}%`;
+
+/** How a booking with a hosted expert is shared until the organisation sets its own. */
+export const SHARES = `Each booking is shared ${percent(DEFAULT_RATE_CARD.platformBps)} to Familiarise, ${percent(DEFAULT_RATE_CARD.orgBps)} to you and ${percent(DEFAULT_RATE_CARD.expertBps)} to the expert until you change it, which you can once we’ve checked your organisation.`;

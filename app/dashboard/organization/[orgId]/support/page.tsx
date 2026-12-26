@@ -1,12 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Inbox } from "lucide-react";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { EmptyState } from "@/components/dashboard/EmptyState";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
-import { CreateTicketDialog } from "@/components/dashboard/shared/support/CreateTicketDialog";
 import { OrgSupportRequests } from "./OrgSupportRequests";
 
 export default async function OrganizationSupportPage({
@@ -15,47 +13,23 @@ export default async function OrganizationSupportPage({
   const { orgId } = await params;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   if (access.error) notFound();
-  const canRead = hasOrgPermission(access.member, "supportRequests.org");
-  const canCreate =
-    canRead &&
-    access.session.user.role !== "ADMIN" &&
-    access.session.user.role !== "STAFF";
-  const ownershipScope = hasOrgPermission(
-    access.member,
-    "supportCases.operations.manage",
-  )
-    ? "ORG_OPERATIONS"
-    : "ORG_BILLING";
+  if (hasOrgPermission(access.member, "supportRequests.org")) {
+    return <OrgSupportRequests orgId={orgId} />;
+  }
   return (
-    <>
-      <PageHeader
-        headingLevel={2}
-        title="Support cases"
-        description="Your organization’s operations and billing conversations with the Familiarise team."
-        actions={
-          canCreate ? (
-            <CreateTicketDialog
-              defaults={{ organizationId: orgId, ownershipScope }}
-            />
-          ) : undefined
+    <Panel>
+      <EmptyState
+        className="px-5"
+        title="Need help with a session?"
+        description="Open it in Appointments and choose Get help. Only you and the Familiarise team see what you write."
+        action={
+          <Button variant="outline" className="min-h-10" asChild>
+            <Link href={`/dashboard/organization/${orgId}/appointments`}>
+              My appointments
+            </Link>
+          </Button>
         }
       />
-      {canRead ? (
-        <OrgSupportRequests orgId={orgId} />
-      ) : (
-        <EmptyState
-          icon={Inbox}
-          title="Get help with an organization appointment"
-          description="Open an appointment to raise a personal concern. Organization-owned conversations are handled by authorized team members."
-          action={
-            <Button variant="outline" asChild>
-              <Link href={`/dashboard/organization/${orgId}/appointments`}>
-                View appointments
-              </Link>
-            </Button>
-          }
-        />
-      )}
-    </>
+    </Panel>
   );
 }

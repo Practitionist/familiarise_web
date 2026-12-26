@@ -345,7 +345,7 @@ export async function notifyIssuedOrgInvoice(
   notice: IssuedOrgInvoiceNotice,
 ): Promise<void> {
   try {
-    const dashboardUrl = `${origin}/dashboard/organization/${orgId}/billing`;
+    const dashboardUrl = `${origin}/dashboard/organization/${orgId}/billing/invoices/${notice.invoiceId}`;
     const ownerRows = await prisma.orgMembership.findMany({
       where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
       select: { userId: true },

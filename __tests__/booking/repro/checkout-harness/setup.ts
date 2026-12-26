@@ -56,7 +56,11 @@ function makePrismaDouble(): unknown {
         return async (fn: (tx: unknown) => unknown) => fn(root);
       }
       if (prop === "$queryRaw" || prop === "$executeRaw") {
-        return async () => [];
+        return async (sql?: TemplateStringsArray) =>
+          // The commit's locked read of how the organisation pays.
+          Array.isArray(sql) && sql.join("").includes('"fundingSource"')
+            ? [overrides["billingAccount.findFirst"]?.({}) ?? {}]
+            : [];
       }
       if (typeof prop !== "string" || prop.startsWith("$")) return undefined;
       if (!models.has(prop)) models.set(prop, model(prop, overrides));

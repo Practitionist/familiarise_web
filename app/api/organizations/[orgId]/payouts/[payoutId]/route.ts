@@ -2,15 +2,18 @@
  * GET   /api/organizations/[orgId]/payouts/[payoutId]
  * PATCH /api/organizations/[orgId]/payouts/[payoutId]
  *
- * GET returns a single payout with its attached earnings. PATCH is narrow:
- * it permits only manual admin transitions that don't require bank-side
- * interaction. Real state transitions (APPROVED → PROCESSING → COMPLETED)
- * come from the payout cron that talks to the gateway.
+ * GET returns one payout, who prepared it and what this viewer may do with it;
+ * its bookings are `…/earnings?payoutId=`. PATCH is narrow: it permits only
+ * manual admin transitions that don't require bank-side interaction. Real state
+ * transitions (APPROVED → PROCESSING → COMPLETED) come from the payout cron
+ * that talks to the gateway.
  *
  * Allowed manual transitions are the shared PAYOUT_ALLOWED_FROM map's
  * (#1846 SM-B12), applied through transitionOrgPayout:
  *   PENDING  → APPROVED   (sign-off; the cron pays only APPROVED, #1851)
- *   PENDING  → CANCELLED  (releases the BATCHED earnings back to READY)
+ *   PENDING  → CANCELLED  (releases the BATCHED earnings back to READY; never
+ *                          while Familiarise holds the payout, or its earnings
+ *                          could be prepared again without the hold)
  * An APPROVED payout cannot be cancelled: after sign-off it can only fail or
  * be reversed. A FAILED payout is terminal: its earnings were released when
  * it failed.
@@ -31,10 +34,9 @@ import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import type { OrgRole } from "@prisma/client";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import {
-  hasOrgPermission,
-  rolesWithOrgPermission,
-} from "@/lib/auth/org-permissions";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { classifySelfApproval } from "@/lib/enterprise/org-payout-approval";
+import { readOrgPayout } from "@/lib/data/org-payouts";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { releaseClawbackRecovery } from "@/lib/payments/payouts/clawback-recovery";
 import {
@@ -60,38 +62,8 @@ const PatchBodySchema = z
     message: "PATCH body must contain at least one field",
   });
 
-type SelfApproval = "not-self" | "self-allowed" | "second-approver-required";
-
-/**
- * #1851 decision 4. The creator is the actor on the batch's PAYOUT_INITIATED
- * row (OrganizationPayout has no creator column); a batch the cron built has
- * no human creator, so anyone holding the key may approve it.
- */
-async function classifySelfApproval(
-  tx: Pick<Tx, "orgAuditLog" | "orgMembership">,
-  input: { orgId: string; payoutId: string; actorOrgMembershipId: string },
-): Promise<SelfApproval> {
-  const initiated = await tx.orgAuditLog.findFirst({
-    where: {
-      organizationId: input.orgId,
-      category: "PAYOUT",
-      action: AUDIT_ACTIONS.PAYOUT.PAYOUT_INITIATED,
-      details: { path: ["payoutId"], equals: input.payoutId },
-    },
-    select: { actorOrgMembershipId: true },
-  });
-  if (initiated?.actorOrgMembershipId !== input.actorOrgMembershipId) {
-    return "not-self";
-  }
-  const approvers = await tx.orgMembership.count({
-    where: {
-      organizationId: input.orgId,
-      status: "ACTIVE",
-      role: { in: rolesWithOrgPermission("payouts.approve") },
-    },
-  });
-  return approvers >= 2 ? "second-approver-required" : "self-allowed";
-}
+const HELD_MESSAGE =
+  "Familiarise is checking this payout, so it can't be cancelled until that is done.";
 
 function refusal(message: string, httpStatus: number, code: string): Error {
   return Object.assign(new Error(message), { httpStatus, code });
@@ -168,34 +140,11 @@ export async function GET(
   });
   if (access.error) return access.error;
 
-  const payout = await prisma.organizationPayout.findFirst({
-    where: { id: payoutId, organizationId: orgId },
-    include: {
-      earnings: {
-        select: {
-          id: true,
-          paymentId: true,
-          grossAmountPaise: true,
-          orgSharePaise: true,
-          platformFeePaise: true,
-          expertSharePaise: true,
-          refundedAmountPaise: true,
-          status: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-      },
-    },
-  });
+  const payout = await readOrgPayout(orgId, payoutId, access.member);
   if (!payout) {
     return NextResponse.json({ error: "Payout not found" }, { status: 404 });
   }
-  return NextResponse.json({
-    payout: {
-      ...withSettlementCurrency(payout),
-      earnings: payout.earnings.map(withSettlementCurrency),
-    },
-  });
+  return NextResponse.json({ payout });
 }
 
 export async function PATCH(
@@ -240,11 +189,10 @@ export async function PATCH(
         body.status &&
         !PAYOUT_ALLOWED_FROM[body.status].includes(current.status)
       ) {
-        throw Object.assign(
-          new Error(
-            `Cannot transition payout from ${current.status} to ${body.status} manually`,
-          ),
-          { httpStatus: 409 },
+        throw refusal(
+          `Cannot transition payout from ${current.status} to ${body.status} manually`,
+          409,
+          "PAYOUT_CHANGED",
         );
       }
 
@@ -254,6 +202,10 @@ export async function PATCH(
           409,
           "PAYOUT_AWAITING_PLATFORM_APPROVAL",
         );
+      }
+
+      if (body.status === "CANCELLED" && current.platformHeldAt) {
+        throw refusal(HELD_MESSAGE, 409, "PAYOUT_HELD");
       }
 
       // #1851 decision 4 — the second pair of eyes.
@@ -321,9 +273,9 @@ export async function PATCH(
           where: {
             id: payoutId,
             organizationId: orgId,
-            ...(body.status === "APPROVED" && {
-              platformApprovalRequiredAt: null,
-            }),
+            ...(body.status === "APPROVED"
+              ? { platformApprovalRequiredAt: null }
+              : { platformHeldAt: null }),
           },
           to: body.status,
           ...(body.status === "APPROVED" && {

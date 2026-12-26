@@ -12,8 +12,12 @@ import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
+import {
+  assertFundingSwitchable,
+  lockBillingAccount,
+  switchedFunding,
+} from "@/lib/enterprise/funding-switch";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { assertVerifiedDomainOrThrow } from "@/lib/enterprise/governance";
 import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
@@ -39,29 +43,28 @@ export const PATCH = withOpsAction(
           400,
         );
       }
-      const ba = await tx.billingAccount.findFirst({
+      const found = await tx.billingAccount.findFirst({
         where: { ownerOrgId: params.orgId },
+        select: { id: true, fundingSource: true },
       });
-      if (!ba) {
+      if (!found) {
         throw new OpsRefusal(
           "BILLING_ACCOUNT_NOT_FOUND",
           "This organization has no billing account.",
           404,
         );
       }
+      if (body.fundingSource !== undefined) {
+        await lockBillingAccount(tx, found.id);
+      }
+      const ba = await tx.billingAccount.findUniqueOrThrow({
+        where: { id: found.id },
+      });
 
       const switching =
         body.fundingSource === "INVOICE" && ba.fundingSource !== "INVOICE";
       if (switching) {
-        if (ba.fundingSource === "WALLET" && (ba.walletBalancePaise ?? 0) > 0) {
-          throw new OpsRefusal(
-            "WALLET_BALANCE_NOT_EMPTY",
-            "Cannot switch funding source with a non-zero wallet balance. Drain or refund the wallet first.",
-          );
-        }
-        if (ba.fundingSource === "WALLET") {
-          await assertWalletFundingSwitchable(tx, ba.id);
-        }
+        await assertFundingSwitchable(tx, ba, "INVOICE");
         await assertVerifiedDomainOrThrow(tx, params.orgId, "INVOICE_FUNDING");
       }
 
@@ -74,10 +77,7 @@ export const PATCH = withOpsAction(
           creditLimitPaise: ba.creditLimitPaise,
         },
         data: {
-          ...(switching && {
-            fundingSource: "INVOICE",
-            walletBalancePaise: null,
-          }),
+          ...(switching && switchedFunding(ba, "INVOICE")),
           ...(body.creditLimitPaise !== undefined && {
             creditLimitPaise: body.creditLimitPaise,
           }),

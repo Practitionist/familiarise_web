@@ -57,10 +57,23 @@ A licensed booking still posts a journal, because the expert has earned a share 
 ### Choosing and changing the source
 
 - A new organisation can choose `PERSONAL` (the default), `WALLET` or `LICENSE`. `INVOICE` is credit, so only the platform can grant it (`INVOICE_FUNDING_PLATFORM_ONLY`). For the same reason an organisation may lower its credit limit but not raise it. On an `ACTIVE` organisation an empty `creditLimitPaise` means no limit.
-- Changing the source needs the `billing.fundingSource.switch` permission. It is refused while a wallet holds a balance, a shortfall or an unpaid member overage, and while an invoice is `ISSUED` or `OVERDUE`, so no money is left behind in the old mode.
+- Changing the source needs the `billing.fundingSource.switch` permission (owner or billing admin) and an `ACTIVE` organisation. It is refused while anything is still open on the old way, so no money is left behind ([what blocks a change](#what-blocks-a-change)).
 - The same source can be changed later, so a sponsor may start on `PERSONAL` and move to a wallet.
 - A new wallet account starts with a low-balance floor of ₹2,000.00 (200,000 paise). The floor only sends an alert; nothing charges the organisation automatically ([wallet](../../finance/50-b2b/02-wallet-and-top-ups.md)).
 - A contract on a `LICENSE` account must record its fee as a `BillingSubscription`, or it is refused with `LICENSE_ECONOMICS_REQUIRED`. Without it the sessions would be free and never invoiced. A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does: `flatFeePaise` for `FLAT_FEE`, or active seats times its own `ratePerSeatPaise` for `PER_SEAT` ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
+
+### What blocks a change
+
+`assertFundingSwitchable` (`lib/enterprise/funding-switch.ts`) decides inside the transaction that writes, for the organisation's own route and the platform's. It locks the billing account first. A sponsored booking, a top-up and a new contract hold the same row while they commit, so either they finish and the change sees them, or the change wins and they are refused. The refusal is 409 with a list of `blockers`; `describeFundingBlocker` holds the words. `GET .../billing-account/funding-source` returns the same list before anyone chooses. The page offers only `WALLET` and `PERSONAL`: an owner writes their own licence fee and nothing checks the amount, so the page doesn't lead there, although the route still accepts it.
+
+| Leaving   | Blocked by                                                                                                                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WALLET`  | Money in the wallet, a top-up not confirmed, a shortfall, an unpaid extra session, a refund on its way, a wallet booking still ahead, or a frozen wallet             |
+| `INVOICE` | An unpaid or draft invoice, a charge not on an invoice yet, or an extra session not settled                                                                          |
+| `LICENSE` | A licence contract in draft or in force, a licence period not invoiced yet, and everything that blocks `INVOICE`                                                     |
+| Any       | Moving to `LICENSE` is also blocked by an open contract without a licence fee (its sessions would be free) and by an earlier licence, which only we can set up again |
+
+A wallet booking still ahead blocks because cancelling it returns money to a wallet nobody would look at. Moving to `INVOICE` stays the platform's.
 
 ## Programmes
 
@@ -133,7 +146,7 @@ To amend, supersede: `POST /api/organizations/[orgId]/programs/[programId]/super
 | Overage arithmetic and settlement  | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-settlement.ts`               |
 | Programme create, edit, supersede  | `app/api/organizations/[orgId]/programs/`                                                     |
 | Accepted pairs, defaults, guidance | `lib/enterprise/reachable-paths.ts`                                                           |
-| Funding source switch              | `app/api/organizations/[orgId]/billing-account/route.ts`                                      |
+| Funding source switch              | `lib/enterprise/funding-switch.ts`, `app/api/organizations/[orgId]/billing-account/route.ts`  |
 | Labels shown to people             | `lib/labels/org-labels.ts`                                                                    |
 
 Programme and seat states are on [programmes](../30-programs-and-lifecycle/02-programs.md).
