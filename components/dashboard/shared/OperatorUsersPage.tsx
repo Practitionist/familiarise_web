@@ -286,10 +286,7 @@ export function OperatorUsersPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="People"
-        description="Everyone with an account."
-      />
+      <PageHeader title="People" description="Everyone with an account." />
       <ResponsiveTable<UserListItem>
         columns={COLUMNS}
         rows={rows}

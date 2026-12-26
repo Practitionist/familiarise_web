@@ -299,7 +299,9 @@ export function ReportsPanel({
         {rows.map((r) => (
           <ListRow
             key={r.id}
-            href={canOpen ? `${basePath}/moderation/reports/${r.id}` : undefined}
+            href={
+              canOpen ? `${basePath}/moderation/reports/${r.id}` : undefined
+            }
             title={`${humanizeEnum(r.type)} · ${reportReasonLabel(r.reason)}`}
             detail={
               <>

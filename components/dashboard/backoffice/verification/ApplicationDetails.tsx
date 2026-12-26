@@ -3,7 +3,10 @@
 import { formatDistanceToNow } from "date-fns";
 import type { ReactNode } from "react";
 
-import { Lines, type Line } from "@/components/dashboard/backoffice/record-parts";
+import {
+  Lines,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
 import { Panel } from "@/components/dashboard/Panel";
 import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";

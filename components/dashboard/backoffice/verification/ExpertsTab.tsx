@@ -160,9 +160,7 @@ export function ExpertsTab() {
               meta={
                 <>
                   {application.status !== DEFAULT_STATUS && (
-                    <StatusBadge
-                      {...verificationStatus(application.status)}
-                    />
+                    <StatusBadge {...verificationStatus(application.status)} />
                   )}
                   <Waited since={application.submittedAt} />
                 </>

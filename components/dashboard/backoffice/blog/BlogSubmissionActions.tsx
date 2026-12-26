@@ -102,7 +102,9 @@ function DecisionForm({
 
   const feedbackField = (
     <div className="space-y-1.5">
-      <Label htmlFor={feedbackId}>Feedback to the expert (they read this)</Label>
+      <Label htmlFor={feedbackId}>
+        Feedback to the expert (they read this)
+      </Label>
       <Textarea
         id={feedbackId}
         rows={4}
@@ -297,10 +299,7 @@ export function BlogSubmissionActions({
   const open = status === "SUBMITTED" || status === "CHANGES_REQUESTED";
   return (
     <>
-      <Panel
-        title={status === "APPROVED" ? "Publish" : "Your decision"}
-        padded
-      >
+      <Panel title={status === "APPROVED" ? "Publish" : "Your decision"} padded>
         {status === "SUBMITTED" && (
           // A fresh form per version, so nothing typed about one is sent for the next.
           <DecisionForm

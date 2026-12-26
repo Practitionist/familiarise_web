@@ -57,7 +57,9 @@ export function OrgCreditLimit({ org }: Readonly<{ org: OrgDetail }>) {
             onConfirm={async ({ reason }) => {
               const paise = amount.trim() ? rupeesToPaise(amount) : null;
               if (amount.trim() && paise === null) {
-                throw new Error("Enter an amount in rupees, or leave it empty.");
+                throw new Error(
+                  "Enter an amount in rupees, or leave it empty.",
+                );
               }
               await callOpsDoor(
                 `/api/admin/organizations/${org.id}/billing-account`,

@@ -62,7 +62,10 @@ export function AboutPanel({
           amount
         )}
         <StatusBadge {...paymentStatusBadge(last.paymentStatus)} size="sm" />
-        <OperatorTime value={last.createdAt} className="text-muted-foreground" />
+        <OperatorTime
+          value={last.createdAt}
+          className="text-muted-foreground"
+        />
       </span>
     );
   }

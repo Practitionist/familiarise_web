@@ -213,9 +213,7 @@ export function ExpertTab({
                 <ListRow
                   key={payout.id}
                   href={
-                    canOpenPayouts
-                      ? payoutHref(basePath, payout.id)
-                      : undefined
+                    canOpenPayouts ? payoutHref(basePath, payout.id) : undefined
                   }
                   title={formatCurrencyAmount(
                     payout.amountPaise,
@@ -240,9 +238,7 @@ export function ExpertTab({
 
       <Panel
         title="Applications"
-        action={
-          <StatusBadge {...expertVerificationStatus(verification)} />
-        }
+        action={<StatusBadge {...expertVerificationStatus(verification)} />}
       >
         {part(data.verifications, (verifications) =>
           verifications.length === 0 ? (
@@ -292,8 +288,9 @@ export function ExpertTab({
                     <>
                       <span className="block">
                         {c.planType === "webinar" ? "Webinar" : "Class"}
-                        {c.organizationName ? ` · ${c.organizationName}` : ""} ·{" "}
-                        {c.roleLabel} · {c.sharePercent}% share
+                        {c.organizationName
+                          ? ` · ${c.organizationName}`
+                          : ""} · {c.roleLabel} · {c.sharePercent}% share
                       </span>
                       <span className="block">
                         Accepted{" "}
@@ -301,7 +298,10 @@ export function ExpertTab({
                         {c.endedAt && (
                           <>
                             {" · ended "}
-                            <OperatorTime value={c.endedAt} kind="date" /> by{" "}
+                            <OperatorTime
+                              value={c.endedAt}
+                              kind="date"
+                            /> by{" "}
                             {c.endedBy
                               ? formatPerson({ ...c.endedBy, id: null }).primary
                               : "the platform"}

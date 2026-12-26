@@ -96,7 +96,10 @@ function BreachRow({
   return (
     <li
       aria-current={highlighted ? "true" : undefined}
-      className={cn("space-y-2 px-4 py-4 sm:px-5", highlighted && "bg-muted/60")}
+      className={cn(
+        "space-y-2 px-4 py-4 sm:px-5",
+        highlighted && "bg-muted/60",
+      )}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 basis-60">

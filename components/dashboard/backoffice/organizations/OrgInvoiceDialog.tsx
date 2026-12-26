@@ -9,7 +9,11 @@ import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
-import { Choice, TextField, TwoFields } from "@/components/dashboard/form/fields";
+import {
+  Choice,
+  TextField,
+  TwoFields,
+} from "@/components/dashboard/form/fields";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -128,8 +132,7 @@ export function OrgInvoiceDialog({
           <DialogHeader className="text-left">
             <DialogTitle>Invoice {invoice.invoiceNumber}</DialogTitle>
             <DialogDescription>
-              {total} for {orgName}.{" "}
-              {orgInvoiceStatus(invoice.status).label}.
+              {total} for {orgName}. {orgInvoiceStatus(invoice.status).label}.
             </DialogDescription>
           </DialogHeader>
           <Button asChild variant="outline" className="min-h-10">

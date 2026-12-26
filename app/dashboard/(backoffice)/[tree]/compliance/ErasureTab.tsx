@@ -241,9 +241,7 @@ function ErasureRow({
             Asked <OperatorTime value={erasure.requestedAt} />,{" "}
             {ago(erasure.requestedAt)}
           </span>
-          {erasure.reason && (
-            <span className="block">“{erasure.reason}”</span>
-          )}
+          {erasure.reason && <span className="block">“{erasure.reason}”</span>}
           {erasure.selfService && (
             <span className="block">
               Deleted by the account holder

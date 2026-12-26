@@ -83,9 +83,7 @@ function ProductRow({
   const facts = [
     `Sold by ${owner}`,
     DIGITAL_PRODUCT_CATEGORY_LABEL[row.category],
-    row.pricePaise === 0
-      ? "Free"
-      : formatCurrencyAmount(row.pricePaise, "INR"),
+    row.pricePaise === 0 ? "Free" : formatCurrencyAmount(row.pricePaise, "INR"),
     `${row.purchases} ${row.purchases === 1 ? "buyer" : "buyers"}`,
   ];
   const files = [
@@ -110,9 +108,7 @@ function ProductRow({
           <StatusBadge
             {...(row.takenDownAt ? TAKEN_DOWN : PRODUCT_STATUS[row.status])}
           />
-          {row.oldestOpenReportAt && (
-            <Waited since={row.oldestOpenReportAt} />
-          )}
+          {row.oldestOpenReportAt && <Waited since={row.oldestOpenReportAt} />}
         </>
       }
     />

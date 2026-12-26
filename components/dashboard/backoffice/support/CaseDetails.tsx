@@ -6,7 +6,10 @@ import { useState, type ReactNode } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
-import { Lines, type Line } from "@/components/dashboard/backoffice/record-parts";
+import {
+  Lines,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
 import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { caseStatus } from "@/lib/labels/backoffice-labels";
@@ -92,9 +95,7 @@ function PersonFacts({ data }: Readonly<{ data: CaseWorkspace }>) {
   const telHref = person.phone
     ? `tel:${person.phone.replace(/[^\d+]/g, "")}`
     : null;
-  const items: Line[] = [
-    ["Role", humanizeEnum(person.role) || "—"],
-  ];
+  const items: Line[] = [["Role", humanizeEnum(person.role) || "—"]];
   if (person.email)
     items.push([
       "Email",

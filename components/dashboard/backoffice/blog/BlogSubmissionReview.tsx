@@ -75,10 +75,7 @@ function Details({
           </span>,
         ],
         ["Bio", submission.authorBio],
-        [
-          "Sent",
-          <OperatorTime key="sent" value={submission.submittedAt} />,
-        ],
+        ["Sent", <OperatorTime key="sent" value={submission.submittedAt} />],
       ]}
     />
   );

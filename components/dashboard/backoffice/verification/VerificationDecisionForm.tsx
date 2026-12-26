@@ -120,7 +120,8 @@ export function VerificationDecisionForm({
       )}
       {markedOther && (
         <p role="note" className="text-[13px]">
-          A document is marked Other: name it here and say what is wrong with it.
+          A document is marked Other: name it here and say what is wrong with
+          it.
         </p>
       )}
     </>

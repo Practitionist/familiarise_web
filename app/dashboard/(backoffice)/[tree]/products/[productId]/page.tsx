@@ -99,10 +99,7 @@ export default async function BackofficeProductDetailPage({
                 owner
                   ? ["Sold by", owner.primary, owner.secondary]
                   : ["Sold by", product.organizationName ?? "No owner"],
-                [
-                  "Category",
-                  DIGITAL_PRODUCT_CATEGORY_LABEL[product.category],
-                ],
+                ["Category", DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]],
                 [
                   "Price",
                   product.pricePaise === 0
