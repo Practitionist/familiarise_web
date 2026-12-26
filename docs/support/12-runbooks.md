@@ -58,7 +58,7 @@ flowchart TD
   C -->|no| E{"Should it<br/>still be sent?"}
   E -->|yes| G{"Case decided, and not<br/>REFUND_APPROVED?"}
   G -->|no| R["Decider retries<br/>the approval"]
-  G -->|yes| I["Admin: void, then<br/>Issue refund"]
+  G -->|yes| I["Admin: void if allowed,<br/>then Issue refund"]
   E -->|no| P{"Taken off a plan that<br/>has since settled?"}
   P -->|"yes: still owed"| G
   P -->|no| V["Admin voids it"]
