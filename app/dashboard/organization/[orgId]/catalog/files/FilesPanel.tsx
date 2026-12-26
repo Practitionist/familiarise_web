@@ -280,6 +280,8 @@ export function FilesPanel({
           } catch (error) {
             throw new Error(refusalText(error));
           }
+          // A list opened earlier is kept and never read again on return.
+          queryClient.removeQueries({ queryKey: ["offering-materials"] });
           toast({ title: "File removed" });
           router.refresh();
         }}

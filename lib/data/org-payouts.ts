@@ -2,7 +2,7 @@
  * What the Payouts pages read beside the lists: one payout with who prepared it
  * and what this viewer may do, and what a payout prepared now would hold.
  */
-import type { OrgRole } from "@prisma/client";
+import type { OrganizationPayout, OrgRole } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -12,7 +12,6 @@ import {
   PAYOUT_APPROVERS,
   payoutPreparer,
 } from "@/lib/enterprise/org-payout-approval";
-import { clawbackRecoveredPaise } from "@/lib/payments/payouts/clawback-recovery";
 import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
 import {
   orgPayoutNeedsPlatformApproval,
@@ -88,7 +87,7 @@ export async function readOrgPayout(
   const waiting =
     payout.status === "PENDING" && payout.platformApprovalRequiredAt === null;
   const approves = waiting && hasOrgPermission(viewer, "payouts.approve");
-  const [preparerId, approver, clawback, self] = await Promise.all([
+  const [preparerId, approver, self] = await Promise.all([
     payoutPreparer(prisma, { orgId, payoutId }),
     orgApprovedBy
       ? prisma.user.findUnique({
@@ -96,7 +95,6 @@ export async function readOrgPayout(
           select: { name: true },
         })
       : null,
-    clawbackRecoveredPaise(prisma, payoutId),
     approves
       ? classifySelfApproval(prisma, {
           orgId,
@@ -140,7 +138,11 @@ export async function readOrgPayout(
   return {
     ...withSettlementCurrency(payout),
     bookings: _count.earnings,
-    clawbackRecoveredPaise: clawback,
+    // Read from the amounts themselves: a recovery the ledger has since released still explains them.
+    clawbackRecoveredPaise: Math.max(
+      0,
+      payout.netPayoutPaise - (payout.tdsAmountPaise ?? 0) - payout.amountPaise,
+    ),
     /** Null when Familiarise's own run prepared it. */
     preparedBy: preparerId
       ? {
@@ -211,13 +213,45 @@ export async function readPayoutReadiness(orgId: string) {
   };
 }
 
+const IN_FLIGHT = {
+  status: true,
+  amountPaise: true,
+  tdsDeductedAt: true,
+  sendStartedAt: true,
+  gatewayPayoutId: true,
+  gatewayStatus: true,
+} as const;
+type InFlight = Pick<
+  OrganizationPayout,
+  | "status"
+  | "tdsDeductedAt"
+  | "sendStartedAt"
+  | "gatewayPayoutId"
+  | "gatewayStatus"
+>;
+
+/** Where the money of an unsettled payout is, by what its row proves; claiming one records PROCESSING before anything is sent. */
+function whereItIs(p: InFlight): "waiting" | "with-bank" | "maybe-sent" {
+  if (p.status !== "PROCESSING") return "waiting";
+  if (p.gatewayStatus === "PROCESSING" || p.gatewayStatus === "PROCESSED") {
+    return "with-bank";
+  }
+  // The tax date is written before a first request, so without it none was made.
+  return p.tdsDeductedAt === null &&
+    p.sendStartedAt === null &&
+    p.gatewayPayoutId === null &&
+    p.gatewayStatus === null
+    ? "waiting"
+    : "maybe-sent";
+}
+
 /** The bank account's last change, for the owner deciding whether to stop payouts. */
 export async function readPayoutAccountChange(orgId: string) {
   const account = await prisma.organizationPayoutAccount.findUnique({
     where: { organizationId: orgId },
-    select: { accountNumberLast4: true, payoutsFrozenAt: true },
+    select: { accountNumberLast4: true, payoutsFrozenAt: true, version: true },
   });
-  const [change, sums] = await Promise.all([
+  const [change, payouts] = await Promise.all([
     account
       ? prisma.orgAuditLog.findFirst({
           where: {
@@ -229,24 +263,19 @@ export async function readPayoutAccountChange(orgId: string) {
                 AUDIT_ACTIONS.PAYOUT.PAYOUT_ACCOUNT_UPDATED,
               ],
             },
-            // Only a submission of bank details carries these; a check or a stop
-            // of the same account does not.
-            details: {
-              path: ["accountLast4"],
-              equals: account.accountNumberLast4,
-            },
+            // Only the submission that made this version carries its number.
+            details: { path: ["accountVersion"], equals: account.version },
           },
           orderBy: { createdAt: "desc" },
           select: { createdAt: true, actorOrgMembershipId: true },
         })
       : null,
-    prisma.organizationPayout.groupBy({
-      by: ["status"],
+    prisma.organizationPayout.findMany({
       where: {
         organizationId: orgId,
         status: { in: ["PENDING", "APPROVED", "PROCESSING"] },
       },
-      _sum: { amountPaise: true },
+      select: IN_FLIGHT,
     }),
   ]);
   const actor = change?.actorOrgMembershipId
@@ -255,20 +284,23 @@ export async function readPayoutAccountChange(orgId: string) {
         select: { user: { select: { name: true } } },
       })
     : null;
-  const paise = (statuses: string[]) =>
-    sums
-      .filter((s) => statuses.includes(s.status))
-      .reduce((total, s) => total + sumPaise(s._sum.amountPaise), 0);
+  const paise = (where: ReturnType<typeof whereItIs>) =>
+    payouts
+      .filter((p) => whereItIs(p) === where)
+      .reduce((total, p) => total + p.amountPaise, 0);
   return {
     account: account && {
       last4: account.accountNumberLast4,
+      /** Both null when no log row says which change made this version. */
       changedAt: change?.createdAt ?? null,
       changedBy: actor?.user.name ?? null,
       stopped: account.payoutsFrozenAt !== null,
     },
     /** Still here: stopping keeps it from being sent. */
-    waitingPaise: paise(["PENDING", "APPROVED"]),
-    /** Already with the bank: stopping can't bring it back. */
-    sentPaise: paise(["PROCESSING"]),
+    waitingPaise: paise("waiting"),
+    /** The gateway says the bank has it: stopping can't bring it back. */
+    withBankPaise: paise("with-bank"),
+    /** Claimed, and a request may have gone out: nobody can say yet. */
+    maybeSentPaise: paise("maybe-sent"),
   };
 }

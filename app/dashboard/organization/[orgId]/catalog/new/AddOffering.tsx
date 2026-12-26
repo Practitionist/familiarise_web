@@ -58,9 +58,11 @@ export function AddOffering({
   const router = useRouter();
   const ready = experts.filter((e) => e.checked);
   const [kind, setKind] = useState<Kind>("webinar");
-  const [expert, setExpert] = useState(
+  const [chosen, setExpert] = useState(
     ready.length === 1 ? (ready[0]?.id ?? "") : "",
   );
+  // The list can change while this is open: only someone still on it counts.
+  const expert = ready.some((e) => e.id === chosen) ? chosen : "";
   const base = `/dashboard/organization/${orgId}/catalog`;
   const next =
     kind === "product"

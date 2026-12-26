@@ -33,10 +33,11 @@ import { longDay, rupees } from "@/lib/dashboard/org-commerce/days";
 import { refusalText } from "@/lib/dashboard/org-commerce/request";
 import { counted } from "../../billing/billing-words";
 import { useOrgRole, useRequireOrgAccess } from "../../useOrgRole";
-import { EarningRows } from "../OrgEarningsPanel";
+import { EarningRows, useEarnings } from "../OrgEarningsPanel";
 import {
   fetchPayout,
   payoutsKey,
+  refreshPayouts,
   sendPayoutChange,
   type OnePayout,
 } from "../payout-api";
@@ -113,26 +114,36 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
 function Standing({
   payout,
   live,
-}: Readonly<{ payout: OnePayout; live: boolean }>) {
+  cancels,
+}: Readonly<{
+  payout: OnePayout;
+  live: boolean;
+  /** The viewer is offered "Cancel it". */
+  cancels: boolean;
+}>) {
   const { status } = payout;
   const unsent = status === "PENDING" || status === "APPROVED";
-  if (payout.accountChanged && unsent) {
-    return (
-      <Note tone="error">
-        <strong className="font-semibold">
-          The bank account changed after this was prepared.
-        </strong>{" "}
-        {status === "PENDING"
-          ? "It can’t be sent to the new one. Cancel it and prepare another."
-          : "It can’t be sent to the new one. Its bookings go back to Ready, and join the next payout."}
-      </Note>
-    );
-  }
   if (unsent && payout.platformHeldAt) {
     return (
       <Note>
         <strong className="font-semibold">We’re checking this payout.</strong>{" "}
         Nothing is sent until we’ve finished.
+      </Note>
+    );
+  }
+  if (payout.accountChanged && unsent) {
+    let next = "Its bookings go back to Ready, and join the next payout.";
+    if (status === "PENDING") {
+      next = cancels
+        ? "Cancel it and prepare another."
+        : "It has to be cancelled and prepared again.";
+    }
+    return (
+      <Note tone="error">
+        <strong className="font-semibold">
+          The bank account changed after this was prepared.
+        </strong>{" "}
+        It can’t be sent to the new one. {next}
       </Note>
     );
   }
@@ -189,6 +200,7 @@ function Decide({
   payout,
   live,
   open,
+  retryBookings,
   onClose,
 }: Readonly<{
   orgId: string;
@@ -196,6 +208,8 @@ function Decide({
   payout: OnePayout;
   live: boolean;
   open: Open;
+  /** Set while the bookings in it can't be shown: tries them again. */
+  retryBookings: (() => void) | null;
   onClose: () => void;
 }>) {
   const queryClient = useQueryClient();
@@ -206,7 +220,7 @@ function Decide({
       toast({ title: done });
     } finally {
       // A refusal can mean it moved while this was open, so look again either way.
-      await queryClient.invalidateQueries({ queryKey: payoutsKey(orgId) });
+      await refreshPayouts(queryClient, orgId);
     }
   };
   const typed = payout.approval?.how === "type-address";
@@ -245,7 +259,26 @@ function Decide({
               : "Approved",
           )
         }
-      />
+      >
+        {retryBookings && (
+          <Note
+            tone="error"
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-10 bg-background"
+                onClick={retryBookings}
+              >
+                Try again
+              </Button>
+            }
+          >
+            We couldn’t load the bookings in this payout, so you haven’t been
+            able to check them.
+          </Note>
+        )}
+      </ConfirmDialog>
       <ConfirmDialog
         open={open === "cancel"}
         onOpenChange={(next) => !next && onClose()}
@@ -311,6 +344,11 @@ export function PayoutPage({
     staleTime: 60_000,
   }).data?.organization;
   const payout = page.data;
+  const { earnings: bookings } = useEarnings(
+    orgId,
+    payoutId,
+    (payout?.bookings ?? 0) > 0,
+  );
   const title = payout && `Payout for ${periodWords(payout)}`;
   useSetBreadcrumbLabel(title ?? null);
 
@@ -340,6 +378,7 @@ export function PayoutPage({
   }
 
   const { approval } = payout;
+  const cancels = orgActive && payout.canCancel;
   // One prepared for an account that has since changed can only be refused.
   const approves = orgActive && approval !== null && !payout.accountChanged;
   return (
@@ -364,9 +403,9 @@ export function PayoutPage({
           </>
         }
         actions={
-          (approves || (orgActive && payout.canCancel)) && (
+          (approves || cancels) && (
             <>
-              {orgActive && payout.canCancel && (
+              {cancels && (
                 <Button
                   variant="outline"
                   className="min-h-10"
@@ -394,7 +433,7 @@ export function PayoutPage({
         }
       />
       <DashboardContent>
-        <Standing payout={payout} live={live} />
+        <Standing payout={payout} live={live} cancels={cancels} />
         <HowItAddsUp payout={payout} />
         {payout.bookings > 0 && (
           <EarningRows
@@ -410,6 +449,11 @@ export function PayoutPage({
         payout={payout}
         live={live}
         open={open}
+        retryBookings={
+          bookings.isError && !bookings.data
+            ? () => void bookings.refetch()
+            : null
+        }
         onClose={() => setOpen(null)}
       />
     </>

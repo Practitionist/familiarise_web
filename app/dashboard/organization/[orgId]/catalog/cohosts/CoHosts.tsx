@@ -9,6 +9,7 @@ import { hostedPlansOf } from "@/components/collaborators/InvitationsPanel";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { SelectField } from "@/components/dashboard/form/fields";
+import { Note } from "@/components/dashboard/form/parts";
 import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
 import { Button } from "@/components/ui/button";
@@ -19,21 +20,18 @@ import { FormDialog } from "../../settings/parts";
 import { useOrgRole } from "../../useOrgRole";
 import { fetchPlans, offeringsKey, type Offering } from "../offerings-api";
 
-/** The webinars and classes someone can still be invited to. */
-function teamPlans(offerings: Offering[]): TeamPlan[] {
-  return offerings.flatMap((o) =>
-    (o.kind === "webinar" || o.kind === "class") && o.state !== "off-sale"
-      ? [
-          {
-            planType: o.kind,
-            planId: o.id,
-            title: o.title,
-            pricePaise: o.pricePaise,
-            host: o.expert ?? "the organisation",
-          },
-        ]
-      : [],
-  );
+/** An offering's team, for the two kinds that can have one. */
+function teamOf(o: Offering): TeamPlan[] {
+  if (o.kind !== "webinar" && o.kind !== "class") return [];
+  return [
+    {
+      planType: o.kind,
+      planId: o.id,
+      title: o.title,
+      pricePaise: o.pricePaise,
+      host: o.expert ?? "the organisation",
+    },
+  ];
 }
 
 function ChoosePlan({
@@ -82,10 +80,12 @@ export function CoHosts({ orgId }: Readonly<{ orgId: string }>) {
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<TeamPlan | "none" | null>(null);
 
-  const plans = teamPlans(offerings.data ?? []);
+  const sold = offerings.data ?? [];
+  // One that is off sale keeps its team, but isn't offered for an invitation.
+  const plans = sold.filter((o) => o.state !== "off-sale").flatMap(teamOf);
   const open =
     picked === null
-      ? plans.find((p) => p.planId === linked)
+      ? sold.flatMap(teamOf).find((p) => p.planId === linked)
       : picked !== "none" && picked;
 
   if (teams.isError) {
@@ -111,6 +111,23 @@ export function CoHosts({ orgId }: Readonly<{ orgId: string }>) {
 
   return (
     <>
+      {offerings.isError && !offerings.data && (
+        <Note
+          tone="error"
+          action={
+            <Button
+              variant="outline"
+              className="min-h-10 bg-background"
+              onClick={() => void offerings.refetch()}
+            >
+              Try again
+            </Button>
+          }
+        >
+          We couldn’t load your webinars and classes, so you can’t invite anyone
+          just now.
+        </Note>
+      )}
       <Panel title={hosted.length > 0 ? "Who hosts what" : undefined}>
         {hosted.length === 0 ? (
           <EmptyState

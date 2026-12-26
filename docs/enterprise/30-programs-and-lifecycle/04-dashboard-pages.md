@@ -238,7 +238,7 @@ while the page itself renders an empty state when the capability is absent.
 | `/programs`                           | `canSponsor`            | `programs.read`; manage `programs.manage`                               |   ✓   |   ✓    |  read   |  read   |    —    |   —    |    —    |
 | `/contracts`                          | `canSponsor`            | `contracts.read`; manage `contracts.manage`                             |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
 | `/billing`                            | `canSponsor`            | `billing.read`; manage `billing.manage`                                 |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
-| `/catalog`, `/files`, `/new`          | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog`, `/catalog/{files,new}`    | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/catalog/class/[classId]/timings`    | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                 |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/catalog/products/*`                 | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/collaborations`                     | `canHost`               | `deliversForOrg`, own plans; `catalog.manage` is forwarded to Co-hosts  |   →   |   →    |    —    |    →    |    —    |  own   | own (p) |

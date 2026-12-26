@@ -22,7 +22,7 @@ const plan = z.object({
   expertProfile: expert,
 });
 const facts = z.object({
-  state: z.enum(["on-sale", "draft", "over"]),
+  state: z.enum(["on-sale", "untimed", "closed", "draft", "over"]),
   groups: z.number(),
   nextAt: z.string().nullable(),
   startsAt: z.string().nullable(),
@@ -63,7 +63,13 @@ const products = z.object({
 export type OfferingKind =
   "webinar" | "class" | "product" | "consultation" | "mentorship";
 export type OfferingState =
-  "on-sale" | "draft" | "over" | "off-sale" | "taken-down";
+  | "on-sale"
+  | "untimed"
+  | "closed"
+  | "draft"
+  | "over"
+  | "off-sale"
+  | "taken-down";
 
 export interface Offering {
   id: string;

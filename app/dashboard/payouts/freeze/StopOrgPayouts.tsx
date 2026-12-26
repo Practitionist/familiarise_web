@@ -5,11 +5,12 @@
  * organisation's bank account, and one button that stops its payouts. Opening
  * the page stops nothing.
  */
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { refreshPayouts } from "@/app/dashboard/organization/[orgId]/payouts/payout-api";
 import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { KeyValueList } from "@/components/dashboard/Section";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,8 @@ const changeSchema = z.object({
     })
     .nullable(),
   waitingPaise: z.number(),
-  sentPaise: z.number(),
+  withBankPaise: z.number(),
+  maybeSentPaise: z.number(),
 });
 type Change = z.output<typeof changeSchema>;
 
@@ -87,16 +89,37 @@ export function IncompleteLink() {
   );
 }
 
+/** What stopping can't be sure to bring back. */
+const AlreadyGone = ({ change }: Readonly<{ change: Change }>) => (
+  <>
+    {change.withBankPaise > 0 && (
+      <p className="text-sm">
+        {rupees(change.withBankPaise)} is already with the bank, so stopping
+        payouts can’t bring it back. If it shouldn’t have gone, talk to us right
+        away.
+      </p>
+    )}
+    {change.maybeSentPaise > 0 && (
+      <p className="text-sm">
+        {rupees(change.maybeSentPaise)} may already have been sent, so stopping
+        payouts might not hold it back. If it shouldn’t go, talk to us right
+        away.
+      </p>
+    )}
+  </>
+);
+
+/** `change` is null until a read taken since the stop has come back. */
 function Stopped({
   orgId,
   change,
-}: Readonly<{ orgId: string; change: Change }>) {
+}: Readonly<{ orgId: string; change: Change | null }>) {
   return (
     <Card
       title="Payouts are stopped"
-      description={`Nothing more leaves ${change.organizationName} until our team has checked the bank account with you.`}
+      description={`Nothing more is sent for ${change?.organizationName ?? "your organisation"} until our team has checked the bank account with you.`}
     >
-      {change.sentPaise > 0 && <AlreadySent paise={change.sentPaise} />}
+      {change && <AlreadyGone change={change} />}
       <Buttons>
         <ToPage href={HELP} main>
           Talk to us
@@ -109,12 +132,38 @@ function Stopped({
   );
 }
 
-const AlreadySent = ({ paise }: Readonly<{ paise: number }>) => (
-  <p className="text-sm">
-    {rupees(paise)} is already with the bank, so stopping payouts can’t bring it
-    back. If it shouldn’t have gone, talk to us right away.
-  </p>
-);
+function StopButton({
+  isPending,
+  error,
+  onStop,
+  children,
+}: Readonly<{
+  isPending: boolean;
+  error: unknown;
+  onStop: () => void;
+  children: ReactNode;
+}>) {
+  return (
+    <>
+      {error !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          Payouts weren’t stopped. {refusalText(error)}
+        </p>
+      )}
+      <Buttons>
+        <Button
+          variant="destructive"
+          className="min-h-10"
+          disabled={isPending}
+          onClick={onStop}
+        >
+          {isPending ? "Stopping…" : "Stop payouts"}
+        </Button>
+        {children}
+      </Buttons>
+    </>
+  );
+}
 
 export function StopOrgPayouts({ orgId }: Readonly<{ orgId: string }>) {
   const { zone } = useViewerZone();
@@ -123,39 +172,74 @@ export function StopOrgPayouts({ orgId }: Readonly<{ orgId: string }>) {
     queryKey: ["stop-org-payouts", orgId],
     queryFn: () => getJson(url, changeSchema),
     retry: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
-  const stop = useMutation({ mutationFn: () => sendJson(url, "POST", {}) });
+  const queryClient = useQueryClient();
+  const stop = useMutation({
+    mutationFn: () => sendJson(url, "POST", {}),
+    onSuccess: () => {
+      void read.refetch();
+      void refreshPayouts(queryClient, orgId);
+    },
+  });
+  // A "stopped" kept from an earlier visit must never hide the button.
+  const change =
+    read.isFetchedAfterMount && !read.isError ? (read.data ?? null) : null;
+  const account = change?.account;
 
+  if (stop.isSuccess || account?.stopped) {
+    return <Stopped orgId={orgId} change={account?.stopped ? change : null} />;
+  }
+  const stopping = {
+    isPending: stop.isPending,
+    error: stop.error,
+    onStop: () => stop.mutate(),
+  };
   if (read.isError) {
-    const refused =
-      read.error instanceof RefusalError && read.error.status < 500;
+    if (
+      read.error instanceof RefusalError &&
+      (read.error.status === 401 || read.error.status === 403)
+    ) {
+      return (
+        <Card
+          title="Only an owner can stop payouts"
+          description="Sign in with the account the email was sent to. Or tell us, and we’ll stop the payouts for you. Nothing has been stopped yet."
+        >
+          <Buttons>
+            <ToPage href={HELP} main>
+              Get help
+            </ToPage>
+            <Button
+              variant="outline"
+              className="min-h-10"
+              onClick={() => void read.refetch()}
+            >
+              Try again
+            </Button>
+          </Buttons>
+        </Card>
+      );
+    }
+    // Stopping needs nothing from the report, so it is offered without it.
     return (
       <Card
-        title={
-          refused ? "Only an owner can stop payouts" : "We couldn’t load this"
-        }
-        description={
-          refused
-            ? "Sign in with the account the email was sent to. Or tell us, and we’ll stop the payouts for you. Nothing has been stopped yet."
-            : "Nothing has been stopped yet. Try again, or tell us and we’ll stop the payouts for you."
-        }
+        title="Did you change your organisation’s bank account?"
+        description="If that wasn’t you, stop the payouts now. We’ll check the account before any more money is sent. We couldn’t load who changed it, or what is waiting."
       >
-        <Buttons>
-          <ToPage href={HELP} main>
-            Get help
-          </ToPage>
+        <StopButton {...stopping}>
           <Button
             variant="outline"
             className="min-h-10"
             onClick={() => void read.refetch()}
           >
-            Try again
+            Load the details again
           </Button>
-        </Buttons>
+        </StopButton>
       </Card>
     );
   }
-  if (!read.data) {
+  if (!change) {
     return (
       <div className="mx-auto max-w-2xl p-4 sm:p-8">
         <PanelSkeleton />
@@ -163,11 +247,7 @@ export function StopOrgPayouts({ orgId }: Readonly<{ orgId: string }>) {
     );
   }
 
-  const change = read.data;
-  const { account, organizationName: name } = change;
-  if (stop.isSuccess || account?.stopped) {
-    return <Stopped orgId={orgId} change={change} />;
-  }
+  const { organizationName: name } = change;
   if (!account) {
     return (
       <Card
@@ -192,9 +272,11 @@ export function StopOrgPayouts({ orgId }: Readonly<{ orgId: string }>) {
     >
       <KeyValueList
         items={[
-          ...(account.changedBy
-            ? [{ label: "Changed by", value: account.changedBy }]
-            : []),
+          {
+            label: "Changed by",
+            value:
+              account.changedBy ?? "We don’t know who, so check with your team",
+          },
           {
             label: "Waiting to be paid",
             value:
@@ -204,25 +286,12 @@ export function StopOrgPayouts({ orgId }: Readonly<{ orgId: string }>) {
           },
         ]}
       />
-      {change.sentPaise > 0 && <AlreadySent paise={change.sentPaise} />}
-      {stop.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          Payouts weren’t stopped. {refusalText(stop.error)}
-        </p>
-      )}
-      <Buttons>
-        <Button
-          variant="destructive"
-          className="min-h-10"
-          disabled={stop.isPending}
-          onClick={() => stop.mutate()}
-        >
-          {stop.isPending ? "Stopping…" : "Stop payouts"}
-        </Button>
+      <AlreadyGone change={change} />
+      <StopButton {...stopping}>
         <ToPage href={`/dashboard/organization/${orgId}/payouts?tab=account`}>
           It was me
         </ToPage>
-      </Buttons>
+      </StopButton>
     </Card>
   );
 }

@@ -273,6 +273,8 @@ export async function PUT(
           ? "Payout account updated"
           : "Payout account created",
         details: {
+          // Binds this row to the version it made: the last four digits can repeat.
+          accountVersion: next.version,
           accountLast4: last4,
           bankName: body.bankName,
           ifscCode: body.ifscCode ?? null,

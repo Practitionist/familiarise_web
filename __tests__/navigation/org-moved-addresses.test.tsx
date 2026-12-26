@@ -129,6 +129,8 @@ describe("/payouts?tab=", () => {
     ["rate-cards", "shares"],
     ["earnings", "earnings"],
     ["nonsense", "payouts"],
+    ["constructor", "payouts"],
+    ["__proto__", "payouts"],
   ])("%s opens %s", (asked, tab) => {
     expect(payoutsTab(asked)).toBe(tab);
   });

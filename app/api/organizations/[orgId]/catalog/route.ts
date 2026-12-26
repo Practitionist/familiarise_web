@@ -26,8 +26,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
 import { liveLearnerSeat } from "@/lib/booking/participants";
-import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
-import { offeringFacts } from "@/lib/data/org-offerings";
+import { classFacts, webinarFacts } from "@/lib/data/org-offerings";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 const PlanKindSchema = z.enum([
@@ -101,7 +100,7 @@ const ONE_TO_ONE_ROW = {
   _count: { select: { topics: true } },
 } as const;
 
-/** A webinar's or class's group, as `offeringFacts` reads it. */
+/** A webinar's or class's group, as `webinarFacts` and `classFacts` read it. */
 const groupSelect = () =>
   ({
     id: true,
@@ -110,8 +109,19 @@ const groupSelect = () =>
     appointment: {
       select: {
         occurrences: {
-          where: liveOccurrenceWhere,
-          select: { startsAt: true, endsAt: true },
+          where: { deletedAt: null },
+          select: {
+            ordinal: true,
+            startsAt: true,
+            endsAt: true,
+            isTentative: true,
+            completionStatus: true,
+            hostCancelledAt: true,
+            voidedAt: true,
+            seatsSettledAt: true,
+            outcome: true,
+            outcomeConfirmedAt: true,
+          },
           orderBy: { startsAt: "asc" },
         },
         _count: { select: { participants: { where: liveLearnerSeat() } } },
@@ -168,7 +178,9 @@ export async function GET(
       orderBy: { createdAt: "desc" },
       include: {
         expertProfile: EXPERT,
-        classes: { select: groupSelect() },
+        classes: {
+          select: { ...groupSelect(), schedulingPeriodEndsAt: true },
+        },
         _count: { select: { topics: true } },
       },
       omit: { certificateProvided: true },
@@ -191,7 +203,7 @@ export async function GET(
       ...withSettlementCurrency(w),
       pricePaise: w.pricePaise.toString(),
       webinars: w.webinars.map(({ status }) => ({ status })),
-      facts: offeringFacts(w.webinars, w, now),
+      facts: webinarFacts(w.webinars, w, now),
     })),
     classes: classes.map((c) => ({
       ...withSettlementCurrency(c),
@@ -202,7 +214,7 @@ export async function GET(
         status,
         sold: (appointment?._count.participants ?? 0) > 0,
       })),
-      facts: offeringFacts(c.classes, c, now),
+      facts: classFacts(c.classes, c, now),
     })),
   });
 }

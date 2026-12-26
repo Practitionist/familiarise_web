@@ -38,30 +38,45 @@ function detailOf(e: Earning): string {
   return parts.join(" · ");
 }
 
-export function EarningRows({
-  orgId,
-  title,
-  payoutId,
-}: Readonly<{ orgId: string; title: string; payoutId?: string }>) {
+/** The page of earnings the address asks for, or of one payout's bookings. */
+export function useEarnings(orgId: string, payoutId?: string, enabled = true) {
   const list = useListParams({ filterKeys: ["status"] });
   const status = payoutId ? null : list.filters.status;
   const filters = { page: list.page, status, payoutId };
   const earnings = useQuery({
+    enabled,
     queryKey: [...payoutsKey(orgId), "earnings", filters],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       try {
         return await fetchEarnings(orgId, filters);
       } catch (error) {
-        // Hosting is off for this organisation, so it has none.
-        if (error instanceof RefusalError && error.status === 404) return NONE;
+        // Hosting is off for this organisation, so it has none. A payout has
+        // bookings all the same, and whoever approves it has to know they are missing.
+        const off = error instanceof RefusalError && error.status === 404;
+        if (off && !payoutId) return NONE;
         throw error;
       }
     },
   });
+  return { list, status, earnings };
+}
+
+export function EarningRows({
+  orgId,
+  title,
+  payoutId,
+}: Readonly<{ orgId: string; title: string; payoutId?: string }>) {
+  const { list, status, earnings } = useEarnings(orgId, payoutId);
 
   if (earnings.isError && !earnings.data) {
-    return (
+    return payoutId ? (
+      <ErrorState
+        title="We couldn’t load the bookings in this payout"
+        description="So you can’t check them here just now. The amounts above are right."
+        onRetry={() => void earnings.refetch()}
+      />
+    ) : (
       <ErrorState
         title="We couldn’t load your earnings"
         description="They’re safe, and this isn’t a zero balance. Check your connection and try again."
