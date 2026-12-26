@@ -61,7 +61,9 @@ function factsOf(program: ProgramDetail, roster: Assignment[]) {
   );
   const sum = (pick: (a: Assignment) => number) =>
     running.reduce((total, a) => total + pick(a), 0);
-  const nextEnd = running.map((a) => a.periodEnd).sort()[0];
+  const nextEnd = running
+    .map((a) => a.periodEnd)
+    .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const spent = sum((a) => a.consumedPaise);
   const form = formOf(program);
   const pool = program.creditPoolConfig;
