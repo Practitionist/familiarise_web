@@ -151,10 +151,10 @@ export default function PrivacyPolicyPage() {
         The table below lists the personal data we process, the specific reason
         for each, and how long we keep it:
       </p>
-      <div
+      <section
         data-scroll
+        // Scrolls sideways, so the keyboard must be able to reach it.
         tabIndex={0}
-        role="region"
         aria-label="Table, scrolls sideways"
         className="my-6 overflow-x-auto"
       >
@@ -355,7 +355,7 @@ export default function PrivacyPolicyPage() {
             </tr>
           </tbody>
         </table>
-      </div>
+      </section>
 
       <h3>3.6 Messages, Calls and Support Cases</h3>
       {/* counsel: confirm these purposes are covered by consent at sign-up (STREAM_DATA_PROCESSING notice) or by DPDP s.7 legitimate use, without relying on "legitimate interest". */}
