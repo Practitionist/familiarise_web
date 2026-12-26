@@ -578,7 +578,10 @@ describe("retryModerationEnforcement", () => {
     });
     expect(redriveAccessRevocation).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "DM_REMOVE", userId: "client-1" }),
-      { deadlineMs: expect.any(Number) },
+      {
+        deadlineMs: expect.any(Number),
+        failures: expect.objectContaining({ add: expect.any(Function) }),
+      },
     );
     expect(outboxUpdateMany).toHaveBeenCalledWith({
       where: {

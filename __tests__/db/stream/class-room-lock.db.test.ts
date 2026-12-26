@@ -16,7 +16,12 @@ import { POST as reopenRoute } from "../../../app/api/meetings/[meetingId]/reope
 import { POST as speakRoute } from "../../../app/api/meetings/[meetingId]/speak/route";
 import { POST as stageRoute } from "../../../app/api/meetings/[meetingId]/stage/route";
 import { POST as startRoute } from "../../../app/api/stream/recordings/start/route";
-import { claimClassVoice } from "../../../lib/meetings/class-voice";
+import {
+  claimClassVoice,
+  confirmClassVoice,
+  dropClassVoice,
+} from "../../../lib/meetings/class-voice";
+import { addStageHolder } from "../../../lib/meetings/stage-holders";
 import {
   roomLockAnswerSchema,
   roomLockChangedEventSchema,
@@ -27,6 +32,7 @@ import {
   redriveAccessRevocation,
   revokeEndedSeatAccess,
 } from "../../../lib/stream/access-revocation";
+import redis from "../../../lib/redis";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
 import {
   HOUR_MS,
@@ -133,6 +139,9 @@ async function roomOf(occurrenceId: string, hostId: string) {
     read(await actAs(userId, run));
   const room = {
     meetingId,
+    get callId() {
+      return callId;
+    },
     call: () => fakeRooms.call(callId),
     goLive: () => {
       fakeRooms.call(callId).backstage = false;
@@ -200,16 +209,37 @@ async function roomOf(occurrenceId: string, hostId: string) {
         },
       }),
     sweep: async () => {
-      for (const { userId, ...row } of await room.owed()) {
-        if (!userId) throw new Error("an order names its learner");
-        const error = await redriveAccessRevocation({
-          ...row,
-          kind: "CLASS_VOICE_CHECK",
-          userId,
-        });
-        expect(error).toBeNull();
+      for (const order of await room.owed()) {
+        expect(await room.redrive(order)).toBeNull();
       }
     },
+    /** The sweep's turn at one order as it read it, whatever happened to it since. */
+    redrive: async (
+      order: Awaited<ReturnType<typeof room.owed>>[number],
+      run: Parameters<typeof redriveAccessRevocation>[1] = {},
+    ) => {
+      const { userId, ...row } = order;
+      if (!userId) throw new Error("an order names its learner");
+      return redriveAccessRevocation(
+        { ...row, kind: "CLASS_VOICE_CHECK", userId },
+        run,
+      );
+    },
+    claim: async (userId: string) => {
+      const claim = await claimClassVoice({
+        meetingId,
+        userId,
+        seats: 10,
+        byHost: false,
+      });
+      if (!claim) throw new Error("the room is locked");
+      return claim;
+    },
+    /** What Stream does when a grant lands, however late. */
+    land: (userId: string) =>
+      fakeRooms
+        .call(callId)
+        .overrides.set(userId, new Map([["send-audio", true]])),
     heard: (userId: string) => fakeRooms.call(callId).publishes(userId),
   };
   return room;
@@ -534,15 +564,9 @@ describe("a lock and a voice at the same moment", () => {
       room,
       buyers: [learner],
     } = await classRoom();
-    const claim = await claimClassVoice({
-      meetingId: room.meetingId,
-      userId: learner,
-      seats: 10,
-      byHost: false,
-    });
-    expect(claim).not.toBeNull();
+    await room.claim(learner);
     await room.lock();
-    room.call().overrides.set(learner, new Map([["send-audio", true]]));
+    room.land(learner);
     expect(await room.owed()).toHaveLength(1);
 
     await room.sweep();
@@ -561,6 +585,192 @@ describe("a lock and a voice at the same moment", () => {
     expect(buyers.filter((id) => room.heard(id))).toEqual([]);
   });
 });
+
+describe("a voice Stream did not confirm as taken", () => {
+  it("off stage: a refused revoke stays owed, and the next lock names the learner and then silences them", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    room.call().permissionsDown = true;
+    expect(await room.stage(learner, "revoke")).toBe(500);
+    expect(await room.owed()).toHaveLength(1);
+    expect((await room.lock()).stillHeard).toEqual([learner]);
+
+    room.call().permissionsDown = false;
+    expect((await room.lock()).stillHeard).toEqual([]);
+    expect(room.heard(learner)).toBe(false);
+  });
+
+  it("off stage: a revoke Stream took owes nothing, and one that crosses a grant on its way leaves that grant its own order", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    expect(await room.stage(learner, "revoke")).toBe(200);
+    expect(await room.owed()).toEqual([]);
+
+    const claim = await room.claim(learner);
+    expect(await room.stage(learner, "revoke")).toBe(200);
+    room.land(learner);
+    expect(await confirmClassVoice(claim)).toBe(false);
+    await dropClassVoice(claim);
+    expect(room.heard(learner)).toBe(false);
+    expect(await room.owed()).toEqual([]);
+  });
+
+  it("a failed lock, an unlock and a new lock: the learner is still named, then silenced", async () => {
+    const {
+      room,
+      host,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    room.call().permissionsDown = true;
+    expect((await room.lock()).stillHeard).toEqual([learner]);
+    await room.setLock(host.userId, false);
+    expect(await room.lock()).toEqual({
+      locked: true,
+      changed: true,
+      stillHeard: [learner],
+    });
+
+    await room.setLock(host.userId, false);
+    room.call().permissionsDown = false;
+    expect((await room.lock()).stillHeard).toEqual([]);
+    expect(room.heard(learner)).toBe(false);
+  });
+
+  it("a lock also silences and orders whoever only the room's stage list names, and never the team", async () => {
+    const {
+      room,
+      host,
+      buyers: [learner],
+    } = await classRoom();
+    const { callId } = room;
+    for (const id of [learner, host.userId]) await addStageHolder(callId, id);
+    room.land(learner);
+
+    room.call().permissionsDown = true;
+    expect((await room.lock()).stillHeard).toEqual([learner]);
+    expect((await room.owed()).map((o) => o.userId)).toEqual([learner]);
+    room.call().permissionsDown = false;
+    await room.sweep();
+    expect(room.heard(learner)).toBe(false);
+    expect(room.heard(host.userId)).toBe(true);
+  });
+
+  it("a stage list that can't be read holds up no lock", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    const unreadable = vi
+      .spyOn(redis, "smembers")
+      .mockRejectedValue(new Error("redis is down"));
+    try {
+      expect(await room.lock()).toMatchObject({ locked: true, stillHeard: [] });
+      expect(unreadable).toHaveBeenCalled();
+    } finally {
+      unreadable.mockRestore();
+    }
+    expect(room.heard(learner)).toBe(false);
+  });
+});
+
+describe("the sweep and a late cleanup", () => {
+  it("start no Stream call past the deadline, report through the run, and leave the rest owed", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    const failures = { add: vi.fn(), flush: vi.fn() };
+    await room.claim(learner);
+    room.land(learner);
+    const [order] = await room.owed();
+    const writes = room.call().permissionWrites.length;
+
+    expect(
+      await room.redrive(order, { deadlineMs: Date.now() - 1, failures }),
+    ).toMatch(/not confirmed/);
+    expect(room.call().permissionWrites).toHaveLength(writes);
+    expect(failures.add).not.toHaveBeenCalled();
+
+    // The deadline passes while Stream answers the revoke: nobody is asked who is in the room.
+    const deadlineMs = Date.now() + 1_000;
+    fakeRooms.during(
+      "permissions",
+      () => new Promise((resolve) => setTimeout(resolve, 1_100)),
+    );
+    expect(await room.redrive(order, { deadlineMs, failures })).toMatch(
+      /not confirmed/,
+    );
+    expect(room.heard(learner)).toBe(false);
+    expect(room.call().muted).toEqual([]);
+    expect(await room.owed()).toHaveLength(1);
+
+    room.call().permissionsDown = true;
+    expect(await room.redrive(order, { failures })).toMatch(/not confirmed/);
+    expect(failures.add).toHaveBeenCalledTimes(1);
+  });
+
+  it("leave a newer grant to the same learner alone, on the list and at Stream", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    const older = await room.claim(learner);
+    const [stale] = await room.owed();
+    expect(await room.outcome(learner)).toBe("granted");
+
+    expect(await room.redrive(stale)).toBeNull();
+    await dropClassVoice(older);
+
+    expect(room.heard(learner)).toBe(true);
+    expect((await room.lock()).stillHeard).toEqual([]);
+    expect(room.heard(learner)).toBe(false);
+  });
+
+  it("an older grant that lands after a newer one was confirmed and locked away is still taken back", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    const older = await room.claim(learner);
+    expect(await room.outcome(learner)).toBe("granted");
+    await room.lock();
+    room.land(learner);
+
+    expect(await confirmClassVoice(older)).toBe(false);
+    await dropClassVoice(older);
+    expect(room.heard(learner)).toBe(false);
+    expect(await room.owed()).toEqual([]);
+  });
+});
+
+it.each([
+  { seats: 30, locked: false, seatsLater: 31 },
+  { seats: 31, locked: true, seatsLater: 30 },
+])(
+  "a host's choice that only repeats what $seats seats say is kept when they become $seatsLater, and announces nothing",
+  async ({ seats, locked, seatsLater }) => {
+    const { room, classId, host } = await classRoom({ seats });
+    expect((await room.setLock(host.userId, locked)).body).toEqual({
+      locked,
+      changed: false,
+      stillHeard: [],
+    });
+    expect(room.call().events).toEqual([]);
+    await prisma.class.update({
+      where: { id: classId },
+      data: { maxParticipants: seatsLater },
+    });
+    expect(await room.isLockedFor(host.userId)).toBe(locked);
+  },
+);
 
 describe("a class that may be recorded", () => {
   it("lets only a learner who allowed it speak, takes the voice on a later no, and records with whoever said yes", async () => {

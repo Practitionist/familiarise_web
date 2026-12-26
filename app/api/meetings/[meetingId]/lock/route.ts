@@ -91,7 +91,12 @@ export async function POST(
 
     const { locked } = parsed.data;
     const change = locked
-      ? await lockClassRoom(meetingId, seats, await heardByRole(access))
+      ? await lockClassRoom({
+          meetingId,
+          streamCallId: toCallId(access.streamCallId),
+          seats,
+          exempt: await heardByRole(access),
+        })
       : await unlockClassRoom(meetingId, seats);
     if (change.changed) {
       // Read again, so of two hosts pressing at once the last event tells what was saved last.

@@ -234,7 +234,18 @@ const videoCall = (id: string) => ({
 
 export const fakeRoomsClient = {
   isStreamConfigured: () => true,
-  withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
+  withStreamCircuitBreaker: async <T>(
+    op: () => Promise<T>,
+    _fallback?: () => T,
+    failures?: { add: (op: string, error: unknown) => void },
+  ) => {
+    try {
+      return await op();
+    } catch (error) {
+      failures?.add("stream-circuit-breaker", error);
+      throw error;
+    }
+  },
   streamHttpStatus: (e: { status?: number }) => e?.status ?? null,
   streamErrorCode: (e: { code?: number }) => e?.code ?? null,
   isExpectedStreamError: (e: { code?: number }) => e?.code === 16,

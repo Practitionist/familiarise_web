@@ -22,8 +22,8 @@ import {
   classRoomSeats,
   confirmClassVoice,
   dropClassVoice,
-  forgetClassVoice,
   heardByRole,
+  retireClassVoice,
 } from "@/lib/meetings/class-voice";
 import { announceStageChange } from "@/lib/meetings/room-events";
 import { stageRequestSchema } from "@/lib/meetings/stage-qa";
@@ -320,9 +320,10 @@ export async function POST(
     const takesAll =
       action === "revoke" &&
       STREAM_PUBLISH_PERMISSIONS.every((right) => permissions.includes(right));
-    if (seats !== null && takesAll) {
-      await forgetClassVoice(access.meetingId, targetUserId);
-    }
+    const retired =
+      seats !== null && takesAll
+        ? await retireClassVoice(access.meetingId, targetUserId)
+        : null;
     const voice =
       seats !== null &&
       action === "grant" &&
@@ -347,6 +348,7 @@ export async function POST(
         );
         await call.updateUserPermissions(permissionPayload);
       });
+      await retired?.confirmed();
     } catch (error) {
       await dropVoice();
       await recheckTarget();
