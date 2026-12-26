@@ -17,7 +17,16 @@ export function organisationMembersScreen(page: Page) {
       await dialog.getByRole("button", { name: "Send invitation" }).click();
     },
     dialog,
+    waitingHeading: page.getByRole("heading", {
+      name: "Waiting for an answer",
+    }),
+    /** The list opens on the invitations still waiting. */
+    async showAccepted() {
+      await page.getByRole("combobox", { name: "Status" }).click();
+      await page.getByRole("option", { name: "Accepted" }).click();
+    },
+    // The success message names the address too, outside the page's own content.
     invitation: (email: string) =>
-      page.getByRole("listitem").filter({ hasText: email }),
+      page.getByRole("main").getByRole("listitem").filter({ hasText: email }),
   };
 }

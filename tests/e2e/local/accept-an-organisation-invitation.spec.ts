@@ -56,7 +56,8 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   await members.openInvitations(organisation.id);
   await members.inviteLearner(INVITEE.email);
   await expect(members.dialog).toBeHidden();
-  await expect(members.invitation(INVITEE.email)).toContainText("Pending");
+  await expect(members.waitingHeading).toBeVisible();
+  await expect(members.invitation(INVITEE.email)).toBeVisible();
 
   await expect.poll(async () => (await invitation())?.status).toBe("PENDING");
   const sent = await invitation();
@@ -100,5 +101,6 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   });
 
   await members.openInvitations(organisation.id);
+  await members.showAccepted();
   await expect(members.invitation(INVITEE.email)).toContainText("Accepted");
 });
