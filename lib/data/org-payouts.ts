@@ -13,9 +13,10 @@ import {
   payoutPreparer,
 } from "@/lib/enterprise/org-payout-approval";
 import { clawbackRecoveredPaise } from "@/lib/payments/payouts/clawback-recovery";
+import { recentOrgPayoutPaise } from "@/lib/payments/payouts/org-payout-approvals";
 import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
 import {
-  orgPayoutNeedsPlatformApproval,
+  orgPayoutPlatformReview,
   payoutAccountChangedAt,
   payoutAccountHold,
 } from "@/lib/payments/payouts/payout-requirements";
@@ -88,23 +89,28 @@ export async function readOrgPayout(
   const waiting =
     payout.status === "PENDING" && payout.platformApprovalRequiredAt === null;
   const approves = waiting && hasOrgPermission(viewer, "payouts.approve");
-  const [preparerId, approver, clawback, self] = await Promise.all([
-    payoutPreparer(prisma, { orgId, payoutId }),
-    orgApprovedBy
-      ? prisma.user.findUnique({
-          where: { id: orgApprovedBy },
-          select: { name: true },
-        })
-      : null,
-    clawbackRecoveredPaise(prisma, payoutId),
-    approves
-      ? classifySelfApproval(prisma, {
-          orgId,
-          payoutId,
-          actorOrgMembershipId: viewer.id,
-        })
-      : null,
-  ]);
+  const [preparerId, approver, clawback, self, recentPaise] = await Promise.all(
+    [
+      payoutPreparer(prisma, { orgId, payoutId }),
+      orgApprovedBy
+        ? prisma.user.findUnique({
+            where: { id: orgApprovedBy },
+            select: { name: true },
+          })
+        : null,
+      clawbackRecoveredPaise(prisma, payoutId),
+      approves
+        ? classifySelfApproval(prisma, {
+            orgId,
+            payoutId,
+            actorOrgMembershipId: viewer.id,
+          })
+        : null,
+      waiting
+        ? recentOrgPayoutPaise(prisma, { id: payoutId, organizationId: orgId })
+        : 0,
+    ],
+  );
   const [preparer, others] = await Promise.all([
     preparerId
       ? prisma.orgMembership.findFirst({
@@ -157,10 +163,10 @@ export async function readOrgPayout(
     failedBecause:
       payout.status === "FAILED" ? failedBecause(failureReason) : null,
     approval,
-    /** After this approval Familiarise checks it too. */
-    needsFamiliarise: approves
-      ? orgPayoutNeedsPlatformApproval(payout, account)
-      : false,
+    /** Why Familiarise checks it too once the organisation approves it; null when it doesn't. */
+    needsFamiliarise: waiting
+      ? orgPayoutPlatformReview(payout, account, recentPaise)
+      : null,
     canCancel:
       payout.status === "PENDING" &&
       payout.platformHeldAt === null &&

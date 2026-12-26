@@ -31,7 +31,9 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
+        $executeRaw: async () => 0,
         organizationPayout: {
+          aggregate: async () => ({ _sum: { amountPaise: null } }),
           findFirst: async () => ({
             id: "po_1",
             status: "PENDING",

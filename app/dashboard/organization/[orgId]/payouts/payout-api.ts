@@ -68,7 +68,12 @@ const onePayout = z.object({
         }),
       ])
       .nullable(),
-    needsFamiliarise: z.boolean(),
+    needsFamiliarise: z
+      .discriminatedUnion("why", [
+        z.object({ why: z.literal("amount"), recentPaise: z.number() }),
+        z.object({ why: z.literal("account-changed") }),
+      ])
+      .nullable(),
     canCancel: z.boolean(),
   }),
 });
@@ -151,6 +156,14 @@ export async function fetchEarnings(
   if (payoutId) query.set("payoutId", payoutId);
   return getJson(orgApi(orgId, `earnings?${query}`), earningsPage);
 }
+
+const decided = z.object({
+  payout: payoutFacts.pick({ platformApprovalRequiredAt: true }),
+});
+
+/** Whether the answer to an approval left the payout waiting for Familiarise. */
+export const leftWithFamiliarise = (answer: unknown): boolean =>
+  Boolean(decided.safeParse(answer).data?.payout.platformApprovalRequiredAt);
 
 /** Refusals only these pages meet, in their words. */
 const REFUSED: Record<string, string> = {
