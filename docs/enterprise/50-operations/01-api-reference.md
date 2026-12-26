@@ -93,6 +93,7 @@ A 404 can mean "not yours". A 409 means the state moved or a rule blocks: read a
 | `INVITE_EMAIL_DAILY_LIMIT`, `EMAIL_SENDING_STOPPED`                                           | 429, 503   | Nothing was written                                                                                |
 | `PAYOUT_RECIPIENT_REQUIRES_FINANCE`                                                           | 403        | Changing where an expert is paid needs `members.payoutRecipient.change`                            |
 | `PAYOUT_SECOND_APPROVER_REQUIRED`, `PAYOUT_SELF_APPROVAL_CONFIRM_REQUIRED`                    | 403, 409   | The [two-person rule](../../finance/40-payouts/05-org-payouts-and-clawbacks.md) on payout approval |
+| `PAYOUT_HELD`, `PAYOUT_CHANGED`                                                               | 409        | Familiarise holds the payout, so it can't be cancelled; or it moved since it was read              |
 | `LEGACY_CLAIM_NO_TOKEN`                                                                       | 422        | Create the domain claim again, then verify it                                                      |
 | `WEBHOOK_MEMBER_EVENTS_OWNER_ONLY`                                                            | 403        | [Member data](../40-compliance-and-data/04-outbound-webhooks.md#2-who-may-manage-endpoints)        |
 | `EXPORT_NOT_READY`, `EXPORT_EXPIRED`                                                          | 409, 410   | [Exports](../40-compliance-and-data/03-data-export.md)                                             |
