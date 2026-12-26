@@ -1,7 +1,6 @@
 import type { CollaboratorStatus } from "@prisma/client";
 
 import type { Tone } from "@/lib/ui/tone";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
 // Cases must be `ProfileVerificationStatus` values (a test pins them to the
 // schema): an uncovered status would fall to "Not submitted", a false claim.

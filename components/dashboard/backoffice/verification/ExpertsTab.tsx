@@ -87,8 +87,6 @@ export function ExpertsTab() {
     setCursor(-1);
     list.clear();
   };
-  const cursorRow = index >= 0 ? rows[index] : undefined;
-
   return (
     <>
       <ListPanel

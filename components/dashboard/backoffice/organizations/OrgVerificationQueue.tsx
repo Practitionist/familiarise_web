@@ -13,10 +13,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { useListParams } from "@/hooks/useListParams";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
-import {
-  organizationListPageSchema,
-  type OrganizationListItem as QueuedOrg,
-} from "@/lib/backoffice/people-list-schemas";
+import { organizationListPageSchema } from "@/lib/backoffice/people-list-schemas";
 
 const PAGE_SIZE = 25;
 
