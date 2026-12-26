@@ -75,11 +75,11 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
 /catalog/cohosts         Offerings › Co-hosts: who gives each hosted plan; ?plan= opens one.
 /payouts                 Tabs Payouts | Earnings | Shares | Bank account. /payouts/[id] is one
                          payout: its bookings, approving it, cancelling it.
-/analytics               Reports: rollups, session-quality aggregate, Utilization CSV.
-/audit                   Activity log: per-org OrgAuditLog with category filters.
+/analytics               Reports: six months of sessions and spending, ratings, people, CSV.
+/audit                   Activity log: per-org OrgAuditLog, filtered by area, action, person and date.
 /audit/consent           Activity log › Data permissions: the ConsentArtifact roster;
                          records withdrawal requests. /consent forwards here.
-/support                 Help & support: Support cases | Evidence requests | Member support
+/support                 Help & support: Cases | Your answer needed | Members' sessions
                          activity (/support/activity); detail at /support/requests/[caseKey]
                          and /support/evidence/[requestId].
 /settings/[section]      general | rules | owners | tax | billing | sso | data-exports |
@@ -98,7 +98,7 @@ content is now Billing tabs.
 | `/members`      | `members` (roster), `invitations`                                                                                                                                                                           | Learning and teaching are a filter on the roster, not tabs. Invitations needs `invitations.manage`.                                 |
 | `/billing`      | `wallet`, `licence` or `member-spend` by how the organisation pays, `invoices`, `usage` (monthly invoice, or something still owed), `purchase-orders` (`purchaseOrders.read`), `disputes` (`disputes.read`) | The Purchase orders tab opens by permission, not by `requiresPO`: `requiresPO` only makes a PO mandatory on contracts and invoices. |
 | `/payouts`      | Payouts, `earnings`, `shares`, `account`; `runs`, `rate-cards` and `payout-account` still open theirs                                                                                                       | A BILLING_ADMIN repoints an expert's payout recipient under Shares.                                                                 |
-| `/support`      | Support cases, Evidence requests, Member support activity                                                                                                                                                   | Layout-level links, not `?tab=`. Activity needs `operations.read`.                                                                  |
+| `/support`      | Cases, Your answer needed, Members' sessions                                                                                                                                                                | Layout-level links, not `?tab=`. Members' sessions needs `operations.read`.                                                         |
 | `/settings`     | one URL per section                                                                                                                                                                                         | Rendered by `SettingsLayout`; each section carries its own gate (see the matrix).                                                   |
 | `/library`      | Session documents, Session recordings; each with Mine and Everyone                                                                                                                                          | See "Library: Mine and Everyone".                                                                                                   |
 | `/appointments` | Mine, Everyone, No time yet                                                                                                                                                                                 | See "Appointments scopes".                                                                                                          |
@@ -155,19 +155,16 @@ A few additional surfaces are not in the org-scoped tree:
   `Settings`: both collided head-on with the per-org dashboard's entries of the
   same name, and an operator moving between the two layers had no way to tell
   which one they were looking at.
-  - `/home` — "Overview". Cross-org stats row + grid of orgs you OWN (showing live `walletBalancePaise`, low-wallet warning, dunning suspension, or pending verification badges) + "+ New organization" CTA. Organisations that are not active sit in the same collapsed "Not active" group as on Spend.
-  - `/activity` — cross-org audit feed aggregating `OrgAuditLog` rows
-    across all owned orgs with `<FilterBar>` organization and category filters (including `WEBHOOK`). Cursor-paginated. Distinct from per-org
-    `/audit` which scopes to one org and supports rich filters.
-  - `/billing` — labelled **"Spend"**. Cross-org outstanding invoices +
-    wallet balance roll-up using `StatRow`/`Stat`. Distinct from per-org `/billing`, which mutates
-    one org's wallet and invoices. Read-only. The headline totals and the
-    Overview stats count ACTIVE organisations only; a deactivated, suspended
-    or unverified organisation is listed with its status in a collapsed
-    "Not active" group below the table and adds nothing to the totals.
-  - `/settings` — renders through `SettingsLayout` (`WORKSPACE_SETTINGS_SECTIONS` in `lib/dashboard/nav/workspace.ts`):
-    - `/settings/account` — personal Account details, Sign-in & security, Privacy & data, and Consent (`<AccountSettings />`), reached from the avatar menu's "Account settings" entry.
-    - `/settings/landing`, `/settings/notifications`, `/settings/account` — the default landing org (persisted via `PATCH /api/org-workspace/[orgWorkspaceId]/settings`), the operator's personal notification panel (`PUT /api/novu/preferences`) and account security, reached from the avatar menu's "All organizations settings" entry.
+  - `/home` — "Overview": what needs the owner (a late invoice, a low wallet),
+    then the organisations they own, the ones they belong to, and those not open.
+  - `/activity` — `OrgAuditLog` rows of every owned organisation, filtered by
+    organisation and category.
+  - `/billing` — labelled **"Spend"**: what each owned organisation owes and
+    holds. Read-only. Totals count ACTIVE organisations only.
+  - `/settings` — a front page with the default organisation and links; the forms behind it render through `SettingsLayout` (`WORKSPACE_SETTINGS_SECTIONS` in `lib/dashboard/nav/workspace.ts`):
+    - `/settings/landing`, `/settings/notifications`, `/settings/account` — the
+      default organisation (`PATCH /api/org-workspace/[orgWorkspaceId]/settings`),
+      the person's notification switches and `<AccountSettings />`.
   - The bare `/dashboard/org-workspace/[orgWorkspaceId]` URL redirects to
     `/home`.
   - `/create` — same `<CreateOrganizationWizard />` as
@@ -412,8 +409,8 @@ Two compliance surfaces sit under the org dashboard:
   Storage, and the page exposes a 7-day signed-URL download. The page polls every
   15s while `PENDING`/`PROCESSING` and stops on terminal states
   (`READY`/`FAILED`/`EXPIRED`).
-- **`/consent`** — DPDP consent-artifact roster, read-only. Lists active and
-  withdrawn `ConsentArtifact`s. Granting and withdrawing are the member's own
+- **`/audit/consent`** — DPDP consent-artifact register, read-only. Lists active
+  or withdrawn `ConsentArtifact`s a page at a time, searchable by name. Granting and withdrawing are the member's own
   acts (DPDP §6(4)): an operator records a withdrawal request, which the member
   sees in Account settings next to their own Withdraw control, and nothing is
   withdrawn until they act. Gated by `consent.read` and
@@ -459,9 +456,10 @@ WALLET | LICENSE`; INVOICE credit is set by a platform admin.
 - `SelfServiceMemberRoleSchema` limits the invite role selector to
   `OWNER | MAINTAINER | BILLING_ADMIN | MANAGER | LEARNER`.
 
-The steps are Org Info, then Billing (sponsors) and Revenue Rates (hosts), then
-Invite Team and Review. Logo and banner are uploaded afterwards under
-Settings › Profile.
+The steps are Your organisation, How it pays (sponsors only), Your team and
+Check. A host is told the standard shares on the first step; the organisation
+sets its own under Payouts once it is verified, so the wizard saves none. Logo
+and banner are uploaded afterwards under Settings › Profile.
 
 The wizard POSTs `{ canSponsor, canHost, fundingSource, ... }` to
 `/api/organizations`. An INERT-result body (both booleans false) is
