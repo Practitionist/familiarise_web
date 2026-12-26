@@ -137,6 +137,7 @@ const payouts = z.object({
       platformApprovalRequiredAt: z.string().nullish(),
     }),
   ),
+  pagination: z.object({ hasMore: z.boolean() }),
   stats: z.object({
     totalPaidPaise: z.number(),
     pendingPaise: z.number(),
@@ -146,10 +147,19 @@ const payouts = z.object({
 
 /** Payout totals, and the payouts this organisation has yet to approve. */
 export async function fetchPayouts(orgId: string) {
-  const { data, stats } = await getJson(
-    api(orgId, "payouts?status=PENDING&limit=100"),
-    payouts,
-  );
+  const page = (offset: number) =>
+    getJson(
+      api(orgId, `payouts?status=PENDING&limit=100&offset=${offset}`),
+      payouts,
+    );
+  let last = await page(0);
+  const { stats } = last;
+  const data = [...last.data];
+  // Every page: an older payout can be the one still waiting.
+  while (last.pagination.hasMore) {
+    last = await page(data.length);
+    data.push(...last.data);
+  }
   // One stamped for Familiarise's co-approval has had the organisation's.
   const waiting = data.filter((p) => !p.platformApprovalRequiredAt);
   const [first] = waiting;

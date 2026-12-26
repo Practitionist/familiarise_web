@@ -15,6 +15,7 @@ import {
   canOpenOrgPage,
   type OrganizationNavInput,
 } from "@/lib/dashboard/nav/organization";
+import { OPERATOR_ZONE } from "@/lib/time/operator-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
@@ -42,8 +43,8 @@ export interface OrgActivationSnapshot {
   activeProgramCount: number;
   activeAssignmentCount: number;
   hasContract: boolean;
-  /** The address an invoice must print is complete. */
-  buyerAddressComplete: boolean;
+  /** The address an invoice must print is complete; null when not readable. */
+  buyerAddressComplete: boolean | null;
   // Signals: an item only renders when its datum is present.
   pastDueInvoiceCount: number;
   /** The oldest late invoice, for a viewer who reads Billing. */
@@ -53,18 +54,18 @@ export interface OrgActivationSnapshot {
     duePaise: number;
     dueDate: string;
   } | null;
-  contractExpiringSoonCount: number;
+  contractExpiringSoonCount: number | null;
   expiringContract?: ExpiringContract | null;
-  pendingOverageCount: number;
-  pendingOveragePaise: number;
-  stuckPayoutCount: number;
+  pendingOverageCount: number | null;
+  pendingOveragePaise: number | null;
+  stuckPayoutCount: number | null;
   walletBalancePaise: number | null; // null = not a wallet org
   /** BillingAccount.minBalancePaise; null = no floor configured, so no alert. */
   walletMinBalancePaise: number | null;
   cappedProgram?: CappedProgram | null;
   suspendedMemberUpcomingCount?: number;
-  unsentInvitationCount?: number;
-  unscheduledPaidCount?: number;
+  unsentInvitationCount?: number | null;
+  unscheduledPaidCount?: number | null;
   unscheduledOldestAt?: string | null;
   /** Payouts waiting for this organisation's own approval. */
   payoutsAwaitingApproval?: {
@@ -162,10 +163,10 @@ export function deriveActivationChecklist(
       step(
         "address",
         "Add your registered address and GST state",
-        s.buyerAddressComplete,
+        s.buyerAddressComplete === true,
         "settings/billing",
-        "billing.manage",
-        "An owner or finance does this",
+        "settings.ownerFields",
+        owner,
       ),
       step(
         "contract",
@@ -253,7 +254,9 @@ export function deriveActionCenter(
         Math.floor((now.getTime() - Date.parse(one.dueDate)) / DAY_MS),
       );
       title = `Invoice ${one.number} is ${count(days, "day")} late`;
-      body = `${money(one.duePaise)}, due ${date(one.dueDate)}.`;
+      // An invoice's dates are the supplier's India dates on every screen.
+      const due = formatInViewerZone(one.dueDate, OPERATOR_ZONE, "d MMMM");
+      body = `${money(one.duePaise)}, due ${due}.`;
     }
     const href = `${base}/billing`;
     items.push({
@@ -283,9 +286,10 @@ export function deriveActionCenter(
     });
   }
 
-  if (s.contractExpiringSoonCount > 0) {
+  const expiring = s.contractExpiringSoonCount ?? 0;
+  if (expiring > 0) {
     const contract = s.expiringContract;
-    const one = s.contractExpiringSoonCount === 1 && contract;
+    const one = expiring === 1 && contract;
     const renews = can("contracts.manage");
     const onIt = contract?.programCount
       ? `${count(contract.programCount, "program")} ${contract.programCount === 1 ? "is" : "are"} on it. `
@@ -295,7 +299,7 @@ export function deriveActionCenter(
       severity: "warning",
       title: one
         ? `Your contract ends on ${date(contract.endsAt)}`
-        : `${count(s.contractExpiringSoonCount, "contract")} end within 30 days`,
+        : `${count(expiring, "contract")} end within 30 days`,
       body: `${one ? onIt : ""}${renews ? "Renew it so bookings carry on." : "An owner can renew it."}`,
       ctaLabel: renews ? "Renew" : "See it",
       ctaHref: `${base}/contracts`,
@@ -394,27 +398,28 @@ export function deriveActionCenter(
     });
   }
 
-  if (s.pendingOverageCount > 0) {
+  const overages = s.pendingOverageCount ?? 0;
+  if (overages > 0) {
     const changes = can("programs.manage");
+    const beyond = s.pendingOveragePaise ?? 0;
     const amount =
-      s.pendingOveragePaise > 0
-        ? `${money(s.pendingOveragePaise)} beyond what the programs cover. `
-        : "";
+      beyond > 0 ? `${money(beyond)} beyond what the programs cover. ` : "";
     items.push({
       key: "pending-overages",
       severity: "info",
-      title: `${count(s.pendingOverageCount, "session")} went past a program’s limit`,
+      title: `${count(overages, "session")} went past a program’s limit`,
       body: `${amount}${changes ? "Giving more on the program usually costs less." : "An owner or maintainer can change what it gives."}`,
       ctaLabel: changes ? "Review allocation" : "See programs",
       ctaHref: `${base}/programs`,
     });
   }
 
-  if (s.stuckPayoutCount > 0) {
+  const stuck = s.stuckPayoutCount ?? 0;
+  if (stuck > 0) {
     items.push({
       key: "stuck-payouts",
       severity: "info",
-      title: `${count(s.stuckPayoutCount, "payout")} held until payouts are switched on`,
+      title: `${count(stuck, "payout")} held until payouts are switched on`,
       body: "Sending money isn’t switched on yet. These are held, not failed.",
       ctaLabel: "See payouts",
       ctaHref: `${base}/payouts`,

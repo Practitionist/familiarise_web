@@ -25,6 +25,7 @@ import {
   EXPERT_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
   getJoinableOccurrence,
+  getOccurrenceJoinState,
   LEARNER_JOIN_WINDOW_MS,
 } from "@/lib/appointments/occurrences";
 import { isConfirmedStatus } from "@/lib/appointments/status";
@@ -89,7 +90,11 @@ function toSessions(
       const booking =
         item.consultation ?? item.mentorship ?? item.webinar ?? item.class;
       const slot = getCurrentOrNextOccurrence(
-        item.occurrences.filter((o) => !o.isTentative),
+        // An ended session past its rejoin window is not the next one.
+        item.occurrences.filter(
+          (o) =>
+            !o.isTentative && getOccurrenceJoinState(o, { now }) !== "ended",
+        ),
         now,
       );
       if (!slot?.endsAt || !isConfirmedStatus(booking?.status ?? "SCHEDULED")) {

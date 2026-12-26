@@ -147,9 +147,12 @@ export function UsageMeter({
   total,
   label,
 }: Readonly<{ used: number; total: number | null; label: string }>) {
-  const percent = total
-    ? Math.min(100, Math.round((used / total) * 100))
-    : null;
+  // Only null is "no limit"; a zero allowance is full once anything uses it.
+  let percent: number | null = null;
+  if (total === 0) percent = used > 0 ? 100 : 0;
+  else if (total !== null) {
+    percent = Math.min(100, Math.round((used / total) * 100));
+  }
   const near = percent !== null && percent >= 80;
   return (
     <span className="block w-full sm:w-44">

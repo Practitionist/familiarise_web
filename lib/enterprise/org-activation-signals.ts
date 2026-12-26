@@ -4,6 +4,8 @@
  * client components can import the derivations without pulling prisma (→ pg →
  * node builtins) into the browser bundle.
  */
+import * as Sentry from "@sentry/nextjs";
+
 import prisma from "@/lib/prisma";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -25,32 +27,60 @@ import type { ProgramType } from "@prisma/client";
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * Kept bounded: aggregate counts, one capped assignment scan for the cap-near
- * signal and one capped read of pending invitations.
+ * What the analytics payload carries for the Overview. A null field is one the
+ * viewer's role may not read, or one that could not be read; it is never zero.
  */
-export async function resolveActivationSignals(orgId: string): Promise<{
+export interface OrgActivationSignals {
   hasContract: boolean;
   hasActiveContract: boolean;
-  contractExpiringSoonCount: number;
+  contractExpiringSoonCount: number | null;
   expiringContract: ExpiringContract | null;
-  buyerAddressComplete: boolean;
-  pendingOverageCount: number;
-  pendingOveragePaise: number;
-  stuckPayoutCount: number;
+  buyerAddressComplete: boolean | null;
+  pendingOverageCount: number | null;
+  pendingOveragePaise: number | null;
+  stuckPayoutCount: number | null;
   cappedProgram: CappedProgram | null;
   suspendedMemberUpcomingCount: number;
-  pendingInvitationCount: number;
-  unsentInvitationCount: number;
-  unscheduledPaidCount: number;
+  pendingInvitationCount: number | null;
+  unsentInvitationCount: number | null;
+  unscheduledPaidCount: number | null;
   unscheduledOldestAt: string | null;
-}> {
+}
+
+/**
+ * Invitations no email went out for, a capped send included. Null when delivery
+ * could not be read, so the rest of the Overview still answers.
+ */
+async function countUnsentInvitations(ids: string[]): Promise<number | null> {
+  try {
+    const delivery = await readInvitationEmailDelivery(prisma, ids);
+    return ids.filter((id) => {
+      const state = delivery.get(id) ?? "not_sent";
+      return state === "not_sent" || state === "daily_limit";
+    }).length;
+  } catch (error) {
+    Sentry.captureException(error, { tags: { subsystem: "enterprise" } });
+    return null;
+  }
+}
+
+/** Aggregate counts, one capped assignment scan and the pending invitation ids. */
+export async function resolveActivationSignals(
+  orgId: string,
+): Promise<OrgActivationSignals> {
   const now = new Date();
   const soon = new Date(now.getTime() + THIRTY_DAYS_MS);
 
+  const expiringWhere = {
+    organizationId: orgId,
+    status: "ACTIVE" as const,
+    effectiveTo: { gte: now, lte: soon },
+  };
   const [
     contractCount,
     activeContractCount,
-    expiring,
+    expiringCount,
+    soonest,
     org,
     overageAgg,
     stuckPayoutCount,
@@ -63,15 +93,11 @@ export async function resolveActivationSignals(orgId: string): Promise<{
     prisma.contract.count({
       where: { organizationId: orgId, status: "ACTIVE" },
     }),
-    prisma.contract.findMany({
+    prisma.contract.count({ where: expiringWhere }),
+    prisma.contract.findFirst({
       relationLoadStrategy: "join",
-      where: {
-        organizationId: orgId,
-        status: "ACTIVE",
-        effectiveTo: { gte: now, lte: soon },
-      },
+      where: expiringWhere,
       orderBy: { effectiveTo: "asc" },
-      take: 20,
       select: { effectiveTo: true, _count: { select: { programs: true } } },
     }),
     prisma.organization.findUnique({
@@ -129,25 +155,19 @@ export async function resolveActivationSignals(orgId: string): Promise<{
         status: "PENDING",
         expiresAt: { gte: now },
       },
-      take: 1000,
       select: { id: true },
     }),
     countOrgBookingsWithoutTime(orgId),
   ]);
 
-  const delivery = await readInvitationEmailDelivery(
-    prisma,
+  const unsentInvitationCount = await countUnsentInvitations(
     pendingInvitations.map((i) => i.id),
   );
-  const unsentInvitationCount = pendingInvitations.filter(
-    (i) => (delivery.get(i.id) ?? "not_sent") === "not_sent",
-  ).length;
-  const soonest = expiring[0];
 
   return {
     hasContract: contractCount > 0,
     hasActiveContract: activeContractCount > 0,
-    contractExpiringSoonCount: expiring.length,
+    contractExpiringSoonCount: expiringCount,
     expiringContract: soonest?.effectiveTo
       ? {
           endsAt: soonest.effectiveTo.toISOString(),
@@ -205,6 +225,10 @@ function fullestProgram(
       percent: 0,
       periodEnd: a.periodEnd.toISOString(),
     };
+    // Places can end on different days; the first to end is the deadline.
+    if (a.periodEnd.toISOString() < row.periodEnd) {
+      row.periodEnd = a.periodEnd.toISOString();
+    }
     row.used += money ? a.consumedPaise : a.engagementsUsed;
     row.total += each;
     row.percent = (row.used / row.total) * 100;

@@ -110,7 +110,7 @@ describe("deriveActivationChecklist", () => {
       );
     expect(who(OWNER)).toEqual({});
     expect(who(viewer("MAINTAINER"))).toEqual({
-      address: "An owner or finance does this",
+      address: "An owner does this",
       contract: "An owner does this",
     });
   });

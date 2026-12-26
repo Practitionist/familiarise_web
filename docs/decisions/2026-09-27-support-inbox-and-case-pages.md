@@ -4,7 +4,7 @@
 - **Date**: 2026-09-27
 - **Part of**: #1527, PR #1842
 
-> Superseded in part: the redirect map and its catch-all page were deleted on 2026-11-03 (see [the decision](2026-11-03-dashboard-ia-drop-legacy-redirects.md)); the retired URLs now answer 404.
+> Superseded in part: the redirect map and its catch-all page were deleted on 2026-11-03 (see [why](../dashboard/information-architecture.md#why-some-old-addresses-forward-and-others-answer-404)); the retired URLs now answer 404.
 
 ## Context
 

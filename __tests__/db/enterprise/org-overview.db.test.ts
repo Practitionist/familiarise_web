@@ -30,12 +30,14 @@ async function seedOwedExtra(
     data: {
       amountPaise: BigInt(marginalPaise),
       originalAmountPaise: BigInt(marginalPaise),
-      paymentMethod: "NONE",
+      paymentMethod: "CARD",
       paymentIntent: `overview_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
       userId,
       organizationId: orgId,
+      // The member's own card: legs must sum to the payment's amount.
+      legs: { create: { source: "CARD", amountPaise: BigInt(marginalPaise) } },
     },
     select: { id: true },
   });

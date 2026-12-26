@@ -30,9 +30,12 @@ import {
   istMonthKeys,
   istMonthStart,
 } from "@/lib/compliance/ist-period";
-import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
+import {
+  resolveActivationSignals,
+  type OrgActivationSignals,
+} from "@/lib/enterprise/org-activation-signals";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
-import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -82,7 +85,7 @@ export interface OrgAnalyticsPayload {
     walletBalancePaise: number | null;
     currency: string | null;
   };
-  activation: Awaited<ReturnType<typeof resolveActivationSignals>>;
+  activation: OrgActivationSignals;
   members: {
     total: number;
     active: number;
@@ -92,8 +95,8 @@ export interface OrgAnalyticsPayload {
     total: number;
     active: number;
     activeAssignments: number;
-    /** Members holding at least one of those places. */
-    people: number;
+    /** Members holding at least one of those places; null without `programs.read`. */
+    people: number | null;
   };
   monthlySeries: OrgMonthlySeriesPoint[];
   programBreakdown: OrgProgramBreakdownRow[];
@@ -533,6 +536,54 @@ export async function getOrgAnalytics(
 }
 
 /**
+ * The Overview's signals, each sent only to a role holding the surface it is
+ * read from, so the payload says no more than that surface would.
+ */
+function activationForRole(
+  signals: OrgActivationSignals,
+  role: OrgRole,
+): OrgActivationSignals {
+  const can = (surface: OrgSurface) => hasOrgPermission({ role }, surface);
+  const only = <T>(surface: OrgSurface, value: T): T | null =>
+    can(surface) ? value : null;
+  const capped =
+    signals.cappedProgram?.unit === "RUPEES" && !can("billing.read")
+      ? null
+      : signals.cappedProgram;
+  return {
+    ...signals,
+    contractExpiringSoonCount: only(
+      "contracts.read",
+      signals.contractExpiringSoonCount,
+    ),
+    expiringContract: only("contracts.read", signals.expiringContract),
+    buyerAddressComplete: only("settings.manage", signals.buyerAddressComplete),
+    pendingOverageCount: only("programs.read", signals.pendingOverageCount),
+    pendingOveragePaise: can("billing.read")
+      ? only("programs.read", signals.pendingOveragePaise)
+      : null,
+    cappedProgram: only("programs.read", capped),
+    stuckPayoutCount: only("payouts.read", signals.stuckPayoutCount),
+    pendingInvitationCount: only(
+      "invitations.manage",
+      signals.pendingInvitationCount,
+    ),
+    unsentInvitationCount: only(
+      "invitations.manage",
+      signals.unsentInvitationCount,
+    ),
+    unscheduledPaidCount: only(
+      "appointments.unscheduled.read",
+      signals.unscheduledPaidCount,
+    ),
+    unscheduledOldestAt: only(
+      "appointments.unscheduled.read",
+      signals.unscheduledOldestAt,
+    ),
+  };
+}
+
+/**
  * #1527 — money in the analytics payload follows the matrix: without
  * `billing.read` (SUPPORT) every paise figure goes; without `payouts.read`
  * (MANAGER, decision 1) the host-earnings split goes. Applied before the
@@ -542,20 +593,18 @@ export function orgAnalyticsForRole(
   payload: OrgAnalyticsPayload,
   role: OrgRole,
 ): OrgAnalyticsPayload {
-  if (!hasOrgPermission({ role }, "billing.read")) {
+  const can = (surface: OrgSurface) => hasOrgPermission({ role }, surface);
+  const shared: OrgAnalyticsPayload = {
+    ...payload,
+    activation: activationForRole(payload.activation, role),
+    programs: can("programs.read")
+      ? payload.programs
+      : { ...payload.programs, people: null },
+  };
+  if (!can("billing.read")) {
     return {
-      ...payload,
+      ...shared,
       capabilities: { ...payload.capabilities, walletBalancePaise: null },
-      // #1527 review — pendingOveragePaise is a paise figure too; keep the
-      // non-money activation signals a SUPPORT viewer still needs.
-      activation: {
-        ...payload.activation,
-        pendingOveragePaise: 0,
-        cappedProgram:
-          payload.activation.cappedProgram?.unit === "RUPEES"
-            ? { ...payload.activation.cappedProgram, used: 0, total: 0 }
-            : (payload.activation.cappedProgram ?? null),
-      },
       monthlySeries: (payload.monthlySeries ?? []).map((pt) => ({
         ...pt,
         spendPaise: 0,
@@ -573,8 +622,8 @@ export function orgAnalyticsForRole(
       earnings: null,
     };
   }
-  if (!hasOrgPermission({ role }, "payouts.read")) {
-    return { ...payload, earnings: null };
+  if (!can("payouts.read")) {
+    return { ...shared, earnings: null };
   }
-  return payload;
+  return shared;
 }

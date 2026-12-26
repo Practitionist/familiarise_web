@@ -206,9 +206,20 @@ export function OperatorOverview({
     />
   );
 
+  const needs = [
+    ...deriveActionCenter(snapshot, orgId, viewer, { zone }),
+    ...evidenceItems(evidence.data ?? [], orgId, zone),
+  ];
+  // A permitted viewer's null count means delivery could not be read.
+  const deliveryUnread =
+    can("invitations.manage") && data.activation.unsentInvitationCount === null;
+  const incomplete =
+    deliveryUnread || [late, payouts, evidence].some((read) => read.isError);
+
   if (isNewOrg(snapshot)) {
     return (
       <OverviewPage description={description}>
+        <Needs items={needs} incomplete={incomplete} />
         {setsUp ? (
           <SetupChecklist steps={steps} />
         ) : (
@@ -225,16 +236,10 @@ export function OperatorOverview({
     );
   }
 
-  const needs = [
-    ...deriveActionCenter(snapshot, orgId, viewer, { zone }),
-    ...evidenceItems(evidence.data ?? [], orgId, zone),
-  ];
-  const incomplete = [late, payouts, evidence].some((read) => read.isError);
-
   const figures: FigureRow[] = [];
   const figure = (label: string, value: string, hint: string, path: string) =>
     figures.push({ label, value, hint, href: `${base}/${path}` });
-  const invited = data.activation.pendingInvitationCount;
+  const invited = data.activation.pendingInvitationCount ?? 0;
   figure(
     "Members",
     String(data.members.total),
@@ -244,7 +249,7 @@ export function OperatorOverview({
   if (viewer.canSponsor && !can("payouts.read")) {
     figure(
       "People on a program",
-      String(data.programs.people),
+      String(data.programs.people ?? 0),
       `of ${data.members.total} members`,
       "programs",
     );
@@ -329,6 +334,13 @@ export function OperatorOverview({
         )}
         {viewer.canSponsor && can("programs.read") && programs.data && (
           <ProgramsPanel programs={programs.data} href={`${base}/programs`} />
+        )}
+        {billing.isError && (
+          <ErrorState
+            title="Couldn’t load your billing figures"
+            description="This is a loading problem, not a zero balance."
+            onRetry={() => void billing.refetch()}
+          />
         )}
         {programs.isError && (
           <ErrorState
