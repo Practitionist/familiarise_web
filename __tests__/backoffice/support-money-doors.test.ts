@@ -136,7 +136,10 @@ vi.mock("../../lib/prisma", () => {
     },
     supportFinancialRecommendation: {
       findMany: async () => [],
-      findFirst: async () => ({ amountPaise: BigInt(mockRecommendationPaise) }),
+      findFirst: async () => ({
+        amountPaise: BigInt(mockRecommendationPaise),
+        payment: { id: "pay-1", appointmentId: "appt-1" },
+      }),
     },
     refund: { findMany: async () => [] },
     expertEarnings: {
@@ -184,6 +187,13 @@ vi.mock("../../lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: async () => ({
     paidPayment: { id: "pay-1" },
   }),
+}));
+
+// What is already committed on a payment is read on real rows in __tests__/db/backoffice/staff-refund-one-payment.
+vi.mock("../../lib/backoffice/session-refund-charges", () => ({
+  chargeOn: undefined,
+  readCommittedRefunds: undefined,
+  readBookingCommittedRefunds: async () => new Map(),
 }));
 
 const mockCancel = vi.hoisted(() => vi.fn());
