@@ -113,7 +113,7 @@ Why the app stays on this host is on the [hosting page](./multi-platform-evaluat
 
 ### Why there is no keep-warm pinger
 
-**Enforced by** the same test, which fails if `netlify/functions/keep-warm.mts` comes back. A ping bills like a real request, warms only as many instances as it sends requests, is lost at every deploy, and warms only the code its route loads: a light route does not help a signed-in visitor.
+**Enforced by** the same test, which fails if the `keep-warm.mts` function comes back. A ping bills like a real request, warms only as many instances as it sends requests, is lost at every deploy, and warms only the code its route loads: a light route does not help a signed-in visitor.
 
 ### Why the function memory is not raised
 

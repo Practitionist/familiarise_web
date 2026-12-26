@@ -67,7 +67,7 @@ flowchart LR
   PV --> DBD
 ```
 
-- Only `prod` and `dev` auto-deploy. The list is in Site configuration, Build & deploy, Continuous deployment, Branch deploys (`build_settings.allowed_branches` in the API). A build hook can still build a branch outside it ([database environment facts](./database-environment-facts.md#2-netlify)).
+- Only `prod` and `dev` auto-deploy. The list is in Site configuration, Build & deploy, Continuous deployment, Branch deploys (`build_settings.allowed_branches` in the API). Other facts about these settings are in [database environment facts](./database-environment-facts.md#2-netlify).
 - The production branch is `prod`; the repository has no `main`. `prod` receives merges from `dev` after QA sign-off.
 - Both branches take changes by pull request. The path from a push to production is [start-here 13](../start-here/13-from-a-push-to-production.md).
 
