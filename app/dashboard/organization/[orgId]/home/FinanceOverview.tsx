@@ -5,6 +5,7 @@
  * the latest invoices, the money rows of the log and the money figures. Finance
  * reads no operations data, so every block comes from the finance routes.
  */
+import { LinkRow } from "@/components/dashboard/LinkRow";
 import { useQuery } from "@tanstack/react-query";
 
 import { BillingBlockBanner } from "@/components/billing/BillingBlockBanner";
@@ -34,7 +35,6 @@ import {
 import {
   Columns,
   FiguresPanel,
-  LinkRow,
   Needs,
   OverviewLoading,
   OverviewPage,

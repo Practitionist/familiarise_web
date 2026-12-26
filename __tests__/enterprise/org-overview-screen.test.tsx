@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 
 import { MemberOverview } from "@/app/dashboard/organization/[orgId]/home/MemberOverview";
 import { OperatorOverview } from "@/app/dashboard/organization/[orgId]/home/OperatorOverview";
-import { UsageMeter } from "@/app/dashboard/organization/[orgId]/home/OverviewParts";
+import { UsageMeter } from "@/components/dashboard/UsageMeter";
 import type { OrgMemberOverview } from "@/lib/data/org-overview";
 
 const viewer = {

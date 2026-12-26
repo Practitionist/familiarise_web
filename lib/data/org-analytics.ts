@@ -559,6 +559,7 @@ function activationForRole(
     expiringContract: only("contracts.read", signals.expiringContract),
     buyerAddressComplete: only("settings.manage", signals.buyerAddressComplete),
     pendingOverageCount: only("programs.read", signals.pendingOverageCount),
+    overageProgramId: only("programs.read", signals.overageProgramId ?? null),
     pendingOveragePaise: can("billing.read")
       ? only("programs.read", signals.pendingOveragePaise)
       : null,

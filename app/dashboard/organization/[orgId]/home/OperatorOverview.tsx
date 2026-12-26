@@ -5,6 +5,8 @@
  * programs, recent changes and a few figures. A new organisation sees its
  * setting-up steps instead.
  */
+import { LinkRow } from "@/components/dashboard/LinkRow";
+import { UsageMeter } from "@/components/dashboard/UsageMeter";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 
@@ -40,37 +42,39 @@ import {
   Columns,
   CYCLE_WORD,
   FiguresPanel,
-  LinkRow,
   Needs,
   OverviewLoading,
   OverviewPage,
   RecentChanges,
   rupees,
-  UsageMeter,
   type FigureRow,
 } from "./OverviewParts";
 
 const PROGRAMS_SHOWN = 3;
 
 function programLine(program: OverviewProgram) {
-  const { activeAssignments, engagementsUsed, consumedPaise } =
+  const { activeAssignments, engagementsUsed, consumedPaise, extra } =
     program.utilization;
   const people = `${activeAssignments} ${activeAssignments === 1 ? "person" : "people"}`;
   if (program.creditPoolConfig) {
     const { creditBudgetPaise, cycle } = program.creditPoolConfig;
     const total = creditBudgetPaise * activeAssignments;
+    const used = consumedPaise - extra;
+    const past = extra > 0 ? `, and ${rupees(extra)} extra` : "";
     return {
       detail: `${people} · ${rupees(creditBudgetPaise)} a ${CYCLE_WORD[cycle]} for each person`,
       meter: {
-        used: consumedPaise,
+        used,
         total,
-        label: `${rupees(consumedPaise)} of ${rupees(total)}`,
+        label: `${rupees(used)} of ${rupees(total)}${past}`,
       },
     };
   }
   const cap = program.licensedSeatConfig?.coveredEngagementsPerCycle ?? null;
   const cycle = program.licensedSeatConfig?.cycle ?? "MONTHLY";
   const total = cap === null ? null : cap * activeAssignments;
+  const used = engagementsUsed - extra;
+  const past = extra > 0 ? `, and ${extra} extra` : "";
   return {
     detail: `${people} · ${
       cap === null
@@ -78,12 +82,12 @@ function programLine(program: OverviewProgram) {
         : `${cap} sessions a ${CYCLE_WORD[cycle]} for each person`
     }`,
     meter: {
-      used: engagementsUsed,
+      used,
       total,
       label:
         total === null
-          ? `${engagementsUsed} sessions`
-          : `${engagementsUsed} of ${total} sessions`,
+          ? `${used} sessions`
+          : `${used} of ${total} sessions${past}`,
     },
   };
 }
@@ -111,7 +115,7 @@ function ProgramsPanel({
             return (
               <LinkRow
                 key={program.id}
-                href={href}
+                href={`${href}/${program.id}`}
                 title={program.name}
                 detail={line.detail}
               >
@@ -305,6 +309,13 @@ export function OperatorOverview({
     data.status === "ACTIVE" &&
     data.programs.active > 0;
 
+  // With one program running, "Add people" goes straight to it.
+  const running = programs.data?.filter((p) => p.status === "ACTIVE") ?? [];
+  const addPeople =
+    running.length === 1
+      ? `${base}/programs/${running[0].id}/add`
+      : `${base}/programs`;
+
   return (
     <OverviewPage
       description={description}
@@ -320,7 +331,7 @@ export function OperatorOverview({
             )}
             {canAssign && (
               <Button asChild variant="outline" className="min-h-10">
-                <Link href={`${base}/programs`}>Add people to a program</Link>
+                <Link href={addPeople}>Add people to a program</Link>
               </Button>
             )}
           </>

@@ -1,9 +1,7 @@
 "use client";
 
 /** The blocks every variant of the Overview is built from. */
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import type { BillingCycle } from "@prisma/client";
 
 import { EmptyState } from "@/components/dashboard/EmptyState";
@@ -19,7 +17,6 @@ import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import type { ActionItem } from "@/lib/enterprise/org-activation";
 import { timeAgo } from "@/lib/time/time-ago";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
-import { cn } from "@/utils/tailwind";
 
 import type { ChangeRow } from "./overview-queries";
 
@@ -100,95 +97,6 @@ export function Needs({
 }: Readonly<{ items: ActionItem[]; incomplete: boolean }>) {
   if (items.length === 0 && !incomplete) return null;
   return <NeedsList items={items} incomplete={incomplete} emptyText="" />;
-}
-
-/** A whole row that opens where it comes from. */
-export function LinkRow({
-  href,
-  title,
-  detail,
-  children,
-}: Readonly<{
-  href: string;
-  title: ReactNode;
-  detail: ReactNode;
-  /** A meter or status at the right, under the text on a phone. */
-  children?: ReactNode;
-}>) {
-  return (
-    <li>
-      <Link
-        href={href}
-        className="flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:flex-nowrap sm:px-5"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block break-words text-sm font-medium">{title}</span>
-          <span className="block break-words text-[13px] leading-5 text-muted-foreground">
-            {detail}
-          </span>
-        </span>
-        {children && (
-          <span className="order-last w-full sm:order-none sm:w-auto">
-            {children}
-          </span>
-        )}
-        <ChevronRight
-          className="h-4 w-4 shrink-0 text-muted-foreground"
-          aria-hidden
-        />
-      </Link>
-    </li>
-  );
-}
-
-/** How much of an allowance is used; no bar where there is no limit. */
-export function UsageMeter({
-  used,
-  total,
-  label,
-}: Readonly<{ used: number; total: number | null; label: string }>) {
-  // Only null is "no limit"; a zero allowance is full once anything uses it.
-  let percent: number | null = null;
-  if (total === 0) percent = used > 0 ? 100 : 0;
-  else if (total !== null) {
-    percent = Math.min(100, Math.round((used / total) * 100));
-  }
-  const near = percent !== null && percent >= 80;
-  return (
-    <span className="block w-full sm:w-44">
-      <span className="flex justify-between gap-2 text-xs">
-        <span>{label}</span>
-        {percent !== null && (
-          <span
-            className={cn(
-              "tabular-nums",
-              near ? "font-semibold text-amber-800" : "text-muted-foreground",
-            )}
-          >
-            {percent}%
-          </span>
-        )}
-      </span>
-      {percent === null ? (
-        <span className="mt-1 block text-xs text-muted-foreground">
-          No limit
-        </span>
-      ) : (
-        <span
-          aria-hidden
-          className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted"
-        >
-          <span
-            className={cn(
-              "block h-full rounded-full",
-              near ? "bg-amber-500" : "bg-foreground",
-            )}
-            style={{ width: `${percent}%` }}
-          />
-        </span>
-      )}
-    </span>
-  );
 }
 
 export function RecentChanges({

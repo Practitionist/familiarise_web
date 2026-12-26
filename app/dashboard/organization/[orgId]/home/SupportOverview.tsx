@@ -5,6 +5,7 @@
  * help and the queue by status. Subjects and statuses only; what a member
  * writes stays private.
  */
+import { LinkRow } from "@/components/dashboard/LinkRow";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { EmptyState } from "@/components/dashboard/EmptyState";
@@ -27,13 +28,7 @@ import {
   fetchThreads,
 } from "./overview-queries";
 import { toSnapshot } from "./snapshot";
-import {
-  Columns,
-  FiguresPanel,
-  LinkRow,
-  Needs,
-  OverviewPage,
-} from "./OverviewParts";
+import { Columns, FiguresPanel, Needs, OverviewPage } from "./OverviewParts";
 
 const QUEUE = [
   { status: "OPEN", label: "Open", hint: "Waiting for a first reply" },

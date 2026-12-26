@@ -25,6 +25,7 @@ const { viewer, payload } = vi.hoisted(() => ({
       buyerAddressComplete: true,
       pendingOverageCount: 3,
       pendingOveragePaise: 945_000,
+      overageProgramId: "p-1",
       stuckPayoutCount: 2,
       cappedProgram: {
         name: "Coaching",
@@ -108,6 +109,7 @@ const SURFACE_OF: [keyof OrgAnalyticsPayload["activation"], OrgSurface][] = [
   ["buyerAddressComplete", "settings.manage"],
   ["pendingOverageCount", "programs.read"],
   ["pendingOveragePaise", "billing.read"],
+  ["overageProgramId", "programs.read"],
   ["cappedProgram", "billing.read"],
   ["stuckPayoutCount", "payouts.read"],
   ["pendingInvitationCount", "invitations.manage"],

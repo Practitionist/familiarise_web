@@ -4,6 +4,8 @@
  * The Overview of a member: the next session, what waits on them, what a
  * learner has left or what an expert has earned, and what is coming.
  */
+import { LinkRow } from "@/components/dashboard/LinkRow";
+import { UsageMeter } from "@/components/dashboard/UsageMeter";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CoveredPlanType } from "@prisma/client";
@@ -49,11 +51,9 @@ import { fetchEvidence, fetchOwnEarnings } from "./overview-queries";
 import {
   Columns,
   FiguresPanel,
-  LinkRow,
   Needs,
   OverviewPage,
   rupees,
-  UsageMeter,
   type FigureRow,
 } from "./OverviewParts";
 
