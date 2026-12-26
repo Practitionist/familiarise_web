@@ -60,7 +60,7 @@ export default async function OrgRequestsPage({
     <>
       <DashboardHeader
         title="Booking requests"
-        description="Bookings under this organization awaiting slot allocation."
+        description={`People booking you through ${access.org.name}, waiting for your answer.`}
       />
       <DashboardContent>
         <RequestsClient orgId={orgId} expertProfileId={expertProfileId} />

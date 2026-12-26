@@ -1,113 +1,138 @@
 "use client";
 
-import { use } from "react";
-
-import {
-  DashboardHeader,
-  DashboardContent,
-} from "@/components/dashboard/PageScaffold";
-import { Section } from "@/components/dashboard/Section";
-import { TabsWithOverflow } from "@/components/dashboard/shared/TabsWithOverflow";
-import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
+/**
+ * Payouts: what hosting earns and where it goes. The tab is in the address, and
+ * the values old links carry still open the right one.
+ */
 import { useQuery } from "@tanstack/react-query";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
+
+import { TableSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { LinkTabs } from "@/components/dashboard/LinkTabs";
+import {
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
 import {
   fetchOrgDetails,
   orgDetailsQueryKey,
 } from "@/lib/api/organizations/org-details";
-
-import { PayoutRunsPanel } from "./PayoutRunsPanel";
+import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
+import { ExpertPayoutRoutingPanel } from "./ExpertPayoutRoutingPanel";
 import { OrgEarningsPanel } from "./OrgEarningsPanel";
 import { PayoutAccountPanel } from "./PayoutAccountPanel";
+import { PayoutRunsPanel } from "./PayoutRunsPanel";
 import { RateCardsPanel } from "./RateCardsPanel";
-import { ExpertPayoutRoutingPanel } from "./ExpertPayoutRoutingPanel";
 
-/**
- * Org Payouts: Runs & earnings · Payout account · Rate cards & routing —
- * everything a hosting org is paid through, on one page.
- */
+const TABS = [
+  { value: "payouts", label: "Payouts" },
+  { value: "earnings", label: "Earnings" },
+  { value: "shares", label: "Shares" },
+  { value: "account", label: "Bank account" },
+] as const;
+type PayoutsTab = (typeof TABS)[number]["value"];
+
+const EARLIER_NAMES: Record<string, PayoutsTab> = {
+  runs: "payouts",
+  "rate-cards": "shares",
+  "payout-account": "account",
+};
+/** Sections that were anchors on the old page. */
+const EARLIER_ANCHORS: Record<string, PayoutsTab> = {
+  "#earnings": "earnings",
+  "#expert-routing": "shares",
+};
+
+export function payoutsTab(asked: string | null): PayoutsTab {
+  const named = TABS.find((t) => t.value === asked)?.value;
+  return named ?? EARLIER_NAMES[asked ?? ""] ?? "payouts";
+}
+
 export function PayoutsPageClient({
-  params,
+  orgId,
   livePayoutsEnabled,
-}: {
-  params: Promise<{ orgId: string }>;
-  livePayoutsEnabled: boolean;
-}) {
-  const { orgId } = use(params);
-  const { can } = useOrgRole(orgId);
-  const { allowed } = useRequireOrgAccess(orgId, {
+}: Readonly<{ orgId: string; livePayoutsEnabled: boolean }>) {
+  const { can, orgName } = useOrgRole(orgId);
+  const { allowed, isLoading } = useRequireOrgAccess(orgId, {
     permission: "payouts.read",
     canHost: true,
   });
-  const { data: org } = useQuery({
+  const router = useRouter();
+  const tab = payoutsTab(useSearchParams().get("tab"));
+  const org = useQuery({
     queryKey: orgDetailsQueryKey(orgId),
     queryFn: () => fetchOrgDetails(orgId),
     staleTime: 60_000,
-  });
+  }).data?.organization;
 
+  const base = `/dashboard/organization/${orgId}/payouts`;
+  useEffect(() => {
+    const was = EARLIER_ANCHORS[window.location.hash];
+    if (was) router.replace(`${base}?tab=${was}`);
+  }, [router, base]);
+
+  if (isLoading) return <TableSkeleton />;
   if (!allowed || !org) return null;
+
+  const hrefOf = (value: PayoutsTab) =>
+    value === "payouts" ? base : `${base}?tab=${value}`;
+  const active = org.status === "ACTIVE";
+
+  const panel = () => {
+    switch (tab) {
+      case "payouts":
+        return (
+          <PayoutRunsPanel
+            orgId={orgId}
+            canManage={can("payouts.manage") && active}
+            canChangeAccount={can("payouts.account.manage") && active}
+            livePayoutsEnabled={livePayoutsEnabled}
+          />
+        );
+      case "earnings":
+        return <OrgEarningsPanel orgId={orgId} />;
+      case "shares":
+        return (
+          <>
+            <RateCardsPanel
+              orgId={orgId}
+              orgName={orgName}
+              canManage={can("payouts.manage") && active}
+            />
+            <ExpertPayoutRoutingPanel
+              orgId={orgId}
+              orgName={orgName}
+              canManage={can("members.payoutRecipient.change") && active}
+            />
+            {!can("payouts.manage") && (
+              <p className="text-sm text-muted-foreground">
+                Only an owner or finance can change these.
+              </p>
+            )}
+          </>
+        );
+      case "account":
+        return (
+          <PayoutAccountPanel
+            orgId={orgId}
+            canEdit={can("payouts.account.manage") && active}
+          />
+        );
+    }
+  };
 
   return (
     <>
       <DashboardHeader
         title="Payouts"
-        description="What this organization earns from its offerings, and where it is paid."
+        description={`What ${orgName} earns from hosting, and where it goes.`}
       />
-      <DashboardContent>
-        <TabsWithOverflow
-          tabs={[
-            {
-              value: "runs",
-              label: "Runs & earnings",
-              content: (
-                <>
-                  <PayoutRunsPanel
-                    orgId={orgId}
-                    orgSlug={org.organization.slug}
-                    canManage={can("payouts.manage")}
-                    canApprove={can("payouts.approve")}
-                    livePayoutsEnabled={livePayoutsEnabled}
-                  />
-                  <Section id="earnings" title="Earnings">
-                    <OrgEarningsPanel orgId={orgId} anchorId="earnings" />
-                  </Section>
-                </>
-              ),
-            },
-            {
-              value: "payout-account",
-              label: "Payout account",
-              // PUT is payouts.account.manage (OWNER); everyone else reads.
-              content: (
-                <PayoutAccountPanel
-                  orgId={orgId}
-                  canEdit={can("payouts.account.manage")}
-                />
-              ),
-            },
-            {
-              value: "rate-cards",
-              label: "Rate cards & routing",
-              content: (
-                <>
-                  <RateCardsPanel
-                    orgId={orgId}
-                    canManage={can("payouts.manage")}
-                  />
-                  {/* A Billing admin changes where experts are paid here,
-                      without the member list it cannot read. */}
-                  <Section id="expert-routing" title="Expert routing">
-                    <ExpertPayoutRoutingPanel
-                      orgId={orgId}
-                      canManage={can("members.payoutRecipient.change")}
-                      anchorId="expert-routing"
-                    />
-                  </Section>
-                </>
-              ),
-            },
-          ]}
-        />
-      </DashboardContent>
+      <LinkTabs
+        current={hrefOf(tab)}
+        tabs={TABS.map((t) => ({ label: t.label, href: hrefOf(t.value) }))}
+      />
+      <DashboardContent>{panel()}</DashboardContent>
     </>
   );
 }

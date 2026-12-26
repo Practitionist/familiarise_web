@@ -1,0 +1,307 @@
+/**
+ * The organisation's Payouts pages: who is offered what, what each decision
+ * sends, and that nothing promises money is moving when it isn't.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/organization/o1/payouts",
+  useSearchParams: () => new URLSearchParams(mockSearch),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
+vi.mock("../../lib/auth-client", () => ({
+  useSession: () => ({ data: null, isPending: false }),
+}));
+
+import { PayoutPage } from "../../app/dashboard/organization/[orgId]/payouts/[payoutId]/PayoutPage";
+import { PayoutsPageClient } from "../../app/dashboard/organization/[orgId]/payouts/PayoutsPageClient";
+
+const AT = "2026-12-05T06:00:00.000Z";
+const FROM = "2026-11-30T18:30:00.000Z";
+const ROW = {
+  id: "op_1",
+  status: "PENDING",
+  amountPaise: 9_684_000,
+  periodStart: FROM,
+  periodEnd: "2026-12-31T18:30:00.000Z",
+  createdAt: AT,
+  processedAt: null,
+  platformApprovalRequiredAt: null,
+  platformHeldAt: null,
+};
+const ONE = {
+  ...ROW,
+  netPayoutPaise: 10_760_000,
+  refundsPaise: 480_000,
+  tdsAmountPaise: 1_076_000,
+  clawbackRecoveredPaise: 0,
+  bookings: 41,
+  preparedBy: { name: "Ananya Rao", you: false },
+  approvedBy: null,
+  bank: { name: "HDFC Bank", last4: "4821" },
+  accountChanged: false,
+  failedBecause: null,
+  approval: { how: "press" },
+  needsFamiliarise: false,
+  canCancel: true,
+};
+const READY = {
+  amountPaise: 3_420_000,
+  bookings: 9,
+  from: AT,
+  account: {
+    name: "HDFC Bank",
+    last4: "4821",
+    status: "VERIFIED",
+    stopped: false,
+    waitsUntil: null,
+  },
+  paused: false,
+};
+
+let role = "OWNER";
+let ready: object = READY;
+let one: object = ONE;
+const sent: { url: string; method: string; body: unknown }[] = [];
+
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  role = "OWNER";
+  ready = READY;
+  one = ONE;
+  mockSearch = "";
+  sent.length = 0;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const path = url.replace("/api/organizations/o1", "").split("?")[0];
+    if (init?.method && init.method !== "GET") {
+      sent.push({
+        url,
+        method: init.method,
+        body: JSON.parse(String(init.body)),
+      });
+      return Response.json({});
+    }
+    switch (path) {
+      case "":
+        return Response.json({
+          organization: {
+            id: "o1",
+            name: "Academy",
+            slug: "academy",
+            status: "ACTIVE",
+            canHost: true,
+            canSponsor: true,
+          },
+          membership: { role, persona: null, status: "ACTIVE" },
+        });
+      case "/payouts/ready":
+        return Response.json(ready);
+      case "/payouts/op_1":
+        return Response.json({ payout: one });
+      case "/payouts":
+        return Response.json({
+          data: [{ ...ROW, _count: { earnings: 41 } }],
+          pagination: { total: 1, limit: 20 },
+          stats: {
+            totalPaidPaise: 0,
+            totalTdsPaise: 0,
+            pendingPaise: 9_684_000,
+            counts: { PENDING: 1, total: 1 },
+          },
+        });
+      case "/earnings":
+        return Response.json({
+          data: [],
+          pagination: { total: 0, limit: 20 },
+        });
+      default:
+        return Response.json({}, { status: 404 });
+    }
+  }) as unknown as typeof fetch;
+});
+
+const show = (ui: ReactNode) =>
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {ui}
+    </QueryClientProvider>,
+  );
+const list = (live = true) =>
+  show(<PayoutsPageClient orgId="o1" livePayoutsEnabled={live} />);
+const payout = (live = true) =>
+  show(<PayoutPage orgId="o1" payoutId="op_1" livePayoutsEnabled={live} />);
+const press = async (name: string | RegExp) =>
+  fireEvent.click(await screen.findByRole("button", { name }));
+
+describe("preparing a payout", () => {
+  it("says what it gathers and starts at the oldest booking that is ready", async () => {
+    list();
+    await press("Prepare a payout");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "It gathers ₹34,200 from 9 finished bookings.",
+    );
+    expect(dialog).toHaveTextContent(
+      "Nothing is sent until someone approves it.",
+    );
+    await press("Prepare it");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      url: "/api/organizations/o1/payouts",
+      method: "POST",
+      body: { periodStart: AT, periodEnd: expect.any(String) },
+    });
+  });
+
+  it.each([
+    [{ account: null }, /needs somewhere to go/],
+    [{ account: { ...READY.account, stopped: true } }, /Payouts are stopped/],
+    [
+      { account: { ...READY.account, status: "PENDING_VERIFICATION" } },
+      /checking your bank account/,
+    ],
+    [
+      { account: { ...READY.account, waitsUntil: AT } },
+      /payouts to them start on/,
+    ],
+    [{ paused: true }, /paused payouts/],
+  ])("offers no button that would be refused: %o", async (now, why) => {
+    ready = { ...READY, ...now };
+    list();
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Prepare a payout" }),
+    ).toBeNull();
+  });
+
+  it("is not offered to a maintainer, who only reads payouts", async () => {
+    role = "MAINTAINER";
+    list();
+    expect(await screen.findByText("1 to 31 December")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Prepare a payout" }),
+    ).toBeNull();
+  });
+});
+
+describe("deciding on a payout", () => {
+  it("adds up to what reaches the bank", async () => {
+    payout();
+    expect(
+      await screen.findByText("Your share of 41 bookings"),
+    ).toBeInTheDocument();
+    for (const amount of ["₹1,12,400", "−₹4,800", "−₹10,760"]) {
+      expect(screen.getByText(amount)).toBeInTheDocument();
+    }
+  });
+
+  it("approves with one press what someone else prepared", async () => {
+    payout();
+    await press("Approve ₹96,840");
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Ananya Rao prepared this payout. It goes to HDFC Bank, ending 4821.",
+    );
+    await press("Approve");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      url: "/api/organizations/o1/payouts/op_1",
+      method: "PATCH",
+      body: { status: "APPROVED" },
+    });
+  });
+
+  it("makes the only approver type the address, and sends what was typed", async () => {
+    one = { ...ONE, approval: { how: "type-address" } };
+    payout();
+    await press("Approve ₹96,840");
+    await screen.findByRole("dialog");
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "academy" },
+    });
+    await press("Approve");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      status: "APPROVED",
+      confirmSelfApproval: "academy",
+    });
+  });
+
+  it("names who can approve what the viewer prepared, and offers only Close", async () => {
+    one = {
+      ...ONE,
+      approval: { how: "someone-else", names: ["Farah Khan", "Dev Malhotra"] },
+    };
+    payout();
+    await press("Approve ₹96,840");
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Farah Khan or Dev Malhotra can approve it.",
+    );
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("cancels one that waits", async () => {
+    payout();
+    await press("Cancel it");
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Its 41 bookings go back to Ready, and join the next payout.",
+    );
+    await press("Cancel payout");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ status: "CANCELLED" });
+  });
+
+  it("only cancels one whose bank account has changed since", async () => {
+    one = { ...ONE, bank: null, accountChanged: true };
+    payout();
+    expect(
+      await screen.findByText(/changed after this was prepared/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel it" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+  });
+
+  it("offers nothing to someone who may only read", async () => {
+    role = "MAINTAINER";
+    one = { ...ONE, approval: null, canCancel: false };
+    payout();
+    expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+  });
+});
+
+describe("while bank transfers are off", () => {
+  it("approving says the money is kept, and never that it is sent next", async () => {
+    payout(false);
+    await press("Approve ₹96,840");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "It’s kept for you until we’re sending bank transfers.",
+    );
+  });
+
+  it("an approved payout says it waits, not that it is on its way", async () => {
+    one = { ...ONE, status: "PROCESSING", approval: null, canCancel: false };
+    payout(false);
+    expect(
+      await screen.findByText(/aren’t sending bank transfers/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("On its way")).toBeNull();
+  });
+});

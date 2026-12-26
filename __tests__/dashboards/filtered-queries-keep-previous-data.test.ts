@@ -35,6 +35,7 @@ const FILTER_DRIVEN_QUERIES = [
   // this route as a tab (ADR 19); `page.tsx` is now a server wrapper.
   "app/dashboard/expert/[expertId]/(features)/earnings/EarningsSummaryPanel.tsx",
   "app/dashboard/organization/[orgId]/payouts/PayoutRunsPanel.tsx",
+  "app/dashboard/organization/[orgId]/payouts/OrgEarningsPanel.tsx",
   // The Earnings and Organisations tabs of Payouts; its Payouts tab reads through useMoneyList.
   "components/dashboard/backoffice/payouts/EarningsTab.tsx",
   "components/dashboard/backoffice/payouts/OrgPayoutsTab.tsx",

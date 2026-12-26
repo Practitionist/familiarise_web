@@ -20,10 +20,16 @@ vi.mock("next/navigation", () => ({ redirect, notFound }));
 vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: async () => access.current,
 }));
-vi.mock("@/components/collaborators/InvitationsPanel", () => ({
-  InvitationsPanel: () => null,
+vi.mock(
+  "@/app/dashboard/organization/[orgId]/collaborations/CoHosting",
+  () => ({ CoHosting: () => null }),
+);
+vi.mock("@/app/dashboard/organization/[orgId]/catalog/OfferingsList", () => ({
+  OfferingsList: () => null,
 }));
 
+import CatalogPage from "@/app/dashboard/organization/[orgId]/catalog/page";
+import { payoutsTab } from "@/app/dashboard/organization/[orgId]/payouts/PayoutsPageClient";
 import CollaborationsPage from "@/app/dashboard/organization/[orgId]/collaborations/page";
 
 const open = (query: Record<string, string | string[]> = {}) =>
@@ -88,5 +94,42 @@ describe("/collaborations", () => {
   it("is not found for a member who neither manages nor delivers", async () => {
     as("MEMBER", "LEARNER");
     await expect(open()).rejects.toThrow("notFound");
+  });
+});
+
+describe("/catalog", () => {
+  const catalog = (query: Record<string, string>) =>
+    CatalogPage({
+      params: Promise.resolve({ orgId: "org_1" }),
+      searchParams: Promise.resolve(query),
+    });
+
+  it.each([
+    [{ tab: "webinars" }, "/catalog?type=webinar"],
+    [{ tab: "products" }, "/catalog?type=product"],
+    [
+      { tab: "classes", status: "archived" },
+      "/catalog?type=class&status=archived",
+    ],
+    [{ tab: "materials" }, "/catalog/files"],
+    [{ tab: "materials", planId: "p1" }, "/catalog/files?planId=p1"],
+  ])("%o opens %s", async (query, to) => {
+    as("OWNER");
+    await expect(catalog(query)).rejects.toThrow(
+      `redirect:/dashboard/organization/org_1${to}`,
+    );
+  });
+});
+
+describe("/payouts?tab=", () => {
+  it.each([
+    [null, "payouts"],
+    ["runs", "payouts"],
+    ["payout-account", "account"],
+    ["rate-cards", "shares"],
+    ["earnings", "earnings"],
+    ["nonsense", "payouts"],
+  ])("%s opens %s", (asked, tab) => {
+    expect(payoutsTab(asked)).toBe(tab);
   });
 });

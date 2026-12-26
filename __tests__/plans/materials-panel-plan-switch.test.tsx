@@ -2,14 +2,12 @@
  * @vitest-environment jsdom
  */
 /**
- * Catalog › Materials mounts a fresh materials manager for each chosen plan, so
+ * Offerings › Files mounts a fresh materials manager for each chosen plan, so
  * an upload scope picked on one plan never carries over to the next.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import React, { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-
-let mockPlanId: string | null = vi.hoisted(() => null);
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
@@ -17,11 +15,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
-vi.mock("@/hooks/useListParams", () => ({
-  useListParams: () => ({
-    filters: { planId: mockPlanId },
-    setFilter: vi.fn(),
-  }),
+vi.mock("@/app/dashboard/organization/[orgId]/catalog/OfferingsHeader", () => ({
+  OfferingsHeader: () => null,
 }));
 vi.mock("@/components/dashboard/FilterBar", () => ({
   FilterBar: () => null,
@@ -35,18 +30,18 @@ vi.mock("@/components/offerings/editor/MaterialsManager", () => ({
 }));
 
 import {
-  MaterialsPanel,
-  type OrgPlanOption,
-} from "@/app/dashboard/organization/[orgId]/catalog/MaterialsPanel";
+  FilesPanel,
+  type OrgPlan,
+} from "@/app/dashboard/organization/[orgId]/catalog/files/FilesPanel";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const PLANS: OrgPlanOption[] = [
-  { id: "class-1", title: "Pricing", planType: "CLASS" },
-  { id: "class-2", title: "Negotiation", planType: "CLASS" },
-  { id: "webinar-1", title: "Launch", planType: "WEBINAR" },
+const PLANS: OrgPlan[] = [
+  { id: "class-1", title: "Pricing", kind: "class" },
+  { id: "class-2", title: "Negotiation", kind: "class" },
+  { id: "webinar-1", title: "Launch", kind: "webinar" },
 ];
 
 let container: HTMLDivElement;
@@ -63,9 +58,19 @@ afterEach(() => {
 });
 
 function show(planId: string) {
-  mockPlanId = planId;
   act(() => {
-    root.render(<MaterialsPanel items={[]} total={0} plans={PLANS} />);
+    root.render(
+      <FilesPanel
+        orgId="o1"
+        sellsProducts
+        plans={PLANS}
+        chosen={PLANS.find((p) => p.id === planId) ?? null}
+        files={[]}
+        total={0}
+        page={1}
+        pageSize={20}
+      />,
+    );
   });
   return container.querySelector('[data-testid="manager"]')?.textContent;
 }
