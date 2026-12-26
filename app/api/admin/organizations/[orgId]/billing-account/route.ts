@@ -37,6 +37,8 @@ export const PATCH = withOpsAction(
     fundingSource: z.literal("INVOICE").optional(),
     licence: AdminLicenceSchema.optional(),
     licenceBillPaise: LicenceBillPaiseSchema,
+    // The licence's contract as the form showed it; none when setting one up.
+    expectedContractId: z.string().nullable().optional(),
   },
   {
     mode: "tx",
@@ -59,6 +61,7 @@ export const PATCH = withOpsAction(
           actorOrgMembershipId,
           licence: body.licence,
           licenceBillPaise: body.licenceBillPaise,
+          expectedContractId: body.expectedContractId ?? null,
         });
         return {
           target: { kind: "BillingAccount", id: done.billingAccountId },

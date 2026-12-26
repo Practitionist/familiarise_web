@@ -27,15 +27,15 @@
 
 import prisma from "@/lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
-import { Prisma, type OrgStatus } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
 import {
   announceSettledLicence,
   settleEndedTerm,
   type SettledLicence,
 } from "@/lib/payments/billing/used-licence";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { createRunReport } from "@/lib/email/send-report";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatAuditDate } from "@/lib/labels/org-labels";
 import { closeContractSeats } from "@/lib/api/organizations/seat-count";
@@ -113,12 +113,10 @@ async function settleExpiredLicence(
     organizationId: string;
     effectiveTo: Date | null;
     paymentTermsDays: number;
-    organization: { status: OrgStatus } | null;
   },
 ): Promise<SettledLicence | null> {
-  const { effectiveTo, organization } = contract;
-  if (!effectiveTo || !organization) return null;
-  if (!BILLABLE_ORG_STATUSES.includes(organization.status)) return null;
+  const { effectiveTo } = contract;
+  if (!effectiveTo) return null;
   const sub = await tx.billingSubscription.findUnique({
     where: { contractId: contract.id },
   });
@@ -227,11 +225,12 @@ async function expireContracts(opts: {
       organizationId: true,
       effectiveTo: true,
       paymentTermsDays: true,
-      organization: { select: { name: true, status: true } },
+      organization: { select: { name: true } },
     },
   });
   stats.scanned = due.length;
   const failures = createRunFailureReporter("jobs");
+  const notices = createRunReport();
 
   for (const c of due) {
     if (opts.signal.aborted) break;
@@ -322,11 +321,12 @@ async function expireContracts(opts: {
         claimed.stagedBells,
         claimed.stagedEmails,
       );
-      await announceSettledLicence(c.organizationId, claimed.licence);
+      await announceSettledLicence(c.organizationId, claimed.licence, notices);
     }
     stats.assignmentsClosed += claimed.assignmentsClosed;
   }
 
   failures.flush();
+  notices.flush();
   return stats;
 }

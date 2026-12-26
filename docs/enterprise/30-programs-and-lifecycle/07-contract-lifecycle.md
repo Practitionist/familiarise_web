@@ -55,7 +55,7 @@ Every move is a conditional update on the current status (`transitionContract()`
 
 We pay the experts whatever the licence costs, so the fee is ours to agree. An owner or finance can't choose a licence when creating an organisation or changing how it pays, can't write a fee, model or cycle, can't add a contract on a `LICENSE` account and can't start a draft on one. Each is refused with 403 `LICENCE_SET_BY_US`, and the pages say "Ask us". Contracts without a licence, and renewing or changing one on the same fee, model and cycle, stay theirs.
 
-A platform admin does it on the organisation page, through `PATCH /api/admin/organizations/[orgId]/billing-account` with `licence` (`model`, `cycle`, `feePaise`) and a `reason` (`invoices.manage`, step-up, one ops-log row and the organisation's activity log):
+A platform admin does it on the organisation page, through `PATCH /api/admin/organizations/[orgId]/billing-account` with `licence` (`model`, `cycle`, `feePaise`) and a `reason` (`invoices.manage`, step-up, one ops-log row and the organisation's activity log). A change also sends `expectedContractId`, the licence's contract as the form showed it, and a set-up sends none; if another licence is in force by then, the answer is 409 `LICENCE_CHANGED` and nothing changes:
 
 | The organisation           | What happens                                                                                                                                                                            |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -186,13 +186,19 @@ Each invoices inside its own transaction, so a run that fails leaves neither an 
 - A term that ran out keeps "The last licence period isn't invoiced yet" blocking a new way of paying, and the licence job bills it once it can.
 - A renewal carries the billing clock on instead of restarting it, and the running period is billed later under the successor, at the same fee.
 
-A per-person fee counts the people on the licence when the invoice is raised. With nobody counted there is no invoice.
+A per-person fee counts the people on the licence when the invoice is raised. With nobody counted there is no invoice, the days stay open, and the licence job passes the row over without using up its limit.
+
+**Known limit.** The count is not kept with the open days. A per-person licence that expires or is ended while no GST invoice can be issued still closes its seats, so nobody is counted afterwards; an admin reads the number from the closed seats and raises that invoice by hand.
 
 **Example.** A yearly fee of ₹12,00,000.00 on a term from 1 January 2027 to 1 January 2028. On 1 January 2028 the licence job invoices ₹12,00,000.00 plus 18% GST for 1 January to 31 December, and moves the clock to 1 January 2028. The expiry job then ends the contract and finds nothing to bill.
 
 ### An invoice raised by hand
 
-A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing. Before this billing is first released, [check for hand invoices without days](../50-operations/02-runbooks.md#before-licence-term-billing-is-first-released).
+A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing.
+
+A draft of licence days can be cancelled only while the licence clock has not passed its first day; after that, or once a new licence has taken the row, the answer is 409 and the draft stays. Voiding an issued licence invoice, automatic or by hand, writes off the days the clock has passed; days it has not passed are billed again. To correct one, void it and raise a new invoice naming the same days.
+
+Before this billing is first released, [check for hand invoices without days](../50-operations/02-runbooks.md#before-licence-term-billing-is-first-released).
 
 ### Days used before a change
 
@@ -203,7 +209,7 @@ A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `i
 - Days are whole India days. The day of the change belongs to the new terms, and the day a contract is ended is not charged. A term that ran out is used up to its end.
 - The fee is the flat fee, or the rate times the people counted now, as the licence job counts them.
 - A period that ended before the licence job reached it is billed whole, as its own line.
-- Days already on an invoice for the account's contracts, [one raised by hand](#an-invoice-raised-by-hand) included, are not billed again: the new terms' first period then starts after them.
+- Days already on an invoice for the account's contracts, [one raised by hand](#an-invoice-raised-by-hand) included, are not billed again. The new terms' first period starts after the invoiced days that run on from the change without a gap; an invoice for later days leaves the days before it billable, and its own days are left out when their period is billed.
 
 **Example.** A flat ₹3,10,000.00 a month, from 1 January 2027, is changed on 13 January. Twelve of 31 days are ₹1,20,000.00, and with 18% GST the invoice is ₹1,41,600.00. The new fee's first period starts on 13 January.
 

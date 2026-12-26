@@ -55,6 +55,8 @@ Where an organisation is in both lists, read the invoice. If it billed licence d
 - **A draft:** cancel it and raise it again with the [licence days](../30-programs-and-lifecycle/07-contract-lifecycle.md#an-invoice-raised-by-hand).
 - **Issued or paid:** no screen edits an invoice. With the owner's approval, set its `contractId`, `billingCycleStart` and `billingCycleEnd` (the day after the last one billed, at 00:00 IST) before the release.
 
+**Rolling back** past this billing: the older licence job does not read the days on a hand invoice and would bill them again, so settle every hand invoice whose days the licence clock has not passed before a rollback.
+
 ## Content Security Policy (CSP)
 
 Launch ships `Content-Security-Policy-Report-Only`. `next.config.mjs` reads

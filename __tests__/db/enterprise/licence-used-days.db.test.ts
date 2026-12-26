@@ -9,6 +9,7 @@ import { runGenerateSubscriptionInvoices } from "../../../jobs/billing/generate-
 import prisma from "../../../lib/prisma";
 import { istDayStartOfKey } from "../../../lib/compliance/ist-period";
 import { leavingBlockers } from "../../../lib/enterprise/funding-switch";
+import { createOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
 import {
   GET as readContract,
   PATCH as changeContract,
@@ -140,6 +141,7 @@ async function reprice(body: {
         effectiveFrom: body.effectiveFrom,
       },
       licenceBillPaise: body.licenceBillPaise,
+      expectedContractId: (await clock()).contractId,
       reason: "Fee agreed with the organisation",
     }),
     { params: Promise.resolve({ orgId: org.orgId }) },
@@ -174,6 +176,21 @@ const clock = () =>
     where: { billingAccountId: org.billingAccountId },
   });
 const today = (key: string) => ({ effectiveFrom: day(key).toISOString() });
+const billByHand = (from: string, to: string) =>
+  prisma.$transaction((tx) =>
+    createOrgInvoice(tx, {
+      orgId: org.orgId,
+      actorOrgMembershipId: org.owner.membershipId,
+      input: {
+        contractId,
+        items: [{ description: "Licence", quantity: 1, unitPrice: 1 }],
+        dueDate: day("2027-04-01"),
+        billingCycleStart: day(from),
+        billingCycleEnd: day(to),
+        issueImmediately: false,
+      },
+    }),
+  );
 
 describe("changing the fee", () => {
   runAsRegisteredPlatform();
@@ -250,6 +267,26 @@ describe("changing the fee", () => {
         billingCycleStart: day("2027-01-13"),
       },
     ]);
+  });
+
+  it("keeps the days before a later invoice raised by hand billable", async () => {
+    await licence();
+    await billByHand("2027-01-20", "2027-02-01");
+    const { totalPaise } = await shown();
+    const res = await reprice({
+      ...NEW_FEE,
+      ...today("2027-01-13"),
+      licenceBillPaise: totalPaise,
+    });
+    expect(res.status).toBe(201);
+    expect((await clock()).currentCycleStart).toEqual(day("2027-01-13"));
+
+    at("2027-02-14");
+    await runGenerateSubscriptionInvoices({});
+    // 13 to 19 January and 1 to 12 February: 19 of the 31 days at the new fee.
+    expect((await invoices()).at(-1)).toMatchObject({
+      subtotalPaise: 38_000_000,
+    });
   });
 
   it("adds a fee for each person at the count the normal invoice uses, tax split by head", async () => {
@@ -596,6 +633,18 @@ describe("ending the contract", () => {
       { contractId, status: "ISSUED", subtotalPaise: 12_000_000 },
     ]);
     expect(await blockers()).toEqual(["INVOICE_UNPAID"]);
+  });
+
+  it("lets an invoice be raised by hand from the day the licence closed", async () => {
+    await licence();
+    const { totalPaise } = await shown();
+    expect((await end({ licenceBillPaise: totalPaise })).status).toBe(200);
+
+    // The closing invoice stops partway through the 13th, which it doesn't bill.
+    await expect(billByHand("2027-01-12", "2027-02-01")).rejects.toMatchObject({
+      code: "LICENCE_DAYS_ALREADY_INVOICED",
+    });
+    await expect(billByHand("2027-01-13", "2027-02-01")).resolves.toBeDefined();
   });
 
   it("invoices nothing on the first day of a period", async () => {

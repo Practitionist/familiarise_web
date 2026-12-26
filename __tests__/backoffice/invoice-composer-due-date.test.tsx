@@ -25,6 +25,7 @@ vi.mock("../../lib/novu/org-workflows", () => ({}));
 vi.mock("../../lib/email/senders/money", () => ({}));
 vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({}));
 
+import { registerReauthHandler } from "../../lib/auth/reauth-client";
 import { InvoiceComposer } from "../../components/organization/billing/InvoiceComposer";
 import { CreateOrgInvoiceSchema } from "../../lib/payments/billing/create-org-invoice";
 import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
@@ -165,4 +166,18 @@ it("names the licence contract and its days, the last one included", async () =>
     billingCycleStart: new Date("2027-11-30T18:30:00.000Z"),
     billingCycleEnd: new Date("2027-12-31T18:30:00.000Z"),
   });
+});
+
+it("asks to sign in again, then issues", async () => {
+  vi.mocked(global.fetch).mockResolvedValueOnce(
+    Response.json({ code: "REAUTH_REQUIRED" }, { status: 403 }),
+  );
+  const reauth = vi.fn(async () => true);
+  registerReauthHandler(reauth);
+  compose();
+  fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+  expect(reauth).toHaveBeenCalledTimes(1);
+  registerReauthHandler(null);
 });

@@ -17,6 +17,7 @@ import {
 import { dayStart } from "@/lib/dashboard/org-commerce/days";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { toOperatorWallTime } from "@/lib/time/operator-zone";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
 type LineItem = {
   key: string;
@@ -146,17 +147,20 @@ export function InvoiceComposer({
     }
     setPending(true);
     try {
-      const res = await fetch(`/api/admin/organizations/${orgId}/invoices`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items,
-          ...licenceDays,
-          dueDate: invoiceDueDateBody(dueDate, dueEdited, paymentTermsDays),
-          issueImmediately: true,
-          reason: reason.trim(),
-        }),
-      });
+      const res = await fetchWithReauth(
+        `/api/admin/organizations/${orgId}/invoices`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items,
+            ...licenceDays,
+            dueDate: invoiceDueDateBody(dueDate, dueEdited, paymentTermsDays),
+            issueImmediately: true,
+            reason: reason.trim(),
+          }),
+        },
+      );
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(errorMessageFromBody(body, "Failed to create invoice"));

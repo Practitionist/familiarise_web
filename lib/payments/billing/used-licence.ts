@@ -7,6 +7,7 @@
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { istDayOfMonth, istDayStart } from "@/lib/compliance/ist-period";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
+import type { RunReport } from "@/lib/email/send-report";
 import {
   attemptStaged,
   type StagedRecipientEmail,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/email/senders/money";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
+import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
@@ -109,6 +111,21 @@ function uninvoicedSpans(first: Date, end: Date, invoiced: InvoicedDays[]) {
   }
   if (from < to) spans.push({ from, to });
   return spans;
+}
+
+/** PURE. Where billing goes on from `at`: past the invoiced days that run on from it with no gap. */
+function resumeFrom(at: Date, invoiced: InvoicedDays[]): Date {
+  const ranges = invoiced
+    .flatMap(({ billingCycleStart: start, billingCycleEnd: end }) =>
+      start && end ? [{ start, end }] : [],
+    )
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  let resume = at;
+  for (const { start, end } of ranges) {
+    if (istDayStart(start) > istDayStart(resume)) break;
+    if (istDayStart(end) > istDayStart(resume)) resume = end;
+  }
+  return resume;
 }
 
 /**
@@ -251,7 +268,7 @@ export const licenceBillChanged = (licenceBill?: LicenceBill | null) =>
   );
 
 export interface SettledLicence {
-  /** When the next period may start: never before a day already invoiced. */
+  /** When the next period may start: past the invoiced days that run on from the change. */
   nextStart: Date;
   /** False when the days stay open for later and the clock was left as it was. */
   moved: boolean;
@@ -297,12 +314,9 @@ export async function settleUsedLicence(
   const owes = used !== null && used.subtotalPaise > 0;
   const registered = isPlatformGstRegistered();
   const expected = args.expectedTotalPaise ?? 0;
-  const invoicedTo = invoiced.reduce<Date>(
-    (latest, { billingCycleEnd }) =>
-      billingCycleEnd && billingCycleEnd > latest ? billingCycleEnd : latest,
-    args.nextStart,
-  );
-  const nextStart = args.ends ? args.nextStart : invoicedTo;
+  const nextStart = args.ends
+    ? args.nextStart
+    : resumeFrom(args.nextStart, invoiced);
   const settled: SettledLicence = {
     nextStart,
     moved: false,
@@ -396,9 +410,10 @@ export async function settleUsedLicence(
 /**
  * Invoices what is left of a term that is over, on its own contract and in the
  * caller's transaction: for the jobs that end or renew a term, and the licence
- * job. `ends` is false when a renewal carries the licence on.
+ * job. `ends` is false when a renewal carries the licence on. Null, with the
+ * days left open, for an organisation that is not billed.
  */
-export function settleEndedTerm(
+export async function settleEndedTerm(
   tx: Tx,
   args: {
     organizationId: string;
@@ -407,7 +422,13 @@ export function settleEndedTerm(
     end: Date;
     ends: boolean;
   },
-): Promise<SettledLicence> {
+): Promise<SettledLicence | null> {
+  // Read here, not where the job chose its work: a suspension since then holds.
+  const org = await tx.organization.findUnique({
+    where: { id: args.organizationId },
+    select: { status: true },
+  });
+  if (!org || !BILLABLE_ORG_STATUSES.includes(org.status)) return null;
   const { end, ...rest } = args;
   return settleUsedLicence(tx, {
     ...rest,
@@ -418,19 +439,35 @@ export function settleEndedTerm(
   });
 }
 
-/** After commit, for a job: sends the staged notices and reports a held draft. */
+/**
+ * After commit, for a job: sends the staged notices and reports a held draft.
+ * What fails goes into `report`, which the job sends once for the whole run.
+ */
 export async function announceSettledLicence(
   organizationId: string,
   settled: SettledLicence | null,
+  report: RunReport,
 ): Promise<void> {
   if (!settled) return;
+  const failed = () =>
+    report.add({
+      message: `licence invoice notice failed for organisation ${organizationId}`,
+      fingerprint: ["licence-invoice", "notify"],
+      emailType: MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
+      rank: 7,
+    });
   try {
-    for (const bell of settled.bells) await attemptTrigger(bell);
+    for (const bell of settled.bells) {
+      // The drain retries the rest and reports them; a dead letter ends here.
+      const sent = await attemptTrigger(bell, { suppressSentry: true });
+      if (!sent.success && sent.outcome === "DEAD_LETTER") failed();
+    }
     if (settled.emails.length > 0) {
       await attemptStaged(
         settled.emails,
         MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
         EMAIL_BUDGET_MS.JOB,
+        report,
       );
     }
     await reportHeldLicenceInvoice(organizationId, settled.invoice);
@@ -440,6 +477,7 @@ export async function announceSettledLicence(
       `[licence-invoice] notify failed for organisation ${organizationId}:`,
       err,
     );
+    failed();
   }
 }
 

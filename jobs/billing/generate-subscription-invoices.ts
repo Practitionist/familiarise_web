@@ -26,6 +26,7 @@
 
 import prisma from "@/lib/prisma";
 import { istDayOfMonth } from "@/lib/compliance/ist-period";
+import { createRunReport } from "@/lib/email/send-report";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
 import {
@@ -149,6 +150,7 @@ async function generateSubscriptionInvoices(
   signal: AbortSignal,
 ): Promise<GenerateSubscriptionInvoicesResult> {
   const failures = createRunFailureReporter("jobs");
+  const notices = createRunReport();
   const now = new Date();
   const asOf = opts.windowStart ?? now;
   const remindersSent = await sendRenewalReminders(now, opts.limit, signal);
@@ -209,6 +211,14 @@ async function generateSubscriptionInvoices(
     if (signal.aborted) break;
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
+    // Nothing to charge: its days stay open, and it takes no claim from the limit.
+    if (licenceFeePaise(sub) <= 0) {
+      console.warn(
+        `[cron] Skipping subscription ${sub.id} with non-positive subtotal`,
+      );
+      skipped++;
+      continue;
+    }
     const termEnd = openTermEnd(sub, now);
     if (termEnd) {
       attempted += 1;
@@ -216,18 +226,15 @@ async function generateSubscriptionInvoices(
         const settled = await billEndedTerm(sub, termEnd);
         if (settled?.invoice) generated++;
         else skipped++;
-        await announceSettledLicence(sub.contract.organization.id, settled);
+        await announceSettledLicence(
+          sub.contract.organization.id,
+          settled,
+          notices,
+        );
       } catch (err) {
         failed++;
         await reportSubscriptionFailure(failures, sub, err, undefined);
       }
-      continue;
-    }
-    if (licenceFeePaise(sub) <= 0) {
-      console.warn(
-        `[cron] Skipping subscription ${sub.id} with non-positive subtotal`,
-      );
-      skipped++;
       continue;
     }
 
@@ -357,6 +364,7 @@ async function generateSubscriptionInvoices(
   }
 
   failures.flush();
+  notices.flush();
   console.log(
     `[cron] generate-subscription-invoices: ${generated} invoices, ${skipped} skipped, ${failed} failed, ${remindersSent} renewal reminders`,
   );

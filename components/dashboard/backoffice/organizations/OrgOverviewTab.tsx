@@ -238,6 +238,7 @@ export function OrgOverviewTab({
           current={
             changing && licence
               ? {
+                  contractId: licence.contractId,
                   model: licence.model,
                   cycle: licence.cycle,
                   feePaise:

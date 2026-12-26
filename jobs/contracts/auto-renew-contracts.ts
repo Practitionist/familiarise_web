@@ -27,10 +27,10 @@ import { formatAuditDate } from "@/lib/labels/org-labels";
 import { Prisma } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { createRunReport } from "@/lib/email/send-report";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { transitionContract } from "@/lib/enterprise/transitions";
 import { renewedEnd } from "@/lib/enterprise/contract-term";
-import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
 import {
   announceSettledLicence,
   settleEndedTerm,
@@ -172,6 +172,7 @@ async function autoRenewContracts(opts: {
   signal: AbortSignal;
 }): Promise<RenewStats> {
   const failures = createRunFailureReporter("jobs");
+  const notices = createRunReport();
   const stats: RenewStats = { scanned: 0, renewed: 0, skipped: 0, failed: 0 };
   const now = new Date();
   const asOf = opts.windowStart ?? now;
@@ -190,7 +191,7 @@ async function autoRenewContracts(opts: {
       paymentTermsDays: true,
       autoRenew: true,
       rateCardId: true,
-      organization: { select: { name: true, status: true } },
+      organization: { select: { name: true } },
     },
   });
   stats.scanned = due.length;
@@ -274,15 +275,13 @@ async function autoRenewContracts(opts: {
             });
             let licence: SettledLicence | null = null;
             if (oldSubscription) {
-              if (BILLABLE_ORG_STATUSES.includes(c.organization.status)) {
-                licence = await settleEndedTerm(tx, {
-                  organizationId: c.organizationId,
-                  sub: oldSubscription,
-                  paymentTermsDays: c.paymentTermsDays,
-                  end: oldTo,
-                  ends: false,
-                });
-              }
+              licence = await settleEndedTerm(tx, {
+                organizationId: c.organizationId,
+                sub: oldSubscription,
+                paymentTermsDays: c.paymentTermsDays,
+                end: oldTo,
+                ends: false,
+              });
               await tx.billingSubscription.update({
                 where: { id: oldSubscription.id },
                 data: {
@@ -354,7 +353,7 @@ async function autoRenewContracts(opts: {
           result.stagedBells,
           result.stagedEmails,
         );
-        await announceSettledLicence(c.organizationId, result.licence);
+        await announceSettledLicence(c.organizationId, result.licence, notices);
       } else {
         stats.skipped += 1;
       }
@@ -375,5 +374,6 @@ async function autoRenewContracts(opts: {
   }
 
   failures.flush();
+  notices.flush();
   return stats;
 }

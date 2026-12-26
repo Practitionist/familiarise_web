@@ -32,7 +32,7 @@ stateDiagram-v2
   PAID --> REFUNDED: gateway refund
 ```
 
-A tenant can only cancel a `DRAFT`; any other change answers 403 `INVOICE_CHANGE_PLATFORM_ONLY`. Cancelling a rollup draft returns its bookings and overages to the next rollup. Cancelling a licence draft returns its period to the next renewal run, or answers 409 once a later period has started or the contract was replaced or has ended, so a cancel delays a bill and never drops one. Issuing, voiding and recording payments are platform doors.
+A tenant can only cancel a `DRAFT`; any other change answers 403 `INVOICE_CHANGE_PLATFORM_ONLY`. Cancelling a rollup draft returns its bookings and overages to the next rollup. Cancelling a draft of licence days, automatic or [raised by hand](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#an-invoice-raised-by-hand), gives those days back to billing, or answers 409 when the licence clock has moved past them, so a cancel delays a bill and never drops one. Issuing, voiding and recording payments are platform doors.
 
 An invoice number is `<PREFIX>-<FY>-<SEQ>`: the organisation's `invoiceNumberPrefix` or upper-cased slug, the Indian fiscal year (April to March, in IST), and a four-digit sequence reserved per organisation and year from `OrgInvoiceCounter`. The prefix is shortened so the number stays within 16 characters, and `(organizationId, invoiceNumber)` is unique.
 

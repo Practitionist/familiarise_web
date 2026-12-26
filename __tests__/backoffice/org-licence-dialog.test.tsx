@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, expect, it, vi } from "vitest";
 
 import { OrgLicenceDialog } from "@/components/dashboard/backoffice/organizations/OrgLicenceDialog";
+import { registerReauthHandler } from "@/lib/auth/reauth-client";
 import { istDayStartOfKey } from "@/lib/compliance/ist-period";
 import {
   AdminLicenceSchema,
@@ -82,6 +83,7 @@ it("sends the licence, then the figure it was refused with", async () => {
     autoRenew: false,
   });
   expect(first).not.toHaveProperty("licenceBillPaise");
+  expect(first.expectedContractId).toBeNull();
   expect(LicenceBillPaiseSchema.parse(second.licenceBillPaise)).toBe(
     14_160_000,
   );
@@ -92,7 +94,12 @@ it("starts a fee change from the terms in force", () => {
   render(
     <OrgLicenceDialog
       orgId="org-1"
-      current={{ model: "PER_SEAT", cycle: "MONTHLY", feePaise: 250_000 }}
+      current={{
+        contractId: "c-1",
+        model: "PER_SEAT",
+        cycle: "MONTHLY",
+        feePaise: 250_000,
+      }}
       requiresPO={false}
       purchaseOrders={[]}
       onClose={() => undefined}
@@ -104,4 +111,45 @@ it("starts a fee change from the terms in force", () => {
   expect(
     screen.getByLabelText("Fee for each person, before GST"),
   ).toHaveProperty("value", "2500");
+});
+
+it("asks to sign in again, then saves against the licence it was opened on", async () => {
+  const answers = [
+    Response.json({ code: "REAUTH_REQUIRED" }, { status: 403 }),
+    Response.json({ contractId: "c-2" }),
+  ];
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+    answers.shift(),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const reauth = vi.fn(async () => true);
+  registerReauthHandler(reauth);
+  const onClose = vi.fn();
+  render(
+    <OrgLicenceDialog
+      orgId="org-1"
+      current={{
+        contractId: "c-1",
+        model: "FLAT_FEE",
+        cycle: "ANNUAL",
+        feePaise: 100_000,
+      }}
+      requiresPO={false}
+      purchaseOrders={[]}
+      onClose={onClose}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "Agreed on the call" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save licence" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+  expect(reauth).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(
+    JSON.parse(String(fetchMock.mock.calls[1][1].body)).expectedContractId,
+  ).toBe("c-1");
+  registerReauthHandler(null);
+  vi.unstubAllGlobals();
 });

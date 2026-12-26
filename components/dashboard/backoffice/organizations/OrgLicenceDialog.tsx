@@ -26,6 +26,7 @@ import {
   ResponsiveModalHeader,
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { dayStart, rupees, todayKey } from "@/lib/dashboard/org-commerce/days";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 
@@ -57,21 +58,28 @@ export function OrgLicenceDialog({
 }: Readonly<{
   orgId: string;
   /** The licence in force, whose fee is all that can change; null to set one up. */
-  current: { model: string; cycle: string; feePaise: number | null } | null;
+  current: {
+    contractId: string;
+    model: string;
+    cycle: string;
+    feePaise: number | null;
+  } | null;
   requiresPO: boolean;
   purchaseOrders: { id: string; poNumber: string }[];
   onClose: () => void;
 }>) {
   const router = useRouter();
-  const changing = current !== null;
+  // As opened: a page refresh must not swap the licence under a filled form.
+  const [seen] = useState(current);
+  const changing = seen !== null;
   const [form, setForm] = useState(() => ({
     ...BLANK,
     from: todayKey(),
     // A change starts from the terms in force, so nothing switches by accident.
-    ...(current && {
-      model: current.model,
-      cycle: current.cycle,
-      fee: current.feePaise === null ? "" : String(current.feePaise / 100),
+    ...(seen && {
+      model: seen.model,
+      cycle: seen.cycle,
+      fee: seen.feePaise === null ? "" : String(seen.feePaise / 100),
     }),
   }));
   const [billPaise, setBillPaise] = useState<number | null>(null);
@@ -100,7 +108,7 @@ export function OrgLicenceDialog({
     setPending(true);
     setError(null);
     try {
-      const res = await fetch(
+      const res = await fetchWithReauth(
         `/api/admin/organizations/${orgId}/billing-account`,
         {
           method: "PATCH",
@@ -119,6 +127,7 @@ export function OrgLicenceDialog({
               ...(form.po !== NO_ORDER && { purchaseOrderId: form.po }),
             },
             ...(billPaise !== null && { licenceBillPaise: billPaise }),
+            expectedContractId: seen?.contractId ?? null,
             reason: form.reason.trim(),
           }),
         },
@@ -131,6 +140,8 @@ export function OrgLicenceDialog({
       }
       if (!res.ok) {
         setError(errorMessageFromBody(body, "Couldn’t save the licence"));
+        // The page behind shows the licence as it now stands.
+        if (res.status === 409) router.refresh();
         return;
       }
       onClose();

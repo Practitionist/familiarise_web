@@ -50,7 +50,7 @@ export const replacedBy = (c: Contract) =>
   c.supersessionReason === "RENEWAL" ? "a renewal" : "new terms";
 
 function usedDays({ from, lastDay }: LicenceBill): string {
-  if (dayAndMonth(from) === dayAndMonth(lastDay)) return longDay(lastDay);
+  if (longDay(from) === longDay(lastDay)) return longDay(lastDay);
   const [first, last] = [longDay(from), longDay(lastDay)];
   // "1 to 12 January 2027", and the month or year again only where it differs.
   if (first.slice(first.indexOf(" ")) === last.slice(last.indexOf(" "))) {
@@ -72,7 +72,11 @@ export function licenceBillText(
     const terms = doing === "changing" ? " on the old terms" : "";
     return `You’ll be invoiced ${rupees(bill.totalPaise)}, GST included, for ${days}${terms}.`;
   }
+  const why =
+    bill.people === 0
+      ? `Nobody has a place on the licence now, so ${days}`
+      : `There’s nothing to pay for ${days}, so it`;
   return doing === "changing"
-    ? `Nobody has a place on the licence now, so ${days} isn’t invoiced.`
-    : `Nobody has a place on the licence now, so ${days} isn’t invoiced today. We may still send an invoice for those days.`;
+    ? `${why} isn’t invoiced.`
+    : `${why} isn’t invoiced today. We may still send an invoice for those days.`;
 }

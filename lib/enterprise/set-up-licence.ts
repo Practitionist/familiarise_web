@@ -52,6 +52,8 @@ export async function setUpLicenceInTx(
     licence: AdminLicence;
     /** The figure for the days used, as the last refusal gave it. */
     licenceBillPaise: number | undefined;
+    /** The licence contract the person was looking at; null when there was none. */
+    expectedContractId: string | null;
   },
 ): Promise<LicenceChange> {
   const { orgId, actorOrgMembershipId, licence } = args;
@@ -87,9 +89,22 @@ export async function setUpLicenceInTx(
     select: { id: true, subscription: true },
   });
 
-  if (account.fundingSource === "LICENSE" && inForce?.subscription) {
+  const licensed =
+    account.fundingSource === "LICENSE" && inForce?.subscription
+      ? inForce
+      : null;
+  // Read under the account's lock, so a change made meanwhile is never undone.
+  if ((licensed?.id ?? null) !== args.expectedContractId) {
+    throw new OpsRefusal(
+      "LICENCE_CHANGED",
+      "The licence has changed since you opened this. Close it, open it again and check the fee.",
+      409,
+    );
+  }
+
+  if (licensed?.subscription) {
     // Sent twice, the second request must not replace the contract again.
-    if (sameLicenceFee(inForce.subscription, feeTerms(licence))) {
+    if (sameLicenceFee(licensed.subscription, feeTerms(licence))) {
       throw new OpsRefusal(
         "LICENCE_UNCHANGED",
         "The licence already has this fee.",
@@ -97,7 +112,7 @@ export async function setUpLicenceInTx(
     }
     const replaced = await replaceContractInTx(tx, {
       orgId,
-      contractId: inForce.id,
+      contractId: licensed.id,
       body: newFee(licence, args.licenceBillPaise),
       actorOrgMembershipId,
       org,

@@ -4,6 +4,7 @@
  * was changed or raised by hand before.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { captureMessage } from "@sentry/nextjs";
 import type { Prisma } from "@prisma/client";
 
 import { runGenerateSubscriptionInvoices } from "../../../jobs/billing/generate-subscription-invoices";
@@ -20,6 +21,7 @@ import {
 } from "../../../app/api/organizations/[orgId]/contracts/[contractId]/route";
 import { POST as supersede } from "../../../app/api/organizations/[orgId]/contracts/[contractId]/supersede/route";
 import { PATCH as platformAccount } from "../../../app/api/admin/organizations/[orgId]/billing-account/route";
+import { PATCH as cancelInvoice } from "../../../app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/route";
 import {
   REGISTERED_TEST_GSTIN,
   runAsRegisteredPlatform,
@@ -49,6 +51,10 @@ vi.mock("../../../lib/auth-helpers", () => ({
       session: { createdAt: new Date() },
     },
   })),
+}));
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureMessage: vi.fn(),
 }));
 vi.mock("../../../lib/novu/stage-then-attempt", async () => ({
   ...(await vi.importActual<
@@ -166,7 +172,12 @@ const blockers = async () =>
 const params = () => ({
   params: Promise.resolve({ orgId: org.orgId, contractId }),
 });
-const billByHand = (from: string, to: string, unitPrice: number) =>
+const billByHand = (
+  from: string,
+  to: string,
+  unitPrice: number,
+  { draft = false } = {},
+) =>
   prisma.$transaction((tx) =>
     createOrgInvoice(tx, {
       orgId: org.orgId,
@@ -177,10 +188,15 @@ const billByHand = (from: string, to: string, unitPrice: number) =>
         dueDate: day("2028-02-01"),
         billingCycleStart: day(from),
         billingCycleEnd: day(to),
-        issueImmediately: true,
+        issueImmediately: !draft,
       },
     }),
   );
+/** The organisation cancelling its own draft. */
+const cancel = (invoiceId: string) =>
+  cancelInvoice(jsonRequest("PATCH", { status: "CANCELLED" }), {
+    params: Promise.resolve({ orgId: org.orgId, invoiceId }),
+  });
 /** Every job that can reach an ended term, at once and then again. */
 const everyJob = async () => {
   await Promise.all([
@@ -391,6 +407,7 @@ describe("a term that runs out", () => {
           feePaise: 2 * MONTH_FEE,
         },
         licenceBillPaise: 23_600_000,
+        expectedContractId: contractId,
         reason: "New fee agreed",
       }),
       { params: Promise.resolve({ orgId: org.orgId }) },
@@ -400,6 +417,117 @@ describe("a term that runs out", () => {
     await everyJob();
     // 20 days at the old fee, then 11 of the 31 days from 21 January at the new.
     expect(await subtotals()).toEqual([20_000_000, 22_000_000]);
+  });
+});
+
+describe("a draft raised by hand", () => {
+  runAsRegisteredPlatform();
+
+  it("gives its days back while billing has not passed them", async () => {
+    await licence(MONTHLY);
+    const { invoice } = await billByHand("2027-01-11", "2027-01-21", 1, {
+      draft: true,
+    });
+    expect((await cancel(invoice.id)).status).toBe(200);
+    at("2027-02-02");
+    await runGenerateSubscriptionInvoices({});
+    expect((await subtotals()).slice(1)).toEqual([MONTH_FEE]);
+  });
+
+  it("is kept once billing has moved past its days", async () => {
+    await licence(MONTHLY);
+    const { invoice } = await billByHand("2027-01-01", "2027-02-01", 1, {
+      draft: true,
+    });
+    at("2027-02-02");
+    await runGenerateSubscriptionInvoices({});
+    expect((await clock()).currentCycleStart).toEqual(day("2027-02-01"));
+
+    const res = await cancel(invoice.id);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain("can't be cancelled");
+    expect(await invoices()).toMatchObject([{ status: "DRAFT" }]);
+  });
+});
+
+describe("what a job passes over", () => {
+  runAsRegisteredPlatform();
+
+  /** A monthly licence whose one-month term is over, first in the job's queue. */
+  async function ended(
+    queuedAt: string,
+    terms: Parameters<typeof licence>[0] = {},
+    autoRenew = false,
+  ) {
+    await licence(
+      { ...MONTHLY, nextInvoiceAt: day(queuedAt), ...terms },
+      { effectiveTo: "2027-02-01", autoRenew },
+    );
+    return org.orgId;
+  }
+  const invoicesOf = (organizationId: string) =>
+    prisma.organizationInvoice.count({ where: { organizationId } });
+
+  it("gives the claim to a licence with something to bill, past ended ones with nobody on them", async () => {
+    const nobody = {
+      model: "PER_SEAT",
+      flatFeePaise: null,
+      ratePerSeatPaise: 100_000,
+      activeSeatCount: 0,
+    } as const;
+    await ended("2001-01-01", nobody);
+    await ended("2001-01-02", nobody);
+    const payable = await ended("2001-01-03");
+    at("2027-02-02");
+
+    await runGenerateSubscriptionInvoices({ limit: 1 });
+
+    expect(await invoicesOf(payable)).toBe(1);
+  });
+
+  it.each([
+    ["licence", runGenerateSubscriptionInvoices, false],
+    ["expiry", runExpireContracts, false],
+    ["renewal", runAutoRenewContracts, true],
+  ] as const)(
+    "%s job: bills nobody suspended after it chose its work",
+    async (_job, run, autoRenew) => {
+      const organizationId = await ended("2001-01-01", {}, autoRenew);
+      at("2027-02-02");
+      const transaction = prisma.$transaction.bind(prisma);
+      const spy = vi.spyOn(prisma, "$transaction").mockImplementation((async (
+        ...args: Parameters<typeof transaction>
+      ) => {
+        await prisma.organization.update({
+          where: { id: organizationId },
+          data: { status: "SUSPENDED" },
+        });
+        return transaction(...args);
+      }) as typeof prisma.$transaction);
+      try {
+        await run({});
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await invoicesOf(organizationId)).toBe(0);
+      expect((await clock()).currentCycleStart).toEqual(day("2027-01-01"));
+    },
+  );
+
+  it("reports the notices that failed once for the whole run", async () => {
+    await ended("2001-01-01");
+    await ended("2001-01-02");
+    at("2027-02-02");
+    vi.mocked(captureMessage).mockClear();
+
+    await runGenerateSubscriptionInvoices({});
+
+    // No mail provider here, so both organisations' receipts fail.
+    expect(
+      vi
+        .mocked(captureMessage)
+        .mock.calls.filter(([message]) => message.includes("BILLING")),
+    ).toHaveLength(1);
   });
 });
 

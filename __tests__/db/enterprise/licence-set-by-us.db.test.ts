@@ -76,9 +76,26 @@ const licence = () =>
   prisma.billingSubscription.findUnique({
     where: { billingAccountId: org.billingAccountId },
   });
+/** The licence a form opened now would be looking at. */
+const licensed = async () =>
+  (
+    await prisma.contract.findFirst({
+      where: {
+        billingAccountId: org.billingAccountId,
+        status: "ACTIVE",
+        subscription: { isNot: null },
+        billingAccount: { fundingSource: "LICENSE" },
+      },
+      select: { id: true },
+    })
+  )?.id ?? null;
 const platform = async (body: object) => {
   const res = await platformAccount(
-    jsonRequest("PATCH", { reason: "Agreed with the organisation", ...body }),
+    jsonRequest("PATCH", {
+      reason: "Agreed with the organisation",
+      expectedContractId: await licensed(),
+      ...body,
+    }),
     orgParams(),
   );
   return { status: res.status, body: await res.json() };
@@ -397,6 +414,26 @@ describe("the back office's door", () => {
       status: 409,
       body: { code: "LICENCE_UNCHANGED" },
     });
+  });
+
+  it("won't act on a licence that changed while the form was open", async () => {
+    await payBy("PERSONAL");
+    const opened = (await platform({ licence: YEARLY })).body.contractId;
+    const perPerson = { model: "PER_SEAT", cycle: "MONTHLY", feePaise: 50_000 };
+    await platform({ licence: perPerson });
+
+    // A second person's form still shows the first fee, or no licence at all.
+    for (const expectedContractId of [opened, null]) {
+      const answer = await platform({
+        licence: { ...perPerson, feePaise: 60_000 },
+        expectedContractId,
+      });
+      expect(answer).toMatchObject({
+        status: 409,
+        body: { code: "LICENCE_CHANGED" },
+      });
+    }
+    expect(await licence()).toMatchObject({ ratePerSeatPaise: 50_000 });
   });
 
   it("asks for a purchase order where the organisation needs one", async () => {

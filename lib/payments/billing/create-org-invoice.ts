@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
+import { istDayStart } from "@/lib/compliance/ist-period";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -37,6 +38,8 @@ import {
   GST_INVOICE_REGISTRATION_MESSAGE,
 } from "@/lib/payments/tax/gst-regime";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const LineItemSchema = z.object({
   description: z.string().min(1).max(500),
@@ -107,8 +110,12 @@ async function claimLicenceDays(
       billingAccountId,
       contractId: { not: null },
       status: { notIn: ["VOID", "CANCELLED"] },
-      billingCycleStart: { lt: billingCycleEnd },
-      billingCycleEnd: { gt: billingCycleStart },
+      // India days on both sides: an end is not one of its days, and a stored
+      // one may fall partway through the day a licence closed.
+      billingCycleStart: { lt: istDayStart(billingCycleEnd) },
+      billingCycleEnd: {
+        gte: new Date(istDayStart(billingCycleStart).getTime() + DAY_MS),
+      },
     },
   });
   if (overlapping > 0) {

@@ -237,3 +237,19 @@ it.each([
     licenceBillText({ from, lastDay, people: null, totalPaise: 100 }, "ending"),
   ).toBe(`You’ll be invoiced ₹1, GST included, for ${days}.`);
 });
+
+it("shows both dates of a span that crosses years, and nobody only when nobody", () => {
+  const span = {
+    from: "2026-12-31T18:30:00.000Z",
+    lastDay: "2027-12-31T18:30:00.000Z",
+    totalPaise: 0,
+  };
+  expect(licenceBillText({ ...span, people: 0 }, "changing")).toBe(
+    "Nobody has a place on the licence now, so 1 January 2027 to 1 January 2028 isn’t invoiced.",
+  );
+  for (const people of [1, null]) {
+    expect(licenceBillText({ ...span, people }, "changing")).toBe(
+      "There’s nothing to pay for 1 January 2027 to 1 January 2028, so it isn’t invoiced.",
+    );
+  }
+});
