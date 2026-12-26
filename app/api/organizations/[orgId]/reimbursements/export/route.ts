@@ -1,8 +1,7 @@
 /**
  * GET /api/organizations/[orgId]/reimbursements/export
  *
- * C4: streams a CSV of Payments tagged to the org with PERSONAL
- * fundingSource. `reimbursements.read` at the org. The export names members
+ * The member-paid sessions of the list route, as a CSV for payroll. `reimbursements.read` at the org. The export names members
  * and their spend, so it self-audits like the invoice register (#1851).
  */
 
@@ -11,6 +10,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 // #1861 — formula-safe (= + - @) escaping; names and descriptions are user-typed.
 import { escapeCsvField } from "@/lib/csv/keyset-export";
@@ -33,17 +33,6 @@ export async function GET(
   });
   if (access.error) return access.error;
 
-  const billingAccount = await prisma.billingAccount.findUnique({
-    where: { ownerOrgId: orgId },
-    select: { fundingSource: true },
-  });
-  if (!billingAccount || billingAccount.fundingSource !== "PERSONAL") {
-    return NextResponse.json(
-      { error: "Reimbursements export only for PERSONAL-funded orgs." },
-      { status: 404 },
-    );
-  }
-
   const url = new URL(req.url);
   const filters = QuerySchema.safeParse({
     from: url.searchParams.get("from") ?? undefined,
@@ -62,9 +51,7 @@ export async function GET(
   // See the rationale there: PaymentStatus has no REFUNDED state, so refunds
   // are netted per row rather than excluded.
   const where = {
-    organizationId: orgId,
-    paymentStatus: "SUCCEEDED" as const,
-    deletedAt: null,
+    ...memberPaidPaymentWhere(orgId),
     ...(filters.data.userId && { userId: filters.data.userId }),
     ...(filters.data.from || filters.data.to
       ? {

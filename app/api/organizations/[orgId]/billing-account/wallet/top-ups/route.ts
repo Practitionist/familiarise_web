@@ -26,6 +26,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { initiateTopUp } from "@/lib/api/organizations/wallet";
+import { holdFundingSource } from "@/lib/enterprise/funding-switch";
 import { Prisma } from "@prisma/client";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
@@ -64,6 +65,19 @@ const TOP_UP_REUSE_SELECT = {
   status: true,
   billingAccount: { select: { ownerOrgId: true } },
 } satisfies Prisma.WalletTopUpSelect;
+
+const notOnWallet = () =>
+  NextResponse.json(
+    {
+      error:
+        "This organisation doesn’t pay from a wallet, so money can’t be added. Reload the page.",
+      code: "NOT_ON_WALLET",
+    },
+    { status: 409 },
+  );
+
+/** Thrown inside a transaction once the organisation has left the wallet. */
+class LeftWalletError extends Error {}
 
 /** The fields a reuse answer reads, as the extended client returns them. */
 type ReusableTopUp = {
@@ -173,12 +187,7 @@ export async function POST(
       { status: 404 },
     );
   }
-  if (ba.fundingSource !== "WALLET") {
-    return NextResponse.json(
-      { error: "Top-ups are only allowed on WALLET funding" },
-      { status: 409 },
-    );
-  }
+  if (ba.fundingSource !== "WALLET") return notOnWallet();
   // Wallet money is organisation-funded billing, which needs a GST registration.
   try {
     assertOrgBillingAvailable(currentGstRegime());
@@ -244,6 +253,10 @@ export async function POST(
   if (!reusedPendingPlaceholder) {
     try {
       await prisma.$transaction(async (tx) => {
+        // The row must exist before a change of payment counts what is unfinished.
+        if (!(await holdFundingSource(tx, ba.id, "WALLET"))) {
+          throw new LeftWalletError();
+        }
         await initiateTopUp(tx, {
           billingAccountId: ba.id,
           amountPaise: effectiveAmountPaise,
@@ -253,6 +266,7 @@ export async function POST(
         });
       });
     } catch (err) {
+      if (err instanceof LeftWalletError) return notOnWallet();
       // #1205-triage — the preflight lookup is not atomic with this insert. If
       // a concurrent request from ANY org claimed the same global key between
       // our lookup and here, the insert dies with P2002. Re-run the
@@ -317,20 +331,24 @@ export async function POST(
   // lets exactly one of several retries win.
   if (reusedPendingPlaceholder) {
     const claimedAt = new Date();
-    const claimed = await prisma.walletTopUp.updateMany({
-      where: {
-        id: reusedPlaceholderId,
-        status: "PENDING",
-        gatewayOrderId: null,
-        orderMintClaimId: reusedClaimId,
-        ...(reusedClaimId !== null && {
-          orderMintClaimedAt: {
-            lt: new Date(claimedAt.getTime() - MINT_CLAIM_STALE_MS),
-          },
-        }),
-      },
-      data: { orderMintClaimId: claimId, orderMintClaimedAt: claimedAt },
+    const claimed = await prisma.$transaction(async (tx) => {
+      if (!(await holdFundingSource(tx, ba.id, "WALLET"))) return null;
+      return tx.walletTopUp.updateMany({
+        where: {
+          id: reusedPlaceholderId,
+          status: "PENDING",
+          gatewayOrderId: null,
+          orderMintClaimId: reusedClaimId,
+          ...(reusedClaimId !== null && {
+            orderMintClaimedAt: {
+              lt: new Date(claimedAt.getTime() - MINT_CLAIM_STALE_MS),
+            },
+          }),
+        },
+        data: { orderMintClaimId: claimId, orderMintClaimedAt: claimedAt },
+      });
     });
+    if (!claimed) return notOnWallet();
     if (claimed.count !== 1) {
       return NextResponse.json(
         {
