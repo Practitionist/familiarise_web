@@ -444,7 +444,7 @@ export function AnalyticsPageClient({ orgId }: { orgId: string }) {
 
   const header = (
     <DashboardHeader
-      title="Analytics"
+      title="Reports"
       description="Membership, programs and, for finance roles, money at a glance."
       actions={
         data ? (

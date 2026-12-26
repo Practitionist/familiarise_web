@@ -364,7 +364,7 @@ describe("the host side", () => {
       organizationId: "org",
       scope: "org",
       dashboardUrl: expect.stringContaining(
-        "/dashboard/organization/org/collaborations",
+        "/dashboard/organization/org/catalog/cohosts",
       ),
     });
     expect(emailsTo()).toEqual([

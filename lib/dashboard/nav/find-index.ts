@@ -90,6 +90,17 @@ const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
   },
   organization: {
     programs: ["sponsorship", "sponsor", "seats"],
+    catalog: ["catalog", "co-hosts", "collaborations", "collaborators"],
+    compensation: ["compensation", "pay", "rates", "earnings"],
+    analytics: ["analytics", "metrics", "stats"],
+    audit: [
+      "audit",
+      "history",
+      "data permissions",
+      "consent",
+      "privacy",
+      "dpdp",
+    ],
     library: ["purchases", "recordings", "documents", "downloads"],
   },
   // The expert's own session files live in Studio; this page holds what they bought.

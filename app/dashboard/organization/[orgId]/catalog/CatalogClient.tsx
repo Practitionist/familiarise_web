@@ -24,6 +24,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { expertVerificationLabel } from "@/lib/labels/org-labels";
 import { isArchivedCatalogView } from "@/lib/dashboard/org-catalog-view";
+import { OfferingsTabs } from "../PageTabs";
 import { CatalogPanel } from "./CatalogPanel";
 import { ProductsPanel } from "./ProductsPanel";
 import {
@@ -213,13 +214,14 @@ export function CatalogClient({
   return (
     <>
       <DashboardHeader
-        title="Catalog"
+        title="Offerings"
         description={
           productsEnabled
             ? "Webinars, classes and digital products this organization owns and sells, and their materials."
             : "Webinars and classes this organization owns and sells, and their materials."
         }
       />
+      <OfferingsTabs orgId={orgId} current="offers" />
       <DashboardContent>
         {!blocked && (
           <div className="flex flex-wrap items-end gap-3">
