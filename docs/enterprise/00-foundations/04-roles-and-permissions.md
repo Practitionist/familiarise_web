@@ -263,7 +263,7 @@ Organisation roles never touch credit extension, invoice issue or void, bank rec
 | A suspended member                                   | `/appointments`          |
 | Any other status, or no membership                   | Their personal dashboard |
 
-The compensation page shows the split that applies to that expert (their override, else the organisation default, else the platform default) and, when there is no override, the narrower plan and contract cards that could apply to their bookings. It never shows another expert's card. The page-by-page view of these keys is in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
+The compensation page shows the split that applies to that expert (their override, else the organisation default, else the platform default) and, when there is no override and `RATE_CARD_SCOPED_RESOLUTION` is on, the narrower plan and contract cards that could apply to their bookings. It never shows another expert's card. The page-by-page view of these keys is in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
 
 ## Which rows a list returns
 

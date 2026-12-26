@@ -17,6 +17,7 @@
  */
 
 import type { AppointmentsType } from "@prisma/client";
+import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
   buildWhere,
@@ -29,6 +30,11 @@ import {
   REJOIN_GRACE_MS,
 } from "@/lib/appointments/occurrences";
 import { suspendedMemberAttendeeWhere } from "@/lib/enterprise/suspended-member-sessions";
+import {
+  orgAppointmentSearchWhere,
+  orgAppointmentStatusWhere,
+  type OrgAppointmentStatus,
+} from "@/lib/appointments/org-list-filters";
 
 export interface GetOrgAppointmentsArgs {
   appointmentType?: AppointmentsType;
@@ -36,12 +42,20 @@ export interface GetOrgAppointmentsArgs {
   perPage?: number;
   /** #1527 decision 6 — only sessions whose attendee is suspended here. */
   suspendedMembersOnly?: boolean;
+  /** A title or a person, across every page. */
+  q?: string;
+  status?: OrgAppointmentStatus;
 }
 
 export async function getOrgAppointments(
   orgId: string,
   args: GetOrgAppointmentsArgs = {},
 ): Promise<ListAppointmentsResult> {
+  const narrow = [
+    args.suspendedMembersOnly ? suspendedMemberAttendeeWhere(orgId) : null,
+    args.q ? orgAppointmentSearchWhere(orgId, args.q) : null,
+    args.status ? orgAppointmentStatusWhere(args.status) : null,
+  ].filter((w) => w !== null);
   const result = await listAppointmentsScoped({
     scope: { kind: "org", orgId },
     // Org scope filters by organizationId only — the userId is unused for
@@ -50,11 +64,68 @@ export async function getOrgAppointments(
     appointmentType: args.appointmentType,
     page: args.page ?? 1,
     perPage: args.perPage ?? 20,
-    ...(args.suspendedMembersOnly && {
-      extraWhere: suspendedMemberAttendeeWhere(orgId),
-    }),
+    ...(narrow.length > 0 && { extraWhere: { AND: narrow } }),
   });
-  return toPlain(result);
+  return toPlain({
+    ...result,
+    items: await markSuspendedMembers(orgId, result.items),
+  });
+}
+
+/** Marks each row whose own member is suspended here. */
+async function markSuspendedMembers(
+  orgId: string,
+  items: ListAppointmentsResult["items"],
+) {
+  if (items.length === 0) return items;
+  const rows = items.map((item) => ({ item, ids: memberIdsOf(item) }));
+  const ids = [...new Set(rows.flatMap((r) => r.ids))];
+  const suspended = new Set(
+    ids.length === 0
+      ? []
+      : (
+          await prisma.orgMembership.findMany({
+            where: {
+              organizationId: orgId,
+              status: "SUSPENDED",
+              userId: { in: ids },
+            },
+            select: { userId: true },
+          })
+        ).map((m) => m.userId),
+  );
+  return rows.map(({ item, ids: own }) => ({
+    ...item,
+    suspendedMember: own.some((id) => suspended.has(id)),
+  }));
+}
+
+/** The people on a listed row who are this organisation's own: the requester, and the seats it paid for. */
+const listedPeople = z
+  .object({
+    consultation: z
+      .object({
+        requestedBy: z.object({ user: z.object({ id: z.string() }) }).nullish(),
+      })
+      .nullish(),
+    mentorship: z
+      .object({
+        requestedBy: z.object({ user: z.object({ id: z.string() }) }).nullish(),
+      })
+      .nullish(),
+    payments: z
+      .array(z.object({ user: z.object({ id: z.string() }).nullish() }))
+      .optional(),
+  })
+  .catch({});
+
+function memberIdsOf(item: unknown): string[] {
+  const row = listedPeople.parse(item);
+  return [
+    row.consultation?.requestedBy?.user.id,
+    row.mentorship?.requestedBy?.user.id,
+    ...(row.payments ?? []).map((p) => p.user?.id),
+  ].filter((id): id is string => Boolean(id));
 }
 
 /**

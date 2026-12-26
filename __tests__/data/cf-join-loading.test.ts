@@ -78,7 +78,6 @@ vi.mock(
 import { readPendingCheckout } from "@/lib/data/pending-checkout";
 import { readExpertPayoutDetail } from "@/lib/data/expert-payout-detail";
 import { getMyProgramData } from "@/lib/data/org-member-program";
-import { getMyArrangementData } from "@/lib/data/org-member-arrangement";
 import { getExpertDashboard } from "@/lib/data/expert-dashboard";
 import { buildSupportContext } from "@/lib/support/context";
 import { readCaseBooking } from "@/lib/support/case-workspace";
@@ -140,7 +139,6 @@ const programRun = () =>
     orgId: "org1",
     orgMembershipId: "m1",
     userId: "u1",
-    learnerProfileId: "ce1",
   });
 const arrangeProgram = () =>
   (rows["programAssignment.findMany"] = [
@@ -155,13 +153,6 @@ const arrangeProgram = () =>
       },
     },
   ]);
-const arrangementRun = () =>
-  getMyArrangementData({
-    orgId: "org1",
-    payoutRecipient: "SELF",
-    expertProfileId: "cp1",
-    rateCardOverrideId: null,
-  });
 const plannerRun = () =>
   planner(req("/x"), {
     params: Promise.resolve({ expertId: EXPERT_ID }),
@@ -217,19 +208,6 @@ const reads: Case[] = [
     "findMany",
     programRun,
     arrangeProgram,
-  ],
-  [
-    "org member program appointments",
-    "appointment",
-    "findMany",
-    programRun,
-    arrangeProgram,
-  ],
-  [
-    "org member arrangement sessions",
-    "appointment",
-    "findMany",
-    arrangementRun,
   ],
   [
     "expert dashboard profile",

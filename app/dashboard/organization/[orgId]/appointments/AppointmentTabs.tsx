@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Mine · Everyone · Unscheduled for the org Appointments page (#1527 §7.3).
+ * Mine · Everyone · No time yet for the organisation's Appointments page.
  *
  * Server-driven tabs: each tab is a different server read, so switching
  * replaces the URL (`?tab=`) and lets the page re-render, rather than the
@@ -12,7 +12,6 @@
 import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/tailwind";
 
 export type AppointmentTab = "mine" | "everyone" | "unscheduled";
@@ -20,7 +19,7 @@ export type AppointmentTab = "mine" | "everyone" | "unscheduled";
 const LABEL: Record<AppointmentTab, string> = {
   mine: "Mine",
   everyone: "Everyone",
-  unscheduled: "Unscheduled",
+  unscheduled: "No time yet",
 };
 
 export function AppointmentTabs({
@@ -56,26 +55,26 @@ export function AppointmentTabs({
       role="group"
       aria-label="Which appointments"
       aria-busy={shown !== active}
-      className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
+      className="-mx-1 mb-6 overflow-x-auto px-1"
     >
-      {available.map((tab) => (
-        <Button
-          key={tab}
-          type="button"
-          size="sm"
-          variant="ghost"
-          aria-pressed={shown === tab}
-          onClick={() => select(tab)}
-          className={cn(
-            "h-7 px-3 text-sm",
-            shown === tab
-              ? "bg-background shadow-sm"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {LABEL[tab]}
-        </Button>
-      ))}
+      <div className="flex min-w-max gap-6 border-b border-border">
+        {available.map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            aria-pressed={shown === tab}
+            onClick={() => select(tab)}
+            className={cn(
+              "-mb-px min-h-11 whitespace-nowrap border-b-2 px-0.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              shown === tab
+                ? "border-foreground text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {LABEL[tab]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

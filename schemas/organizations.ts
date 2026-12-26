@@ -144,6 +144,7 @@ export const MemberRowSchema = z.object({
   // edit would write SELF over ORGANIZATION.
   payoutRecipient: z.enum(["SELF", "ORGANIZATION"]).optional(),
   createdAt: z.string(),
+  departmentLabel: z.string().nullish(),
   // The expert-persona row's secondary line.
   expertProfile: z
     .object({
@@ -250,6 +251,8 @@ export interface MembersListResult {
   counts: Partial<Record<MemberRow["role"], number>>;
   /** Per persona under the status filter, for the persona chips. */
   personaCounts: Partial<Record<NonNullable<MemberRow["persona"]>, number>>;
+  /** The departments in use here, for the filter. */
+  departments: string[];
 }
 
 export const MembersListResponseSchema = z.object({
@@ -267,6 +270,7 @@ export const MembersListResponseSchema = z.object({
   personaCounts: z
     .partialRecord(PersonaSchema, z.number().int().nonnegative())
     .optional(),
+  departments: z.array(z.string()).optional(),
 });
 
 // PATCH body shared with the edit-member dialog. At least one field must be
@@ -278,6 +282,7 @@ export const UpdateMemberPayloadSchema = z
     role: MemberRoleSchema.optional(),
     persona: PersonaSchema.nullable().optional(),
     status: MemberStatusSchema.optional(),
+    departmentLabel: z.string().max(100).nullable().optional(),
     // Payout routing for an expert member (SELF → personal account,
     // ORGANIZATION → org absorbs + distributes). Server only honours it on
     // members with the EXPERT persona.
@@ -288,6 +293,7 @@ export const UpdateMemberPayloadSchema = z
       v.role !== undefined ||
       v.persona !== undefined ||
       v.status !== undefined ||
+      v.departmentLabel !== undefined ||
       v.payoutRecipient !== undefined,
     {
       message:
@@ -678,7 +684,3 @@ export function invitationAcceptBody(
 ): InvitationAcceptBody {
   return grantConsent ? { token, grantConsent: true } : { token };
 }
-
-/** The organisation pages a member leaves from; a refused exit returns to the one it came from. */
-export const LeavePageSchema = z.enum(["my-program", "compensation"]);
-export type LeavePage = z.infer<typeof LeavePageSchema>;

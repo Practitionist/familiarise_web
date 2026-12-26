@@ -91,17 +91,15 @@ vi.mock("@stream-io/video-react-sdk", async () => {
     }),
     SpeakerLayout: stub("speaker-layout"),
     PaginatedGridLayout: stub("grid-layout"),
-    CallParticipantsList: stub("participants-list"),
-    CallStatsButton: stub("stats"),
     SpeakingWhileMutedNotification: ({
       children,
     }: {
       children: React.ReactNode;
     }) => React.createElement(React.Fragment, null, children),
-    ToggleAudioPublishingButton: stub("mic"),
-    ToggleVideoPublishingButton: stub("camera"),
-    ReactionsButton: stub("reactions"),
-    ScreenShareButton: stub("screen-share"),
+    DefaultReactionsMenu: stub("reactions"),
+    defaultReactions: [],
+    CallStats: stub("stats"),
+    hasAudio: () => false,
   };
 });
 
@@ -162,17 +160,17 @@ describe("the room of someone taken out of a session", () => {
     await closeWith(KICKED);
 
     expect(host.textContent).toContain("You were removed from this session.");
-    expect(host.textContent).toContain("Return to Home");
-    expect(host.textContent).not.toMatch(/rejoin/i);
-    expect(host.textContent).not.toContain("The call has ended");
+    expect(host.textContent).toContain("Back to your dashboard");
+    expect(host.textContent).not.toMatch(/rejoin|join again|reopen/i);
+    expect(host.textContent).not.toContain("This session has ended.");
     expect(host.querySelector('[data-testid="speaker-layout"]')).toBeNull();
   });
 
-  it("keeps the ended screen and its rejoin when the call ended for everyone", async () => {
+  it("keeps the ended screen and its way back when the call ended for everyone", async () => {
     await closeWith(ENDED);
 
-    expect(host.textContent).toContain("The call has ended");
-    expect(host.textContent).toContain("Try to Rejoin");
+    expect(host.textContent).toContain("This session has ended.");
+    expect(host.textContent).toContain("Reopen the room");
     expect(host.textContent).not.toContain("removed");
   });
 });
