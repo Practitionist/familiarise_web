@@ -1,7 +1,7 @@
 ---
 title: Cancellations, refunds by session type, and no-shows
 excerpt: Refund percentages and deadlines, the cancellation preview, and what happens on a no-show.
-updated: November 2026
+updated: December 2026
 contactCategory: booking
 related:
   - payments/refunds-explained
@@ -13,7 +13,7 @@ order: 5
 
 Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.
 
-- Mentorship: cancel anytime; the current period is not refunded, access continues till it ends.
+- Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded.
 - Expert-initiated cancellations always refund in full.
 
 ## No-shows

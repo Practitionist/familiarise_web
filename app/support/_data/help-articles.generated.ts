@@ -154,7 +154,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "What session types can I book?",
     excerpt:
       "1-on-1 consultations, mentorships, classes, and webinars — how they differ.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "booking",
     related: ["booking/picking-slots", "payments/refunds-explained"],
     sections: [
@@ -165,7 +165,7 @@ export const generatedHelpArticles: SupportArticle[] = [
         ],
         list: [
           "1-on-1 consultation: a private session with one expert at a mutually agreed slot.",
-          "Mentorship: ongoing mentoring over a period, with multiple sessions and anytime cancellation (current period is not refunded, access continues till period end).",
+          "Mentorship: ongoing mentoring over a period, with multiple sessions. You can cancel anytime: sessions not yet scheduled are refunded in full, scheduled ones by how much notice you give, and sessions already held are not refunded.",
           "Class: a structured group course with a fixed schedule and tiered cancellation deadlines.",
           "Webinar: a large live event or workshop, usually a single date and time.",
         ],
@@ -250,7 +250,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "Cancellations, refunds by session type, and no-shows",
     excerpt:
       "Refund percentages and deadlines, the cancellation preview, and what happens on a no-show.",
-    updated: "November 2026",
+    updated: "December 2026",
     contactCategory: "booking",
     related: ["payments/refunds-explained", "booking/reschedule"],
     sections: [
@@ -260,7 +260,7 @@ export const generatedHelpArticles: SupportArticle[] = [
           "Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.",
         ],
         list: [
-          "Mentorship: cancel anytime; the current period is not refunded, access continues till it ends.",
+          "Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded.",
           "Expert-initiated cancellations always refund in full.",
         ],
       },
@@ -355,15 +355,15 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "payments",
     title: "How and when do refunds arrive?",
     excerpt:
-      "7–14 day timeline, status meanings, appeals, and how the refund amount is set.",
-    updated: "September 2026",
+      "How long it takes, status meanings, appeals, and how the refund amount is set.",
+    updated: "December 2026",
     contactCategory: "billing",
     related: ["booking/cancel-and-no-show", "payments/gst-invoices"],
     sections: [
       {
         heading: "Timeline and destination",
         paragraphs: [
-          "Refunds go only to the original payment method (UPI refunds return to the same UPI ID, card refunds to the same card). After approval, allow a review window plus bank processing — typically 7–14 days end to end. The refund is the percentage of the amount you paid (GST included) that your booking's cancellation terms allow, shown in the cancel dialog before you confirm; Familiarise does not deduct the platform fee or the payment gateway's charges from it. For example, if you paid ₹1,180 (₹1,000 plus 18% GST) and the terms give 50%, you receive ₹590.",
+          "Refunds go only to the original payment method (UPI refunds return to the same UPI ID, card refunds to the same card). Once we send a refund, it reaches your card or UPI in 5–7 working days. The refund is the percentage of the amount you paid (GST included) that your booking's cancellation terms allow, shown in the cancel dialog before you confirm; Familiarise does not deduct the platform fee or the payment gateway's charges from it. For example, if you paid ₹1,180 (₹1,000 plus 18% GST) and the terms give 50%, you receive ₹590.",
         ],
       },
       {
@@ -602,15 +602,16 @@ export const generatedHelpArticles: SupportArticle[] = [
     slug: "recording-expiry",
     category: "recordings",
     title: "How long do recordings stay available?",
-    excerpt: "The 90-day retention window and transferring what matters.",
-    updated: "September 2026",
+    excerpt:
+      "How long each kind of recording is kept, and saving what matters.",
+    updated: "December 2026",
     contactCategory: "general",
     related: ["recordings/finding-recordings", "video/session-chat"],
     sections: [
       {
-        heading: "90-day retention",
+        heading: "How long we keep them",
         paragraphs: [
-          "Session recordings are retained for about 90 days (organisation plans may set their own window). Expiring recordings may be transferred or flagged before removal — download or save anything you need well before expiry.",
+          "One-to-one and trial recordings are kept for 90 days after the session, and mentorship recordings for 90 days after the mentorship ends. Class recordings are kept for 365 days after the last session, and webinar recordings for 365 days after the webinar. An organisation can set a shorter period. Expiring recordings may be transferred or flagged before removal — download or save anything you need well before expiry.",
         ],
         list: [
           "Watch or download important recordings within the first weeks.",
@@ -774,20 +775,20 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "How do reviews and private feedback work? Can I reply?",
     excerpt:
       "Public reviews vs private 1–5 ratings, replies, and low-score handling.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "expert",
     related: ["experts/become-expert", "booking/cancel-and-no-show"],
     sections: [
       {
         heading: "Two feedback channels",
         paragraphs: [
-          "Learners can leave a public written review and a private 1–5 rating per appointment. Private ratings feed your aggregate score; public reviews build your profile. You can reply to public reviews — a calm, specific response helps future learners.",
+          "Learners can leave a public written review and a private 1–5 rating per appointment. Your public score comes from written reviews of paid sessions. A private rating never changes it. You can reply to public reviews — a calm, specific response helps future learners.",
         ],
       },
       {
         heading: "Unfair scores",
         paragraphs: [
-          "Low ratings carry a cause (for example scheduling or technical issues). Ratings caused by proven platform faults can be excluded from your aggregate after review — contact support with the appointment reference instead of asking the learner to change it.",
+          "A low review can carry a cause (for example scheduling or technical issues). A review caused by a proven platform fault can be left out of your score after we check it — contact support with the appointment reference instead of asking the learner to change it.",
         ],
       },
     ],
@@ -1024,7 +1025,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "Org support queues, activity, and data retention",
     excerpt:
       "Sponsorship billing questions, admin visibility, recording and chat retention.",
-    updated: "October 2026",
+    updated: "December 2026",
     contactCategory: "enterprise",
     related: [
       "organizations/wallet-invoice-billing",
@@ -1040,7 +1041,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Retention knobs",
         paragraphs: [
-          "Your plan sets recording retention (around 90 days by default) and chat retention (up to a year). Shorter windows reduce storage and compliance surface but give learners less time to revisit — choose deliberately and tell members where to save critical takeaways.",
+          "Your plan sets recording retention (by default 90 days for one-to-one and mentorship recordings, and 365 days for classes and webinars) and chat retention (up to a year). Shorter windows reduce storage and compliance surface but give learners less time to revisit — choose deliberately and tell members where to save critical takeaways.",
         ],
       },
     ],
@@ -1081,7 +1082,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "How do I unsubscribe or manage cookies?",
     excerpt:
       "Email unsubscribe, the newsletter and marketing consent, and why there is no cookie banner.",
-    updated: "November 2026",
+    updated: "December 2026",
     contactCategory: "general",
     related: [
       "help/notification-preferences",
@@ -1091,7 +1092,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Unsubscribe",
         paragraphs: [
-          "Every optional email carries an unsubscribe link. Confirming turns off optional emails for your account, such as booking updates, reminders and refunds; required emails like security notices and payment receipts still arrive, and in-app notifications are not affected. Changed your mind? The confirmation page has a Resubscribe button, and you can manage each category from notification preferences.",
+          'Every optional email carries an unsubscribe link. It turns off one kind of notification, the kind that email belongs to, and the page names it before you confirm. The in-app alerts of that kind stop too. Required emails, such as security notices and payment receipts, still arrive. Changed your mind? Choose "Turn them back on" on the confirmation page. You can manage each category from notification preferences.',
         ],
       },
       {

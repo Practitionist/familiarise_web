@@ -1,7 +1,7 @@
 ---
 title: How do reviews and private feedback work? Can I reply?
 excerpt: Public reviews vs private 1–5 ratings, replies, and low-score handling.
-updated: September 2026
+updated: December 2026
 contactCategory: expert
 related:
   - experts/become-expert
@@ -11,8 +11,8 @@ order: 5
 
 ## Two feedback channels
 
-Learners can leave a public written review and a private 1–5 rating per appointment. Private ratings feed your aggregate score; public reviews build your profile. You can reply to public reviews — a calm, specific response helps future learners.
+Learners can leave a public written review and a private 1–5 rating per appointment. Your public score comes from written reviews of paid sessions. A private rating never changes it. You can reply to public reviews — a calm, specific response helps future learners.
 
 ## Unfair scores
 
-Low ratings carry a cause (for example scheduling or technical issues). Ratings caused by proven platform faults can be excluded from your aggregate after review — contact support with the appointment reference instead of asking the learner to change it.
+A low review can carry a cause (for example scheduling or technical issues). A review caused by a proven platform fault can be left out of your score after we check it — contact support with the appointment reference instead of asking the learner to change it.

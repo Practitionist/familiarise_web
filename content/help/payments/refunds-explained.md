@@ -1,7 +1,7 @@
 ---
 title: How and when do refunds arrive?
-excerpt: 7–14 day timeline, status meanings, appeals, and how the refund amount is set.
-updated: September 2026
+excerpt: How long it takes, status meanings, appeals, and how the refund amount is set.
+updated: December 2026
 contactCategory: billing
 related:
   - booking/cancel-and-no-show
@@ -11,7 +11,7 @@ order: 4
 
 ## Timeline and destination
 
-Refunds go only to the original payment method (UPI refunds return to the same UPI ID, card refunds to the same card). After approval, allow a review window plus bank processing — typically 7–14 days end to end. The refund is the percentage of the amount you paid (GST included) that your booking's cancellation terms allow, shown in the cancel dialog before you confirm; Familiarise does not deduct the platform fee or the payment gateway's charges from it. For example, if you paid ₹1,180 (₹1,000 plus 18% GST) and the terms give 50%, you receive ₹590.
+Refunds go only to the original payment method (UPI refunds return to the same UPI ID, card refunds to the same card). Once we send a refund, it reaches your card or UPI in 5–7 working days. The refund is the percentage of the amount you paid (GST included) that your booking's cancellation terms allow, shown in the cancel dialog before you confirm; Familiarise does not deduct the platform fee or the payment gateway's charges from it. For example, if you paid ₹1,180 (₹1,000 plus 18% GST) and the terms give 50%, you receive ₹590.
 
 ## Statuses and appeals
 
