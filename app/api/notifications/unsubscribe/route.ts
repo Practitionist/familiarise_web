@@ -53,7 +53,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const column = EMAIL_CATEGORY_COLUMN[link.category];
   if (!(await setEmailCategory(link.userId, column, false))) {
-    return NextResponse.json({ error: "unsubscribe failed" }, { status: 500 });
+    return wantsHtml
+      ? toPage(`failed=off&${signedLinkQuery(link)}`)
+      : NextResponse.json({ error: "unsubscribe failed" }, { status: 500 });
   }
 
   // The done page keeps the signed link so it can offer the undo.
