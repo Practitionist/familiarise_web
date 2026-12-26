@@ -283,10 +283,7 @@ export function ReviewStep({
 
   // Narrow through the Zod enums — same path the edit steps use — so
   // the review screen matches what the server will accept verbatim.
-  const fundingSource = narrowFundingSource(
-    initialData.fundingSource,
-    "WALLET",
-  );
+  const fundingSource = narrowFundingSource(initialData.fundingSource);
   const inviteRole = narrowSelfServiceRole(initialData.inviteRole);
   const does = [
     canSponsor && "Pays for its members’ sessions",

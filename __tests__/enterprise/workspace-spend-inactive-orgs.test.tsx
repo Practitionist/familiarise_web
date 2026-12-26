@@ -66,20 +66,30 @@ vi.mock("@/lib/prisma", () => ({
       ],
     },
     organizationInvoice: {
-      groupBy: async () => [
+      findMany: async () => [
         {
+          id: "inv-wipro",
           billingAccountId: "ba-wipro",
-          _sum: { totalPaise: 118_000 },
-          _count: { _all: 1 },
+          status: "ISSUED",
+          totalPaise: 118_000,
         },
         {
+          id: "inv-pool",
           billingAccountId: "ba-pool",
-          _sum: { totalPaise: 50_000 },
-          _count: { _all: 1 },
+          status: "ISSUED",
+          totalPaise: 50_000,
         },
       ],
     },
   },
+}));
+
+// Nothing credited or part paid here; the database tier covers both.
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+  outstandingPaiseByInvoice: async (
+    _db: unknown,
+    invoices: { id: string; totalPaise: number }[],
+  ) => new Map(invoices.map((i) => [i.id, i.totalPaise])),
 }));
 
 let mockRollup: unknown;

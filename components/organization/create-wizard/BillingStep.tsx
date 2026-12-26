@@ -60,8 +60,7 @@ export function BillingStep({
   } = useForm<BillingFormData>({
     resolver: zodResolver(billingSchema),
     defaultValues: {
-      // The recommended way is chosen until the person picks another.
-      fundingSource: narrowFundingSource(initialData.fundingSource, "WALLET"),
+      fundingSource: narrowFundingSource(initialData.fundingSource),
       paymentTermsDays: initialData.paymentTermsDays ?? 60,
       gstStateCode: initialData.gstStateCode ?? "",
       registeredAddress: initialData.registeredAddress ?? BLANK_INDIAN_ADDRESS,

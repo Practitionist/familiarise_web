@@ -30,7 +30,7 @@ const organisations = (n: number) =>
 
 function Figure({ paise, label }: Readonly<{ paise: number; label: string }>) {
   return (
-    <span className="block text-right">
+    <span className="block sm:text-right">
       <span className="block text-sm font-semibold tabular-nums">
         {rupees(paise)}
       </span>

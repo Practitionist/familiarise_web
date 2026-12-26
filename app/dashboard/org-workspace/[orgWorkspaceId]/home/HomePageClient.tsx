@@ -78,11 +78,12 @@ function needsOf(rows: OrgMembershipRow[], money: Map<string, Money>) {
       });
     }
     const account = org.billingAccount;
+    const mark = account?.minBalancePaise ?? null;
     if (
       account?.fundingSource === "WALLET" &&
       account.walletBalancePaise !== null &&
-      account.minBalancePaise !== null &&
-      account.walletBalancePaise < account.minBalancePaise
+      mark !== null &&
+      account.walletBalancePaise < mark
     ) {
       needs.push({
         key: `${org.id}-low`,
