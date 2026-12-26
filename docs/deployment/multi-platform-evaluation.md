@@ -1,114 +1,147 @@
-# Multi-Platform Next.js 15 Hosting Evaluation & Ranking Scorecard (2026)
-
-> Canonical vendor-neutral evaluation for `Practitionist/familiarise_web` (Next.js 15.5.27 App Router, 606 routes, React 18.3, Prisma 7.7 + `pg` against Supabase Postgres in AWS `ap-south-1` Mumbai).
-> Cross-references: GitHub Issues **#2095** (Vercel Pro RFC), **#2096** (Multi-Platform Scorecard), and **#2097** (Hot-Standby Emergency Failback).
-
+---
+title: Why this host
+type: explanation
+audience: engineers and the owner, weighing a change of host
+status: live
+last-reviewed: 2026-12-26
 ---
 
-## 1. Executive Summary
+# Why this host
 
-Following PR `#1972` ([ADR 32](../enterprise/70-design-decisions/32-hosting-for-a-burst-sensitive-nextjs-app.md)), disabling Next.js 15's default eager route preloading (`experimental.preloadEntriesOnStart: false` and `appDocumentPreloading: false` in `next.config.mjs`) eliminated Netlify's 28–38s cold-start `504` stall (`31.5s` -> **`0.97–1.90s`** across 12 concurrent cold requests at `33 MB` V8 heap).
+This page answers one question: why does the app run on Netlify, what was rejected, and what would make us look again? [The deployment overview](./README.md) shows where everything runs today. Which runtime the background jobs use is decided on [where background jobs could run](../jobs/06-background-job-runtime-options.md), with [its measurements](../jobs/07-job-runtime-measurements.md). Anything marked **(planned)** is not built.
 
-However, **three structural platform limits remain permanent on Netlify Pro (`sin` Singapore)**:
+Claims are labelled **MEASURED** (an experiment ran it) or **ESTIMATE** (arithmetic or judgement, no run). Vendor limits are as read in 2026 and can change. Vendor prices and plan choices are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
 
-1. **Cross-Ocean Database Latency (`55–70 ms` RTT per query)**: Netlify has no Mumbai (`ap-south-1`) region; every sequential Prisma round-trip from Singapore (`sin`) to Supabase Mumbai adds `~60 ms`.
-2. **Single-Request Lambda Concurrency (`PG_POOL_MAX=1`)**: Each concurrent request requires a separate single-threaded Lambda microVM and dedicated DB pool connection rather than multiplexing I/O-bound requests onto one warm pool (`PG_POOL_MAX=10..15`).
-3. **Edge & Payload Ceilings**: `~26–34s` non-streaming CDN inactivity cutoff (`60s` max Lambda wall-clock), `6 MB` binary payload limit, `8 GB` build cgroup limit (`exit 137`), and Background Functions silently skipped on `deploy-preview` and `dev`.
+## 1. What the current layout costs
 
-Evaluating all **10 viable hosting options** strictly against our codebase's physical requirements proves that **Google Cloud Run (`asia-south1` Mumbai — `93/100`) ranks #1 overall**, followed closely by **Vercel Pro (`bom1` Mumbai Fluid Compute — `89/100`)** and **Fly.io (`bom` Mumbai — `88/100`)**, while **Netlify Pro (`sin` — `72/100`)** serves as our zero-cost-to-maintain **Hot-Standby / `< 90s` Emergency Failback Host**.
+The app's functions run on Netlify in Singapore, and the database is Supabase Postgres in Mumbai. The distance between them matters more than anything else about the host, because a request pays it once for every statement, in sequence.
 
----
+| Layout                                                   | One statement   | Network time for 30 statements | Basis                              |
+| -------------------------------------------------------- | --------------- | ------------------------------ | ---------------------------------- |
+| Today: app in Singapore, database in Mumbai              | 62 to 95 ms     | about 1.9 to 2.9 s             | MEASURED                           |
+| App in Mumbai (Vercel `bom1`), database in Mumbai        | 1.0 to 2.1 ms   | about 30 to 60 ms              | MEASURED with a probe, not the app |
+| App in Singapore, database in Singapore (never measured) | about 1 to 3 ms | about 30 to 90 ms              | ESTIMATE                           |
 
-## 2. Master Technical Comparison Tables — Transposed (`Platforms #1–#10 as Rows`)
+The lower figure for today was measured with a raw client and the higher one through the app, on 31 October 2026. The gap between them is unexplained.
 
-### 2A. Compute Region, Database RTT, Concurrency & Hard Limits
+The third layout would need no app migration. Its cost is that [the privacy page](<../../app/(pages)/privacy/page.tsx>) says the database is hosted in Mumbai, and whatever weight Indian buyers put on in-country storage. The production project stayed in Mumbai, by a decision of 11 December 2026, so this layout is research and not a pending choice.
 
-| Rank & Platform                | Region & DB RTT (`ap-south-1`)           | Runtime & Concurrency                          | `pg` Pool                     | RAM Ceiling              | Max HTTP Body (`Req` / `Resp`)           | Max Execution Timeout                   |
-| :----------------------------- | :--------------------------------------- | :--------------------------------------------- | :---------------------------- | :----------------------- | :--------------------------------------- | :-------------------------------------- |
-| **🥇 #1 GCP Cloud Run**        | **Mumbai (`asia-south1`)** · `1.5–4 ms`  | Container (`standalone`) · `80–1,000` req/inst | **Shared (`10–15`)**          | `512 MiB – 32 GiB`       | `32 MiB` HTTP/1.1 · **Unlim HTTP/2**     | **`3,600s` (`60m`) + `168h` Jobs**      |
-| **🥈 #2 Vercel Pro (Fluid)**   | **Mumbai (`bom1`)** · `1.5–4 ms`         | Fluid Node 22 MicroVM · Multi-req              | **Shared (`5–10`)**           | `2 GB` std / `4 GB` perf | **❌ `4.5 MB` HARD CAP** (both)          | `300s` def / `800s` max                 |
-| **🥉 #3 Fly.io (`bom`)**       | **Mumbai (`bom`)** · `2–6 ms`            | Firecracker VM (`standalone`) · Unlim loop     | **Shared (`10–15`)**          | `256 MB – 64 GB`         | **✅ Unlimited** (`10 MB` retry buf)     | **Unlimited streaming** (`60s` idle)    |
-| **#4 DigitalOcean App**        | **Bangalore (`blr1`)** · `12–25 ms`      | Container (`standalone`) · Unlim loop          | **Shared (`10–15`)**          | `512 MB – 64 GiB`        | **✅ Unlimited** (`600s` upload)         | `100s` HTTP / `30m` Job / Unlim Worker  |
-| **#5 Railway (`sin` Metal)**   | Singapore (`sin`) · `45–65 ms`           | Container (`standalone`) · Unlim loop          | **Shared (`10–15`)**          | `512 MB – 32 GB`         | **✅ Unlimited** (`5m` window)           | `5m` idle / `15m` stream / Unlim Worker |
-| **#6 AWS OpenNext (SST v3)**   | **Mumbai (`ap-south-1`)** · `0.8–1.5 ms` | AWS Lambda (`arm64`) · `1` req/Lambda          | Per-Lambda (`1`)              | `128 MB – 10 GB`         | **❌ `6 MB` Req** / `200 MB` Stream Resp | `900s` (`15m`)                          |
-| **#7 Render (`singapore`)**    | Singapore (`sin`) · `45–75 ms`           | Container (`standalone`) · Unlim loop          | **Shared (`10–15`)**          | `512 MB – 512 GB`        | **✅ Unlimited**                         | **`6,000s` (`100m`)**                   |
-| **#8 AWS EC2 + Coolify/Kamal** | **Mumbai (`ap-south-1`)** · `0.8–2.5 ms` | Docker (`m7g.large`) · Unlim loop              | **Shared (`15–20`)**          | `8 GiB – 64 GiB`         | **✅ Unlimited (`Nginx`)**               | **Unlimited**                           |
-| **#9 Netlify Pro (`Current`)** | Singapore (`sin`) · `55–70 ms`           | AWS Lambda (`nodejs22.x`) · `1` req/Lambda     | Per-Lambda (`1`)              | `1,024 MB` (`512 MB` V8) | **❌ `6 MB` Req** / `20 MB` Stream Resp  | `~26–34s` CDN / `60s` Lambda            |
-| **#10 Cloudflare Workers**     | 30+ India PoPs · `5–20 ms` (Hyperdrive)  | `workerd` V8 Isolate (**no Linux OS**)         | Hyperdrive (`SET LOCAL` risk) | **`128 MB` HARD WALL**   | `100 MB` (OOMs `128 MB` isolate!)        | `30s–5m` CPU time                       |
+What the distance means for a user, warm (ESTIMATE):
 
----
+| Page                | Statements | Time on the database path |
+| ------------------- | ---------- | ------------------------- |
+| A light public page | 5 to 10    | 0.5 to 1 s                |
+| A dashboard         | 30 to 100  | 3 to 9 s                  |
 
-### 2B. Native Binaries, `after()` Lifecycle, Crons, Previews & 2026 Economics
+The first user-facing ceiling is expected at about 300 to 500 concurrent active users, from pooler clients and round-trip time (ESTIMATE, on [the capacity ladder](../enterprise/50-operations/08-capacity-ladder.md)). A job service does not move it.
 
-| Rank & Platform                | `sharp`, `bcrypt` & `Chromium`                        | Next.js 15 `after()` Behavior         | 27 Sub-Hourly Crons                 | PR Previews (`dev` + PRs)           | Seat Tax                    | Est. Monthly Cost (`Early -> Growth`) |
-| :----------------------------- | :---------------------------------------------------- | :------------------------------------ | :---------------------------------- | :---------------------------------- | :-------------------------- | :------------------------------------ |
-| **🥇 #1 GCP Cloud Run**        | **✅ 100% Native Debian** (`apt install chromium`)    | **✅ Native** (`--no-cpu-throttling`) | **✅ Cloud Scheduler (`$0.10/mo`)** | ⚠️ 30-line GHA Tag URLs (`$0` idle) | **`$0 / seat`**             | **`$22–$48/mo` -> `$65–$140/mo`**     |
-| **🥈 #2 Vercel Pro (Fluid)**   | ✅ Supported (`<= 4 GB`, `outputFileTracingIncludes`) | ✅ Native (`waitUntil`)               | ✅ Vercel Cron (`* * * * *`)        | **✅ Best 1-Click Native**          | **`$20 / seat / mo`**       | **`$40–$80/mo` -> `$150–$320+/mo`**   |
-| **🥉 #3 Fly.io (`bom`)**       | **✅ 100% Native Debian** (`apt install chromium`)    | **✅ True 24/7 Event Loop**           | **✅ `supercronic` (`$0`)**         | ✅ `fly-pr-review-apps` GHA         | **`$0 / seat`**             | **`$27–$45/mo` -> `$60–$110/mo`**     |
-| **#4 DigitalOcean App**        | **✅ 100% Native Debian**                             | **✅ True 24/7 Event Loop**           | ✅ App Scheduled Job                | ✅ Native PR Previews               | **`$0 / seat`**             | **`$37–$62/mo` -> `$85–$140/mo`**     |
-| **#5 Railway (`sin` Metal)**   | **✅ 100% Native Docker**                             | **✅ True 24/7 Event Loop**           | **✅ Railway Cron (`*/5`)**         | **✅ Best Container Previews**      | `$20 / seat / mo`           | **`$35–$65/mo` -> `$90–$150/mo`**     |
-| **#6 AWS OpenNext (SST v3)**   | ✅ Supported (`250 MB` unzipped cap)                  | ⚠️ Freezes when stream ends           | ✅ EventBridge Scheduler            | ❌ Slow (`5–8m` CloudFront)         | **`$0 / seat`**             | **`$10–$25/mo` -> `$40–$85/mo`**      |
-| **#7 Render (`singapore`)**    | **✅ 100% Native Docker**                             | **✅ True 24/7 Event Loop**           | ✅ Render Cron (`$1/mo` ticker)     | ✅ Native Blueprints                | **`$25/mo flat` (Unlim)**   | **`$50–$75/mo` -> `$110–$180/mo`**    |
-| **#8 AWS EC2 + Coolify/Kamal** | **✅ 100% Native Docker**                             | **✅ True 24/7 Event Loop**           | **✅ `supercronic` (`$0`)**         | ⚠️ Coolify OK / Kamal DIY           | **`$0 / seat`**             | **`$40–$70/mo` flat**                 |
-| **#9 Netlify Pro (`Current`)** | ⚠️ Tight (`250 MB` unzipped cap)                      | ⚠️ Freezes at response end            | ✅ `cron-tick.mts` (`*/5`)          | ✅ Native Deploy Previews           | **`$20/mo flat` (Unlim)**   | **`$20–$45/mo`**                      |
-| **#10 Cloudflare Workers**     | **❌ IMPOSSIBLE (`Error 1102`)**                      | `ctx.waitUntil()` (`30s` max)         | ✅ Cron Triggers                    | ✅ Workers Previews                 | **`$0 / seat` (`$5` base)** | `$5–$25/mo` _(Eliminated)_            |
+Netlify's other limits that shape the app:
 
----
+- There is no Mumbai functions region on any plan (Netlify support, in writing, 11 November 2026). The nearest is Singapore.
+- One function instance serves one request, so its database pool is [exactly one connection](./database-connections.md).
+- Edge functions run at Indian points of presence, but their runtime cannot hold a Prisma connection pool, so database work cannot move there.
+- Functions have short time limits and a small request body, so long work goes to background functions, which run on production only, and large files go straight to storage.
+- A cold instance takes 2.7 to 2.9 s before a bare route runs and 6.4 to 7.1 s before a signed-in route runs (MEASURED on production, 13 November 2026). Moving the app next to the database would not fix this. Instances that serve more than one request, more CPU, or a smaller sign-in import graph would.
 
-## 3. Weighted Multi-Criteria Scorecard (Out of 100 Points)
+## 2. The decision
 
-Weights reflect our actual runtime bottlenecks (`India / Mumbai DB Latency 20%` · `Codebase Fit [Prisma/Chromium/sharp/Uploads/R2] 25%` · `Small-Team DX & Previews 20%` · `Reliability & Cold Starts 20%` · `2026 Cost & Seat Predictability 15%`):
+### Why the app stays on Netlify at launch
 
-|   Rank    | Platform                                                          | India Latency (`/20`) | Codebase Fit (`/25`) | Team DX (`/20`) | Reliability (`/20`) | Cost Economics (`/15`) | **Total Score (`/100`)** | Primary Verdict                                                                                                                                                                                                                                                                                                                                |
-| :-------: | :---------------------------------------------------------------- | :-------------------: | :------------------: | :-------------: | :-----------------: | :--------------------: | :----------------------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **🥇 #1** | **Google Cloud Run (`asia-south1` Mumbai) + Cloudflare Free CDN** |        **19**         |        **24**        |     **16**      |       **20**        |         **14**         |       **93 / 100**       | **Best Overall Engineering Choice**: Tier-1 Mumbai pricing, `1.5–4 ms` DB RTT, `80–250` concurrent requests on warm `pg.Pool(10)`, `min-instances=1` (`--no-cpu-throttling` `$48/mo`), `32 MiB` / unlimited HTTP/2 payloads, `60m` HTTP timeout + `168h` Jobs, native Debian `chromium` + `sharp`, `$0/seat`.                                  |
-| **🥈 #2** | **Vercel Pro (`bom1` Mumbai — Fluid Compute)**                    |        **20**         |        **19**        |     **20**      |       **19**        |         **11**         |       **89 / 100**       | **Fastest Zero-DevOps Next.js DX in Mumbai**: Best PR previews and Fluid Compute pooling (`bom1`), **provided** all 8 upload routes (`> 4.5 MB`) + 2 download routes are refactored to Supabase presigned URLs first, `20 GB` R2 streams are offloaded, Turbo builds (`$0.105/min`) are overridden to Enhanced, and `$20/seat/mo` fits budget. |
-| **🥉 #3** | **Fly.io (`bom` Mumbai) + Cloudflare Free CDN**                   |        **19**         |        **25**        |     **16**      |       **15**        |         **13**         |       **88 / 100**       | **Best Lightweight Container PaaS in Mumbai**: `2–6 ms` DB RTT, native `50 MB` uploads & unlimited streaming, real Chromium, `supercronic`, `$0/seat`. Run 2 Machines in `bom` for HA.                                                                                                                                                         |
-|  **#4**   | **DigitalOcean App Platform (`blr1` Bangalore)**                  |        **17**         |        **24**        |     **18**      |       **16**        |         **12**         |       **87 / 100**       | **Simplest Zero-Ops Container PaaS Inside India (`blr1`)**: `12–25 ms` DB RTT, native PR previews, `50 MB` uploads (`600s` timeout), background workers, `$0/seat`.                                                                                                                                                                            |
-|  **#5**   | **Railway (`ap-southeast-1` Singapore Metal)**                    |        **12**         |        **25**        |     **20**      |       **18**        |         **12**         |       **87 / 100**       | **Best Pure Container DX & Instant PR Previews**, zero payload limits — penalized only by Singapore `~45–65 ms` RTT to Mumbai Supabase.                                                                                                                                                                                                        |
-|  **#6**   | **AWS OpenNext / SST v3 (`ap-south-1` Mumbai)**                   |        **20**         |        **20**        |     **11**      |       **17**        |         **15**         |       **83 / 100**       | Sub-2ms DB RTT & lowest raw AWS cost, penalized by 8 AWS resources per PR environment (`5–8 min` CloudFront deploys), `1` req/Lambda (`PG_POOL_MAX=1`), and `6 MB` payload cap.                                                                                                                                                                |
-|  **#7**   | **Render (`singapore`)**                                          |        **12**         |        **25**        |     **18**      |       **16**        |         **11**         |       **82 / 100**       | `100-minute` request timeout + `$25/mo` unlimited seats, penalized by Singapore `~50–75 ms` DB RTT.                                                                                                                                                                                                                                            |
-|  **#8**   | **AWS EC2 Graviton (`m7g.large`) + Coolify/Kamal (`ap-south-1`)** |        **20**         |        **25**        |     **10**      |       **12**        |         **14**         |       **81 / 100**       | Fastest raw hardware & sub-1.5ms RTT, penalized by single-node failure domain and self-managed OS/build server maintenance.                                                                                                                                                                                                                    |
-|  **#9**   | **Netlify Pro (`sin` — Current Live Baseline / Standby Host)**    |        **11**         |        **15**        |     **18**      |       **14**        |         **14**         |       **72 / 100**       | Healthy post-`#1972` (`0.97–1.90s` cold bursts, `$20/mo` unlimited seats). Ideal **Hot-Standby / Emergency Failback Host** while primary production moves to Mumbai (`Cloud Run`, `Vercel Pro`, or `Fly.io`).                                                                                                                                  |
-|  **#10**  | **Cloudflare Workers + `@opennextjs/cloudflare` (`bom`)**         |        **18**         |        **4**         |     **12**      |       **11**        |         **15**         |       **60 / 100**       | **Hard Disqualified (`Error 1102`)**: Non-configurable `128 MB` isolate memory wall + no native C++ addons (`sharp`, `bcrypt`) + no Linux ELF Chromium (`250 MB` unpacked).                                                                                                                                                                    |
+**Decided** on 31 October 2026. **Enforced by** `netlify.toml` and the one scheduler, `netlify/functions/cron-tick.mts`.
 
----
+The app is live on Netlify, and the worst cold-start stall was not the host's fault: it was Next.js preloading every route on each new instance, which it does with the way Netlify starts the server. `next.config.mjs` turns that preload off and `__tests__/lib/next-config-preload.test.ts` keeps it off. With the stall gone, nothing forced a move before launch. After launch the choice is between two options, set out on [the jobs page](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options):
 
-## 4. Platform-Specific Engineering Notes
+- **Option 1 (planned):** Vercel in Mumbai (`bom1`), with Vercel Workflows for the jobs.
+- **Option 3 (planned):** a Mumbai virtual machine running DBOS, a durable-workflow library that keeps its state in Postgres.
 
-### 4.1 Cloud Run (`asia-south1`) Critical Flags & Existing GCP Project (`familiarise`)
+It waits for a test of the real app on `bom1` and a test on a Mumbai machine. Whichever host takes traffic, Netlify stays the standby, and [failback](./emergency-failback-runbook.md) is a routing change and a switch.
 
-- **Zero New Cloud Account Needed**: Familiarise already operates GCP project **`familiarise` (`384845845365`)** with active billing and `gcloud` CLI configured ([google-cloud.md](./google-cloud.md)). Enabling `run.googleapis.com` and `cloudscheduler.googleapis.com` inside `familiarise` (`asia-south1`) requires zero vendor onboarding.
-- Always deploy `prod` with **`--min-instances=1 --no-cpu-throttling --concurrency=80 --memory=2Gi --cpu=1 --timeout=3600`** in `asia-south1`.
-  - Without `--no-cpu-throttling`, Cloud Run throttles container CPU to ~0 upon `res.end()`, stalling Next.js 15 `after()` callbacks and idle `pg.Pool` heartbeats. With `--no-cpu-throttling` (`$0.000018/vCPU-s`, 25% cheaper than request-active CPU), `prod` runs warm 24/7 in Mumbai for `~$48–$55/mo`.
-- Deploy `dev` (`dev.familiarisenow.com`) and per-PR revision tags with **`--cpu-throttling --min-instances=0`** (`$0.00/hr` when idle).
-- Front `/_next/static/*`, `/_next/image*`, `/avif/*`, and `/fonts/*` with **Cloudflare DNS/CDN (`Cache-Control: public, max-age=31536000, immutable`)** so `sharp` processes each asset once globally at `$0` image CDN cost.
+| Considered                                              | Why not                                                                                                  |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Move to Mumbai before launch                            | Nothing forced it once the stall was fixed, and the real app had not run on any candidate host           |
+| Move the database to Singapore instead                  | Never measured, and the production project stayed in Mumbai                                              |
+| A container for web and worker in Mumbai                | Rejected on cost                                                                                         |
+| One always-on Mumbai VM for web and jobs, before launch | A dissenting review recommended it. One machine is a single point of failure that we patch and restart   |
+| Remove the Netlify configuration after a move           | A platform incident would then need several pull requests reverted and a fresh build, not a route change |
 
-### 4.2 Vercel Pro (`bom1`) Mandatory Prerequisites (If Selected)
+**Example.** A request that runs 30 statements in sequence spends about 1.9 to 2.9 s on the network today, and about 30 to 60 ms from a function in Mumbai.
 
-- Complete all **P0 Blockers in Issue #2095** _before_ cutting over traffic:
-  1. Presigned direct browser uploads (`createSignedUploadUrl`) on all 8 upload routes (`5–50 MB`) + `302` signed URL redirects on the 2 buffered download proxy routes (`10 MB`) to clear Vercel's unconfigurable `4.5 MB` cap.
-  2. Platform-scoped client IP trust (`lib/request-ip.ts`), `Vary: Cookie` on `/api/user/experts/[id]`, `VERCEL_BRANCH_URL` / `VERCEL_URL` preview auth & WebAuthn origin wiring, and `@vercel/functions` `attachDatabasePool(pool)` (`PG_POOL_MAX=5..10`).
-  3. Override default **Turbo (`30 vCPU / 60 GB`, `$0.105/min`)** build containers to **Enhanced (`8 vCPU / 16 GB`, `$0.028/min`)** + set `$50/mo` Spend Management cap.
+**Look again when** any of the triggers in [section 4](#4-what-would-make-us-look-again) is observed.
 
-### 4.3 Hosted job runtimes are not hosting candidates (measured 2026-10-31)
+## 3. What was rejected
 
-The scorecard ranks places to run the web tier. Hosted job services were also measured, and none of them is a place to run it. The table gives the median `SELECT 1` round trip to the Mumbai Supabase pooler from each Trigger.dev Cloud region, next to the Netlify figure that the rest of this document uses.
+A scored ranking of ten platforms was made before the decision. Its reasons are still useful; its scores are not used.
 
-| Compute                                |                       Median round trip to `ap-south-1` |
-| :------------------------------------- | ------------------------------------------------------: |
-| Netlify Pro (`sin`), raw `pg` measured | 62–64 ms (about 95 ms measured earlier through the app) |
-| Trigger.dev Cloud `eu-central-1`       |                                            about 125 ms |
-| Trigger.dev Cloud `us-east-1`          |                                            about 185 ms |
-| Trigger.dev Cloud `us-west-2`          |                                            about 232 ms |
+| Rejected                                       | Why                                                                                                                                 |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare Workers for the whole app           | A 128 MB isolate memory limit and no native modules (`sharp`, `bcrypt`). It is also the largest migration                           |
+| Google Cloud Run in Mumbai                     | A container, rejected on cost                                                                                                       |
+| Fly.io                                         | A container, rejected on cost. It listed no Mumbai region on 31 October 2026, though an earlier comparison assumed one              |
+| DigitalOcean in Bangalore                      | Not Mumbai (12 to 25 ms to the database, ESTIMATE), and a 100 s cap on a synchronous response                                       |
+| Railway and Render                             | No India region. From Singapore the database stays 45 to 75 ms away (ESTIMATE)                                                      |
+| AWS with OpenNext or SST in Mumbai             | Eight or more AWS services for each pull request preview, 5 to 8 minute deploys, one request per function, a 6 MB upload limit      |
+| AWS Amplify Hosting                            | A 30 s server-rendering timeout that cannot be changed, and a 220 MB artefact limit against an app with several hundred routes      |
+| AWS App Runner                                 | Closed to new customers on 30 April 2026                                                                                            |
+| Rewriting the app in Spring Boot               | 4 to 12 s of cold JVM start and three to six engineer-months (ESTIMATE), for no runtime gain over running this app on a warm server |
+| A full rewrite or reconstruction               | The domain rules and invariants are correct and expensive to rediscover. The problems are in where code runs                        |
+| Microservices, Kubernetes or a separate broker | One Postgres-backed queue and one worker cover the throughput with far less to operate                                              |
+| Keeping everything and only raising limits     | Enough for launch traffic, not for hundreds of thousands of users                                                                   |
 
-Trigger.dev offered no Asian region to the account tested. Inngest runs no compute: it calls a route we host. A Vercel `bom1` function measured 1.0–2.1 ms. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md) for the method, the diagrams and the static-IP check, and [the measurements](../jobs/07-job-runtime-measurements.md) for the raw reports.
+The last three come from a review of 30 October 2026 that was proposed and never accepted as a whole. It argued for keeping the domain and changing the runtime.
 
----
+Hosted job services are not places to run the web tier. Some call a route we host, and the one that runs code itself had no Asian region for the account tested: [the trip times](../jobs/07-job-runtime-measurements.md#2-distance-to-the-database).
+
+For the virtual machine of option 3, research of 31 October 2026 put AWS Lightsail in Mumbai first, because it is in the same AWS region as the database (1 to 3 ms, ESTIMATE, not probed) and includes a fixed address. It has no service level agreement. It ruled out Hetzner (no India region), Azure in India (Pune, not Mumbai), Oracle's free tier (capacity, and idle machines reclaimed) and E2E Networks (no small enough plan).
+
+## 4. What would make us look again
+
+Each trigger on the left leads to one next step. None of them moves anything by itself.
+
+```mermaid
+flowchart LR
+  accTitle: Triggers for looking at the host again
+  accDescr: Test reports, traffic near 300 concurrent users, or the database path becoming the bottleneck lead to choosing between option 1 and option 3. Job backlog or unrepeatable multi-step flows reopen the job runtime. Any move first meets the conditions for another host.
+  T1["Both host tests report"] --> D["Choose option 1<br/>or option 3"]
+  T2["About 300 concurrent users"] --> D
+  T3["Pool or round trip<br/>is the bottleneck"] --> D
+  J1["A job backlog keeps ageing"] --> J["Reopen the<br/>job runtime"]
+  J2["A flow needs durable steps"] --> J
+  J --> D
+  D --> M["Meet the conditions<br/>for another host"]
+```
+
+| Trigger                                                                                                    | Next step                                                                                                                                   |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Both tests report, or traffic nears about 300 concurrent users, whichever comes first                      | Compare option 1 and option 3 on measured cost and latency. The `bom1` test covers per-minute cron, duration and compute cost               |
+| The one-connection pool or the Singapore round trip becomes the bottleneck                                 | Option 1's Mumbai region, where one instance serves several requests, was named as the natural upgrade                                      |
+| A backlog keeps ageing between ticks, or a flow gains three or more external steps that cannot be repeated | [The job runtime's own conditions](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options) |
+
+## 5. Conditions any new host must meet
+
+The work list is on the overview: [what another host still needs](./README.md#what-another-host-still-needs). These conditions limit which host is worth choosing.
+
+- **Compute in India, next to the database.** A host without it keeps the cost in section 1.
+- **A fixed outbound address for live payouts, or the proxy.** RazorpayX accepts live calls only from listed addresses. Netlify functions have no fixed one, so the calls go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy only for code that runs there, by a reviewed change, keeping a route for failback.
+- **One cache for all instances.** In containers, ISR and tag caches are per instance: `revalidateTag` and `revalidatePath` reach only the instance that ran them. The app calls both, so more than one web instance needs a shared cache handler **(planned)**.
+- **The real app has to build and serve there.** On 31 October 2026 it did not on Vercel without build changes ([the attempt](../jobs/07-job-runtime-measurements.md#4-vercel)), so option 1 is not a configuration switch.
+- **A database budget.** A host that serves several requests per instance holds a larger pool in each, so size the database first: [connections](./database-connections.md).
+
+Some of the groundwork is built: uploads go from the browser to storage through signed links (`lib/storage/upload-staging.ts`), the client address is read per host (`lib/request-ip.ts`), and the pool is attached to the runtime where the host supports it (`lib/prisma.ts`).
+
+## 6. A risk to the database vendor, not verified
+
+An earlier note records that in February 2026 Indian internet providers could not reach `*.supabase.co` domains, and that the block was later lifted. Nothing in this repository confirms it. The note's answers, in order, were a Supabase custom domain or a proxy, then another Postgres such as Neon or AWS RDS in Mumbai. None of this is decided.
+
+## Where in code
+
+- `netlify.toml` and `netlify/functions/cron-tick.mts`: the host and its clock.
+- `next.config.mjs`: the preload flags and the per-host build settings.
+- `lib/runtime-host.ts` and `lib/db/pool-size.ts`: what the code knows about its host.
 
 ## Deprecated & Superseded Approaches
 
-- **AWS App Runner**: Closed to new AWS customers on `2026-04-30`; superseded by AWS ECS Express Mode / Fargate or Google Cloud Run (`asia-south1`).
-- **AWS Amplify Hosting Gen 2**: Rejected due to unconfigurable `30s` CloudFront SSR origin timeout and `220 MB` compute artifact limit on our 606-route codebase.
-- **Rewriting Next.js App Router Monolith to Java Spring Boot (`ADR 32`)**: Rejected — cold JVM startup (`4–12s` without warm containers/GraalVM) is slower than our tuned Next.js Node 22 boot (`0.97s`), while rewriting 606 RSC/API routes, Prisma, and BetterAuth costs 3–6 engineer-months for zero runtime gain over running `output: "standalone"` on warm Mumbai containers.
-- **Cloudflare Workers (`@opennextjs/cloudflare`) for Full Monolith SSR**: Rejected due to hard `128 MB` isolate memory cap (`Error 1102`) under concurrent Prisma WASM + RSC hydration and incompatibility with native `sharp`, `bcrypt`, and headless Chromium.
+- **A ranked scorecard that put Cloud Run first.** Replaced by the choice between option 1 and option 3.
+- **A Mumbai container for web and worker as the first step after launch.** Superseded on cost.
+- **A trial of Vercel Cron alone before about 300 users.** Now part of option 1.
+- **Upload routes, client address and pool attachment as blockers to a move.** All three are built.
+- **A cold start of about 1 to 2 s.** A measurement with a wider route set replaced it: see section 1.
