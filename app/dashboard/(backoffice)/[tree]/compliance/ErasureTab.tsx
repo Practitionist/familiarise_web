@@ -2,10 +2,10 @@
 
 import { ErasureStatus } from "@prisma/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { PersonLink } from "@/components/dashboard/backoffice/PersonLink";
 import {
   ListPanel,
   ListRow,
@@ -90,17 +90,19 @@ const isOpen = (erasure: Erasure) =>
 const gaveUp = (erasure: Erasure) =>
   erasure.owedSteps.some((step) => step.includes("(DEAD_LETTER)"));
 
+/** Their email, opening their page for a viewer who may open it. */
 function ErasurePerson({ erasure }: Readonly<{ erasure: Erasure }>) {
   const { basePath, can } = useBackofficeCapability();
-  if (!erasure.user) {
-    return <span className="text-muted-foreground">Account removed</span>;
-  }
+  if (!erasure.user) return <span>Account removed</span>;
+  const { id, email } = erasure.user;
+  if (!can("users.read")) return <span>{email}</span>;
   return (
-    <PersonLink
-      person={erasure.user}
-      basePath={basePath}
-      canOpenUsers={can("users.read")}
-    />
+    <Link
+      href={`${basePath}/users/${encodeURIComponent(id)}`}
+      className="relative z-10 font-medium text-foreground underline underline-offset-4"
+    >
+      {email}
+    </Link>
   );
 }
 

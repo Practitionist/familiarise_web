@@ -91,39 +91,40 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
           </>
         }
         actions={
-          <>
+          <div className="flex gap-2">
+            <More
+              items={[
+                ...personas.map((persona) => ({
+                  label: FACET[persona].label,
+                  onSelect: () => setViewAs(persona),
+                })),
+                ...(canTrace
+                  ? [
+                      {
+                        label: "Follow the money and events",
+                        href: traceHref(basePath, "user", profile.id),
+                      },
+                    ]
+                  : []),
+                ...(isAdmin
+                  ? [
+                      {
+                        label: "Errors they hit",
+                        onSelect: () => setErrorsOpen(true),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             {can("tickets.manage") && (
-              <Button className="min-h-10" onClick={() => setCaseOpen(true)}>
+              <Button
+                className="min-h-10 flex-1"
+                onClick={() => setCaseOpen(true)}
+              >
                 Write to {person.primary.split(" ")[0]}
               </Button>
             )}
-            <div className="flex justify-end">
-              <More
-                items={[
-                  ...personas.map((persona) => ({
-                    label: FACET[persona].label,
-                    onSelect: () => setViewAs(persona),
-                  })),
-                  ...(canTrace
-                    ? [
-                        {
-                          label: "Follow the money and events",
-                          href: traceHref(basePath, "user", profile.id),
-                        },
-                      ]
-                    : []),
-                  ...(isAdmin
-                    ? [
-                        {
-                          label: "Errors they hit",
-                          onSelect: () => setErrorsOpen(true),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            </div>
-          </>
+          </div>
         }
       />
 

@@ -292,28 +292,29 @@ export function PaymentDetailPage({
           </>
         }
         actions={
-          <>
+          <div className="flex gap-2">
+            <More
+              items={[
+                {
+                  label: "Follow the money and events",
+                  href: traceHref(basePath, "payment", payment.id),
+                },
+              ]}
+            />
             {canRefund && (
-              <Button className="min-h-10" onClick={() => setRefundOpen(true)}>
+              <Button
+                className="min-h-10 flex-1"
+                onClick={() => setRefundOpen(true)}
+              >
                 Issue refund
               </Button>
             )}
             {refundThroughCase && (
-              <Button asChild className="min-h-10">
+              <Button asChild className="min-h-10 flex-1">
                 <Link href={payerCasesHref}>Refund through a case</Link>
               </Button>
             )}
-            <div className="flex justify-end">
-              <More
-                items={[
-                  {
-                    label: "Follow the money and events",
-                    href: traceHref(basePath, "payment", payment.id),
-                  },
-                ]}
-              />
-            </div>
-          </>
+          </div>
         }
       />
       {refundOpen && canRefund && (

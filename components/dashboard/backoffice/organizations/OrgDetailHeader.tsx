@@ -111,28 +111,29 @@ export function OrgDetailHeader({ org }: Readonly<{ org: OrgDetail }>) {
           </>
         }
         actions={
-          <>
-            {canOpenCase && (
-              <Button className="min-h-10" onClick={() => setCaseOpen(true)}>
-                Write to the owner
-              </Button>
+          <div className="flex flex-wrap gap-2">
+            {can("opsLog.read") && (
+              <More
+                items={[
+                  {
+                    label: "Everything we did here",
+                    href: orgAuditHref(basePath, org.id),
+                  },
+                ]}
+              />
             )}
             {billingAccount && org.walletFrozen && (
               <UnfreezeWallet billingAccountId={billingAccount.id} />
             )}
-            {can("opsLog.read") && (
-              <div className="flex justify-end">
-                <More
-                  items={[
-                    {
-                      label: "Everything we did here",
-                      href: orgAuditHref(basePath, org.id),
-                    },
-                  ]}
-                />
-              </div>
+            {canOpenCase && (
+              <Button
+                className="min-h-10 flex-1"
+                onClick={() => setCaseOpen(true)}
+              >
+                Write to the owner
+              </Button>
             )}
-          </>
+          </div>
         }
       />
       {caseOpen && owner && (

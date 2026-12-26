@@ -167,7 +167,9 @@ describe("erasure requests", () => {
     expect(row.getByText("“I no longer use the service”")).toBeTruthy();
     expect(row.getByText("Pending")).toBeTruthy();
     expect(
-      row.getByRole("link", { name: /Olivia Rao/ }).getAttribute("href"),
+      row
+        .getByRole("link", { name: "olivia@example.test" })
+        .getAttribute("href"),
     ).toBe(`/dashboard/admin/users/${USER_ID}`);
     expect(document.body.textContent).not.toMatch(/due by/i);
     // The existing actions are still on an open request.
