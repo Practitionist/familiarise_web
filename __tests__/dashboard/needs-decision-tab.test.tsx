@@ -393,13 +393,14 @@ it.each([
       canConfirm: true,
     };
     fetchMock.mockImplementation(async function (url: string) {
-      return {
-        ok: true,
-        json: async (): Promise<never> =>
-          (url.endsWith("/occ-1/outcome")
-            ? { refundedSeats: 3, reviewSeats: 1 }
-            : { items: [row], total: 1, page: 1, pageSize: 20 }) as never,
+      const answer = () => {
+        if (url.endsWith("/occ-1/outcome"))
+          return { refundedSeats: 3, reviewSeats: 1 };
+        if (url.includes("/occ-1/refund?"))
+          return { refundPaise: 300_000, refusal: null };
+        return { items: [row], total: 1, page: 1, pageSize: 20 };
       };
+      return { ok: true, json: async () => answer() as never };
     });
     renderCard();
     fireEvent.click((await screen.findAllByRole("button", { name: open }))[0]);
@@ -417,6 +418,7 @@ it.each([
     fireEvent.change(dialog.getByLabelText(/to confirm/), {
       target: { value: "REFUND" },
     });
+    await waitFor(() => expect(send).toBeEnabled());
     fireEvent.click(send);
     const posted = () =>
       (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(

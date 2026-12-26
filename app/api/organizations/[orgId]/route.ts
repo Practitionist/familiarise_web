@@ -14,7 +14,13 @@
 import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma, MeetingEndReason, type OrgRole } from "@prisma/client";
+import {
+  Prisma,
+  MeetingEndReason,
+  OrgDirectoryType,
+  type EarningStatus,
+  type OrgRole,
+} from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -36,6 +42,7 @@ import { isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
+import { webUrlSchema } from "@/schemas/url";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
   REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
@@ -70,8 +77,9 @@ const PatchBodySchema = z
       .optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
-    website: z.string().url().nullable().optional(),
+    website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
+    directoryType: z.nativeEnum(OrgDirectoryType).nullable().optional(),
     primaryColor: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
@@ -198,6 +206,7 @@ const MAINTAINER_FIELDS = new Set([
   "industry",
   "website",
   "sizeBucket",
+  "directoryType",
   "primaryColor",
   "secondaryColor",
   "supportContactEmail",
@@ -299,6 +308,15 @@ async function verifyCanDisableSponsor(
   }
 }
 
+/** Earnings still owed to the organisation: BATCHED has not left the bank; PAID and REFUNDED are settled. */
+const UNSETTLED_EARNING_STATUSES: EarningStatus[] = [
+  "PENDING_TRUST",
+  "PENDING",
+  "HELD",
+  "READY",
+  "BATCHED",
+];
+
 async function verifyCanDisableHost(
   tx: TxClient,
   orgId: string,
@@ -322,7 +340,7 @@ async function verifyCanDisableHost(
     tx.organizationEarnings.count({
       where: {
         organizationId: orgId,
-        OR: [{ orgPayoutId: null }, { status: { not: "PAID" } }],
+        status: { in: UNSETTLED_EARNING_STATUSES },
       },
     }),
   ]);
@@ -365,7 +383,8 @@ function buildBrandingProfileUpsert(
     body.description !== undefined ||
     body.industry !== undefined ||
     body.website !== undefined ||
-    body.sizeBucket !== undefined;
+    body.sizeBucket !== undefined ||
+    body.directoryType !== undefined;
   if (!hasBrandingField) return undefined;
 
   const fields = {
@@ -377,6 +396,9 @@ function buildBrandingProfileUpsert(
     ...(body.industry !== undefined && { industry: body.industry }),
     ...(body.website !== undefined && { website: body.website }),
     ...(body.sizeBucket !== undefined && { sizeBucket: body.sizeBucket }),
+    ...(body.directoryType !== undefined && {
+      directoryType: body.directoryType,
+    }),
   };
   return { upsert: { create: fields, update: fields } };
 }
@@ -757,12 +779,7 @@ async function assertNoLiveOrgObligations(
             where: { remainingAmountPaise: { gt: 0 } },
           },
           earnings: {
-            where: {
-              // #837 — BATCHED is unsettled (payout in flight, cash not moved yet).
-              status: {
-                in: ["PENDING_TRUST", "PENDING", "HELD", "READY", "BATCHED"],
-              },
-            },
+            where: { status: { in: UNSETTLED_EARNING_STATUSES } },
           },
           payouts: {
             where: {

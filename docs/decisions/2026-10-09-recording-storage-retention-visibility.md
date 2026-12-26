@@ -3,7 +3,7 @@
 - **Status**: Accepted; the webinar and class visibility rules are superseded by [ADR-11 (own batch plus catch-up)](2026-10-12-session-documents-and-recordings.md#adr-11-recordings-across-runs-and-batches-own-batch-by-session-with-catch-up-for-missing-sessions), and cancelled-booking access by [ADR-17](2026-10-12-session-documents-and-recordings.md#adr-17-a-cancelled-bookings-files-are-read-only-until-the-retention-date)
 - **Date**: 2026-10-09
 - **Author**: teetangh
-- **Related**: [Mid-session recording decline](2026-08-13-mid-session-recording-decline.md), [what an organisation sees](../enterprise/20-iam-and-security/05-what-organisations-see.md)
+- **Related**: [recording consent](../stream/30-recordings/01-consent-and-control.md), [what an organisation sees](../enterprise/20-iam-and-security/05-what-organisations-see.md)
 
 ## Context
 
@@ -65,7 +65,7 @@ The daily `expire-recordings` job (`lib/stream/recording-retention.ts`, `cron-da
 
 ### Mid-call decline in a 1:1 discards
 
-When a participant declines during a 1:1, the `recording_ready` webhook handler and the sync path call `discardDeclinedRecording` (`lib/stream/recording-decline.ts`), which deletes the Stream recording and expires any row so no playable copy exists. This implements the [mid-session decline decision](2026-08-13-mid-session-recording-decline.md).
+When a participant declines during a 1:1, the `recording_ready` webhook handler and the sync path call `discardDeclinedRecording` (`lib/stream/recording-decline.ts`), which deletes the Stream recording and expires any row so no playable copy exists. This implements the [recording consent](../stream/30-recordings/01-consent-and-control.md).
 
 ### Reasoning behind the schedule
 

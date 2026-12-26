@@ -88,7 +88,12 @@ export function ErrorState({
       {(onRetry || action) && (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           {onRetry && (
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-10"
+              onClick={onRetry}
+            >
               <RotateCw className="mr-2 h-4 w-4" aria-hidden />
               {retryLabel}
             </Button>

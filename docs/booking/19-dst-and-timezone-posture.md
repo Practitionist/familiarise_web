@@ -72,7 +72,7 @@ A class session and a plan week are not availability: the host scheduled it, so 
 
 ## 5. Printing a time
 
-A time on screen is one instant read in one zone, so the words must stay unambiguous on a transition night.
+A time on screen is one instant read in one zone, so the words must stay unambiguous on a transition night. A time rendered on the server goes through `formatInViewerZone` (`lib/time/viewer-zone.ts`): a bare date-fns `format()` read the server's zone and caused a hydration error.
 
 - **A range** goes through `timeRange()` or `timeRangeParts()` (`lib/time/time-range.ts`), never two times joined by a dash. Around a clock change both ends name their zone: New York's 05:30Z to 06:30Z on 7 November 2027 reads "1:30 AM EDT – 1:30 AM EST". A viewer in Kolkata reads "11:00 AM – 12:00 PM".
 - **An end on another local date carries it**: "11:30 PM – 12:30 AM (Mon 21 Dec)".

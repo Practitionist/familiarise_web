@@ -172,7 +172,7 @@ A target with no listed cadence is due on every tick. Otherwise it is due when t
 
 A windowed target must also be inside its UTC window. A window can name a weekday, a day of the month or months, and can run past midnight. The target runs on every one of its slots inside the window, each run taking a slice, and the ticker sends `windowStart` so that all of those runs agree on what is due. A slot that is missed altogether is not replayed: a later slot or the next window does the work.
 
-The busiest scheduled tick has 11 targets, counted over 400 days of month starts, weekdays and quarter starts. The cadence test keeps one of the 12 places free on every tick, so nothing is deferred today. The free place binds a new job: at every cadence from 5 to 60 minutes, every offset already reaches 11 on some day. A new job therefore needs a calendar window or a rarer slot with room, or another job has to move.
+The busiest scheduled tick has 11 targets, counted over 400 days of month starts, weekdays and quarter starts. The cadence test keeps one of the 12 places free on every tick, so nothing is deferred today. The free place binds a new job: at every cadence from 5 to 90 minutes, every offset already reaches 11 on some day, so the shortest free cadence is 2 hours. A new job therefore needs a calendar window or a rarer slot with room, or another job has to move.
 
 `maintenance-booking-remediation` holds offset 0 every 15 minutes. The email drain (offset 5) and the hourly document purge (offset 25) are phased off those minutes to leave it a place, without changing either cadence, and the cadence test pins it.
 
@@ -279,7 +279,7 @@ flowchart TB
 
 The 207 list is `process-payouts`, `reconcile-ledgers`, `sweep-orphaned-topup-captures` and every windowed target. For any other job, a 207 with a `success` outcome is filed `ok` and never escalates, although its run row can read `PARTIAL` and `FAILED`, as `sweep-stuck-webhook-events` does while events keep failing ([stored outcomes](03-job-machinery-catalog.md#21-status-and-outcome)). A 503 with no `phase` and no `held` outcome, such as a platform error, stays `failed`. A refused lease is also listed under `lockUnavailable`, because it leaves no run row.
 
-**Background targets** are `transfer-recordings` and the four Stream jobs that run in a daily window. Netlify answers 202 at once, so the ticker files the call as `accepted` and then reads the job's newest finished run through `GET /api/health/jobs/streaks`. If that run failed, the target moves to `failed`. This judges the previous run, one tick late: a worker that never starts, or dies before its lease, leaves no row, and only the freshness budget shows it. `runBackgroundWorker()` records a failure itself when the route could not, and never throws, because Netlify retries a background function that throws. It also refuses a request from another deploy, with another method or without the secret. Recording copies and their limits are in [the recording worker](../stream/recording-background-worker.md), and the Stream jobs in [background sync](../stream/09-background-sync.md).
+**Background targets** are `transfer-recordings` and the four Stream jobs that run in a daily window. Netlify answers 202 at once, so the ticker files the call as `accepted` and then reads the job's newest finished run through `GET /api/health/jobs/streaks`. If that run failed, the target moves to `failed`. This judges the previous run, one tick late: a worker that never starts, or dies before its lease, leaves no row, and only the freshness budget shows it. `runBackgroundWorker()` records a failure itself when the route could not, and never throws, because Netlify retries a background function that throws. It also refuses a request from another deploy, with another method or without the secret. Recording copies and their limits are in [the recording transfer runbook](../stream/30-recordings/06-transfer-worker-runbook.md), and the Stream jobs in [Stream webhooks and jobs](../stream/40-platform/03-webhooks-and-jobs.md).
 
 **Escalation.** One failure is a log line, `cron-tick.target-failed-once`. A target reaches Sentry only when it has had no completed run or idle skip for three of its own cadences, and it is judged once an hour, on its first due slot of that hour. There is one Sentry issue for each target. The ingest canary is left out, because it cannot report through the system it checks.
 
@@ -314,13 +314,13 @@ A reconciler is a job that repairs a disagreement. Write one only where the data
 
 ## 8. Adding or changing a job
 
-| Step                                                                       | Enforced by                                              |
-| -------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Write one job function, and take its lease with `withCronLock()`           | `__tests__/maintenance/cron-lock-registry.test.ts`       |
-| Register it in `cleanup-registry.ts` with its `idle` rule and console text | The type `CleanupJobEntry`, and the idle-probe test      |
-| Add it to `TARGETS` with cadence, offset, window, limit and timeout        | `checkJobCoverage()` in the build, and the cadence test  |
-| A job that moves money joins `FINANCIAL_JOB_NAMES` and fails closed        | The cron-lock registry test                              |
-| Regenerate the inventory                                                   | `npm run cron:reference`, `npm run cron:reference:check` |
+| Step                                                                                                                            | Enforced by                                              |
+| ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Write one job function, and take its lease with `withCronLock()`                                                                | `__tests__/maintenance/cron-lock-registry.test.ts`       |
+| Register it in `cleanup-registry.ts` with a `// @cleanup-twin <slug>` comment above the entry, its `idle` rule and console text | The type `CleanupJobEntry`, and the idle-probe test      |
+| Add it to `TARGETS` with cadence, offset, window, limit and timeout                                                             | `checkJobCoverage()` in the build, and the cadence test  |
+| A job that moves money joins `FINANCIAL_JOB_NAMES` under its lease name, not its slug, and fails closed                         | The cron-lock registry test                              |
+| Regenerate the inventory                                                                                                        | `npm run cron:reference`, `npm run cron:reference:check` |
 
 The health probe's freshness budget is derived from the schedule, so a new target is watched for absence as soon as it is scheduled. A job goes on the ticker only with a bounded slice and restart-safe progress, and after release, check that it drains its backlog. Never add a second automatic scheduler as a fallback.
 

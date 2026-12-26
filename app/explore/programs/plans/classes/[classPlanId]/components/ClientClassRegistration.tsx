@@ -4,16 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useSession } from "@/lib/auth-client";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { CheckCircle } from "lucide-react";
+import { DetailsPanel } from "@/components/explore/details/DetailsFrame";
 import { ClassPlanProgram } from "@/lib/explore/programs";
 import {
   BuyerPrice,
@@ -26,6 +17,15 @@ import type { BatchCard } from "@/lib/booking/batch-cards";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
+import { PRIMARY, TEXT_LINK } from "@/components/explore/details/styles";
+import {
+  NOTIFY_SLOT,
+  PANEL_ACTION,
+  PANEL_FINE,
+  PANEL_PRICE,
+  PANEL_TITLE,
+} from "../../../components/panel";
+import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
 
 /** "8 sessions · 3 seats left"; a late joiner is told how many are left. */
 function saleLine({ enrolment, seatsLeft }: BatchCard): string {
@@ -53,7 +53,68 @@ type ClientClassRegistrationProps = {
   batch?: BatchCard;
   /** The zone the rest of the page prints in. */
   zone: string;
+  /** Every batch still on sale or running, for the batch choice; absent when the page offers none. */
+  batches?: readonly BatchCard[];
+  onSelectBatch?: (classId: string) => void;
 };
+
+const PANEL_ID = "join";
+
+/** The radios that choose which batch the panel sells. */
+function BatchChoice({
+  batches,
+  selected,
+  zone,
+  pricePaise,
+  onSelect,
+}: Readonly<{
+  batches: readonly BatchCard[];
+  selected: string | undefined;
+  zone: string;
+  pricePaise: number;
+  onSelect: (classId: string) => void;
+}>) {
+  return (
+    <fieldset className="mt-4">
+      <legend className="mb-1.5 font-bold">Pick a batch</legend>
+      {batches.map((card) => {
+        const starts = card.startsAt
+          ? `${card.phase === "running" ? "Running since" : "Starts"} ${formatInViewerZone(card.startsAt, zone, "d MMM")}`
+          : "Dates to be announced";
+        const seats = card.isFull
+          ? "Sold out"
+          : `${card.seatsLeft} ${card.seatsLeft === 1 ? "seat" : "seats"} left`;
+        return (
+          <label
+            key={card.classId}
+            className="flex min-h-[3.875rem] cursor-pointer items-center gap-3 border-t-[1.5px] border-page-line py-2"
+          >
+            <input
+              type="radio"
+              name="batch"
+              checked={card.classId === selected}
+              onChange={() => onSelect(card.classId)}
+              className="h-[1.375rem] w-[1.375rem] flex-none accent-page-deep"
+            />
+            <span className="min-w-0 flex-1">
+              {starts}
+              <span className="block text-sm">{seats}</span>
+            </span>
+            <b className="whitespace-nowrap">
+              <BuyerPrice
+                paise={
+                  card.enrolment.state === "open"
+                    ? card.enrolment.basePaise
+                    : pricePaise
+                }
+              />
+            </b>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
 
 export function ClientClassRegistration({
   plan,
@@ -64,6 +125,8 @@ export function ClientClassRegistration({
   waitlistEnabled,
   batch,
   zone,
+  batches = [],
+  onSelectBatch,
 }: ClientClassRegistrationProps) {
   const { id: classId, pricePaise, classes } = plan;
   const batchClass =
@@ -147,182 +210,221 @@ export function ClientClassRegistration({
     dateLine = `Next session: ${when(batch.nextSessionAt)}`;
   } else if (startDate) dateLine = `Class starts on ${when(startDate)}`;
 
-  const onSale = batch?.canEnrol ? (
-    <div className="mb-4 space-y-1 text-sm">
-      <p className="text-lg font-semibold text-foreground">
-        <BuyerPrice paise={payPaise} />
-      </p>
-      <p className="text-muted-foreground">
-        {saleLine(batch)}
-        {" · "}
-        <a href="#dates" className="underline underline-offset-4">
-          See all dates
-        </a>
-      </p>
-    </div>
-  ) : null;
+  const choice = onSelectBatch && batches.length > 1 && (
+    // One key in every state of the panel, so the radio being used keeps the focus.
+    <BatchChoice
+      key="batch-choice"
+      batches={batches}
+      selected={batch?.classId}
+      zone={zone}
+      pricePaise={pricePaise}
+      onSelect={onSelectBatch}
+    />
+  );
+  const price = (
+    <span className={PANEL_PRICE}>
+      <BuyerPrice paise={payPaise} />
+    </span>
+  );
+  const seeDates = (
+    <a href="#dates" className={TEXT_LINK}>
+      See all dates
+    </a>
+  );
+  const onSale = batch?.canEnrol && (
+    <p>
+      {saleLine(batch)}
+      {" · "}
+      {seeDates}
+    </p>
+  );
+  const soldOut = isFull && (
+    <p className="font-bold">{`Sold out, all ${capacity.max} seats taken`}</p>
+  );
+  const notifyButton = notifyMe && (
+    <div className={NOTIFY_SLOT}>{notifyMe}</div>
+  );
+  const soldOutButton = (
+    <button type="button" className={`${PRIMARY} ${PANEL_ACTION}`} disabled>
+      Sold out
+    </button>
+  );
+
+  const shell = (
+    body: React.ReactNode,
+    bar: {
+      note: string;
+      action: string;
+      price?: React.ReactNode;
+      disabled?: boolean;
+    },
+  ) => (
+    <>
+      <DetailsPanel id={PANEL_ID} label="Join this class">
+        <h2 className={PANEL_TITLE}>Join this class</h2>
+        {body}
+        <GroupSessionDisclosure className={PANEL_FINE} />
+      </DetailsPanel>
+      <PlanPhoneBar
+        panelId={PANEL_ID}
+        price={bar.price ?? <BuyerPrice paise={payPaise} />}
+        note={bar.note}
+        action={bar.action}
+        disabled={bar.disabled}
+      />
+    </>
+  );
+  const seatsNote = batch
+    ? `${batch.seatsLeft} ${batch.seatsLeft === 1 ? "seat" : "seats"} left`
+    : "Live online class";
+  const soldOutBar = {
+    note: "Sold out",
+    action: notifyMe ? "Notify me" : "Sold out",
+    disabled: !notifyMe,
+  };
+  const leaveRule = pricePaise > 0 && (
+    <p className={PANEL_FINE}>{CLASS_LEAVE_RULE}</p>
+  );
+  const noFee = pricePaise > 0 && (
+    <p className={PANEL_FINE}>
+      We don’t add a booking fee, and you see the total before you pay.
+    </p>
+  );
 
   if (awaitsDates && !isAlreadyEnrolled) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Dates to be announced</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            You can enrol once every session has a time.
-            {notifyMe && " Ask to be told, and we will write to you then."}
-          </p>
-        </CardContent>
-        {notifyMe && <CardFooter>{notifyMe}</CardFooter>}
-      </Card>
+    return shell(
+      <>
+        <p className="font-bold">Dates to be announced</p>
+        <p>
+          You can enrol once every session has a time.
+          {notifyMe && " Ask to be told, and we will write to you then."}
+        </p>
+        {choice}
+        {notifyButton}
+      </>,
+      {
+        price: "Soon",
+        note: "Dates to be announced",
+        action: notifyMe ? "Notify me" : "Opening soon",
+        disabled: !notifyMe,
+      },
     );
   }
 
   if (isClosed && !isAlreadyEnrolled) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Class Registration</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            No batch of this class is open for enrolment right now. Check back
-            when the instructor opens seats or schedules the next batch.
-          </p>
-        </CardContent>
-        {isWaiting && notifyMe && <CardFooter>{notifyMe}</CardFooter>}
-      </Card>
-    );
-  }
-
-  if (!isLoggedIn) {
-    // Determine button state for non-logged in users
-    const signInButtonText = isFull ? "Sold out" : "Sign in to Register";
-    const signInButtonDisabled = isFull;
-
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Class Registration</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground mb-4">{dateLine}</p>
-          {isFull && (
-            <Badge
-              variant="secondary"
-              className="mb-4 bg-amber-100 text-amber-800"
-            >
-              Sold out — all {capacity.max} seats taken
-            </Badge>
-          )}
-          {onSale}
-          {!isFull && (
-            <p className="text-muted-foreground mb-4">
-              Please sign in to register for this class.
-            </p>
-          )}
-          {notifyMe ??
-            (signInButtonDisabled ? (
-              <Button
-                className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
-                disabled
-              >
-                {signInButtonText}
-              </Button>
-            ) : (
-              <Button
-                onClick={handleRegistration}
-                className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
-              >
-                {signInButtonText}
-              </Button>
-            ))}
-        </CardContent>
-      </Card>
+    const othersOpen = batches.some((card) => card.canEnrol);
+    return shell(
+      <>
+        <p>
+          {othersOpen
+            ? "Enrolment for this batch is closed. Pick another batch."
+            : "No batch of this class is open for enrolment right now. Check back when the instructor opens seats or schedules the next batch."}
+        </p>
+        {choice}
+        {isWaiting && notifyButton}
+        {leaveRule}
+      </>,
+      { price: "Closed", note: "No open batch", action: "See batches" },
     );
   }
 
   // Show "Already Enrolled" state for logged-in users who are already enrolled
   if (isAlreadyEnrolled) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Class Registration</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center gap-2 mb-4">
-            <CheckCircle className="h-5 w-5 text-green-600" />
-            <Badge className="bg-green-100 text-green-800 border-green-300">
-              Already Enrolled
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mb-4">{dateLine}</p>
-          <p className="text-sm text-muted-foreground">
-            You are enrolled in this class. Check your dashboard for session
-            details.
-          </p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  // Sold out — enrollment is closed until the host opens more seats.
-  if (isFull && isLoggedIn && !isAlreadyEnrolled) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Class Registration</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground mb-4">{dateLine}</p>
-          <Badge
-            variant="secondary"
-            className="mb-4 bg-amber-100 text-amber-800"
-          >
-            Sold out — all {capacity.max} seats taken
-          </Badge>
-          <p className="text-sm text-muted-foreground">
-            {notifyMe
-              ? "Enrollment for this batch is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
-              : "Enrollment for this class is closed. Check back in case the instructor opens more seats."}
-          </p>
-        </CardContent>
-        <CardFooter>
-          {notifyMe ?? (
-            <Button className="w-full" disabled>
-              Sold out
-            </Button>
-          )}
-        </CardFooter>
-      </Card>
-    );
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Class Registration</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className="text-sm text-muted-foreground mb-4">{dateLine}</p>
-        {onSale}
-        <p className="text-sm text-muted-foreground">{CLASS_LEAVE_RULE}</p>
-        <GroupSessionDisclosure className="mt-2" />
-      </CardContent>
-      <CardFooter className="flex flex-col gap-2">
-        <Button
-          asChild
-          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
+    return shell(
+      <>
+        <p className="font-bold">✓ Already enrolled</p>
+        <p>{dateLine}</p>
+        <p className="mt-3">
+          You are enrolled in this class. Check your dashboard for session
+          details.
+        </p>
+        <Link
+          href="/dashboard"
+          data-panel-action
+          className={`${PRIMARY} ${PANEL_ACTION}`}
         >
-          <Link href={checkoutUrl} prefetch>
-            {payPaise > 0
-              ? `Pay ${formatBuyerPriceLabel(payPaise)} & Register Now`
-              : "Register Now"}
-          </Link>
-        </Button>
-        {isWaiting && notifyMe}
-      </CardFooter>
-    </Card>
+          Go to your dashboard
+        </Link>
+        {seeDates}
+      </>,
+      { price: "Enrolled", note: dateLine, action: "Dashboard" },
+    );
+  }
+
+  if (!isLoggedIn) {
+    return shell(
+      <>
+        <p className="font-bold">{dateLine}</p>
+        {price}
+        {soldOut}
+        {onSale}
+        {choice}
+        {notifyButton ||
+          (isFull ? (
+            soldOutButton
+          ) : (
+            <button
+              type="button"
+              data-panel-action
+              onClick={handleRegistration}
+              className={`${PRIMARY} ${PANEL_ACTION}`}
+            >
+              Sign in to Register
+            </button>
+          ))}
+        {!isFull && (
+          <p className={PANEL_FINE}>
+            Please sign in to register for this class.
+          </p>
+        )}
+        {leaveRule}
+        {noFee}
+      </>,
+      isFull ? soldOutBar : { note: seatsNote, action: "Sign in" },
+    );
+  }
+
+  // Sold out: enrolment is closed until the host opens more seats.
+  if (isFull) {
+    return shell(
+      <>
+        <p className="font-bold">{dateLine}</p>
+        {price}
+        {soldOut}
+        {choice}
+        {notifyButton || soldOutButton}
+        <p className={PANEL_FINE}>
+          {notifyMe
+            ? "Enrolment for this batch is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
+            : "Enrolment for this class is closed. Check back in case the instructor opens more seats."}
+        </p>
+        {seeDates}
+        {leaveRule}
+      </>,
+      soldOutBar,
+    );
+  }
+
+  return shell(
+    <>
+      <p className="font-bold">{dateLine}</p>
+      {price}
+      {onSale}
+      {choice}
+      <Link
+        href={checkoutUrl}
+        prefetch
+        data-panel-action
+        className={`${PRIMARY} ${PANEL_ACTION}`}
+      >
+        {payPaise > 0
+          ? `Pay ${formatBuyerPriceLabel(payPaise)} & Register Now`
+          : "Register Now"}
+      </Link>
+      {isWaiting && notifyButton}
+      {leaveRule}
+      {noFee}
+    </>,
+    { note: seatsNote, action: "Register" },
   );
 }

@@ -9,6 +9,7 @@ import {
   readVoidImpact,
 } from "@/lib/backoffice/group-void";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { decideWithinStaffLimit } from "@/lib/backoffice/session-refund-limit";
 import { typedConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import { overturnSessionOutcome } from "@/lib/backoffice/session-outcomes";
 
@@ -32,6 +33,7 @@ export async function GET(
  * Overturn one past session's outcome (D7: a learner who could
  * not get in; an INCONCLUSIVE verdict decided by a human). Refused once a
  * void's make-up or refund has happened; runs under the appointment lock.
+ * What it can refund counts toward a staff member's refund limits.
  */
 export const POST = withOpsAction(
   "classSeries.support",
@@ -43,19 +45,26 @@ export const POST = withOpsAction(
       kind: "AppointmentOccurrence",
       id: params.occurrenceId,
     }),
-    run: async ({ params, body, actor }) => {
+    run: async ({ params, body, actor }, recordIntent) => {
       const occurrenceId = params.occurrenceId;
-      const result = await overturnSessionOutcome({
-        occurrenceId,
-        outcome: body.outcome,
-        actorUserId: actor.userId,
-      });
+      const { outcome } = body;
+      const { result, release } = await decideWithinStaffLimit(
+        { actor, recordIntent },
+        { occurrenceId, decision: outcome },
+        () =>
+          overturnSessionOutcome({
+            occurrenceId,
+            outcome,
+            actorUserId: actor.userId,
+          }),
+      );
       return {
         target: { kind: "AppointmentOccurrence", id: occurrenceId },
         correlationId: `session:${occurrenceId}`,
         before: result.before,
         after: result.after,
         response: { result: result.after },
+        afterCommit: release,
       };
     },
   },

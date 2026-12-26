@@ -43,16 +43,15 @@ export function useClassSeries(classId: string, initial?: ClassSeriesView) {
 
 /**
  * The actions on one class series, on its own page. Staff cancel a session
- * for the host, grant a make-up, flag reliability and leave notes; admins also
+ * for the host within their refund limits, grant a make-up, flag reliability and leave notes; admins also
  * refund a learner in place of a make-up, cancel the whole series, refund a
- * missed session once its make-up window is over, and refund one seat: every
- * action that moves money.
+ * missed session once its make-up window is over, and refund one seat.
  */
 export function ClassSeriesDoors({
   classId,
   initial,
 }: Readonly<{ classId: string; initial?: ClassSeriesView }>) {
-  // Every door that moves money is `classSeries.money` (admin tree only).
+  // A door that refunds on its own is `classSeries.money` (admin tree only).
   const canMoveMoney = useBackofficeCapability().can("classSeries.money");
   const [door, setDoor] = useState<Door | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -157,6 +156,7 @@ export function ClassSeriesDoors({
                         "It counts as a host miss and must be made up within 14 days or refunded.",
                       confirm: "Cancel session",
                       body: { occurrenceId: o.id },
+                      cancelsSession: o.id,
                       success: () => "Session cancelled for the host",
                       typed: TYPED_CONFIRM_WORDS.cancel,
                       warning:

@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { Button } from "@/components/ui/button";
+import { TEXT_LINK } from "@/components/explore/details/styles";
+import { PALETTES } from "@/components/marketing/palettes";
+import { HEADING, LEAD, WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { cn } from "@/utils/tailwind";
+
+import { HelpSearchField } from "./_components/HelpSearchField";
+import { StillStuck } from "./_components/StillStuck";
 
 // Next adds `noindex` to a 404 itself; `null` drops the root layout's `index, follow`.
 export const metadata: Metadata = {
@@ -11,24 +18,22 @@ export const metadata: Metadata = {
 
 export default function SupportNotFound() {
   return (
-    <section className="w-full">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">
-        <h1 className="text-fluid-3xl font-bold tracking-tight">
-          Help page not found
-        </h1>
-        <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
-          The help page you are looking for moved or never existed. Browse the
-          help center or contact support instead.
+    <Shell palette={PALETTES.petrol}>
+      <section className={cn(WRAP, "py-16 md:py-24")}>
+        <h1 className={HEADING}>This guide has moved.</h1>
+        <p className={cn(LEAD, "mt-4")}>
+          Or it never existed. Try a few words, or go back to all the guides.
         </p>
-        <div className="mt-6 flex justify-center gap-3">
-          <Button asChild>
-            <Link href="/support">Browse help center</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href="/contactus">Contact support</Link>
-          </Button>
-        </div>
-      </div>
-    </section>
+        <form action="/support" role="search" className="mt-7">
+          <HelpSearchField name="q" />
+        </form>
+        <p className="mt-5">
+          <Link href="/support" className={TEXT_LINK}>
+            See every guide
+          </Link>
+        </p>
+      </section>
+      <StillStuck />
+    </Shell>
   );
 }

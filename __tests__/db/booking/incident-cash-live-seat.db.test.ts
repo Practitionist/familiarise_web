@@ -40,14 +40,9 @@ refundOnRowsEachTest();
 /** 8 sessions for ₹8,000 a seat, 2 delivered. */
 const CLASS = { price: 800_000, sessions: 8, delivered: 2 };
 
-/** Moves a session to a random early-hours window `daysAgo` back, so no other suite's incident or session overlaps it. */
+/** Moves a session to a window half a day off `daysAgo` back: other suites sit on whole days from now, so no clock hour makes them overlap. */
 async function isolate(occurrenceId: string, daysAgo: number) {
-  const startsAt = new Date(Date.now() - daysAgo * 86_400_000);
-  startsAt.setUTCHours(
-    2,
-    Math.floor(Math.random() * 55),
-    Math.floor(Math.random() * 60),
-  );
+  const startsAt = new Date(Date.now() - (daysAgo + 0.5) * 86_400_000);
   const endsAt = new Date(startsAt.getTime() + 3 * 60_000);
   await prisma.appointmentOccurrence.update({
     where: { id: occurrenceId },
@@ -83,7 +78,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
     const host = await seedHost();
     const cls = await seedClassUnderWay(host, CLASS);
     const seat = await seatClassBuyer(cls, CLASS);
-    const startsAt = await isolate(cls.occurrenceIds[0], 12);
+    const startsAt = await isolate(cls.occurrenceIds[0], 240);
 
     await declareOver(startsAt, host.userId);
 
@@ -103,7 +98,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
     const host = await seedHost();
     const cls = await seedClassUnderWay(host, CLASS);
     const seat = await seatClassBuyer(cls, CLASS);
-    const startsAt = await isolate(cls.occurrenceIds[0], 13);
+    const startsAt = await isolate(cls.occurrenceIds[0], 241);
 
     const res = await hostCancels(host, cls.appointmentId);
     expect(res.status).toBe(200);

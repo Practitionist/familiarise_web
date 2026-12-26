@@ -982,7 +982,11 @@ async function retryOne(
     if (row.actionType === "USER_REINSTATED") {
       await restoreStreamAccess(row.report.targetUserId);
     } else {
-      await applyStreamEnforcement(row.actionType, reportRefOf(row));
+      await applyStreamEnforcement(
+        row.actionType,
+        reportRefOf(row),
+        row.createdAt,
+      );
     }
     summary.stream = "ok";
     summary.streamAttempts = attempts + 1;

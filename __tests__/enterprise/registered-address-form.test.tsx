@@ -200,6 +200,7 @@ describe("the wizard's optional address", () => {
     const onNext = vi.fn();
     show(
       <BillingStep
+        hostOrgsEnabled={false}
         onNext={onNext}
         onBack={() => {}}
         initialData={{ fundingSource: "WALLET", gstStateCode: "29" }}

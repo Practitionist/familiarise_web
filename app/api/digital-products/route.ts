@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { readExpertProducts } from "@/lib/data/expert-products";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { createDigitalProductSchema } from "@/schemas/digital-products";
 import {
@@ -21,28 +22,7 @@ export async function GET() {
   if (!expertProfileId) {
     return jsonError(403, "EXPERT_REQUIRED", "Only experts sell products");
   }
-  const products = await prisma.digitalProduct.findMany({
-    relationLoadStrategy: "join",
-    where: { expertProfileId },
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      title: true,
-      slug: true,
-      category: true,
-      pricePaise: true,
-      status: true,
-      takenDownAt: true,
-      publishedAt: true,
-      createdAt: true,
-      _count: {
-        select: {
-          assets: { where: { status: "VERIFIED" } },
-          purchases: { where: { status: "SUCCEEDED" } },
-        },
-      },
-    },
-  });
+  const products = await readExpertProducts(expertProfileId);
   return NextResponse.json({ data: products.map(withSettlementCurrency) });
 }
 

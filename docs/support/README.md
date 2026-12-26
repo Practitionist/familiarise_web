@@ -29,7 +29,7 @@ The big picture, with diagrams and worked examples, is in [support system design
 | 10  | [Notifications](10-notifications.md)                                      | What is sent, to whom, and how is it kept exactly-once?                  |
 | 11  | [Schema and invariants](11-schema-and-invariants.md)                      | Which table and constraint holds each rule?                              |
 | 12  | [Runbooks](12-runbooks.md)                                                | What do I do when support is stuck?                                      |
-| 13  | [Decision records](13-decision-records.md)                                | Why was each earlier owner decision taken?                               |
+| 13  | [Booking help threads](13-booking-help-threads.md)                        | Which case does a help turn write to, and how does a report get counted? |
 
 Agents start from [the support skill](../../.claude/skills/support/SKILL.md).
 
@@ -50,6 +50,10 @@ A subsystem that must hear two sides before it acts can reuse these:
 The inbox responds to the width it has, including what the dashboard sidebar leaves. Below 60rem, operators see the case list or the selected case, with an **All cases** link that keeps the URL filters. Search stays visible in the list, and **Filters** expands the other controls and shows how many are active. At 60rem an 18rem case list sits beside the reader and the filters stay visible.
 
 **Details** opens over the conversation until the case workspace itself reaches 44rem. From then it is an 18rem column that is always shown. While it is a panel, its close button and Escape from inside it return focus to the Details button. Resizing keeps the same conversation and draft.
+
+## The public help centre
+
+`/support` lists every guide on one page and narrows the list as the reader types (`?q=`). Every help page ends the same way: a support case for a signed-in person, the contact form for everyone else, the refund and grievance pages, and the safety notice. A topic's `heading` in `app/support/_data/support-categories.ts` is its short name there; `title` names it in page titles and dashboard help panels.
 
 ## Deprecated & Superseded Approaches
 

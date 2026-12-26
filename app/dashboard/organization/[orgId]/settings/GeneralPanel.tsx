@@ -21,6 +21,7 @@ import type {
   GstRegStatus,
   OrgRole,
   MsmeStatus,
+  OrgDirectoryType,
   OrgStatus,
 } from "@prisma/client";
 
@@ -54,6 +55,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  ORG_DIRECTORY_TYPE_CHOICES,
+  ORG_DIRECTORY_TYPE_LABEL,
   FUNDING_SOURCE_LABEL,
   CAPABILITY_BADGE_CLASS,
   CAPABILITY_LABEL,
@@ -90,6 +93,7 @@ interface SettingsResponse {
     escalationContactEmail?: string | null;
     description: string | null;
     industry: string | null;
+    directoryType: OrgDirectoryType | null;
     website: string | null;
     paymentTermsDays: number;
     isPublic: boolean;
@@ -126,6 +130,7 @@ interface PatchPayload {
   slug?: string;
   description?: string | null;
   industry?: string | null;
+  directoryType?: OrgDirectoryType | null;
   website?: string | null;
   isPublic?: boolean;
   canSponsor?: boolean;
@@ -634,6 +639,9 @@ function RecordingRetentionCard({
   );
 }
 
+/** The select needs a value of its own for "no type stored". */
+const NO_TYPE = "NONE";
+
 export function GeneralPanel({ orgId }: { orgId: string }) {
   const { can, isLoading: roleLoading } = useOrgRole(orgId);
   const canManage = can("settings.manage");
@@ -650,6 +658,9 @@ export function GeneralPanel({ orgId }: { orgId: string }) {
   const [slug, setSlug] = useState("");
   const [description, setDescription] = useState("");
   const [industry, setIndustry] = useState("");
+  const [directoryType, setDirectoryType] = useState<OrgDirectoryType | null>(
+    null,
+  );
   const [website, setWebsite] = useState("");
   const [isPublic, setIsPublic] = useState(false);
   const [resubmitting, setResubmitting] = useState(false);
@@ -666,6 +677,7 @@ export function GeneralPanel({ orgId }: { orgId: string }) {
     setSlug(data.organization?.slug ?? "");
     setDescription(data.profile.description ?? "");
     setIndustry(data.profile.industry ?? "");
+    setDirectoryType(data.profile.directoryType);
     setWebsite(data.profile.website ?? "");
     setIsPublic(data.profile.isPublic ?? false);
   }, [data]);
@@ -676,6 +688,7 @@ export function GeneralPanel({ orgId }: { orgId: string }) {
         name: name.trim(),
         description: description.trim() || null,
         industry: industry.trim() || null,
+        directoryType,
         website: website.trim() || null,
         ...(data && { expectedVersion: data.profile.version }),
         ...(can("settings.ownerFields") && {
@@ -961,6 +974,37 @@ export function GeneralPanel({ orgId }: { orgId: string }) {
                 />
               </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="directoryType">Type of place</Label>
+                <Select
+                  value={directoryType ?? NO_TYPE}
+                  onValueChange={(value) =>
+                    setDirectoryType(
+                      ORG_DIRECTORY_TYPE_CHOICES.find(
+                        (type) => type === value,
+                      ) ?? null,
+                    )
+                  }
+                  disabled={!can("settings.manage")}
+                >
+                  <SelectTrigger id="directoryType">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_TYPE}>Not set</SelectItem>
+                    {ORG_DIRECTORY_TYPE_CHOICES.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {ORG_DIRECTORY_TYPE_LABEL[type]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-zinc-500">
+                  Shown under your name on your public page, and used to filter
+                  the list of colleges and academies.
+                </p>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="industry">Industry</Label>
@@ -1041,7 +1085,7 @@ export function GeneralPanel({ orgId }: { orgId: string }) {
                   href="/explore/enterprise/organisations"
                   className="underline hover:text-zinc-700"
                 >
-                  Explore Organisations
+                  Colleges and academies
                 </Link>
                 . Your experts and programs will be visible to anonymous
                 visitors.

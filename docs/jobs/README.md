@@ -23,7 +23,7 @@ Where jobs could run instead is a decision about the future, not the current des
 - The money jobs: [scheduled money jobs](../finance/70-operations/01-scheduled-jobs.md).
 - Maintenance windows, and which jobs each phase holds: [maintenance](../maintenance/README.md).
 - The monitors and heartbeats that watch the ticker: [Better Stack setup](../maintenance/00-betterstack-setup.md).
-- Recording copies: [the recording worker](../stream/recording-background-worker.md).
+- Recording copies: [the recording transfer runbook](../stream/30-recordings/06-transfer-worker-runbook.md).
 - Hosts and failback: [deployment](../deployment/README.md).
 
 ## Changing a job or these pages

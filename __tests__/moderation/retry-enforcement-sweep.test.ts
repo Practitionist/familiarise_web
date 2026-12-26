@@ -390,6 +390,8 @@ describe("retryModerationEnforcement", () => {
     expect(enforce).toHaveBeenCalledWith(
       "USER_BANNED",
       expect.objectContaining({ targetUserId: "u1" }),
+      // Dates the ban, so an account Stream never held settles once its tokens expire.
+      expect.any(Date),
     );
     expect(update.mock.calls[0][0].data.sideEffects).toMatchObject({
       stream: "ok",
@@ -489,6 +491,7 @@ describe("retryModerationEnforcement", () => {
         // only the id passed while the sweep forwarded neither.
         streamChannelCid: "messaging:chan-1",
       }),
+      expect.any(Date),
     );
     // The ban state is irrelevant to a message delete, so it is not consulted.
     expect(findUser).not.toHaveBeenCalled();

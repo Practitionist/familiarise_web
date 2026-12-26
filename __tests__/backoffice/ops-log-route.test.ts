@@ -87,9 +87,27 @@ it("exports a staff member's own rows whatever actor the query names", async () 
     AND: [
       {
         actorRole: "STAFF",
-        action: {
-          in: ["support.refund.review", "appointment.cancel.platform"],
-        },
+        OR: [
+          {
+            action: {
+              in: [
+                "support.refund.review",
+                "appointment.cancel.platform",
+                "appointment.seat.remove",
+              ],
+            },
+          },
+          {
+            action: {
+              in: [
+                "session.set-outcome",
+                "session.confirm-outcome",
+                "class.cancel-session",
+              ],
+            },
+            after: { path: ["reservedPaise"], gt: 0 },
+          },
+        ],
       },
     ],
   });

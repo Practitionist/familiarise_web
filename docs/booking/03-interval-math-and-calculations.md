@@ -75,7 +75,7 @@ A booking stores one `AppointmentOccurrence` per session, with `startsAt`, `ends
 Because a session is one row, everything about a session hangs off that row:
 
 - **Room.** The Stream call id is `occurrence-<occurrenceId>` (`lib/stream/call-cid.ts`). A rebuilt room adds a suffix.
-- **Join.** The button opens 15 minutes before the start and stays usable until 30 minutes after the end. A tentative or dead row can never be joined, and a host who closes the room ends it early. The surface also needs the booking to be `APPROVED` or `SCHEDULED`: an unpaid or closed booking has no Join, and a surface that cannot join shows a label, never a dead button. The server's own check is on [video](../stream/05-video-implementation.md).
+- **Join.** The button opens 15 minutes before the start and stays usable until 30 minutes after the end. A tentative or dead row can never be joined, and a host who closes the room ends it early. The surface also needs the booking to be `APPROVED` or `SCHEDULED`: an unpaid or closed booking has no Join, and a surface that cannot join shows a label, never a dead button. The server's own check is on [rooms and calls](../stream/20-video/01-rooms-and-calls.md).
 
 `NEXT_PUBLIC_ENABLE_DEV_TOOLS` adds a separate "Join (Dev)" button for local work. It is off unless set, and it never changes the real Join.
 
@@ -98,7 +98,7 @@ The allocator walks a period one day at a time, so it cuts a custom row into one
 
 ## 6. Switching between Weekly and Custom hours
 
-Narrowing or removing hours is never refused because of a booking. Existing sessions keep their times, and the save answers with `uncoveredUpcoming`, the upcoming sessions now outside the hours (`lib/scheduling/uncovered-upcoming.ts`). Locking such hours was rejected, because one stuck booking would freeze the expert's calendar. Only a change of type is refused.
+Narrowing or removing hours is never refused because of a booking. Existing sessions keep their times, and the save answers with `uncoveredUpcoming`, the upcoming sessions now outside the hours (`lib/scheduling/uncovered-upcoming.ts`). Locking such hours was rejected, because one stuck booking would freeze the expert's calendar. A save that leaves bookings outside, or removes custom dates, first lists them and asks for confirmation (`AvailabilitySaveConfirm.tsx`). Only a change of type is refused.
 
 Switching deletes every row of the old type, so the settings save refuses while any booking still needs those hours.
 

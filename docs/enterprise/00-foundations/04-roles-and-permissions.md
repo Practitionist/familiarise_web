@@ -107,7 +107,7 @@ The table mirrors `ORG_PERMISSIONS` key for key. Change the code first, then the
 | `members.payoutRecipient.change`      |   ✓   |     —      |       ✓       |    —    |    —    |   —    | Where an expert's organisation share is paid                                |
 | `members.remove.force`                |   ✓   |     —      |       —       |    —    |    —    |   —    | Remove past open obligations, never past hosted sessions                    |
 | `invitations.manage`                  |   ✓   |     ✓      |       —       |    —    |    —    |   —    | List, send, resend, revoke and bulk-import invitations                      |
-| `audit.read`                          |   ✓   |     ✓      |       ✓       |    ✓    |    ✓    |   —    | The Audit page, then filtered by the two keys below                         |
+| `audit.read`                          |   ✓   |     ✓      |       ✓       |    ✓    |    ✓    |   —    | The Activity log, then filtered by the two keys below                       |
 | `audit.read.ops`                      |   ✓   |     ✓      |       —       |    ✓    |    ✓    |   —    | Rows that are not money rows                                                |
 | `audit.read.money`                    |   ✓   |     ✓      |       ✓       |    —    |    —    |   —    | Money rows                                                                  |
 | `activity.read`                       |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    | The home activity feed                                                      |
@@ -159,10 +159,10 @@ The table mirrors `ORG_PERMISSIONS` key for key. Change the code first, then the
 
 The persona grants are separate and apply on any role. `ORG_PERSONA_PERMISSIONS` lists the only two, and no role holds them.
 
-| Key                  | Persona   | What it gates                                                                                                                                                   |
-| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `myProgram.read`     | `LEARNER` | The My Program page and its navigation item (also needs `canSponsor`)                                                                                           |
-| `myArrangement.read` | `EXPERT`  | The Compensation navigation item (also needs `canHost`). The page admits anyone who delivers for the organisation: this persona or an expert profile on the row |
+| Key                  | Persona   | What it gates                                                                                                                                             |
+| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `myProgram.read`     | `LEARNER` | The My program page and its navigation item (also needs `canSponsor`)                                                                                     |
+| `myArrangement.read` | `EXPERT`  | The My pay navigation item (also needs `canHost`). The page admits anyone who delivers for the organisation: this persona or an expert profile on the row |
 
 `SUPPORT` holds `operations.read`, `quality.read` and `audit.read.ops` but no billing or payout key, so it can triage without a money figure. `quality.read` is its own key, so widening `operations.read` cannot widen it by accident.
 
@@ -194,7 +194,7 @@ A `MAINTAINER` manages `MANAGER`, `SUPPORT` and `MEMBER` rows. Anything that tou
 - A role edit and a status edit run Serializable with a retry, so two owners demoting each other cannot both succeed.
 - Invitations are narrowed with `MemberRoleSchema` (`lib/labels/org-labels.ts`). The invitation table is the application's own and stores role and persona.
 
-The creation wizard offers `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER` and `MEMBER` (which joins as a learner). `SUPPORT` and the `EXPERT` persona are offered from the dashboard's Members page.
+The creation wizard offers `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER` and `MEMBER` (which joins as a learner, or as an expert where the organisation sponsors nothing). `SUPPORT`, and the `EXPERT` persona on a sponsor, are offered from the dashboard's Members page.
 
 ### One person, both sides
 
@@ -263,7 +263,7 @@ Organisation roles never touch credit extension, invoice issue or void, bank rec
 | A suspended member                                   | `/appointments`          |
 | Any other status, or no membership                   | Their personal dashboard |
 
-The compensation page shows the split that applies to that expert (their override, else the organisation default, else the platform default) and, when there is no override, the narrower plan and contract cards that could apply to their bookings. It never shows another expert's card. The page-by-page view of these keys is in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
+The compensation page shows the split that applies to that expert (their override, else the organisation default, else the platform default) and, when there is no override and `RATE_CARD_SCOPED_RESOLUTION` is on, the narrower plan and contract cards that could apply to their bookings. It never shows another expert's card. The page-by-page view of these keys is in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
 
 ## Which rows a list returns
 

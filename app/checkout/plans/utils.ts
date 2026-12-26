@@ -99,8 +99,13 @@ function consentToastAction(consentHref: string): ReactElement {
   );
 }
 
+/** Where a message goes: the toaster, or the box beside the pay button. */
+export type Notify = (
+  notice: Parameters<ReturnType<typeof useToast>["toast"]>[0],
+) => unknown;
+
 export function createHandleApiError(
-  toast: ReturnType<typeof useToast>["toast"],
+  toast: Notify,
   consentHref: string | null,
 ) {
   return (errorData: CheckoutApiError) => {
@@ -475,19 +480,9 @@ export function checkoutNeedsGateway(data: {
   return !(data.skipPayment || data.isZeroAmountPayment);
 }
 
-// Gateway configuration for UI rendering, shared by the four checkout pages.
-export const paymentGateways = [
-  {
-    name: "Razorpay",
-    description: "UPI, cards & bank transfer",
-    gateway: "RAZORPAY" as const,
-    isActive: true,
-  },
-];
-
 // Default success and error handlers for RazorpayCheckout component
 export function createRazorpayCheckoutHandlers(
-  toast: ReturnType<typeof useToast>["toast"],
+  toast: Notify,
   navigate?: (url: string) => void,
 ) {
   return {

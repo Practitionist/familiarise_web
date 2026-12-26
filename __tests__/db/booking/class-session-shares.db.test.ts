@@ -8,12 +8,17 @@ import { describe, expect, it } from "vitest";
 import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import prisma from "../../../lib/prisma";
+import prisma, { type Tx } from "../../../lib/prisma";
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 import { POST as refundShare } from "../../../app/api/admin/refunds/unrecorded-share/route";
+import {
+  endClassEarly,
+  previewClassEndEarly,
+} from "../../../lib/booking/class-end-early";
 import { moveClassSessions } from "../../../lib/booking/class-session-move";
 import {
   occurrenceRefundKey,
+  readHostedClass,
   skipClassMakeUp,
 } from "../../../lib/booking/class-sessions";
 import {
@@ -22,12 +27,15 @@ import {
   seatsWithShareIn,
 } from "../../../lib/booking/moved-session-share";
 import { readSeatOrder } from "../../../lib/booking/seat-session-refund";
+import { reportFailedSessionRefund } from "../../../lib/payments/operations/owed-refund-failure";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
+import { gate, untilLockWaiter } from "./harness";
 import { banLearner } from "./harness-ban";
 import { hostCancels } from "./harness-class-series";
 import {
   classSeat,
+  failNextDrive,
   issue,
   organiserRemoves,
   queueRows,
@@ -382,4 +390,119 @@ describe("the limit of a released seat's refund left to a person", () => {
       capPaise: UNDELIVERED - 2 * UNIT,
     });
   });
+});
+
+describe("a class its host ended early gives back its six sessions not held, each once", () => {
+  async function endedEarly(
+    sent: boolean,
+    seat: Awaited<ReturnType<typeof classSeat>> | null = null,
+  ) {
+    seat ??= await classSeat();
+    const hosted = await readHostedClass(seat.cls.appointmentId);
+    if (!hosted.found) throw new Error("class not seeded");
+    if (!sent) failNextDrive(seat.paymentId);
+    await endClassEarly({
+      hosted,
+      actorUserId: seat.host.userId,
+      byExpert: true,
+      expectedRefundPaise:
+        (await previewClassEndEarly(hosted)).refundPaise ?? -1,
+    });
+    if (!sent) {
+      expect((await stampOf(seat.paymentId))?.paise).toBe(UNDELIVERED);
+    }
+    return seat;
+  }
+
+  /** Session 5 refunded on its own before the end; `fails` is the bank's later answer to it. */
+  async function sessionFiveRefunded() {
+    const seat = await classSeat();
+    const { paymentId, cls } = seat;
+    const occurrenceId = cls.occurrenceIds[4];
+    const dedupeKey = occurrenceRefundKey(occurrenceId, paymentId);
+    await plainRefund(paymentId, UNIT, { dedupeKey });
+    const failsIn = async (tx: Tx) => {
+      const { id } = await tx.refund.update({
+        where: { dedupeKey },
+        data: { status: "FAILED" },
+        select: { id: true },
+      });
+      await reportFailedSessionRefund(tx, id);
+    };
+    const fails = (tx?: Tx) =>
+      tx ? failsIn(tx) : prisma.$transaction(failsIn);
+    const again = () =>
+      issueForSession({ paymentId, occurrenceId, amountPaise: UNIT });
+    return { seat, paymentId, fails, again };
+  }
+
+  it("its own refund failed before the end: the end pays it, so no row asks for it and its refund is refused", async () => {
+    const { seat, paymentId, fails, again } = await sessionFiveRefunded();
+    await fails();
+    expect(await queueRows(paymentId)).toHaveLength(1);
+    await endedEarly(true, seat);
+
+    expect(await refundedPaise(paymentId)).toBe(UNDELIVERED);
+    expect(await queueRows(paymentId)).toEqual([]);
+    expect((await again()).status).toBe(409);
+  });
+
+  it("its own refund's failure is being recorded as the class ends: the end waits, asks for the new figure, and session 5 is paid once", async () => {
+    const { seat, paymentId, fails, again } = await sessionFiveRefunded();
+    const recorded = gate();
+    const failing = prisma.$transaction(
+      async (tx) => {
+        await fails(tx);
+        await recorded.park();
+      },
+      { timeout: 25_000 },
+    );
+    await recorded.arrived;
+    const ending = endedEarly(true, seat).catch((e: unknown) => e);
+    await Promise.race([untilLockWaiter().catch(() => undefined), ending]);
+    recorded.open();
+    await failing;
+
+    expect(await ending).toMatchObject({ code: "CLASS_END_QUOTE_CHANGED" });
+    await endedEarly(true, seat);
+    expect((await again()).status).toBe(409);
+    expect(await refundedPaise(paymentId)).toBe(UNDELIVERED);
+    expect(await queueRows(paymentId)).toEqual([]);
+  });
+
+  it("its own refund failed after the end left it out: its row asks for it and it is refunded once more", async () => {
+    const { seat, paymentId, fails, again } = await sessionFiveRefunded();
+    await endedEarly(true, seat);
+    await fails();
+    expect(await refundedPaise(paymentId)).toBe(UNDELIVERED - UNIT);
+    expect(await queueRows(paymentId)).toHaveLength(1);
+
+    expect(await again()).toMatchObject({ status: 200 });
+    expect(await refundedPaise(paymentId)).toBe(UNDELIVERED);
+    expect(await queueRows(paymentId)).toEqual([]);
+  });
+
+  it.each([
+    ["sent", true],
+    ["still owed", false],
+  ])(
+    "with that refund %s, an operator's refund of session 5 is refused and one of session 2, which was held, is not",
+    async (_, sent) => {
+      const { cls, paymentId } = await endedEarly(sent);
+      const [, session2, , , session5] = cls.occurrenceIds;
+      const refund = (occurrenceId: string, amountPaise: number) =>
+        issueForSession({ paymentId, occurrenceId, amountPaise });
+
+      expect(await refund(session5, UNIT)).toMatchObject({
+        status: 409,
+        code: "SESSION_ALREADY_REFUNDED",
+      });
+      expect((await refund(session5, PART)).status).toBe(409);
+      expect(await refund(session2, UNIT)).toMatchObject({ status: 200 });
+      await sweepNow(paymentId);
+
+      expect(await stampOf(paymentId)).toBeNull();
+      expect(await refundedPaise(paymentId)).toBe(UNDELIVERED + UNIT);
+    },
+  );
 });

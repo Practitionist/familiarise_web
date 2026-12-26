@@ -1,5 +1,5 @@
 /**
- * "Copy these hours to other days" on the weekly arm: offered on a day whose
+ * "Copy" on a weekly day: offered on a day whose
  * hours are all valid, it asks which days, says which of them already have
  * hours that will be replaced, and copies only once the expert confirms.
  */
@@ -19,7 +19,7 @@ const WEEK = {
 
 const copyButton = (day: string) =>
   screen.queryByRole("button", {
-    name: `Copy these hours to other days (${day})`,
+    name: `Copy ${day}'s hours to other days`,
   });
 
 function renderWeek(weeklySlots: SlotsType = WEEK) {
@@ -75,7 +75,7 @@ describe("where the copy control is offered", () => {
       />,
     );
     expect(
-      screen.queryByRole("button", { name: /^Copy these hours/ }),
+      screen.queryByRole("button", { name: /hours to other days$/ }),
     ).toBeNull();
   });
 });

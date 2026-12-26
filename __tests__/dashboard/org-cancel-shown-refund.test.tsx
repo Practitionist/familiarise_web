@@ -78,7 +78,7 @@ function openCancel(
       />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel it" }));
 }
 
 const confirm = () => {

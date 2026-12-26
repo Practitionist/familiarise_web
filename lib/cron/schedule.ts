@@ -368,8 +368,9 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "create-payout-batch": 5,
   "generate-subscription-invoices": 5,
   "abandoned-org-top-ups": 10,
-  "advance-program-cycles": 15,
-  "auto-renew-contracts": 20,
+  // Renewal first: it moves programmes to the successor before their seats roll or close.
+  "auto-renew-contracts": 15,
+  "advance-program-cycles": 20,
   "irp-uploader": 25,
   "heal-consumer-invoices": 110,
   "sweep-abandoned-overage-charges": 30,

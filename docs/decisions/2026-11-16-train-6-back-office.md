@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-16 and 2026-11-17). Shipped in four back-office pull requests: access and foundations, the decision queue, the money pages, and people, support and comms (D11 to D18).
 - **Date**: 2026-11-16
 - **Author**: Platform engineering
-- **Related**: [Authorization matrices](../authorization/01-authorization-matrices.md), [Maintenance architecture](../maintenance/01-architecture.md), [Trial sessions](../booking/09-trials.md), [Access rules after the bug hunt](2026-11-13-access-rules-after-the-bug-hunt.md)
+- **Related**: [Authorization matrices](../authorization/01-authorization-matrices.md), [Maintenance architecture](../maintenance/01-architecture.md), [Trial sessions](../booking/09-trials.md), [acting on someone else's record](../authorization/02-acting-on-someone-elses-record.md)
 
 ## Context
 

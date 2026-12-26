@@ -288,6 +288,14 @@ it("asks for a fresh sign-in when the series cancel answers REAUTH_REQUIRED, the
 });
 
 it("cancelling one session for the host asks for CANCEL, says it cannot be undone, and sends the word", async () => {
+  fetchMock.mockImplementation(async (input: string) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      input.includes("/refund?")
+        ? { refundPaise: 200_000, refusal: null }
+        : series,
+  }));
   renderPage();
   fireEvent.click(screen.getByRole("button", { name: "Cancel for host" }));
   const dialog = await screen.findByRole("dialog");
@@ -304,6 +312,7 @@ it("cancelling one session for the host asks for CANCEL, says it cannot be undon
   fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
     target: { value: "CANCEL" },
   });
+  await waitFor(() => expect(confirm).toBeEnabled());
   fireEvent.click(confirm);
   await waitFor(() =>
     expect(fetchMock.mock.calls.some(([, init]) => init?.method)).toBe(true),

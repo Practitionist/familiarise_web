@@ -50,7 +50,7 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 30-refunds-disputes
 
-[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md), [released seats and owed refunds](30-refunds-disputes/04-released-seats-and-owed-refunds.md).
+[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md), [released seats and owed refunds](30-refunds-disputes/04-released-seats-and-owed-refunds.md), [one refund per obligation](30-refunds-disputes/05-one-refund-per-obligation.md).
 
 ### 40-payouts
 
@@ -66,7 +66,7 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 70-operations
 
-[Scheduled jobs](70-operations/01-scheduled-jobs.md), [admin money doors](70-operations/02-admin-money-doors.md), [maintenance gate](70-operations/03-maintenance-gate-and-recovery.md), [webhook recovery](70-operations/04-webhook-recovery.md), [money runbooks](70-operations/05-money-runbooks.md), [ledger drift](70-operations/06-ledger-drift-runbook.md), [go-live checklist](70-operations/07-go-live-checklist.md).
+[Scheduled jobs](70-operations/01-scheduled-jobs.md), [admin money doors](70-operations/02-admin-money-doors.md), [maintenance gate](70-operations/03-maintenance-gate-and-recovery.md), [webhook recovery](70-operations/04-webhook-recovery.md), [money runbooks](70-operations/05-money-runbooks.md), [ledger drift](70-operations/06-ledger-drift-runbook.md), [go-live checklist](70-operations/07-go-live-checklist.md), [staff refund limits](70-operations/08-staff-refund-limits.md).
 
 ### 90-decisions
 

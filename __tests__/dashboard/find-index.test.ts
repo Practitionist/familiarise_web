@@ -179,6 +179,15 @@ describe("Find index", () => {
     ]);
   });
 
+  it("a learner finds the Library by its Digital products tab", () => {
+    const index = buildFindIndex({ nav: buildLearnerNav("ce-1") });
+    for (const q of ["digital products", "products", "purchases"]) {
+      expect(filterFind(index, q).map((e) => e.href)).toContain(
+        "/dashboard/learner/ce-1/library",
+      );
+    }
+  });
+
   it("a learner's Library is listed once, and ebooks find it", () => {
     const nav = buildLearnerNav("ce-1");
     const account = accountSettingsLinks({
@@ -250,5 +259,16 @@ describe("Find index", () => {
     const groupOf = (q: string) => filterFind(expert, q).map((e) => e.group);
     expect(groupOf("referrals")).toEqual(["Money"]);
     expect(groupOf("ratings")).toEqual(["Reputation"]);
+  });
+
+  it("an expert's session files are in Studio, and My purchases holds bought products only", () => {
+    const expert = buildFindIndex({ nav: buildExpertNav("cp-1") });
+    const hits = (q: string) => filterFind(expert, q).map((e) => e.href);
+    const base = "/dashboard/expert/cp-1";
+    expect(hits("recordings")).toEqual([`${base}/recordings`]);
+    expect(hits("documents")).toEqual([`${base}/documents`]);
+    expect(hits("purchases")).toEqual([`${base}/library`]);
+    expect(hits("library")).toContain(`${base}/library`);
+    expect(hits("studio")[0]).toBe(`${base}/studio`);
   });
 });

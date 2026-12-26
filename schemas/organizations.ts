@@ -11,10 +11,12 @@
 // shape) lives at the top of the consuming file under
 // `components/organization/create-wizard/schemas.ts`.
 
+import { OrgDirectoryType } from "@prisma/client";
 import { z } from "zod";
 import { idSchema } from "@/schemas/common/id";
 import { REGISTERED_ADDRESS_PATCH_FIELDS } from "@/schemas/registered-address";
 import { OrgOnboardingSchema } from "@/utils/onboarding";
+import { webUrlSchema } from "@/schemas/url";
 
 /** The credit limit's old body key: refused, so a stale client never has its limit silently dropped. */
 export const RetiredCreditLimitKeySchema = z
@@ -57,7 +59,8 @@ export const CreateOrganizationPayloadSchema = z.object({
   description: z.string().max(5000).optional(),
   industry: z.string().max(120).optional(),
   sizeBucket: z.string().optional(),
-  website: z.string().url().optional(),
+  directoryType: z.nativeEnum(OrgDirectoryType).optional(),
+  website: webUrlSchema().optional(),
   // TODO(#714): PERSONAL on a sponsor org is reimbursement-only today —
   // member pays from their own card, the org gets a tag for reporting,
   // but there is no member-spend / reimbursement-report dashboard
@@ -94,7 +97,7 @@ export const PatchOrganizationPayloadSchema = z.object({
     .optional(),
   description: z.string().max(5000).nullable().optional(),
   industry: z.string().max(120).nullable().optional(),
-  website: z.string().url().nullable().optional(),
+  website: webUrlSchema().nullable().optional(),
   billingEmail: z.string().email().max(320).optional(),
   paymentTermsDays: z.number().int().min(0).max(180).optional(),
   canSponsor: z.boolean().optional(),
@@ -115,19 +118,6 @@ export const PatchOrganizationPayloadSchema = z.object({
   msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
   msmeWrittenAgreementOnFile: z.boolean().optional(),
 });
-
-// POST /api/organizations/[orgId]/rate-cards — 3-way split for host orgs.
-// bps values must sum to 10 000 (enforced server-side; duplicated here so
-// the wizard catches it before opening the network connection).
-export const CreateRateCardPayloadSchema = z
-  .object({
-    platformBps: z.number().int().min(0).max(10000),
-    orgBps: z.number().int().min(0).max(10000),
-    expertBps: z.number().int().min(0).max(10000),
-  })
-  .refine((v) => v.platformBps + v.orgBps + v.expertBps === 10000, {
-    message: "Revenue split must add up to 100%",
-  });
 
 // ───────────────────────────── Members ─────────────────────────────
 
@@ -154,6 +144,7 @@ export const MemberRowSchema = z.object({
   // edit would write SELF over ORGANIZATION.
   payoutRecipient: z.enum(["SELF", "ORGANIZATION"]).optional(),
   createdAt: z.string(),
+  departmentLabel: z.string().nullish(),
   // The expert-persona row's secondary line.
   expertProfile: z
     .object({
@@ -260,6 +251,8 @@ export interface MembersListResult {
   counts: Partial<Record<MemberRow["role"], number>>;
   /** Per persona under the status filter, for the persona chips. */
   personaCounts: Partial<Record<NonNullable<MemberRow["persona"]>, number>>;
+  /** The departments in use here, for the filter. */
+  departments: string[];
 }
 
 export const MembersListResponseSchema = z.object({
@@ -277,6 +270,7 @@ export const MembersListResponseSchema = z.object({
   personaCounts: z
     .partialRecord(PersonaSchema, z.number().int().nonnegative())
     .optional(),
+  departments: z.array(z.string()).optional(),
 });
 
 // PATCH body shared with the edit-member dialog. At least one field must be
@@ -288,6 +282,7 @@ export const UpdateMemberPayloadSchema = z
     role: MemberRoleSchema.optional(),
     persona: PersonaSchema.nullable().optional(),
     status: MemberStatusSchema.optional(),
+    departmentLabel: z.string().max(100).nullable().optional(),
     // Payout routing for an expert member (SELF → personal account,
     // ORGANIZATION → org absorbs + distributes). Server only honours it on
     // members with the EXPERT persona.
@@ -298,6 +293,7 @@ export const UpdateMemberPayloadSchema = z
       v.role !== undefined ||
       v.persona !== undefined ||
       v.status !== undefined ||
+      v.departmentLabel !== undefined ||
       v.payoutRecipient !== undefined,
     {
       message:
@@ -663,6 +659,24 @@ export const InvitationAcceptBodySchema = z.object({
 });
 export type InvitationAcceptBody = z.infer<typeof InvitationAcceptBodySchema>;
 
+/** Why an accept was refused; the invite page shows one screen per code. */
+export const InvitationRefusalCodeSchema = z.enum([
+  "INVITATION_NOT_FOUND",
+  "INVITATION_NOT_FOR_YOU",
+  "INVITATION_EMAIL_UNVERIFIED",
+  "INVITATION_EXPIRED",
+  "INVITATION_CANCELLED",
+  "INVITATION_ALREADY_ACCEPTED",
+  "ALREADY_MEMBER",
+  "ONBOARDING_REQUIRED",
+  "CONSENT_REQUIRED",
+  "ORG_NOT_FOUND",
+  "ORG_NOT_ACCEPTING",
+  "MEMBERSHIP_ERASED",
+  "NOT_AN_EXPERT",
+]);
+export type InvitationRefusalCode = z.infer<typeof InvitationRefusalCodeSchema>;
+
 /** The body the invite page sends to accept. */
 export function invitationAcceptBody(
   token: string,
@@ -670,7 +684,3 @@ export function invitationAcceptBody(
 ): InvitationAcceptBody {
   return grantConsent ? { token, grantConsent: true } : { token };
 }
-
-/** The organisation pages a member leaves from; a refused exit returns to the one it came from. */
-export const LeavePageSchema = z.enum(["my-program", "compensation"]);
-export type LeavePage = z.infer<typeof LeavePageSchema>;

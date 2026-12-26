@@ -42,6 +42,7 @@ import {
   endCollaboration,
   type EndedCollaboration,
 } from "@/lib/collaborators/ending";
+import { isMissingStreamAccount } from "@/lib/stream/account-gone";
 import { enqueueOrgMemberRevocationRetry } from "@/lib/stream/access-revocation";
 import { getAppUrl } from "@/lib/url";
 
@@ -359,6 +360,8 @@ async function revokeRemovedMemberStream(
     });
     if (!revocation.complete) {
       await enqueueOrgMemberRevocationRetry(orgId, removedUserId);
+      // The sweep settles an account Stream does not hold; that is no fault.
+      if (revocation.failures.every(isMissingStreamAccount)) return;
       Sentry.captureException(
         new Error(
           `Partial Stream revocation on org member removal: ${revocation.failures.join("; ")}`,

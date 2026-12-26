@@ -12,6 +12,9 @@ export function notificationSettingsScreen(page: Page) {
     choice: (name: string) => page.getByRole("switch", { name, exact: true }),
     /** A line of the "Always sent, whatever you choose here" list. */
     alwaysSent: (text: string) =>
-      page.getByRole("listitem").filter({ hasText: text }),
+      page
+        .getByTestId("notification-always-sent")
+        .getByRole("listitem")
+        .filter({ hasText: text }),
   };
 }

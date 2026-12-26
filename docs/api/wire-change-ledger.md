@@ -599,7 +599,7 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 
 ### 6.8 The role split, PR B: platform role, personas and the membership persona (cutover baseline)
 
-This pull request lands on `feat/cutover-baseline` and reaches `dev` with the cutover; until then nothing below is live. It deletes the persona values from `PlatformRole`, adds `Persona` and `Membership.persona`, drops the five `User` profile-id copies, and moves onboarding from a role to a path. Read a person's sides from `personas` and `organizationMemberships[].persona`, never from a role. The design and every decision are in [the role split record](../decisions/2026-12-08-role-split-platform-role-persona.md).
+This pull request lands on `feat/cutover-baseline` and reaches `dev` with the cutover; until then nothing below is live. It deletes the persona values from `PlatformRole`, adds `Persona` and `Membership.persona`, drops the five `User` profile-id copies, and moves onboarding from a role to a path. Read a person's sides from `personas` and `organizationMemberships[].persona`, never from a role. The design and every decision are in [kinds of account](../onboarding/02-identity-and-org-permutations.md).
 
 | PR   | Merged     | Route or reader                                                                                                            | Old                                                           | New                                                                                                | Dir      | Notes                                                                                                                                                                  |
 | ---- | ---------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1028,7 +1028,7 @@ The event ids (`subscription-started` and the other three), the payload keys and
 
 ### 6.34 Recording consent is opt-in (`claude/comms-recording-consent`)
 
-A client that records or asks for consent must change: no answer now means no ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)).
+A client that records or asks for consent must change: no answer now means no ([recording consent](../stream/30-recordings/01-consent-and-control.md)).
 
 | Route or reader                                    | Dir | Old                                           | New                                                                                                                                                                                                                                                                   |
 | -------------------------------------------------- | --- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -17,6 +17,8 @@ import prisma from "@/lib/prisma";
 import {
   MEMBER_EXPERT_SELECT,
   buildOrgMembersQuery,
+  departmentNames,
+  departmentsQuery,
   memberExpertOf,
   toPersonaCounts,
   toRoleCounts,
@@ -41,42 +43,46 @@ export async function getOrgMembers(
     query,
   );
 
-  const [total, rows, groups, personaGroups] = await prisma.$transaction([
-    prisma.orgMembership.count({ where }),
-    prisma.orgMembership.findMany({
-      where,
-      select: {
-        id: true,
-        role: true,
-        persona: true,
-        status: true,
-        payoutRecipient: true,
-        createdAt: true,
-        user: { select: { id: true, name: true, email: true, image: true } },
-        expertProfile: { select: MEMBER_EXPERT_SELECT },
-      },
-      orderBy,
-      skip,
-      take,
-    }),
-    prisma.orgMembership.groupBy({
-      by: ["role"],
-      where: countsWhere,
-      _count: { _all: true },
-      orderBy: { role: "asc" },
-    }),
-    prisma.orgMembership.groupBy({
-      by: ["persona"],
-      where: countsWhere,
-      _count: { _all: true },
-      orderBy: { persona: "asc" },
-    }),
-  ]);
+  const [total, rows, groups, personaGroups, departmentRows] =
+    await prisma.$transaction([
+      prisma.orgMembership.count({ where }),
+      prisma.orgMembership.findMany({
+        where,
+        select: {
+          id: true,
+          role: true,
+          persona: true,
+          status: true,
+          payoutRecipient: true,
+          createdAt: true,
+          departmentLabel: true,
+          user: { select: { id: true, name: true, email: true, image: true } },
+          expertProfile: { select: MEMBER_EXPERT_SELECT },
+        },
+        orderBy,
+        skip,
+        take,
+      }),
+      prisma.orgMembership.groupBy({
+        by: ["role"],
+        where: countsWhere,
+        _count: { _all: true },
+        orderBy: { role: "asc" },
+      }),
+      prisma.orgMembership.groupBy({
+        by: ["persona"],
+        where: countsWhere,
+        _count: { _all: true },
+        orderBy: { persona: "asc" },
+      }),
+      prisma.orgMembership.findMany(departmentsQuery(orgId)),
+    ]);
 
   return {
     total,
     counts: toRoleCounts(groups),
     personaCounts: toPersonaCounts(personaGroups),
+    departments: departmentNames(departmentRows),
     members: rows.map((r) => ({
       id: r.id,
       role: r.role,
@@ -86,6 +92,7 @@ export async function getOrgMembers(
       // Finance data: `payouts.read` only, as the members route shapes it.
       ...(opts.canSeePayout && { payoutRecipient: r.payoutRecipient }),
       createdAt: r.createdAt.toISOString(),
+      departmentLabel: r.departmentLabel,
       user: r.user,
       expertProfile: memberExpertOf(r.expertProfile),
     })),

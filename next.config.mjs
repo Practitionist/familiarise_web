@@ -515,6 +515,22 @@ const nextConfig = {
         : false,
   },
 
+  async redirects() {
+    return [
+      {
+        source: "/use-cases/mentorship",
+        destination: "/mentorship",
+        permanent: true,
+      },
+      // Data permissions is a tab of the Activity log. Query strings carry over.
+      {
+        source: "/dashboard/organization/:orgId/consent",
+        destination: "/dashboard/organization/:orgId/audit/consent",
+        permanent: true,
+      },
+    ];
+  },
+
   async headers() {
     const inlinePreviewHeaders = [
       { key: "X-Frame-Options", value: "SAMEORIGIN" },

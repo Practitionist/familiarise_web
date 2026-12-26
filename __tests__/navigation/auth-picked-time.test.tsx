@@ -44,7 +44,7 @@ const visit = (returnTo: string | null) => {
 beforeEach(() => visit(BACK));
 
 describe.each([
-  ["sign-in", SignInForm, "Sign up", "/auth/signup"],
+  ["sign-in", SignInForm, "Create a free account", "/auth/signup"],
   ["sign-up", SignUpForm, "Sign in", "/auth/signin"],
 ] as const)("the %s page", (_name, Form, other, otherPath) => {
   it("shows the picked time in the visitor's zone, says it is not held, and links back to it", () => {

@@ -204,6 +204,7 @@ export function ConfirmDialog({
             <Button
               type="button"
               variant="outline"
+              className="min-h-10"
               onClick={() => setOpen(false)}
               disabled={pending}
             >
@@ -211,6 +212,7 @@ export function ConfirmDialog({
             </Button>
             <Button
               type="submit"
+              className="min-h-10"
               variant={tone === "destructive" ? "destructive" : "default"}
               disabled={pending || !reasonOk || !typedOk}
               aria-describedby={error ? errorId : undefined}

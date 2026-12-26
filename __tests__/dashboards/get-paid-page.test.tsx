@@ -511,7 +511,6 @@ describe("Y2-3 Home needs-you row", () => {
   it("the row words itself by the flag and links to the settings route", () => {
     const base = {
       pendingApprovals: 0,
-      upcomingSessions: [],
       basePath: `/dashboard/expert/${CP}`,
       payoutSetupNeeded: true,
     };
