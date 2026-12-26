@@ -147,10 +147,10 @@ export function StageQaDrawer({
         </div>
       )}
 
-      <div
+      <section
         className="min-h-0 flex-1 overflow-y-auto px-4"
+        // Scrolls, so the keyboard must be able to reach it.
         tabIndex={0}
-        role="region"
         aria-label="Question list"
       >
         {filteredQuestions.length === 0 && (
@@ -305,7 +305,7 @@ export function StageQaDrawer({
             );
           })}
         </ul>
-      </div>
+      </section>
 
       <PanelInput
         label="Ask a question"

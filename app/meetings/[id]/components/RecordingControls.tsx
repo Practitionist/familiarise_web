@@ -230,7 +230,7 @@ const RecordingControls = ({
         {isRecording && (
           <span className="flex items-center gap-2 font-bold">
             <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-red-500" />
-            Recording
+            <span>Recording</span>
           </span>
         )}
         {isRecording && notRecorded && (

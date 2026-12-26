@@ -35,10 +35,10 @@ export function MorePanel({
 }>) {
   const [showStats, setShowStats] = useState(false);
   return (
-    <div
+    <section
       className="min-h-0 flex-1 overflow-y-auto p-4"
+      // Scrolls, so the keyboard must be able to reach it.
       tabIndex={0}
-      role="region"
       aria-label="More options"
     >
       <div className="mb-5 grid grid-cols-3 gap-2 empty:hidden lg:hidden">
@@ -97,6 +97,6 @@ export function MorePanel({
           </p>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -30,15 +30,24 @@ export function SidePanel({
     };
   }, []);
 
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      const inside =
+        event.target instanceof Node && ref.current?.contains(event.target);
+      // A dialog opened from the panel closes first and keeps the panel.
+      if (event.key === "Escape" && inside && !event.defaultPrevented) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
   return (
     <section
       ref={ref}
       aria-label={title}
       tabIndex={-1}
-      onKeyDown={(event) => {
-        // A dialog opened from the panel closes first and keeps the panel.
-        if (event.key === "Escape" && !event.defaultPrevented) onClose();
-      }}
       className={cn(
         "rm-panel flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl",
         FOCUS,

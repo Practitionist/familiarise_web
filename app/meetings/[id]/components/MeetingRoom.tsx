@@ -372,10 +372,10 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
       );
     }
     return (
-      <div
+      <section
         className="min-h-0 flex-1 overflow-y-auto p-4"
+        // Scrolls, so the keyboard must be able to reach it.
         tabIndex={0}
-        role="region"
         aria-label="Everyone here"
       >
         <StageRequestList stage={stage} />
@@ -389,7 +389,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
             <MuteAllButton />
           </div>
         )}
-      </div>
+      </section>
     );
   };
 

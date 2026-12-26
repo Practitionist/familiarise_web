@@ -99,10 +99,10 @@ export function StageChatDrawer({
       data-testid="stage-chat-drawer"
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div
+      <section
         className="min-h-0 flex-1 overflow-y-auto p-4"
+        // Scrolls, so the keyboard must be able to reach it.
         tabIndex={0}
-        role="region"
         aria-label="Messages"
       >
         {messages.length === 0 && (
@@ -198,7 +198,7 @@ export function StageChatDrawer({
           })}
         </ul>
         <div ref={bottomRef} />
-      </div>
+      </section>
 
       <p className="px-4 pb-2 text-sm text-zinc-300">
         Messages stay in this booking’s chat.
