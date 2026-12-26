@@ -173,29 +173,20 @@ export async function recordingStopOwed(
 
 const VOICE_CHECK = "CLASS_VOICE_CHECK" satisfies StreamRevocationKind;
 
-/** Owes the sweep a look at one class learner's voice, until the caller settles this generation. */
-export async function orderVoiceCheck(
-  meetingId: string,
-  userId: string,
-): Promise<Date> {
-  const generation = new Date(Date.now() + START_CHECK_GRACE_MS);
-  await enqueueStreamRevocationRetries(
-    [{ kind: VOICE_CHECK, userId, planId: meetingId }],
-    generation,
-  );
-  return generation;
-}
+/** When the sweep may judge a voice check written now; it is also the check's generation. */
+export const voiceCheckDue = () => new Date(Date.now() + START_CHECK_GRACE_MS);
 
 /**
- * The same for people whose voice is being taken. An open order may belong to a grant still on its
- * way, which can land after the revoke, so it is left to that grant's writer.
+ * Owes the sweep a look at these class learners, whose voice is being taken, until the caller settles
+ * this generation. An open order may belong to a grant still on its way, which can land after the
+ * revoke, so it is left to that grant's writer.
  */
 export async function orderVoiceChecksInTx(
   tx: Tx,
   meetingId: string,
   userIds: readonly string[],
 ): Promise<Date> {
-  const generation = new Date(Date.now() + START_CHECK_GRACE_MS);
+  const generation = voiceCheckDue();
   await tx.streamRevocationOutbox.createMany({
     data: userIds.map((userId) => ({
       kind: VOICE_CHECK,

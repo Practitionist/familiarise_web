@@ -24,7 +24,7 @@ import {
   streamHttpStatus,
 } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { mapBounded } from "@/lib/stream/batch";
+import { mapBounded, STREAM_VIDEO_TIMEOUT_MS } from "@/lib/stream/batch";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import {
   askStream,
@@ -40,9 +40,9 @@ import {
 import { silenceOrStop } from "@/lib/stream/recording-stop";
 import { hostProfileIds } from "@/lib/stream/recording-utils";
 import {
-  orderVoiceCheck,
   orderVoiceChecksInTx,
   settleVoiceChecks,
+  voiceCheckDue,
   voiceChecksOwed,
 } from "@/lib/stream/revocation-intents";
 import { SYSTEM_VIDEO_USER_ID } from "@/lib/stream/system-users";
@@ -106,30 +106,62 @@ export interface VoiceClaim {
   generation: Date;
 }
 
+/** A voice check younger than this may belong to a grant Stream has not answered yet. */
+const GRANT_IN_FLIGHT_SECONDS = STREAM_VIDEO_TIMEOUT_MS / 1_000 + 5;
+
 /**
- * Puts a learner among those who may be heard, or answers null when the room is locked and no host
- * asked for them. One conditional statement, so a full class pressing at once does not queue on the row.
- * The first voice also settles the lock, so a later change of seats never locks a room with people speaking.
+ * Puts a learner among those who may be heard, with the order that owes their voice to the sweep.
+ * `locked`: no host asked for them and the room is locked. `busy`: another grant to them may still be on
+ * its way, or a silence was just refused, so each order has one owner. Neither writes anything.
+ * One statement, so a lock that sees the voice also sees its order and a full class pressing at once never
+ * holds the row across a round trip. The conflict clause judges the newest order, which this statement's
+ * snapshot may not show. The first voice settles the lock, so more seats later lock nobody out.
  */
 export async function claimClassVoice(room: {
   meetingId: string;
   userId: string;
   seats: number;
   byHost: boolean;
-}): Promise<VoiceClaim | null> {
+}): Promise<VoiceClaim | "locked" | "busy"> {
   const { meetingId, userId, seats, byHost } = room;
-  // Ordered first, so a lock that sees this voice also sees that its grant may still be on its way.
-  const generation = await orderVoiceCheck(meetingId, userId);
+  const generation = voiceCheckDue();
   const lockedBySeats = isLockedBySeats(seats);
-  const [claimed] = await prisma.$queryRaw<{ streamCallId: string }[]>`
-    UPDATE "Meeting"
-    SET "isRoomLocked" = COALESCE("isRoomLocked", ${lockedBySeats}),
+  const [answer] = await prisma.$queryRaw<
+    { streamCallId: string; allowed: boolean; ordered: boolean }[]
+  >`
+    WITH room AS (
+      SELECT "streamCallId",
+        (${byHost} OR NOT COALESCE("isRoomLocked", ${lockedBySeats})) AS allowed
+      FROM "Meeting" WHERE "id" = ${meetingId}::uuid
+      FOR UPDATE
+    ), ordered AS (
+      INSERT INTO "StreamRevocationOutbox"
+        ("id", "kind", "planId", "userId", "nextRetryAt", "updatedAt")
+      SELECT uuidv7(), 'CLASS_VOICE_CHECK', ${meetingId}, ${userId}::uuid,
+        ${generation}::timestamptz, now()
+      FROM room WHERE allowed
+      ON CONFLICT ("kind", "planId", "userId")
+        WHERE "erasureRequestId" IS NULL AND "status" <> 'SENT'
+      DO UPDATE SET "status" = 'PENDING', "attempts" = 0, "lastError" = NULL,
+        "nextRetryAt" = EXCLUDED."nextRetryAt", "updatedAt" = now()
+      WHERE "StreamRevocationOutbox"."status" <> 'PENDING'
+        OR "StreamRevocationOutbox"."updatedAt"
+          < now() - make_interval(secs => ${GRANT_IN_FLIGHT_SECONDS}::float8)
+      RETURNING 1
+    ), listed AS (
+      UPDATE "Meeting"
+      SET "isRoomLocked" = COALESCE("isRoomLocked", ${lockedBySeats}),
         "speakingUserIds" = array_append(array_remove("speakingUserIds", ${userId}::uuid), ${userId}::uuid),
         "updatedAt" = now()
-    WHERE "id" = ${meetingId}::uuid
-      AND (${byHost} OR NOT COALESCE("isRoomLocked", ${lockedBySeats}))
-    RETURNING "streamCallId"`;
-  return claimed ? { meetingId, userId, generation, ...claimed } : null;
+      WHERE "id" = ${meetingId}::uuid AND EXISTS (SELECT 1 FROM ordered)
+      RETURNING 1
+    )
+    SELECT "streamCallId", allowed, EXISTS (SELECT 1 FROM ordered) AS ordered
+    FROM room`;
+  if (!answer) throw new Error("the meeting is gone");
+  if (!answer.allowed) return "locked";
+  if (!answer.ordered) return "busy";
+  return { meetingId, userId, generation, streamCallId: answer.streamCallId };
 }
 
 /** Takes a learner off the list; a grant on its way to them then gives way to this. */
