@@ -112,9 +112,9 @@ Invoices were issued under the old terms, so editing them would rewrite what tho
 
 Checkout stops sponsoring at `effectiveTo` itself, whatever the jobs do. The organisation stays online, and booked sessions go ahead.
 
-**Expiry** (`expire-contracts`, hourly from 03:35 to 19:35 UTC, 10 contracts a run) takes `ACTIVE` contracts that ended by 03:00 UTC that day. A contract with `autoRenew` on that no renewal has claimed gets one day's grace. In one Serializable transaction it sets `EXPIRED`, sets the programmes `EXPIRED`, closes `ACTIVE` and `PAUSED` seats (one still running ends now) and frees their billed seats, and writes one audit row per seat. Owners and maintainers are told.
+**Expiry** (`expire-contracts`, hourly from 03:35 to 19:35 UTC, 10 contracts a run) takes `ACTIVE` contracts that ended by 03:00 UTC that day. A contract with `autoRenew` on that no renewal has claimed gets one day's grace. In one Serializable transaction it sets `EXPIRED`, invoices [the licence's last days](#the-end-of-a-term), sets the programmes `EXPIRED`, closes `ACTIVE` and `PAUSED` seats (one still running ends now) and frees their billed seats, and writes one audit row per seat. Owners and maintainers are told.
 
-**Renewal** (`auto-renew-contracts`, at :15) copies an ended `autoRenew` contract into a successor one term long, starting at the old end. In one Serializable transaction it inserts the successor as `DRAFT`, expires the old contract with `supersessionReason` `RENEWAL`, makes the successor `ACTIVE`, and moves the programmes (with their seats) and the licence subscription, whose billing clock restarts at the new term. It claims the contract by stamping `autoRenewedAt`, so a second run skips it. It runs before the cycle job (:20), so a seat ending with the term rolls onto the successor instead of closing. It takes 10 contracts a run, so when more end on one day, the cycle job can close the seats of those still waiting. It does not check the purchase order.
+**Renewal** (`auto-renew-contracts`, at :15) copies an ended `autoRenew` contract into a successor one term long, starting at the old end. In one Serializable transaction it inserts the successor as `DRAFT`, expires the old contract with `supersessionReason` `RENEWAL`, makes the successor `ACTIVE`, and moves the programmes (with their seats) and the licence subscription. It [invoices the old term's last period](#the-end-of-a-term) first and restarts the billing clock at the new term. It claims the contract by stamping `autoRenewedAt`, so a second run skips it. It runs before the cycle job (:20), so a seat ending with the term rolls onto the successor instead of closing. It takes 10 contracts a run, so when more end on one day, the cycle job can close the seats of those still waiting. It does not check the purchase order.
 
 For a term ending Thursday 1 April 2027 at 00:00 IST (31 March 18:30 UTC), with `autoRenew` on:
 
@@ -130,13 +130,39 @@ Nothing warns that a contract is about to end. Only a licence subscription sends
 
 The fee on a `BillingSubscription` is billed **after** each period, and only while the contract is `ACTIVE` and in term on an `ACTIVE` organisation ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)). Therefore:
 
-- A period that ends at or after `effectiveTo` is not invoiced by the job, which includes the last period of a term that is a whole number of cycles.
+- The last period ends with the term, and [is invoiced then](#the-end-of-a-term).
 - An early renewal leaves the billing clock as it is: the running period is invoiced once, at its own end, under the successor and at the successor's fee. An amendment that keeps the fee, the model and the cycle does the same (`licencePeriodCarriesOn()`), so it raises no extra invoice.
 - Any other amendment, a renewal of a term that has already ended, and a manual end [invoice the days used](#days-used-before-a-change) first.
-- When a term simply runs out, or the renewal job carries it on, the last period is still not invoiced. A platform admin raises it by hand (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`).
 - **Supersede a licence contract while it is `ACTIVE`.** A billing account has one subscription, and an expired contract keeps it. A new contract cannot then take fee fields (409), and one created without them is accepted and never billed.
 
 A manual `TERMINATED` or `EXPIRED` edit ends the subscription and zeroes its seat count. The expiry job leaves it.
+
+### The end of a term
+
+Whatever of a licence is not yet invoiced when its term ends is invoiced on that contract, by the same writer and on the same amounts as [the days used before a change](#days-used-before-a-change): whole periods as whole lines, and a last period the term cuts short by its days. A run of periods a job missed goes on one invoice, a line each.
+
+Three jobs can reach an ended term, and whichever claims the licence clock first bills it:
+
+| Job                              | When it bills                                                                      |
+| -------------------------------- | ---------------------------------------------------------------------------------- |
+| `generate-subscription-invoices` | The contract ran out (`ACTIVE` or `EXPIRED`) and the clock has not reached its end |
+| `auto-renew-contracts`           | It carries the licence on: the old term's last days, on the old contract           |
+| `expire-contracts`               | It ends the contract, before the seats close, so a per-person fee can count them   |
+
+Each invoices inside its own transaction, so a run that fails leaves neither an invoice nor a moved clock, and the next run tries again. The organisation must be `ACTIVE`, as for any licence invoice.
+
+**When it cannot be invoiced** (no GST registration, or the organisation is suspended) the days stay open:
+
+- A term that ran out keeps "The last licence period isn't invoiced yet" blocking a new way of paying, and the licence job bills it once it can.
+- A renewal carries the billing clock on instead of restarting it, and the running period is billed later under the successor, at the same fee.
+
+A per-person fee counts the people on the licence when the invoice is raised. With nobody counted there is no invoice.
+
+**Example.** A yearly fee of ₹12,00,000.00 on a term from 1 January 2027 to 1 January 2028. On 1 January 2028 the licence job invoices ₹12,00,000.00 plus 18% GST for 1 January to 31 December, and moves the clock to 1 January 2028. The expiry job then ends the contract and finds nothing to bill.
+
+### An invoice raised by hand
+
+A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing.
 
 ### Days used before a change
 
@@ -147,11 +173,11 @@ A manual `TERMINATED` or `EXPIRED` edit ends the subscription and zeroes its sea
 - Days are whole India days. The day of the change belongs to the new terms, and the day a contract is ended is not charged. A term that ran out is used up to its end.
 - The fee is the flat fee, or the rate times the people counted now, as the licence job counts them.
 - A period that ended before the licence job reached it is billed whole, as its own line.
-- Days already on an invoice for the account's contracts, one raised by hand in advance included, are not billed again: the new terms' first period then starts after them.
+- Days already on an invoice for the account's contracts, [one raised by hand](#an-invoice-raised-by-hand) included, are not billed again: the new terms' first period then starts after them.
 
 **Example.** A flat ₹3,10,000.00 a month, from 1 January 2027, is changed on 13 January. Twelve of 31 days are ₹1,20,000.00, and with 18% GST the invoice is ₹1,41,600.00. The new fee's first period starts on 13 January.
 
-**Once.** The licence clock moves past those days by a compare-and-set on the terms as read, the same claim the licence job makes. So of two requests, or a request and the job, one bills a day; the other changes nothing.
+**Once.** The licence clock moves past those days by a compare-and-set on the terms as read, the same claim the licence job makes, and the invoices already raised are read under it. So of two requests, or a request and a job, one bills a day; the other changes nothing.
 
 **The figure is agreed first.** `GET .../contracts/[contractId]` returns `licenceBill` to whoever may change the contract, the page shows it, and the request sends its total back as `licenceBillPaise`. Any other amount, or none when something is owed, answers 409 `LICENCE_BILL_CHANGED` with the right `licenceBill`.
 

@@ -1,5 +1,5 @@
 /**
- * Cron: generate BillingSubscription-driven invoices — REAL (Issue #681).
+ * Cron: generate BillingSubscription-driven invoices.
  *
  * Schedule: the ticker's daily window from 03:00 UTC, in `limit`-sized slices.
  * Scope: every `BillingSubscription` with `nextInvoiceAt <= windowStart`
@@ -17,13 +17,9 @@
  *   together so a crash mid-way cannot produce a duplicate invoice on
  *   the next run.
  *
- * For each due subscription:
- *   1. Compute the invoice amount (flatFeePaise for FLAT_FEE, or
- *      activeSeatCount × ratePerSeatPaise for PER_SEAT).
- *   2. Atomically claim the subscription by advancing `nextInvoiceAt`
- *      from `<= now` to the next cycle end.
- *   3. Create an OrganizationInvoice with GST breakdown (stubbed via
- *      lib/compliance/gst.ts).
+ * A period is billed less any days already on an invoice. A term that is over
+ * is billed for what is left of it, whether or not the renewal or expiry job has
+ * reached it first (`settleEndedTerm`).
  *
  * IRP upload is handled by the separate `irp-uploader.ts` cron.
  */
@@ -36,8 +32,16 @@ import {
   licenceFeePaise,
   licenceTermsAsRead,
   mintLicenceInvoice,
-  wholePeriodLine,
 } from "@/lib/payments/billing/licence-invoice";
+import {
+  announceSettledLicence,
+  licenceInvoices,
+  settleEndedTerm,
+  usedLicence,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { supplierStateCode } from "@/lib/payments/billing/consumer-invoice";
 import {
   GST_UNREGISTERED_SKIP,
@@ -69,15 +73,44 @@ function billedContractWhere(now: Date): Prisma.ContractWhereInput {
   };
 }
 
-/** Subscriptions due by `asOf` on a contract still billed. */
+/**
+ * Subscriptions due by `asOf` on a contract still billed, and those whose term
+ * ran out by then on an organisation still billed.
+ */
 function dueSubscriptionWhere(
   asOf: Date,
   now: Date,
 ): Prisma.BillingSubscriptionWhereInput {
   return {
-    nextInvoiceAt: { lte: asOf },
-    contract: billedContractWhere(now),
+    OR: [
+      { nextInvoiceAt: { lte: asOf }, contract: billedContractWhere(now) },
+      {
+        contract: {
+          organization: { status: { in: BILLABLE_ORG_STATUSES } },
+          status: { in: ["ACTIVE", "EXPIRED"] },
+          effectiveTo: { lte: asOf < now ? asOf : now },
+        },
+      },
+    ],
   };
+}
+
+/**
+ * The end of a term that ran out, while days before it are still open; null for
+ * a licence in force, one already billed to its end, and one ended by hand.
+ */
+function openTermEnd(
+  sub: {
+    currentCycleStart: Date;
+    endsAt: Date | null;
+    contract: { effectiveTo?: Date | null };
+  },
+  now: Date,
+): Date | null {
+  const end = sub.contract.effectiveTo;
+  if (!end || end > now) return null;
+  if (sub.endsAt && sub.endsAt < end) return null;
+  return sub.currentCycleStart < end ? end : null;
 }
 
 /** Unreminded subscriptions renewing within the window, on a contract still billed. */
@@ -120,7 +153,7 @@ async function generateSubscriptionInvoices(
   const asOf = opts.windowStart ?? now;
   const remindersSent = await sendRenewalReminders(now, opts.limit, signal);
 
-  const dueSubs = await prisma.billingSubscription.findMany({
+  const found = await prisma.billingSubscription.findMany({
     where: dueSubscriptionWhere(asOf, now),
     include: {
       contract: {
@@ -141,6 +174,13 @@ async function generateSubscriptionInvoices(
     },
     orderBy: { nextInvoiceAt: "asc" },
   });
+  // A term billed to its end stays ended for good, so it is not work.
+  const dueSubs = found.filter(
+    (sub) =>
+      !sub.contract.effectiveTo ||
+      sub.contract.effectiveTo > now ||
+      openTermEnd(sub, now) !== null,
+  );
 
   let generated = 0;
   let skipped = 0;
@@ -169,6 +209,20 @@ async function generateSubscriptionInvoices(
     if (signal.aborted) break;
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
+    const termEnd = openTermEnd(sub, now);
+    if (termEnd) {
+      attempted += 1;
+      try {
+        const settled = await billEndedTerm(sub, termEnd);
+        if (settled?.invoice) generated++;
+        else skipped++;
+        await announceSettledLicence(sub.contract.organization.id, settled);
+      } catch (err) {
+        failed++;
+        await reportSubscriptionFailure(failures, sub, err, undefined);
+      }
+      continue;
+    }
     if (licenceFeePaise(sub) <= 0) {
       console.warn(
         `[cron] Skipping subscription ${sub.id} with non-positive subtotal`,
@@ -218,12 +272,20 @@ async function generateSubscriptionInvoices(
             return { claimed: false as const };
           }
 
+          // Days raised by hand are not billed again; the period still passes.
+          const used = usedLicence(
+            sub,
+            sub.currentCycleEnd,
+            await licenceInvoices(tx, sub),
+          );
+          if (!used) return { claimed: true as const, covered: true as const };
+
           const invoice = await mintLicenceInvoice(tx, {
             org: sub.contract.organization,
             billingAccountId: sub.billingAccountId,
             contractId: sub.contract.id,
             paymentTermsDays: sub.contract.paymentTermsDays,
-            lines: [wholePeriodLine(sub)],
+            lines: used.lines,
             cycleStart: sub.currentCycleStart,
             cycleEnd: sub.currentCycleEnd,
             supplierStateCode: supplierState,
@@ -238,7 +300,9 @@ async function generateSubscriptionInvoices(
         },
       );
 
-      if (result.claimed && result.heldFor) {
+      if (result.claimed && "covered" in result) {
+        skipped++;
+      } else if (result.claimed && result.heldFor) {
         generated++;
         (result.heldFor === "po" ? heldForPo : heldForAddress).push({
           organizationId: sub.contract.organization.id,
@@ -303,6 +367,47 @@ async function generateSubscriptionInvoices(
     remindersSent,
     remaining: dueSubs.length - visited,
   };
+}
+
+/** Bills what is left of a term that is over; null when another run or change got there. */
+async function billEndedTerm(
+  sub: {
+    id: string;
+    contractId: string;
+    contract: { organization: { id: string }; paymentTermsDays: number };
+  },
+  end: Date,
+): Promise<SettledLicence | null> {
+  try {
+    return await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          const live = await tx.billingSubscription.findUnique({
+            where: { id: sub.id },
+          });
+          if (
+            live?.contractId !== sub.contractId ||
+            live.currentCycleStart >= end
+          ) {
+            return null;
+          }
+          return settleEndedTerm(tx, {
+            organizationId: sub.contract.organization.id,
+            sub: live,
+            paymentTermsDays: sub.contract.paymentTermsDays,
+            end,
+            ends: true,
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
+  } catch (err) {
+    if (err instanceof OpsRefusal && err.code === "LICENCE_BILL_CHANGED") {
+      return null;
+    }
+    throw err;
+  }
 }
 
 /**

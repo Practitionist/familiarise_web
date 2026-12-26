@@ -86,6 +86,40 @@ async function assertInvoiceablePurchaseOrder(
 }
 
 /**
+ * Holds a licence organisation's billing clock while an invoice that names the
+ * days it covers is written, so the licence jobs read it, and refuses days
+ * already invoiced.
+ */
+async function claimLicenceDays(
+  tx: Tx,
+  billingAccountId: string,
+  input: CreateOrgInvoiceInput,
+): Promise<void> {
+  const { contractId, billingCycleStart, billingCycleEnd } = input;
+  if (!contractId || !billingCycleStart || !billingCycleEnd) return;
+  const held = await tx.billingSubscription.updateMany({
+    where: { billingAccountId },
+    data: { updatedAt: new Date() },
+  });
+  if (held.count === 0) return;
+  const overlapping = await tx.organizationInvoice.count({
+    where: {
+      billingAccountId,
+      contractId: { not: null },
+      status: { notIn: ["VOID", "CANCELLED"] },
+      billingCycleStart: { lt: billingCycleEnd },
+      billingCycleEnd: { gt: billingCycleStart },
+    },
+  });
+  if (overlapping > 0) {
+    throw new OpsRefusal(
+      "LICENCE_DAYS_ALREADY_INVOICED",
+      "Some of these licence days are already on an invoice. Choose days that aren’t, or cancel that draft first.",
+    );
+  }
+}
+
+/**
  * Manually raise an org invoice inside `tx`. Refusals throw `OpsRefusal`
  * with the HTTP status and code each caller answers with.
  */
@@ -159,6 +193,8 @@ export async function createOrgInvoice(
       );
     }
   }
+
+  await claimLicenceDays(tx, billingAccountId, input);
 
   const subtotal = input.items.reduce(
     (sum, item) => sum + item.quantity * item.unitPrice,

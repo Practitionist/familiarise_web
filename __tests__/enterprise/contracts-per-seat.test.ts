@@ -65,7 +65,7 @@ const mockTx = vi.hoisted(() => ({
     // The licence clock is claimed before the terms move to the successor.
     updateMany: vi.fn(async () => ({ count: 1 })),
   },
-  organizationInvoice: { findFirst: vi.fn(async () => null) },
+  organizationInvoice: { findMany: vi.fn(async () => []) },
   programAssignment: { count: mockProgramAssignmentCount },
   program: { updateMany: mockProgramUpdateMany },
   purchaseOrder: { updateMany: mockPurchaseOrderUpdateMany },

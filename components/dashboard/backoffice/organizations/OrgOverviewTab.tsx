@@ -183,6 +183,7 @@ export function OrgOverviewTab({
         <InvoiceComposer
           orgId={org.id}
           paymentTermsDays={org.paymentTermsDays}
+          licenceContractId={org.billingAccount.subscription?.contractId}
           open={composerOpen}
           onOpenChange={setComposerOpen}
         />

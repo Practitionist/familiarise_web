@@ -14,6 +14,7 @@ import {
   ResponsiveModalHeader,
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
+import { dayStart } from "@/lib/dashboard/org-commerce/days";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { toOperatorWallTime } from "@/lib/time/operator-zone";
 
@@ -59,6 +60,25 @@ function invoiceDueDateBody(
     : defaultInvoiceDue(paymentTermsDays).at.toISOString();
 }
 
+const NO_DAYS = { from: "", last: "" };
+
+/** The licence days an invoice names, as the request takes them; null when half given. */
+function licenceDaysBody(
+  contractId: string | undefined,
+  { from, last }: typeof NO_DAYS,
+) {
+  if (!contractId || (!from && !last)) return {};
+  const start = dayStart(from);
+  const lastStart = dayStart(last);
+  if (!start || !lastStart || lastStart < start) return null;
+  return {
+    contractId,
+    billingCycleStart: start.toISOString(),
+    // The end day of a billed period is not one of its days.
+    billingCycleEnd: new Date(lastStart.getTime() + DAY_MS).toISOString(),
+  };
+}
+
 /**
  * The back-office manual invoice composer: ops issue the invoice an org
  * requested through the audited admin door, with a required reason.
@@ -66,10 +86,13 @@ function invoiceDueDateBody(
 export function InvoiceComposer({
   orgId,
   paymentTermsDays,
+  licenceContractId,
   open,
   onOpenChange,
 }: Readonly<{
   orgId: string;
+  /** The contract a licence is on; its days can then be named on the invoice. */
+  licenceContractId?: string;
   /** The org's own terms; the due date starts this many days after today. */
   paymentTermsDays: number;
   open: boolean;
@@ -82,6 +105,7 @@ export function InvoiceComposer({
   );
   const [dueEdited, setDueEdited] = useState(false);
   const [reason, setReason] = useState("");
+  const [days, setDays] = useState(NO_DAYS);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -115,6 +139,11 @@ export function InvoiceComposer({
       setError("Give a reason of at least 5 characters.");
       return;
     }
+    const licenceDays = licenceDaysBody(licenceContractId, days);
+    if (!licenceDays) {
+      setError("Give both licence days, the last on or after the first.");
+      return;
+    }
     setPending(true);
     try {
       const res = await fetch(`/api/admin/organizations/${orgId}/invoices`, {
@@ -122,6 +151,7 @@ export function InvoiceComposer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           items,
+          ...licenceDays,
           dueDate: invoiceDueDateBody(dueDate, dueEdited, paymentTermsDays),
           issueImmediately: true,
           reason: reason.trim(),
@@ -139,6 +169,7 @@ export function InvoiceComposer({
       setDueDate(defaultInvoiceDue(paymentTermsDays).day);
       setDueEdited(false);
       setReason("");
+      setDays(NO_DAYS);
       onOpenChange(false);
     } catch {
       // #1527 review — the fetch itself (network failure) had no catch, so it
@@ -224,6 +255,31 @@ export function InvoiceComposer({
               }}
             />
           </div>
+          {licenceContractId && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">
+                Licence days this invoice bills
+              </legend>
+              <div className="flex gap-2">
+                <Input
+                  aria-label="First licence day"
+                  type="date"
+                  value={days.from}
+                  onChange={(e) => setDays({ ...days, from: e.target.value })}
+                />
+                <Input
+                  aria-label="Last licence day"
+                  type="date"
+                  value={days.last}
+                  onChange={(e) => setDays({ ...days, last: e.target.value })}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Fill these when this invoice is the licence fee, so it isn’t
+                billed again. Leave them empty for anything else.
+              </p>
+            </fieldset>
+          )}
           <div className="space-y-2">
             <Label htmlFor="inv-reason">Reason</Label>
             <Input

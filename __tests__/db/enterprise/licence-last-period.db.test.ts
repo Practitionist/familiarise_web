@@ -1,0 +1,450 @@
+/**
+ * The last period of a licence ends when its term does. It is invoiced once, by
+ * whichever of the licence, renewal or expiry jobs reaches it first, whatever
+ * was changed or raised by hand before.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Prisma } from "@prisma/client";
+
+import { runGenerateSubscriptionInvoices } from "../../../jobs/billing/generate-subscription-invoices";
+import { runAutoRenewContracts } from "../../../jobs/contracts/auto-renew-contracts";
+import { runExpireContracts } from "../../../jobs/contracts/expire-contracts";
+import { istDayStartOfKey } from "../../../lib/compliance/ist-period";
+import { leavingBlockers } from "../../../lib/enterprise/funding-switch";
+import { dispatchInvoiceIssued } from "../../../lib/payments/billing/invoice-issued-event";
+import { createOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
+import prisma from "../../../lib/prisma";
+import {
+  GET as readContract,
+  PATCH as changeContract,
+} from "../../../app/api/organizations/[orgId]/contracts/[contractId]/route";
+import { POST as supersede } from "../../../app/api/organizations/[orgId]/contracts/[contractId]/supersede/route";
+import {
+  REGISTERED_TEST_GSTIN,
+  runAsRegisteredPlatform,
+  runAsUnregisteredPlatform,
+} from "../../fixtures/gst-registered";
+import {
+  addMember,
+  jsonRequest,
+  seedSeat,
+  seedSponsorOrg,
+  type SponsorOrg,
+} from "./harness-sponsor";
+
+const access: { member: { id: string; role: "OWNER" }; org: object } =
+  vi.hoisted(() => ({ member: { id: "", role: "OWNER" }, org: {} }));
+vi.mock("../../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async () => ({
+    error: null,
+    session: { user: { id: "owner", timezone: "Asia/Kolkata" } },
+    ...access,
+  })),
+}));
+vi.mock("../../../lib/novu/stage-then-attempt", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/novu/stage-then-attempt")
+  >("../../../lib/novu/stage-then-attempt")),
+  flushNotificationsAfter: vi.fn(async () => undefined),
+}));
+vi.mock(
+  "../../../lib/payments/billing/invoice-issued-event",
+  async (importOriginal) => {
+    const real =
+      await importOriginal<
+        typeof import("../../../lib/payments/billing/invoice-issued-event")
+      >();
+    return { dispatchInvoiceIssued: vi.fn(real.dispatchInvoiceIssued) };
+  },
+);
+
+const day = (key: string) => istDayStartOfKey(key)!;
+/** Ten in the morning in India on that day; only Date is faked. */
+const at = (key: string) =>
+  vi.setSystemTime(new Date(day(key).getTime() + 10 * 60 * 60 * 1000));
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  at("2027-01-13");
+});
+afterEach(() => vi.useRealTimers());
+
+let org: SponsorOrg;
+let contractId: string;
+
+const YEAR_FEE = 120_000_000;
+const MONTH_FEE = 31_000_000;
+const MONTHLY = {
+  cycle: "MONTHLY",
+  flatFeePaise: MONTH_FEE,
+} as const;
+
+/** A licence on a term from 1 January 2027; a yearly flat fee on one year by default. */
+async function licence(
+  terms: Partial<Prisma.BillingSubscriptionUncheckedCreateInput> = {},
+  { effectiveTo = "2028-01-01", autoRenew = false } = {},
+) {
+  org = await seedSponsorOrg();
+  await prisma.billingAccount.update({
+    where: { id: org.billingAccountId },
+    data: { fundingSource: "LICENSE" },
+  });
+  await prisma.organizationTaxInfo.create({
+    data: {
+      organizationId: org.orgId,
+      gstStateCode: "27",
+      registeredAddressLine1: "1 Test Road",
+      registeredCity: "Mumbai",
+      registeredPostalCode: "400001",
+      registeredCountryCode: "IN",
+    },
+  });
+  access.member = { id: org.owner.membershipId, role: "OWNER" };
+  access.org = await prisma.organization.findUniqueOrThrow({
+    where: { id: org.orgId },
+  });
+  const end = terms.cycle === "MONTHLY" ? "2027-02-01" : "2028-01-01";
+  const contract = await prisma.contract.create({
+    data: {
+      organizationId: org.orgId,
+      billingAccountId: org.billingAccountId,
+      status: "ACTIVE",
+      autoRenew,
+      effectiveFrom: day("2027-01-01"),
+      effectiveTo: day(effectiveTo),
+      paymentTermsDays: 30,
+      subscription: {
+        create: {
+          billingAccountId: org.billingAccountId,
+          model: "FLAT_FEE",
+          cycle: "ANNUAL",
+          flatFeePaise: YEAR_FEE,
+          currentCycleStart: day("2027-01-01"),
+          currentCycleEnd: day(end),
+          nextInvoiceAt: day(end),
+          startsAt: day("2027-01-01"),
+          endsAt: day(effectiveTo),
+          ...terms,
+        },
+      },
+    },
+    select: { id: true },
+  });
+  contractId = contract.id;
+}
+
+const invoices = () =>
+  prisma.organizationInvoice.findMany({
+    where: { organizationId: org.orgId },
+    orderBy: { createdAt: "asc" },
+    include: { lineItems: { orderBy: { position: "asc" } } },
+  });
+const subtotals = async () => (await invoices()).map((i) => i.subtotalPaise);
+const clock = () =>
+  prisma.billingSubscription.findUniqueOrThrow({
+    where: { billingAccountId: org.billingAccountId },
+  });
+const blockers = async () =>
+  (
+    await leavingBlockers(prisma, {
+      id: org.billingAccountId,
+      ownerOrgId: org.orgId,
+      fundingSource: "LICENSE",
+      walletBalancePaise: null,
+    })
+  ).map((b) => b.code);
+const params = () => ({
+  params: Promise.resolve({ orgId: org.orgId, contractId }),
+});
+const billByHand = (from: string, to: string, unitPrice: number) =>
+  prisma.$transaction((tx) =>
+    createOrgInvoice(tx, {
+      orgId: org.orgId,
+      actorOrgMembershipId: org.owner.membershipId,
+      input: {
+        contractId,
+        items: [{ description: "Licence", quantity: 1, unitPrice }],
+        dueDate: day("2028-02-01"),
+        billingCycleStart: day(from),
+        billingCycleEnd: day(to),
+        issueImmediately: true,
+      },
+    }),
+  );
+/** Every job that can reach an ended term, at once and then again. */
+const everyJob = async () => {
+  await Promise.all([
+    runGenerateSubscriptionInvoices({}),
+    runAutoRenewContracts({}),
+    runExpireContracts({}),
+  ]);
+  await runGenerateSubscriptionInvoices({});
+  await runAutoRenewContracts({});
+  await runExpireContracts({});
+};
+
+describe("a term that runs out", () => {
+  runAsRegisteredPlatform();
+
+  it("invoices the year's fee once when the one-year term runs out", async () => {
+    await licence();
+    at("2028-01-02");
+    expect(await blockers()).toEqual(["LICENCE_IN_FORCE"]);
+    await runGenerateSubscriptionInvoices({});
+    await runGenerateSubscriptionInvoices({});
+    expect(await invoices()).toMatchObject([
+      {
+        contractId,
+        status: "ISSUED",
+        subtotalPaise: YEAR_FEE,
+        billingCycleStart: day("2027-01-01"),
+        billingCycleEnd: day("2028-01-01"),
+      },
+    ]);
+    await runExpireContracts({});
+    expect(await blockers()).toEqual(["INVOICE_UNPAID"]);
+    expect(
+      await prisma.ledgerTransaction.count({
+        where: {
+          idempotencyKey: `invoice-issued:${(await invoices())[0].id}`,
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("counts the people on the licence before the expiry job closes their places", async () => {
+    await licence({
+      model: "PER_SEAT",
+      flatFeePaise: null,
+      ratePerSeatPaise: 100_000,
+      activeSeatCount: 1,
+    });
+    const program = await prisma.program.create({
+      data: {
+        contractId,
+        type: "LICENSED_SEAT",
+        name: "Places",
+        coveredPlanTypes: ["CONSULTATION"],
+        licensedSeatConfig: {
+          create: {
+            cycle: "ANNUAL",
+            ratePerSeatPaise: 100_000,
+            coveredEngagementsPerCycle: 4,
+          },
+        },
+      },
+    });
+    const learner = await addMember(org.orgId, "MEMBER");
+    await seedSeat(program.id, learner.membershipId, {
+      periodStart: day("2027-01-01"),
+      periodEnd: day("2028-01-01"),
+    });
+    at("2028-01-02");
+
+    await runExpireContracts({});
+    await runGenerateSubscriptionInvoices({});
+
+    expect(await subtotals()).toEqual([100_000]);
+    expect((await clock()).activeSeatCount).toBe(0);
+    expect(await blockers()).toEqual(["INVOICE_UNPAID"]);
+  });
+
+  it("bills every period a job was late for, the last one by its days, once", async () => {
+    await licence(MONTHLY, { effectiveTo: "2027-03-15" });
+    at("2027-05-02");
+    await everyJob();
+    // January and February whole, then 14 of March's 31 days.
+    const [bill, ...others] = await invoices();
+    expect(others).toEqual([]);
+    expect(bill.lineItems.map((l) => l.unitPricePaise)).toEqual([
+      MONTH_FEE,
+      MONTH_FEE,
+      14_000_000,
+    ]);
+    expect(bill).toMatchObject({
+      billingCycleStart: day("2027-01-01"),
+      billingCycleEnd: day("2027-03-15"),
+    });
+    expect(bill.lineItems[2].description).toContain("14 of 31 days");
+    expect((await clock()).currentCycleStart).toEqual(day("2027-03-15"));
+  });
+
+  it("bills once after a run that failed partway", async () => {
+    await licence();
+    at("2028-01-02");
+    vi.mocked(dispatchInvoiceIssued).mockRejectedValueOnce(new Error("crash"));
+    await runGenerateSubscriptionInvoices({});
+    expect(await invoices()).toEqual([]);
+    expect((await clock()).currentCycleStart).toEqual(day("2027-01-01"));
+
+    await runGenerateSubscriptionInvoices({});
+    await runGenerateSubscriptionInvoices({});
+    expect(await subtotals()).toEqual([YEAR_FEE]);
+  });
+
+  it("does not bill the days an invoice raised by hand covers", async () => {
+    await licence();
+    await billByHand("2027-01-01", "2028-01-01", YEAR_FEE);
+    at("2028-01-02");
+    await everyJob();
+    expect(await subtotals()).toEqual([YEAR_FEE]);
+    expect(await blockers()).toEqual(["INVOICE_UNPAID"]);
+  });
+
+  it("bills only what an invoice raised by hand leaves over", async () => {
+    await licence(MONTHLY, { effectiveTo: "2027-02-01" });
+    await billByHand("2027-01-11", "2027-01-21", 10_000_000);
+    at("2027-02-02");
+    await everyJob();
+    // 21 of 31 days: 1 to 10 and 21 to 31 January.
+    expect(await subtotals()).toEqual([10_000_000, 21_000_000]);
+  });
+
+  it("refuses an invoice by hand for days already invoiced", async () => {
+    await licence();
+    at("2028-01-02");
+    await runGenerateSubscriptionInvoices({});
+    await expect(
+      billByHand("2027-12-01", "2028-01-01", 1),
+    ).rejects.toMatchObject({ code: "LICENCE_DAYS_ALREADY_INVOICED" });
+  });
+
+  it("bills nothing more after the contract is ended by hand", async () => {
+    await licence();
+    at("2028-01-02");
+    const bill = (
+      await (await readContract(jsonRequest("GET"), params())).json()
+    ).licenceBill;
+    const res = await changeContract(
+      jsonRequest("PATCH", {
+        status: "TERMINATED",
+        licenceBillPaise: bill.totalPaise,
+      }),
+      params(),
+    );
+    expect(res.status).toBe(200);
+    await everyJob();
+    expect(await subtotals()).toEqual([YEAR_FEE]);
+  });
+
+  it("bills nothing more when it is renewed by hand after the job billed it", async () => {
+    await licence();
+    at("2028-01-02");
+    await runGenerateSubscriptionInvoices({});
+    const res = await supersede(
+      jsonRequest("POST", { reason: "RENEWAL" }),
+      params(),
+    );
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
+    await everyJob();
+    expect(await subtotals()).toEqual([YEAR_FEE]);
+    expect((await clock()).currentCycleStart).toEqual(day("2028-01-01"));
+  });
+
+  it("bills a term renewed early once, under the successor", async () => {
+    await licence();
+    at("2027-12-01");
+    const res = await supersede(
+      jsonRequest("POST", { reason: "RENEWAL" }),
+      params(),
+    );
+    expect(res.status).toBe(201);
+    at("2028-01-02");
+    await everyJob();
+    expect(await invoices()).toMatchObject([
+      {
+        contractId: (await res.json()).contract.id,
+        subtotalPaise: YEAR_FEE,
+        billingCycleStart: day("2027-01-01"),
+      },
+    ]);
+  });
+
+  it("bills the old fee to the change and the new fee to the end, once each", async () => {
+    await licence(MONTHLY, { effectiveTo: "2027-02-01" });
+    at("2027-01-21");
+    const change = {
+      reason: "AMENDMENT",
+      effectiveFrom: day("2027-01-21").toISOString(),
+      licenseModel: "FLAT_FEE",
+      licenseCycle: "MONTHLY",
+      licenseFeePaise: 2 * MONTH_FEE,
+      licenceBillPaise: 23_600_000,
+    };
+    expect(
+      (await supersede(jsonRequest("POST", change), params())).status,
+    ).toBe(201);
+    at("2027-02-02");
+    await everyJob();
+    // 20 days at the old fee, then 11 of the 31 days from 21 January at the new.
+    expect(await subtotals()).toEqual([20_000_000, 22_000_000]);
+  });
+});
+
+describe("a term the renewal job carries on", () => {
+  runAsRegisteredPlatform();
+
+  it("invoices the old term's last period on the old contract, once", async () => {
+    await licence({}, { autoRenew: true });
+    at("2028-01-02");
+    // The second of two runs is refused by the job's lease.
+    await Promise.allSettled([
+      runAutoRenewContracts({}),
+      runAutoRenewContracts({}),
+      runGenerateSubscriptionInvoices({}),
+    ]);
+    await everyJob();
+
+    expect(await invoices()).toMatchObject([
+      {
+        contractId,
+        status: "ISSUED",
+        subtotalPaise: YEAR_FEE,
+        billingCycleStart: day("2027-01-01"),
+        billingCycleEnd: day("2028-01-01"),
+      },
+    ]);
+    const after = await clock();
+    expect(after.contractId).not.toBe(contractId);
+    expect(after).toMatchObject({
+      currentCycleStart: day("2028-01-01"),
+      startsAt: day("2028-01-01"),
+    });
+    expect(await blockers()).toEqual(["LICENCE_IN_FORCE", "INVOICE_UNPAID"]);
+  });
+});
+
+describe("while no GST invoice can be issued", () => {
+  runAsUnregisteredPlatform();
+
+  it("leaves an ended term open and blocking, to be billed once it can be", async () => {
+    await licence();
+    at("2028-01-02");
+    await runExpireContracts({});
+    await runGenerateSubscriptionInvoices({});
+    expect(await invoices()).toEqual([]);
+    expect(await blockers()).toEqual(["LICENCE_PERIOD_NOT_INVOICED"]);
+
+    vi.stubEnv("PLATFORM_GSTIN", REGISTERED_TEST_GSTIN);
+    try {
+      await runGenerateSubscriptionInvoices({});
+      await runGenerateSubscriptionInvoices({});
+      expect(await subtotals()).toEqual([YEAR_FEE]);
+      expect(await blockers()).toEqual(["INVOICE_UNPAID"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("carries the billing clock across a renewal instead of dropping the period", async () => {
+    await licence({}, { autoRenew: true });
+    at("2028-01-02");
+    await runAutoRenewContracts({});
+    const after = await clock();
+    expect(after.contractId).not.toBe(contractId);
+    expect(after).toMatchObject({
+      currentCycleStart: day("2027-01-01"),
+      nextInvoiceAt: day("2028-01-01"),
+    });
+  });
+});

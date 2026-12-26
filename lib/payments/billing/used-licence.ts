@@ -1,20 +1,24 @@
 /**
- * The licence days used before a contract is replaced or ended partway through a
- * period. The fee is billed after each period, so without this they are never
- * invoiced: docs/enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md.
+ * The licence days used but not yet invoiced when a term runs out, is renewed,
+ * or is replaced or ended partway through a period. The fee is billed after each
+ * period, so without this they are never invoiced:
+ * docs/enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md.
  */
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { istDayOfMonth, istDayStart } from "@/lib/compliance/ist-period";
+import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
-  istCalendarDay,
-  istDayOfMonth,
-  istDayStart,
-} from "@/lib/compliance/ist-period";
-import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
-import { stageOrgBillingEmail } from "@/lib/email/senders/money";
+  attemptStaged,
+  type StagedRecipientEmail,
+} from "@/lib/email/send-to-recipients";
+import {
+  MONEY_EMAIL_TYPES,
+  stageOrgBillingEmail,
+} from "@/lib/email/senders/money";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
-import type { StagedTrigger } from "@/lib/novu";
+import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { supplierStateCode } from "@/lib/payments/billing/consumer-invoice";
 import {
@@ -70,53 +74,93 @@ interface UsedLicence {
   subtotalPaise: number;
 }
 
-const indiaDay = (at: Date) => istCalendarDay(at).getTime() / DAY_MS;
+/** The days a contract invoice already covers; the end day is not one of them. */
+export interface InvoicedDays {
+  billingCycleStart: Date | null;
+  billingCycleEnd: Date | null;
+}
+
+const indiaDays = (from: Date, to: Date) =>
+  (istDayStart(to).getTime() - istDayStart(from).getTime()) / DAY_MS;
 const lastDayBefore = (at: Date) =>
   new Date(istDayStart(at).getTime() - DAY_MS);
 
+/** PURE. The parts of the India days from `first` up to `end` that no invoice covers. */
+function uninvoicedSpans(first: Date, end: Date, invoiced: InvoicedDays[]) {
+  const spans: { from: Date; to: Date }[] = [];
+  let from = istDayStart(first);
+  const to = istDayStart(end);
+  const covered = invoiced
+    .flatMap(({ billingCycleStart, billingCycleEnd }) =>
+      billingCycleStart && billingCycleEnd
+        ? [
+            {
+              start: istDayStart(billingCycleStart),
+              end: istDayStart(billingCycleEnd),
+            },
+          ]
+        : [],
+    )
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  for (const range of covered) {
+    if (range.start >= to) break;
+    if (range.start > from) spans.push({ from, to: range.start });
+    if (range.end > from) from = range.end;
+  }
+  if (from < to) spans.push({ from, to });
+  return spans;
+}
+
 /**
- * PURE. The days from `invoicedTo`, or the start of the running period, up to
- * but not including the India day of `to`: that day is the new terms' first, or
- * the one the licence ended on. Each period is its fee times the days used over
- * the days in it, rounded half up to a paisa once, before tax. A period the
- * renewal job has not reached yet is billed whole.
+ * PURE. The days of the running period and those after it that no invoice
+ * covers, up to but not including the India day of `to`: that day is the new
+ * terms' first, or the one the licence or its term ended on. Each period is its
+ * fee times the days billed over the days in it, rounded half up to a paisa
+ * once, before tax. A period no job reached in time is billed whole.
  */
 export function usedLicence(
   sub: LicenceTerms,
   to: Date,
-  invoicedTo: Date | null = null,
+  invoiced: InvoicedDays[] = [],
 ): UsedLicence | null {
-  const from =
-    invoicedTo && invoicedTo > sub.currentCycleStart
-      ? invoicedTo
-      : sub.currentCycleStart;
-  if (indiaDay(from) >= indiaDay(to)) return null;
-
   const fee = licenceFeePaise(sub);
   const lines: LicenceLine[] = [];
+  const billed: { from: Date; to: Date }[] = [];
   let start = sub.currentCycleStart;
   let end = sub.currentCycleEnd;
-  while (indiaDay(start) < indiaDay(to)) {
-    const first = Math.max(indiaDay(start), indiaDay(from));
-    const days = Math.min(indiaDay(end), indiaDay(to)) - first;
-    const daysInPeriod = indiaDay(end) - indiaDay(start);
+  while (indiaDays(start, to) > 0) {
+    const spans = uninvoicedSpans(start, end < to ? end : to, invoiced);
+    const days = spans.reduce(
+      (sum, span) => sum + indiaDays(span.from, span.to),
+      0,
+    );
+    const daysInPeriod = indiaDays(start, end);
     if (days === daysInPeriod) {
       lines.push(wholePeriodLine(sub));
     } else if (days > 0) {
-      const lineFrom = start > from ? start : from;
-      const lineTo = lastDayBefore(end < to ? end : to);
+      const dates = spans
+        .map(
+          (span) =>
+            `${formatInvoiceDate(span.from)} to ${formatInvoiceDate(lastDayBefore(span.to))}`,
+        )
+        .join(", ");
       lines.push({
-        description: `${wholePeriodLine(sub).description}, ${days} of ${daysInPeriod} days (${formatInvoiceDate(lineFrom)} to ${formatInvoiceDate(lineTo)})`,
+        description: `${wholePeriodLine(sub).description}, ${days} of ${daysInPeriod} days (${dates})`,
         quantity: 1,
         unitPricePaise: prorate(fee, days, daysInPeriod, "round"),
       });
     }
+    billed.push(...spans);
     start = end;
     end = nextPeriodEnd(end, sub.cycle, istDayOfMonth(sub.startsAt));
   }
+  const first = billed[0];
+  const last = billed.at(-1);
+  if (!first || !last) return null;
   return {
-    from,
-    to,
+    from:
+      first.from > sub.currentCycleStart ? first.from : sub.currentCycleStart,
+    to: indiaDays(last.to, to) > 0 ? last.to : to,
     lines,
     subtotalPaise: lines.reduce(
       (sum, line) => sum + line.quantity * line.unitPricePaise,
@@ -125,23 +169,24 @@ export function usedLicence(
   };
 }
 
-/** The end of the last day already on a contract's invoice, one raised by hand in advance included. */
-async function licenceInvoicedTo(
+/**
+ * The account's licence invoices that reach the running period or later, one
+ * raised by hand included.
+ */
+export function licenceInvoices(
   db: PrismaLike,
   sub: LicenceSubscription,
-): Promise<Date | null> {
-  const last = await db.organizationInvoice.findFirst({
+): Promise<InvoicedDays[]> {
+  return db.organizationInvoice.findMany({
     where: {
       billingAccountId: sub.billingAccountId,
       contractId: { not: null },
       status: { notIn: ["VOID", "CANCELLED"] },
       billingCycleStart: { not: null },
-      billingCycleEnd: { not: null },
+      billingCycleEnd: { gte: sub.currentCycleStart },
     },
-    orderBy: { billingCycleEnd: "desc" },
-    select: { billingCycleEnd: true },
+    select: { billingCycleStart: true, billingCycleEnd: true },
   });
-  return last?.billingCycleEnd ?? null;
 }
 
 /** An ended term is used up to its end, however late it is replaced or closed. */
@@ -164,7 +209,7 @@ export async function quoteUsedLicence(
 ): Promise<LicenceBill | null> {
   if (!isPlatformGstRegistered()) return null;
   const { sub } = args;
-  const used = usedLicence(sub, args.until, await licenceInvoicedTo(db, sub));
+  const used = usedLicence(sub, args.until, await licenceInvoices(db, sub));
   if (!used) return null;
   const org = await db.organization.findUniqueOrThrow({
     where: { id: args.organizationId },
@@ -198,6 +243,8 @@ export const licenceBillChanged = (licenceBill?: LicenceBill | null) =>
 export interface SettledLicence {
   /** When the next period may start: never before a day already invoiced. */
   nextStart: Date;
+  /** False when the days stay open for later and the clock was left as it was. */
+  moved: boolean;
   invoice: MintedLicenceInvoice | null;
   bells: StagedTrigger[];
   emails: StagedRecipientEmail[];
@@ -205,48 +252,63 @@ export interface SettledLicence {
 
 /**
  * Invoices the used days and moves the licence clock past them, in the caller's
- * transaction. The clock moves by compare-and-set on the terms as read, as the
- * renewal job's claim does, so of two changes, or a change and the job, one
- * bills a day. Call it before touching the contract: the job locks the
- * subscription first too. Refuses an amount other than `expectedTotalPaise`.
+ * transaction. The row is claimed by compare-and-set on the terms as read, as
+ * the licence job claims a period, so of two changes, or a change and a job, one
+ * bills a day; the invoices are read under that claim. Call it before touching
+ * the contract: the job locks the subscription first too. Refuses an amount
+ * other than `expectedTotalPaise`.
  */
 export async function settleUsedLicence(
   tx: Tx,
   args: {
     organizationId: string;
-    actorOrgMembershipId: string;
+    /** Null when a job acts for the platform. */
+    actorOrgMembershipId: string | null;
     sub: LicenceSubscription;
     paymentTermsDays: number;
     until: Date;
     /** When the new terms start, or the instant the contract ends. */
     nextStart: Date;
     ends: boolean;
-    expectedTotalPaise: number | undefined;
+    /** The figure the person agreed; null for a job, which has nobody to ask. */
+    expectedTotalPaise: number | undefined | null;
   },
 ): Promise<SettledLicence> {
   const { organizationId, sub, until } = args;
-  const invoicedTo = await licenceInvoicedTo(tx, sub);
-  const used = usedLicence(sub, until, invoicedTo);
+  const asRead = { id: sub.id, ...licenceTermsAsRead(sub) };
+  const claimed = await tx.billingSubscription.updateMany({
+    where: asRead,
+    data: { updatedAt: new Date() },
+  });
+  if (claimed.count === 0) throw licenceBillChanged();
+
+  const invoiced = await licenceInvoices(tx, sub);
+  const used = usedLicence(sub, until, invoiced);
   const owes = used !== null && used.subtotalPaise > 0;
   const registered = isPlatformGstRegistered();
   const expected = args.expectedTotalPaise ?? 0;
-  const nextStart =
-    !args.ends && invoicedTo && invoicedTo > args.nextStart
-      ? invoicedTo
-      : args.nextStart;
+  const invoicedTo = invoiced.reduce<Date>(
+    (latest, { billingCycleEnd }) =>
+      billingCycleEnd && billingCycleEnd > latest ? billingCycleEnd : latest,
+    args.nextStart,
+  );
+  const nextStart = args.ends ? args.nextStart : invoicedTo;
   const settled: SettledLicence = {
     nextStart,
+    moved: false,
     invoice: null,
     bells: [],
     emails: [],
   };
 
   if (used && args.ends && !(owes && registered)) {
-    // Days no fee can be put on stay open on the ended contract for a person to invoice.
+    // Days no fee can be put on stay open on the ended contract.
     if (expected !== 0) throw licenceBillChanged(null);
     return settled;
   }
   if (owes && !registered) {
+    // A job carries the period on instead, to be billed once it can be.
+    if (args.expectedTotalPaise === null) return settled;
     throw new OpsRefusal(
       GST_REGISTRATION_REQUIRED,
       GST_INVOICE_REGISTRATION_MESSAGE,
@@ -260,15 +322,15 @@ export async function settleUsedLicence(
     // A start moved past days already invoiced is still the old run of periods.
     nextStart > args.nextStart ? istDayOfMonth(sub.startsAt) : undefined,
   );
-  const claimed = await tx.billingSubscription.updateMany({
-    where: { id: sub.id, ...licenceTermsAsRead(sub) },
+  await tx.billingSubscription.updateMany({
+    where: asRead,
     data: {
       currentCycleStart: nextStart,
       currentCycleEnd: nextEnd,
       nextInvoiceAt: nextEnd,
     },
   });
-  if (claimed.count === 0) throw licenceBillChanged();
+  settled.moved = true;
   if (!used || !owes) {
     if (expected !== 0) throw licenceBillChanged(null);
     return settled;
@@ -288,7 +350,7 @@ export async function settleUsedLicence(
     cycleEnd: used.to,
     supplierStateCode: supplierStateCode(),
   });
-  if (invoice.totalPaise !== expected) {
+  if (args.expectedTotalPaise !== null && invoice.totalPaise !== expected) {
     throw licenceBillChanged({
       from: used.from.toISOString(),
       lastDay: lastDayBefore(used.to).toISOString(),
@@ -319,6 +381,56 @@ export async function settleUsedLicence(
     invoice,
     ...(!invoice.heldFor && (await stageNotices(tx, org, invoice))),
   };
+}
+
+/**
+ * Invoices what is left of a term that is over, on its own contract and in the
+ * caller's transaction: for the jobs that end or renew a term, and the licence
+ * job. `ends` is false when a renewal carries the licence on.
+ */
+export function settleEndedTerm(
+  tx: Tx,
+  args: {
+    organizationId: string;
+    sub: LicenceSubscription;
+    paymentTermsDays: number;
+    end: Date;
+    ends: boolean;
+  },
+): Promise<SettledLicence> {
+  const { end, ...rest } = args;
+  return settleUsedLicence(tx, {
+    ...rest,
+    actorOrgMembershipId: null,
+    until: end,
+    nextStart: end,
+    expectedTotalPaise: null,
+  });
+}
+
+/** After commit, for a job: sends the staged notices and reports a held draft. */
+export async function announceSettledLicence(
+  organizationId: string,
+  settled: SettledLicence | null,
+): Promise<void> {
+  if (!settled) return;
+  try {
+    for (const bell of settled.bells) await attemptTrigger(bell);
+    if (settled.emails.length > 0) {
+      await attemptStaged(
+        settled.emails,
+        MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
+        EMAIL_BUDGET_MS.JOB,
+      );
+    }
+    await reportHeldLicenceInvoice(organizationId, settled.invoice);
+  } catch (err) {
+    // The notices are staged and the invoice committed; a relay sends them.
+    console.error(
+      `[licence-invoice] notify failed for organisation ${organizationId}:`,
+      err,
+    );
+  }
 }
 
 /** The owners' invoice bell and email, staged with the invoice so a crash after commit loses neither. */

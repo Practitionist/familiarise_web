@@ -118,6 +118,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
       fundingSource: "INVOICE",
       currency: "INR",
       walletBalancePaise: 12_000_000,
+      subscription: null,
     },
     counts: { members: 42, contracts: 3, overdueInvoices: 1 },
     walletFrozen: false,

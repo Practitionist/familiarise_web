@@ -30,7 +30,12 @@ import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { transitionContract } from "@/lib/enterprise/transitions";
 import { renewedEnd } from "@/lib/enterprise/contract-term";
-import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
+import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
+import {
+  announceSettledLicence,
+  settleEndedTerm,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
@@ -185,7 +190,7 @@ async function autoRenewContracts(opts: {
       paymentTermsDays: true,
       autoRenew: true,
       rateCardId: true,
-      organization: { select: { name: true } },
+      organization: { select: { name: true, status: true } },
     },
   });
   stats.scanned = due.length;
@@ -259,24 +264,28 @@ async function autoRenewContracts(opts: {
               data: { contractId: successor.id },
             });
 
-            // E2E-audit P0 fix — LICENSE CONTINUITY on renewal. Carry the
-            // BillingSubscription onto the renewed term (same re-pointing the
-            // manual supersede route does); leaving it stranded froze seat
-            // counts and left the renewed term unlicensed. The billing clock
-            // restarts at the new term start; no row is deleted.
+            // The licence moves to the successor. The old term's days are
+            // invoiced first, on the old contract; while they can't be, the
+            // billing clock carries on and they are billed later.
             const oldSubscription = await tx.billingSubscription.findUnique({
               where: { contractId: c.id },
             });
+            let licence: SettledLicence | null = null;
             if (oldSubscription) {
-              const subCycleEnd = nextPeriodEnd(oldTo, oldSubscription.cycle);
+              if (BILLABLE_ORG_STATUSES.includes(c.organization.status)) {
+                licence = await settleEndedTerm(tx, {
+                  organizationId: c.organizationId,
+                  sub: oldSubscription,
+                  paymentTermsDays: c.paymentTermsDays,
+                  end: oldTo,
+                  ends: false,
+                });
+              }
               await tx.billingSubscription.update({
                 where: { id: oldSubscription.id },
                 data: {
                   contractId: successor.id,
-                  currentCycleStart: oldTo,
-                  currentCycleEnd: subCycleEnd,
-                  nextInvoiceAt: subCycleEnd,
-                  startsAt: oldTo,
+                  ...(licence?.moved && { startsAt: oldTo }),
                   endsAt: newTo,
                   renewalReminderSentAt: null,
                 },
@@ -319,7 +328,7 @@ async function autoRenewContracts(opts: {
             const { stagedBells, stagedEmails } =
               await stageAutoRenewedNotifications(tx, {
                 organizationId: c.organizationId,
-                orgName: c.organization?.name ?? "Organization",
+                orgName: c.organization.name,
                 successorId: successor.id,
                 oldTo,
               });
@@ -327,6 +336,7 @@ async function autoRenewContracts(opts: {
             return {
               renewed: true as const,
               successorId: successor.id,
+              licence,
               stagedBells,
               stagedEmails,
             };
@@ -342,6 +352,7 @@ async function autoRenewContracts(opts: {
           result.stagedBells,
           result.stagedEmails,
         );
+        await announceSettledLicence(c.organizationId, result.licence);
       } else {
         stats.skipped += 1;
       }

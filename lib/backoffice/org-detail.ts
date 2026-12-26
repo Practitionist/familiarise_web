@@ -45,6 +45,16 @@ export async function readOrgDetail(orgId: string) {
           id: true,
           fundingSource: true,
           walletBalancePaise: true,
+          subscription: {
+            select: {
+              contractId: true,
+              model: true,
+              cycle: true,
+              flatFeePaise: true,
+              ratePerSeatPaise: true,
+              contract: { select: { status: true, effectiveTo: true } },
+            },
+          },
         },
       },
       ssoSettings: { select: { enforceSSO: true } },
