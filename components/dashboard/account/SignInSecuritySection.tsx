@@ -8,7 +8,15 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Check, Loader2, LogOut, UserRound, X } from "lucide-react";
+import {
+  Check,
+  Eye,
+  EyeOff,
+  Loader2,
+  LogOut,
+  UserRound,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +39,7 @@ import {
   normalizeAuthErrorCode,
 } from "@/lib/labels/auth-errors";
 import { withReauth } from "@/lib/auth/reauth-client";
+import { ForgotCurrentPassword } from "./ForgotCurrentPassword";
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -96,6 +105,7 @@ export function PasswordSection({
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<PasswordErrors>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [shown, setShown] = useState(false);
 
   const reset = () => {
     setCurrent("");
@@ -184,7 +194,7 @@ export function PasswordSection({
   return (
     <Section
       title={bare ? undefined : "Password"}
-      description="The password you sign in with."
+      description="Your other devices are signed out when you save."
       variant={bare ? "plain" : "card"}
     >
       <form onSubmit={submit} className="space-y-4">
@@ -200,7 +210,7 @@ export function PasswordSection({
             ["next", "New password", next, setNext, "new-password"],
             [
               "confirm",
-              "Confirm new password",
+              "New password again",
               confirm,
               setConfirm,
               "new-password",
@@ -211,7 +221,7 @@ export function PasswordSection({
             <Label htmlFor={`password-${key}`}>{label}</Label>
             <Input
               id={`password-${key}`}
-              type="password"
+              type={shown ? "text" : "password"}
               autoComplete={autoComplete}
               value={value}
               onChange={(e) => setValue(e.target.value)}
@@ -219,6 +229,13 @@ export function PasswordSection({
               {...invalidProps(errors[key], `password-${key}-error`)}
             />
             <FieldError id={`password-${key}-error`} message={errors[key]} />
+            {key === "current" && <ForgotCurrentPassword />}
+            {key === "next" && (
+              <p className="text-sm text-muted-foreground">
+                At least {MIN_PASSWORD_LENGTH} characters. A few words together
+                are easy to remember.
+              </p>
+            )}
           </div>
         ))}
         {/* A refusal that belongs to no single input — a save that failed, a
@@ -226,6 +243,20 @@ export function PasswordSection({
             `FieldError` (and the same `data-field-error` hook the
             scroll-to-first-error helper looks for) so it is announced and
             focusable in the same way as a field sentence. */}
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-11 px-2"
+          aria-pressed={shown}
+          onClick={() => setShown(!shown)}
+        >
+          {shown ? (
+            <EyeOff aria-hidden className="mr-2 h-4 w-4" />
+          ) : (
+            <Eye aria-hidden className="mr-2 h-4 w-4" />
+          )}
+          {shown ? "Hide passwords" : "Show passwords"}
+        </Button>
         <FieldError message={errors.form} />
         <SettingsSaveBar
           isSaving={isSaving}
