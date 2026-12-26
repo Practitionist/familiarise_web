@@ -86,8 +86,7 @@ function OpenItems({
   return (
     <section
       aria-label="Still open"
-      tabIndex={0}
-      className="max-h-72 overflow-y-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="max-h-72 overflow-y-auto rounded-lg border border-border"
     >
       <ul className="divide-y divide-border">
         {blockers.map((b) => {
