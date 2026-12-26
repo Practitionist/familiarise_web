@@ -32,6 +32,8 @@ export interface LicenceTerms {
   activeSeatCount: number;
   currentCycleStart: Date;
   currentCycleEnd: Date;
+  /** The day of the month the periods count from. */
+  startsAt: Date;
 }
 
 /** The terms an invoice or a reminder is priced from, as they were read. */

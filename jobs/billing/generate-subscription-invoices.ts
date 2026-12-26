@@ -29,6 +29,7 @@
  */
 
 import prisma from "@/lib/prisma";
+import { istDayOfMonth } from "@/lib/compliance/ist-period";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
 import {
@@ -178,7 +179,11 @@ async function generateSubscriptionInvoices(
 
     // Advance cycle once — compute outside the tx for a stable target.
     const nextStart = sub.currentCycleEnd;
-    const nextEnd = nextPeriodEnd(nextStart, sub.cycle);
+    const nextEnd = nextPeriodEnd(
+      nextStart,
+      sub.cycle,
+      istDayOfMonth(sub.startsAt),
+    );
 
     // #1401 — held outside the transaction so the P2002 handler below can name
     // the number that collided; the value is only meaningful once the claim has

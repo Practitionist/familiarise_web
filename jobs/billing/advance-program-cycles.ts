@@ -31,6 +31,7 @@ import { formatAuditDate } from "@/lib/labels/org-labels";
 import { releaseSeatsForClosedAssignments } from "@/lib/api/organizations/seat-count";
 import {
   decideCycleTransition,
+  chainAnchorDay,
   nextPeriodEnd,
   resolveProgramCycle,
 } from "@/lib/enterprise/cycle-engine";
@@ -261,7 +262,9 @@ async function advanceProgramCycles(opts: {
       id: true,
       programId: true,
       orgMembershipId: true,
+      periodStart: true,
       periodEnd: true,
+      rolledFromAssignment: { select: { periodStart: true } },
       orgMembership: { select: { userId: true } },
       program: {
         select: {
@@ -301,7 +304,11 @@ async function advanceProgramCycles(opts: {
     const successorStart = a.periodEnd;
     // S1854 — the scan-time decision was made dead by the wave-3 in-tx
     // recompute; successor bounds are all the loop needs up front.
-    const successorEnd = nextPeriodEnd(successorStart, cycle);
+    const successorEnd = nextPeriodEnd(
+      successorStart,
+      cycle,
+      chainAnchorDay(a.periodStart, a.rolledFromAssignment?.periodStart),
+    );
 
     const orgId = a.program.contract.organizationId;
 

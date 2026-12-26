@@ -4,7 +4,11 @@
  * invoiced: docs/enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md.
  */
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { istCalendarDay, istDayStart } from "@/lib/compliance/ist-period";
+import {
+  istCalendarDay,
+  istDayOfMonth,
+  istDayStart,
+} from "@/lib/compliance/ist-period";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { stageOrgBillingEmail } from "@/lib/email/senders/money";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -108,7 +112,7 @@ export function usedLicence(
       });
     }
     start = end;
-    end = nextPeriodEnd(end, sub.cycle);
+    end = nextPeriodEnd(end, sub.cycle, istDayOfMonth(sub.startsAt));
   }
   return {
     from,
@@ -250,7 +254,12 @@ export async function settleUsedLicence(
     );
   }
 
-  const nextEnd = nextPeriodEnd(nextStart, sub.cycle);
+  const nextEnd = nextPeriodEnd(
+    nextStart,
+    sub.cycle,
+    // A start moved past days already invoiced is still the old run of periods.
+    nextStart > args.nextStart ? istDayOfMonth(sub.startsAt) : undefined,
+  );
   const claimed = await tx.billingSubscription.updateMany({
     where: { id: sub.id, ...licenceTermsAsRead(sub) },
     data: {
