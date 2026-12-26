@@ -35,6 +35,16 @@ const ICONS: Record<string, LucideIcon> = {
   pay: CreditCard,
   alert: BellRing,
   "renew-subscription": RefreshCw,
+  "past-due-invoices": CreditCard,
+  "wallet-low": CreditCard,
+  "contract-expiring": RefreshCw,
+  "credit-pool-near-cap": CalendarClock,
+  "pending-overages": CalendarClock,
+  "suspended-member-sessions": CalendarClock,
+  "unscheduled-bookings": Inbox,
+  "unsent-invitations": BellRing,
+  "payout-approval": Landmark,
+  "stuck-payouts": Landmark,
 };
 
 /** A longer button may drop under the text rather than squeeze it. */

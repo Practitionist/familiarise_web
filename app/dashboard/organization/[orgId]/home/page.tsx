@@ -9,6 +9,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { getOrgAnalytics, orgAnalyticsForRole } from "@/lib/data/org-analytics";
 import { getOrgActivityFeed } from "@/lib/data/org-activity";
+import { getOrgMemberOverview } from "@/lib/data/org-overview";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
 
 import { HomePageClient } from "./HomePageClient";
@@ -29,21 +30,19 @@ export default async function OrgHomePage({
     redirect("/dashboard");
   }
 
-  // Only the operator home (the roles holding activity.read) reads the
-  // analytics aggregate and activity feed, so only they get them seeded.
-  const access = await requireOrgAccess(orgId, {
-    readOnly: true,
-    permission: "operations.read",
-  });
-  if (!access.error && hasOrgPermission(access.member, "activity.read")) {
+  const { member, org, session } = baseAccess;
+  const active = member.status === "ACTIVE";
+
+  // The operator Overview reads the analytics aggregate and activity feed, so
+  // only the roles holding `activity.read` get them seeded.
+  const operator = active && hasOrgPermission(member, "activity.read");
+  if (operator) {
     await Promise.allSettled([
       queryClient.prefetchQuery({
         queryKey: ["org-analytics", orgId],
         queryFn: async () => {
           const analytics = await getOrgAnalytics(orgId);
-          return (
-            analytics && orgAnalyticsForRole(analytics, access.member.role)
-          );
+          return analytics && orgAnalyticsForRole(analytics, member.role);
         },
       }),
       queryClient.prefetchQuery({
@@ -51,9 +50,9 @@ export default async function OrgHomePage({
         queryFn: () =>
           getOrgActivityFeed(
             orgId,
-            access.member.role,
-            resolveViewerZone({ userTimezone: access.session.user.timezone }),
-            5,
+            member.role,
+            resolveViewerZone({ userTimezone: session.user.timezone }),
+            4,
           ).then((rows) => ({
             activity: rows,
           })),
@@ -61,9 +60,23 @@ export default async function OrgHomePage({
     ]);
   }
 
+  // Members (the roles without an operations or finance Overview) see their own.
+  const own =
+    active && member.role === "MEMBER"
+      ? await getOrgMemberOverview({
+          orgId,
+          userId: session.user.id,
+          orgMembershipId: member.id,
+          expertProfileId: member.expertProfileId,
+          rateCardOverrideId: member.rateCardOverrideId,
+          isLearner: member.persona === "LEARNER" && org.canSponsor,
+          isExpert: member.persona === "EXPERT" && org.canHost,
+        })
+      : null;
+
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <HomePageClient orgId={orgId} />
+      <HomePageClient orgId={orgId} viewerId={session.user.id} member={own} />
     </HydrationBoundary>
   );
 }

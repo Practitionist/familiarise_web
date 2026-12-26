@@ -1,49 +1,78 @@
 /**
- * #777 §A + #779 §F — the single org-state model behind BOTH the Getting-Started
- * activation checklist (new orgs) AND the "action required" center (ongoing
- * condition banners). #777 calls for designing this once and reusing it for the
- * checklist, the verification banner, and the nav entry — this is that model.
+ * The single model of what an organisation still has to do: the "Get started"
+ * checklist of a new organisation and the "Needs you" list of a running one.
  *
- * The derivations are PURE over an `OrgActivationSnapshot` (so they unit-test
- * without a DB, and client components can import them — keep this module free
- * of server-only imports). `resolveActivationSignals` in
- * org-activation-signals.ts does the few extra reads the analytics payload
- * doesn't already carry; the analytics route merges them in and the home page
- * maps the payload → snapshot → derived steps/banners.
- *
- * Deliberately surfaces only banners whose data exists today. Dunning sequences,
- * dispute-deadline alerts, and the cycle engine are v4 (#779 §B/§D) — their
- * banners arrive when their crons do.
+ * Every derivation is PURE over an `OrgActivationSnapshot` and the viewer, so it
+ * unit-tests without a DB and client components can import it (keep this module
+ * free of server-only imports). `resolveActivationSignals` reads the signals the
+ * analytics payload doesn't already carry. An item offers only what the viewer's
+ * role can do, and otherwise says who can.
  */
-import type { FundingSource, OrgStatus } from "@prisma/client";
+import type { OrgStatus } from "@prisma/client";
+
+import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
+import {
+  canOpenOrgPage,
+  type OrganizationNavInput,
+} from "@/lib/dashboard/nav/organization";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+
+export interface CappedProgram {
+  name: string;
+  /** Sessions, or paise for a program that gives money. */
+  unit: "SESSIONS" | "RUPEES";
+  used: number;
+  total: number;
+  percent: number;
+  /** ISO end of the running cycle. */
+  periodEnd: string;
+}
+
+export interface ExpiringContract {
+  endsAt: string;
+  programCount: number;
+}
 
 export interface OrgActivationSnapshot {
   status: OrgStatus;
   canSponsor: boolean;
   canHost: boolean;
-  fundingSource: FundingSource | null;
   memberCount: number;
   activeProgramCount: number;
   activeAssignmentCount: number;
-  billingConfigured: boolean;
   hasContract: boolean;
-  hasActiveContract: boolean;
-  kybVerified: boolean;
-  // action-center signals (each banner only renders when its datum is present)
+  /** The address an invoice must print is complete. */
+  buyerAddressComplete: boolean;
+  // Signals: an item only renders when its datum is present.
   pastDueInvoiceCount: number;
-  outstandingInvoicePaise: number;
+  /** The oldest late invoice, for a viewer who reads Billing. */
+  overdueInvoice?: {
+    id: string;
+    number: string;
+    duePaise: number;
+    dueDate: string;
+  } | null;
   contractExpiringSoonCount: number;
+  expiringContract?: ExpiringContract | null;
   pendingOverageCount: number;
   pendingOveragePaise: number;
   stuckPayoutCount: number;
   walletBalancePaise: number | null; // null = not a wallet org
   /** BillingAccount.minBalancePaise; null = no floor configured, so no alert. */
   walletMinBalancePaise: number | null;
-  creditPoolMaxUtilizationPct: number | null;
-  /** #1744 — live programmes still set to the refused CHARGE_MEMBER. */
-  memberBilledOverageProgramNames?: string[];
-  /** #1527 decision 6 — upcoming booked sessions of suspended members. */
+  cappedProgram?: CappedProgram | null;
   suspendedMemberUpcomingCount?: number;
+  unsentInvitationCount?: number;
+  unscheduledPaidCount?: number;
+  unscheduledOldestAt?: string | null;
+  /** Payouts waiting for this organisation's own approval. */
+  payoutsAwaitingApproval?: {
+    count: number;
+    amountPaise: number;
+    periodStart: string;
+    periodEnd: string;
+  } | null;
 }
 
 export interface ActivationStep {
@@ -51,6 +80,8 @@ export interface ActivationStep {
   label: string;
   done: boolean;
   href: string;
+  /** Said instead of linking, when the viewer's role can't do the step. */
+  who?: string;
 }
 
 type ActionSeverity = "critical" | "warning" | "info";
@@ -64,175 +95,317 @@ export interface ActionItem {
   ctaHref: string;
 }
 
+export type OrgViewer = Omit<OrganizationNavInput, "orgId">;
+
+const CAP_NEAR_PERCENT = 80;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const count = (n: number, one: string, many = `${one}s`) =>
+  `${n} ${n === 1 ? one : many}`;
+const money = (paise: number) =>
+  formatCurrencyAmountDroppingZeroFraction(paise, "INR");
+
+/** A new organisation has nothing to report yet, only setting up to do. */
+export function isNewOrg(s: OrgActivationSnapshot): boolean {
+  if (s.memberCount > 1) return false;
+  return !s.canSponsor || (!s.hasContract && s.activeProgramCount === 0);
+}
+
 /**
- * The activation checklist — capability-aware. A SPONSOR org's path runs
- * verify → KYB(INVOICE) → billing → contract → program → invite → assign;
- * HOST-only orgs collapse to verify → invite. Each step deep-links to the
- * surface that completes it.
+ * The activation checklist, by what the organisation does. A sponsor runs
+ * about → verify → address → contract → program → invite → assign; a host-only
+ * organisation about → verify → invite.
  */
 export function deriveActivationChecklist(
   s: OrgActivationSnapshot,
   orgId: string,
+  viewer?: OrgViewer,
 ): ActivationStep[] {
   const base = `/dashboard/organization/${orgId}`;
-  const steps: ActivationStep[] = [
-    {
-      key: "verify",
-      label: "Get your organization verified",
-      done: s.status === "ACTIVE",
-      href: `${base}/settings`,
-    },
-  ];
+  const step = (
+    key: string,
+    label: string,
+    done: boolean,
+    path: string,
+    needs: OrgSurface,
+    who: string,
+  ): ActivationStep => ({
+    key,
+    label,
+    done,
+    href: `${base}/${path}`,
+    ...(viewer && !done && !hasOrgPermission(viewer, needs) ? { who } : {}),
+  });
+  const owner = "An owner does this";
+  const governance = "An owner or maintainer does this";
 
+  const steps: ActivationStep[] = [
+    step(
+      "about",
+      "Tell us about the organisation",
+      true,
+      "settings/general",
+      "settings.manage",
+      governance,
+    ),
+    step(
+      "verify",
+      "Our team verifies it",
+      s.status === "ACTIVE",
+      "settings/general",
+      "settings.manage",
+      governance,
+    ),
+  ];
   if (s.canSponsor) {
-    if (s.fundingSource === "INVOICE") {
-      steps.push({
-        key: "kyb",
-        label: "Complete KYB verification (required for invoicing)",
-        done: s.kybVerified,
-        href: `${base}/settings`,
-      });
-    }
     steps.push(
-      {
-        key: "billing",
-        label: "Configure billing & funding",
-        done: s.billingConfigured,
-        href: `${base}/billing`,
-      },
-      {
-        key: "contract",
-        label: "Create a contract",
-        done: s.hasContract,
-        href: `${base}/contracts`,
-      },
-      {
-        key: "program",
-        label: "Create your first program",
-        done: s.activeProgramCount > 0,
-        href: `${base}/programs`,
-      },
+      step(
+        "address",
+        "Add your registered address and GST state",
+        s.buyerAddressComplete,
+        "settings/billing",
+        "billing.manage",
+        "An owner or finance does this",
+      ),
+      step(
+        "contract",
+        "Create a contract",
+        s.hasContract,
+        "contracts",
+        "contracts.manage",
+        owner,
+      ),
+      step(
+        "program",
+        "Create your first program",
+        s.activeProgramCount > 0,
+        "programs",
+        "programs.manage",
+        governance,
+      ),
     );
   }
-
-  steps.push({
-    key: "invite",
-    label:
-      s.canHost && !s.canSponsor ? "Invite your experts" : "Invite members",
-    done: s.memberCount > 1,
-    // #1132 — `${base}/invitations` is a hard 404: ADR 19 folded invitations
-    // into the members page as a tab and this link was never updated, so the
-    // Getting-Started checklist sent every new org to a not-found page. The
-    // tab value matches MembersTabs; `tab` is UrlTabs' default paramName.
-    href: `${base}/members?tab=invitations`,
-  });
-
+  steps.push(
+    step(
+      "invite",
+      s.canHost && !s.canSponsor ? "Invite your experts" : "Invite people",
+      s.memberCount > 1,
+      "members?tab=invitations",
+      "invitations.manage",
+      governance,
+    ),
+  );
   if (s.canSponsor) {
-    steps.push({
-      key: "assign",
-      label: "Assign members to a program",
-      done: s.activeAssignmentCount > 0,
-      href: `${base}/programs`,
-    });
+    steps.push(
+      step(
+        "assign",
+        "Add people to the program",
+        s.activeAssignmentCount > 0,
+        "programs",
+        "programs.assign",
+        governance,
+      ),
+    );
   }
-
   return steps;
 }
 
-/** True once every applicable activation step is done — hides the checklist. */
+/** True once every applicable activation step is done. */
 export function isOrgActivated(s: OrgActivationSnapshot, orgId = "_"): boolean {
   return deriveActivationChecklist(s, orgId).every((step) => step.done);
 }
 
 /**
- * The "action required" center — the condition banners a customer should act on
- * NOW, ordered by severity. Only includes conditions whose backing data exists
- * today. Organization status (pending verification, suspended) is not repeated
- * here: the dashboard shell banner owns it on every page.
+ * "Needs you": what the viewer should act on now, most urgent first, filtered
+ * to pages the viewer can open. Organisation status is not repeated here: the
+ * dashboard shell banner owns it on every page.
  */
 export function deriveActionCenter(
   s: OrgActivationSnapshot,
   orgId: string,
+  viewer: OrgViewer,
+  { zone = "Asia/Kolkata", now = new Date() } = {},
 ): ActionItem[] {
   const base = `/dashboard/organization/${orgId}`;
+  const can = (surface: OrgSurface) => hasOrgPermission(viewer, surface);
+  const date = (iso: string) => formatInViewerZone(iso, zone, "d MMMM");
+  // The server takes no payment or top-up until the organisation is active.
+  const active = s.status === "ACTIVE";
+  const pays = can("billing.manage") && active;
+  let payNote = "";
+  if (!can("billing.manage")) payNote = "An owner or finance can";
+  else if (s.status === "SUSPENDED") {
+    payNote = "Payments are paused while the organisation is suspended.";
+  } else if (!active) {
+    payNote = "Payments open once the organisation is verified.";
+  }
+  const whoPays = (verb: string) =>
+    payNote === "An owner or finance can" ? `${payNote} ${verb}.` : payNote;
   const items: ActionItem[] = [];
 
   if (s.pastDueInvoiceCount > 0) {
+    const one = s.pastDueInvoiceCount === 1 ? s.overdueInvoice : null;
+    let title = `${count(s.pastDueInvoiceCount, "invoice")} ${s.pastDueInvoiceCount === 1 ? "is" : "are"} late`;
+    let body = "Bookings can stop while an invoice is unpaid.";
+    if (one) {
+      const days = Math.max(
+        1,
+        Math.floor((now.getTime() - Date.parse(one.dueDate)) / DAY_MS),
+      );
+      title = `Invoice ${one.number} is ${count(days, "day")} late`;
+      body = `${money(one.duePaise)}, due ${date(one.dueDate)}.`;
+    }
+    const href = `${base}/billing`;
     items.push({
       key: "past-due-invoices",
       severity: "critical",
-      title: `${s.pastDueInvoiceCount} invoice${s.pastDueInvoiceCount === 1 ? "" : "s"} overdue`,
-      body: "Pay overdue invoices to keep bookings flowing.",
-      ctaLabel: "Pay now",
-      ctaHref: `${base}/billing`,
+      title,
+      body: pays ? body : `${body} ${whoPays("pay it")}`,
+      ctaLabel: pays ? "Pay it" : "See it",
+      ctaHref: one ? `${href}?invoice=${one.id}` : href,
     });
   }
 
+  // Strictly below the floor, the same predicate as the wallet-low bell.
   if (
-    s.creditPoolMaxUtilizationPct !== null &&
-    s.creditPoolMaxUtilizationPct >= 80
+    s.walletBalancePaise !== null &&
+    s.walletMinBalancePaise !== null &&
+    s.walletBalancePaise < s.walletMinBalancePaise
   ) {
+    const body = "Add money so bookings don’t stop when it runs out.";
     items.push({
-      key: "credit-pool-near-cap",
+      key: "wallet-low",
       severity: "warning",
-      title: `Program usage at ${Math.round(s.creditPoolMaxUtilizationPct)}%`,
-      body: "A program is close to its cap. Top up or upsize before members hit overage.",
-      ctaLabel: "View programs",
-      ctaHref: `${base}/programs`,
-    });
-  }
-
-  for (const name of s.memberBilledOverageProgramNames ?? []) {
-    // #1744 — CHARGE_MEMBER is refused at configuration time; a programme
-    // saved before the guard keeps writing off the over-cap portion.
-    items.push({
-      key: `member-billed-overage:${name}`,
-      severity: "warning",
-      title: `Programme ${name} bills members for overage`,
-      body: "Charging members is no longer offered: the member pays after the session while the expert is paid on the full price. Switch the programme to BLOCK or CHARGE_ORG.",
-      ctaLabel: "Edit programme",
-      ctaHref: `${base}/programs`,
-    });
-  }
-
-  const suspendedSessions = s.suspendedMemberUpcomingCount ?? 0;
-  if (suspendedSessions > 0) {
-    // #1527 decision 6 — suspension keeps these bookings; the org decides.
-    items.push({
-      key: "suspended-member-sessions",
-      severity: "warning",
-      title: `${suspendedSessions} upcoming session${suspendedSessions === 1 ? "" : "s"} for suspended members`,
-      body: "Suspended members keep sessions that were already booked. Cancel and refund them deliberately, or restore the member.",
-      ctaLabel: "Review sessions",
-      ctaHref: `${base}/appointments?tab=everyone&members=suspended`,
+      title: "Your wallet is running low",
+      body: pays ? body : `${body} ${whoPays("add it")}`,
+      ctaLabel: pays ? "Add money" : "See it",
+      ctaHref: `${base}/billing?tab=wallet`,
     });
   }
 
   if (s.contractExpiringSoonCount > 0) {
+    const contract = s.expiringContract;
+    const one = s.contractExpiringSoonCount === 1 && contract;
+    const renews = can("contracts.manage");
+    const onIt = contract?.programCount
+      ? `${count(contract.programCount, "program")} ${contract.programCount === 1 ? "is" : "are"} on it. `
+      : "";
     items.push({
       key: "contract-expiring",
       severity: "warning",
-      title: `${s.contractExpiringSoonCount} contract${s.contractExpiringSoonCount === 1 ? "" : "s"} expiring soon`,
-      body: "Renew or review contracts expiring within 30 days so coverage doesn't lapse.",
-      ctaLabel: "Review contracts",
+      title: one
+        ? `Your contract ends on ${date(contract.endsAt)}`
+        : `${count(s.contractExpiringSoonCount, "contract")} end within 30 days`,
+      body: `${one ? onIt : ""}${renews ? "Renew it so bookings carry on." : "An owner can renew it."}`,
+      ctaLabel: renews ? "Renew" : "See it",
       ctaHref: `${base}/contracts`,
     });
   }
 
+  const capped = s.cappedProgram;
+  if (capped && capped.percent >= CAP_NEAR_PERCENT) {
+    const days = Math.ceil(
+      (Date.parse(capped.periodEnd) - now.getTime()) / DAY_MS,
+    );
+    let used = `${Math.round(capped.percent)}% used`;
+    if (capped.total > 0) {
+      used =
+        capped.unit === "SESSIONS"
+          ? `${capped.used} of ${capped.total} sessions booked`
+          : `${money(capped.used)} of ${money(capped.total)} used`;
+    }
+    items.push({
+      key: "credit-pool-near-cap",
+      severity: "warning",
+      title: `${capped.name} is almost used up`,
+      body: days > 0 ? `${used}, and ${count(days, "day")} left.` : `${used}.`,
+      ctaLabel: "Open",
+      ctaHref: `${base}/programs`,
+    });
+  }
+
+  const unscheduled = s.unscheduledPaidCount ?? 0;
+  if (unscheduled > 0 && can("appointments.unscheduled.read")) {
+    const waited = s.unscheduledOldestAt
+      ? Math.floor((now.getTime() - Date.parse(s.unscheduledOldestAt)) / DAY_MS)
+      : 0;
+    const sets = can("appointments.allocate.calendarRead");
+    const age =
+      waited > 0
+        ? `The oldest has waited ${count(waited, "day")}.`
+        : "The oldest was asked for today.";
+    items.push({
+      key: "unscheduled-bookings",
+      severity: "warning",
+      title: `${count(unscheduled, "paid booking")} ${unscheduled === 1 ? "has" : "have"} no time yet`,
+      body: sets ? age : `${age} An owner or maintainer can set the times.`,
+      ctaLabel: sets ? "Set times" : "See them",
+      ctaHref: `${base}/appointments?tab=unscheduled`,
+    });
+  }
+
+  const unsent = s.unsentInvitationCount ?? 0;
+  if (unsent > 0 && can("invitations.manage") && s.status !== "SUSPENDED") {
+    items.push({
+      key: "unsent-invitations",
+      severity: "warning",
+      title: `${count(unsent, "invitation")} ${unsent === 1 ? "wasn’t" : "weren’t"} emailed`,
+      body: "Send them again, or copy the link and share it yourself.",
+      ctaLabel: "Send",
+      ctaHref: `${base}/members?tab=invitations`,
+    });
+  }
+
+  const suspended = s.suspendedMemberUpcomingCount ?? 0;
+  if (suspended > 0 && can("operations.read")) {
+    // Suspension keeps these bookings; the organisation decides.
+    const decides =
+      can("appointments.actForOrg.cancel") && can("members.manage");
+    const it = suspended === 1 ? "it" : "them";
+    items.push({
+      key: "suspended-member-sessions",
+      severity: "warning",
+      title:
+        suspended === 1
+          ? "A suspended member still has a session booked"
+          : `${suspended} sessions are booked for suspended members`,
+      body: decides
+        ? `Keep ${it}, cancel ${it} or restore the member.`
+        : `An owner or maintainer can cancel ${it} or restore the member.`,
+      ctaLabel: "Look",
+      ctaHref: `${base}/appointments?tab=everyone&members=suspended`,
+    });
+  }
+
+  const payouts = s.payoutsAwaitingApproval;
+  if (payouts && payouts.count > 0 && can("payouts.approve")) {
+    const one = payouts.count === 1;
+    items.push({
+      key: "payout-approval",
+      severity: "warning",
+      title: one
+        ? "A payout is waiting for approval"
+        : `${payouts.count} payouts are waiting for approval`,
+      body: one
+        ? `${money(payouts.amountPaise)} for ${date(payouts.periodStart)} to ${date(payouts.periodEnd)}.`
+        : `${money(payouts.amountPaise)} in total.`,
+      ctaLabel: "Review",
+      ctaHref: `${base}/payouts`,
+    });
+  }
+
   if (s.pendingOverageCount > 0) {
-    // #777 §C — overage-as-expansion prompt: recurring overage is the
-    // strongest buy-more signal, so frame the cost against upsizing the
-    // allocation instead of just reporting a count.
-    const overageRupees =
+    const changes = can("programs.manage");
+    const amount =
       s.pendingOveragePaise > 0
-        ? ` (₹${Math.round(s.pendingOveragePaise / 100).toLocaleString("en-IN")} this cycle)`
+        ? `${money(s.pendingOveragePaise)} beyond what the programs cover. `
         : "";
     items.push({
       key: "pending-overages",
       severity: "info",
-      title: `${s.pendingOverageCount} pending overage${s.pendingOverageCount === 1 ? "" : "s"}${overageRupees}`,
-      body: "Members are booking past their covered allocation. If this recurs, expanding the program allocation is usually cheaper than paying overage.",
-      ctaLabel: "Review allocation",
+      title: `${count(s.pendingOverageCount, "session")} went past a program’s limit`,
+      body: `${amount}${changes ? "Giving more on the program usually costs less." : "An owner or maintainer can change what it gives."}`,
+      ctaLabel: changes ? "Review allocation" : "See programs",
       ctaHref: `${base}/programs`,
     });
   }
@@ -241,28 +414,19 @@ export function deriveActionCenter(
     items.push({
       key: "stuck-payouts",
       severity: "info",
-      title: `${s.stuckPayoutCount} payout${s.stuckPayoutCount === 1 ? "" : "s"} pending platform enablement`,
-      body: "Payout disbursement isn't live yet — these are held, not failed.",
-      ctaLabel: "View payouts",
+      title: `${count(s.stuckPayoutCount, "payout")} held until payouts are switched on`,
+      body: "Sending money isn’t switched on yet. These are held, not failed.",
+      ctaLabel: "See payouts",
       ctaHref: `${base}/payouts`,
     });
   }
 
-  // Same predicate as the wallet-low bell cron: strictly below the floor.
-  if (
-    s.walletBalancePaise !== null &&
-    s.walletMinBalancePaise !== null &&
-    s.walletBalancePaise < s.walletMinBalancePaise
-  ) {
-    items.push({
-      key: "wallet-low",
-      severity: "warning",
-      title: "Wallet balance low",
-      body: "Top up to avoid bookings failing when the balance runs out.",
-      ctaLabel: "Top up",
-      ctaHref: `${base}/billing`,
-    });
-  }
-
-  return items;
+  const rank: Record<ActionSeverity, number> = {
+    critical: 0,
+    warning: 1,
+    info: 2,
+  };
+  return items
+    .filter((item) => canOpenOrgPage(viewer, item.ctaHref))
+    .sort((a, b) => rank[a.severity] - rank[b.severity]);
 }

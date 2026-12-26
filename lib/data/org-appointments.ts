@@ -22,6 +22,10 @@ import {
   type ListAppointmentsResult,
 } from "@/lib/api/scope/list-appointments";
 import { toPlain } from "@/lib/data/serialize";
+import {
+  liveOccurrenceWhere,
+  REJOIN_GRACE_MS,
+} from "@/lib/appointments/occurrences";
 import { suspendedMemberAttendeeWhere } from "@/lib/enterprise/suspended-member-sessions";
 
 export interface GetOrgAppointmentsArgs {
@@ -68,6 +72,29 @@ export async function getOrgMemberAppointments(
     appointmentType: args.appointmentType,
     page: args.page ?? 1,
     perPage: args.perPage ?? 20,
+  });
+  return toPlain(result);
+}
+
+/** One member's bookings here that still have a session ahead or open to rejoin. */
+export async function getOrgMemberUpcoming(
+  orgId: string,
+  userId: string,
+  now: Date = new Date(),
+): Promise<ListAppointmentsResult> {
+  const result = await listAppointmentsScoped({
+    scope: { kind: "orgMember", orgId, userId },
+    userId,
+    perPage: 100,
+    now,
+    extraWhere: {
+      occurrences: {
+        some: {
+          ...liveOccurrenceWhere,
+          endsAt: { gte: new Date(now.getTime() - REJOIN_GRACE_MS) },
+        },
+      },
+    },
   });
   return toPlain(result);
 }

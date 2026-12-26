@@ -92,6 +92,8 @@ export interface OrgAnalyticsPayload {
     total: number;
     active: number;
     activeAssignments: number;
+    /** Members holding at least one of those places. */
+    people: number;
   };
   monthlySeries: OrgMonthlySeriesPoint[];
   programBreakdown: OrgProgramBreakdownRow[];
@@ -162,7 +164,7 @@ export async function getOrgAnalytics(
     memberAggregate,
     memberByRole,
     programTotal,
-    activeAssignments,
+    assignmentsByMember,
     recentWallet,
     outstandingInvoiceAgg,
     paidInvoiceAgg,
@@ -189,7 +191,9 @@ export async function getOrgAnalytics(
       where: { contract: { organizationId: orgId } },
       _count: { _all: true },
     }),
-    prisma.programAssignment.count({
+    prisma.programAssignment.groupBy({
+      by: ["orgMembershipId"],
+      _count: { _all: true },
       where: {
         program: { contract: { organizationId: orgId } },
         periodEnd: { gte: now },
@@ -470,7 +474,11 @@ export async function getOrgAnalytics(
     programs: {
       total: programTotalCount,
       active: programActive,
-      activeAssignments,
+      activeAssignments: assignmentsByMember.reduce(
+        (acc, m) => acc + m._count._all,
+        0,
+      ),
+      people: assignmentsByMember.length,
     },
     monthlySeries,
     programBreakdown,
@@ -540,7 +548,14 @@ export function orgAnalyticsForRole(
       capabilities: { ...payload.capabilities, walletBalancePaise: null },
       // #1527 review — pendingOveragePaise is a paise figure too; keep the
       // non-money activation signals a SUPPORT viewer still needs.
-      activation: { ...payload.activation, pendingOveragePaise: 0 },
+      activation: {
+        ...payload.activation,
+        pendingOveragePaise: 0,
+        cappedProgram:
+          payload.activation.cappedProgram?.unit === "RUPEES"
+            ? { ...payload.activation.cappedProgram, used: 0, total: 0 }
+            : (payload.activation.cappedProgram ?? null),
+      },
       monthlySeries: (payload.monthlySeries ?? []).map((pt) => ({
         ...pt,
         spendPaise: 0,
