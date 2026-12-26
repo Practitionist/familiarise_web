@@ -34,7 +34,7 @@ export default function PrivacyPolicyPage() {
       summary={
         <details className="mt-8 max-w-[44em] rounded-[20px] bg-zinc-100">
           <summary className="flex min-h-14 cursor-pointer items-center px-6 font-bold focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-zinc-950">
-            The short version
+            <h2 className="font-bold">The short version</h2>
           </summary>
           <div className="px-6 pb-6">
             <p className="mb-4 font-semibold">

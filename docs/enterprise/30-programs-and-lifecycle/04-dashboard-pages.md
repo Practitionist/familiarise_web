@@ -144,7 +144,8 @@ is no org `/plans` page either: discovery reads each per-type plan's visibility
 A few additional surfaces are not in the org-scoped tree:
 
 - `/organizations/invite/[token]` — invite-accept landing
-  (`app/organizations/invite/[token]/page.tsx`).
+  (`app/organizations/invite/[token]/page.tsx`). It asks a signed-in person
+  before joining them, shows one screen per refusal, and never joins by itself.
 - `/dashboard/org-workspace/[orgWorkspaceId]/**` — **the cross-org portfolio**,
   titled "All organizations" in the UI. Keyed on `OrgWorkspaceProfile.id`. Has
   its own sidebar (mirrors `/dashboard/admin` and `/dashboard/staff`) with four

@@ -91,7 +91,7 @@ export function PolicyPage({
           <h1
             className={cn(
               HEADING,
-              "max-w-[13em] text-[clamp(2.25rem,4vw,4.5rem)]",
+              "max-w-[13em] text-[clamp(2.25rem,4vw,4.5rem)] leading-none",
             )}
           >
             {title}
