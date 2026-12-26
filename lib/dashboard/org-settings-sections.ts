@@ -1,11 +1,9 @@
 /**
- * Org Settings sections (#1527): one URL per section under
+ * Organisation settings: one address per section under
  * `/dashboard/organization/<id>/settings/<key>`, grouped for the shared
- * SettingsLayout. Each carries the gate its server routes use, so a role
- * never sees a section that 403s. MAINTAINER reads Security as status only;
- * every write and secret stays OWNER-only in the panels and routes. Keys are
- * the retired `?tab=` values, so old links map one to one. Pure: the shells,
- * Find and the section pages share it.
+ * SettingsLayout. Each carries the gate its server routes use, so a role never
+ * sees a section that refuses it. A role that may only read a section sees it
+ * without the controls. Pure: the shells, Find and the section pages share it.
  */
 
 import type { OrgRole } from "@prisma/client";
@@ -13,11 +11,18 @@ import type { OrgRole } from "@prisma/client";
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 
 export type OrgSettingsKey =
-  "general" | "branding" | "sso" | "billing" | "webhooks" | "data-exports";
+  | "general"
+  | "rules"
+  | "owners"
+  | "tax"
+  | "billing"
+  | "sso"
+  | "data-exports"
+  | "webhooks";
 
 export interface OrgSettingsSection {
   key: OrgSettingsKey;
-  group: "General" | "Security" | "Billing" | "Integrations";
+  group: "Your organisation" | "Money" | "Sign-in" | "Data";
   label: string;
   description: string;
   show: (can: (surface: OrgSurface) => boolean) => boolean;
@@ -26,53 +31,66 @@ export interface OrgSettingsSection {
 export const ORG_SETTINGS_SECTIONS: readonly OrgSettingsSection[] = [
   {
     key: "general",
-    group: "General",
-    label: "General",
-    description: "Organization profile and shape, and the cancellation policy",
-    // GOVERNANCE (#1527 decision 7).
+    group: "Your organisation",
+    label: "Profile",
+    description: "Name, description, logo and banner",
     show: (can) => can("settings.manage"),
   },
   {
-    key: "branding",
-    group: "General",
-    label: "Branding",
-    description: "Logo and banner on this organization's pages",
+    key: "rules",
+    group: "Your organisation",
+    label: "Booking rules",
+    description: "Refunds when you cancel, and how long recordings are kept",
+    show: (can) =>
+      can("settings.cancellationPolicy.publish") || can("settings.ownerFields"),
+  },
+  {
+    key: "owners",
+    group: "Your organisation",
+    label: "Ownership and closing",
+    description: "Owners, leaving, and closing the organisation",
     show: (can) => can("settings.manage"),
   },
   {
-    key: "sso",
-    group: "Security",
-    label: "Domains & SSO",
-    description: "Verified email domains and single sign-on",
-    // Reads are identity.read; claim/verify/SSO writes need identity.manage.
-    show: (can) => can("identity.read"),
+    key: "tax",
+    group: "Money",
+    label: "Tax and address",
+    description: "GST, PAN and the address on invoices",
+    // Finance reads the address its invoices carry; only an owner changes it.
+    show: (can) => can("settings.ownerFields") || can("billing.manage"),
   },
   {
     key: "billing",
-    group: "Billing",
-    label: "Billing contacts",
-    description: "Where invoices go and your payment terms",
-    // `billing.manage`, not settings.manage: BILLING_ADMIN owns these two
-    // fields (BILLING_ADMIN_FIELDS in the org PATCH route).
+    group: "Money",
+    label: "Billing contact",
+    description: "Who gets invoices, and how you pay",
     show: (can) => can("billing.manage"),
   },
   {
-    key: "webhooks",
-    group: "Integrations",
-    label: "Webhooks",
-    description: "Events this organization sends to your systems",
-    // #1527 §17b — OWNER + BILLING_ADMIN.
-    show: (can) => can("integrations.manage"),
+    key: "sso",
+    group: "Sign-in",
+    label: "Domains and sign-in",
+    description: "Let people sign in with their work account",
+    show: (can) => can("identity.read"),
   },
   {
     key: "data-exports",
-    group: "Integrations",
-    label: "Data exports",
-    description: "People and finance data bundles",
-    // #1527 decision 4 — people (GOVERNANCE) or finance (OW + BA) bundles.
+    group: "Data",
+    label: "Download your data",
+    description: "People or money, as one file",
     show: (can) => can("dataExports.people") || can("dataExports.finance"),
   },
+  {
+    key: "webhooks",
+    group: "Data",
+    label: "Connect your systems",
+    description: "Tell your own software when something happens",
+    show: (can) => can("integrations.manage"),
+  },
 ];
+
+/** Section addresses that were merged into another; the old ones still open it. */
+const MERGED: Record<string, OrgSettingsKey> = { branding: "general" };
 
 /** The sections a role may open, in nav order. */
 export function orgSettingsSectionsFor(role: OrgRole): OrgSettingsSection[] {
@@ -80,7 +98,7 @@ export function orgSettingsSectionsFor(role: OrgRole): OrgSettingsSection[] {
   return ORG_SETTINGS_SECTIONS.filter((s) => s.show(can));
 }
 
-/** Whether the avatar menu offers "<Org> settings" at all (#1527). */
+/** Whether the avatar menu offers "<Org> settings" at all. */
 export function canOpenOrgSettings(role: OrgRole): boolean {
   return orgSettingsSectionsFor(role).length > 0;
 }
@@ -96,7 +114,12 @@ export function orgSettingsGroups(
   role: OrgRole,
 ): {
   title: string;
-  sections: { key: string; label: string; description: string; href: string }[];
+  sections: {
+    key: OrgSettingsKey;
+    label: string;
+    description: string;
+    href: string;
+  }[];
 }[] {
   const groups: ReturnType<typeof orgSettingsGroups> = [];
   for (const s of orgSettingsSectionsFor(role)) {
@@ -119,7 +142,11 @@ export function isOrgSettingsKey(
   return ORG_SETTINGS_SECTIONS.some((s) => s.key === value);
 }
 
-/** "<Org name> settings" for the avatar menu, the name capped (#1527). */
+/** Where a merged section went, or null for a section that never existed. */
+export const mergedSettingsKey = (value: string): OrgSettingsKey | null =>
+  MERGED[value] ?? null;
+
+/** "<Org name> settings" for the avatar menu, the name capped. */
 export function orgSettingsLabel(orgName: string, max = 28): string {
   const name = orgName.length > max ? `${orgName.slice(0, max - 1)}…` : orgName;
   return `${name} settings`;

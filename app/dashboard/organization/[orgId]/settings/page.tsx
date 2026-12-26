@@ -3,11 +3,12 @@ import { notFound, redirect } from "next/navigation";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { accountSettingsHref } from "@/lib/dashboard/account-href";
 import {
+  mergedSettingsKey,
   orgSettingsHref,
   orgSettingsSectionsFor,
 } from "@/lib/dashboard/org-settings-sections";
 
-/** The permitted settings hub renders in the layout; old tab links resolve to a form. */
+/** The layout draws the list of sections; an old `?tab=` link opens its section. */
 export default async function OrgSettingsPage({
   params,
   searchParams,
@@ -21,15 +22,15 @@ export default async function OrgSettingsPage({
   if (access.error) notFound();
 
   const tab = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
+  if (!tab) return null;
   if (tab === "notifications") {
     redirect(
       accountSettingsHref(access.session.user, "notifications") ??
         `/dashboard/organization/${orgId}/home`,
     );
   }
+  const key = mergedSettingsKey(tab) ?? tab;
   const sections = orgSettingsSectionsFor(access.member.role);
-  if (sections.length === 0) redirect(`/dashboard/organization/${orgId}/home`);
-  if (!tab) return null;
-  const target = sections.find((s) => s.key === tab) ?? sections[0];
-  redirect(orgSettingsHref(orgId, target.key));
+  const target = sections.find((s) => s.key === key) ?? sections[0];
+  redirect(orgSettingsHref(orgId, target?.key));
 }

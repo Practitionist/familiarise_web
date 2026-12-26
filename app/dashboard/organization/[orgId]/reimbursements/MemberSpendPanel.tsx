@@ -1,232 +1,313 @@
 "use client";
 
 /**
- * C4: reimbursement report for orgs on PERSONAL funding — the Billing
- * "Member spend" tab since #1527 Q7 (renamed from Reimbursements). Per-member
- * totals, a paginated payment list and the /export CSV.
+ * Billing › To pay back: what the organisation owes members who paid with their
+ * own card. Familiarise keeps the list; the organisation pays it through payroll.
  */
-
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
-import { format } from "date-fns";
-import { Download } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { z } from "zod";
+
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { Facts, Refreshing } from "@/components/dashboard/form/parts";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
-import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import {
-  DateRangeMenu,
-  dateRangeBounds,
-  type DateRange,
-} from "@/components/dashboard/DateRangeMenu";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import {
-  ScopedListTable,
-  type Column,
-} from "@/components/dashboard/ScopedListTable";
+  istMonthKeys,
+  istMonthStart,
+  nextMonthStart,
+} from "@/lib/compliance/ist-period";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
+import { getJson, orgApi } from "@/lib/dashboard/org-commerce/request";
+import { counted } from "../billing/billing-words";
+import { ZonedDay } from "../billing/ZonedDay";
 
-interface ReimbursementRow {
-  id: string;
-  amountPaise: number;
-  currency: string;
-  description: string | null;
-  createdAt: string;
-  user: { id: string; name: string | null; email: string };
-  /** Gross, refunded and net in paise — see the route's netting rationale. */
-  grossPaise: number;
-  refundedPaise: number;
-  netReimbursablePaise: number;
+const spendSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      description: z.string().nullable(),
+      createdAt: z.string(),
+      refundedPaise: z.number(),
+      netReimbursablePaise: z.number(),
+    }),
+  ),
+  total: z.number(),
+  page: z.number(),
+  perPage: z.number(),
+  totalRefundedPaise: z.number(),
+  totalNetPaise: z.number(),
+  byMember: z.array(
+    z.object({
+      userId: z.string(),
+      name: z.string().nullable(),
+      email: z.string().nullable(),
+      netReimbursablePaise: z.number(),
+      paymentCount: z.number(),
+    }),
+  ),
+});
+type MemberSpend = z.output<typeof spendSchema>["byMember"][number];
+
+const nameOf = (m: MemberSpend) => m.name ?? m.email ?? "A former member";
+
+const MONTHS_BACK = 12;
+const monthName = new Intl.DateTimeFormat("en-IN", {
+  month: "long",
+  year: "numeric",
+  timeZone: "Asia/Kolkata",
+});
+
+/** This month and the eleven before it, newest first, as India months. */
+export const recentMonths = (now = new Date()) =>
+  istMonthKeys(now, MONTHS_BACK)
+    .reverse()
+    .map((value) => ({
+      value,
+      label: monthName.format(istMonthStart(value)),
+    }));
+
+/** The first and last instant of an India month, as the routes take them. */
+function monthQuery(month: string): Record<string, string> {
+  if (month === "all") return {};
+  const from = istMonthStart(month);
+  return {
+    from: from.toISOString(),
+    to: new Date(nextMonthStart(from).getTime() - 1).toISOString(),
+  };
 }
 
-interface ByMemberRow {
-  userId: string;
-  name: string | null;
-  email: string | null;
-  totalPaise: number;
-  refundedPaise: number;
-  netReimbursablePaise: number;
-  paymentCount: number;
-}
+const spendUrl = (orgId: string, query: Record<string, string>) =>
+  orgApi(orgId, `reimbursements?${new URLSearchParams(query)}`);
 
-interface ReimbursementsResponse {
-  items: ReimbursementRow[];
-  total: number;
-  page: number;
-  perPage: number;
-  totalPaise: number;
-  totalRefundedPaise: number;
-  totalNetPaise: number;
-  byMember: ByMemberRow[];
+function MemberPayments({
+  orgId,
+  member,
+  month,
+  onClose,
+}: Readonly<{
+  orgId: string;
+  member: MemberSpend;
+  month: string;
+  onClose: () => void;
+}>) {
+  const [page, setPage] = useState(1);
+  const payments = useQuery({
+    queryKey: ["org-reimbursements", orgId, month, member.userId, page],
+    queryFn: () =>
+      getJson(
+        spendUrl(orgId, {
+          ...monthQuery(month),
+          userId: member.userId,
+          page: String(page),
+        }),
+        spendSchema,
+      ),
+    placeholderData: keepPreviousData,
+  });
+  const data = payments.data;
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+        <SheetHeader className="text-left">
+          <SheetTitle>{nameOf(member)}</SheetTitle>
+          <SheetDescription>
+            {rupees(member.netReimbursablePaise)} to pay back for{" "}
+            {counted(member.paymentCount, "session")}.
+          </SheetDescription>
+        </SheetHeader>
+        <div className="mt-6">
+          {payments.isError && !data ? (
+            <ErrorState
+              title="We couldn’t load these payments"
+              onRetry={() => void payments.refetch()}
+            />
+          ) : !data ? (
+            <PanelRowsSkeleton titled={false} />
+          ) : (
+            <Panel>
+              <Refreshing when={payments.isPlaceholderData}>
+                <PanelRows>
+                  {data.items.map((p) => (
+                    <PanelRow
+                      key={p.id}
+                      title={p.description ?? "Session"}
+                      detail={
+                        <>
+                          <ZonedDay at={p.createdAt} />
+                          {p.refundedPaise > 0 &&
+                            ` · ${rupees(p.refundedPaise)} already refunded`}
+                        </>
+                      }
+                      status={
+                        <span className="text-sm font-semibold tabular-nums">
+                          {rupees(p.netReimbursablePaise)}
+                        </span>
+                      }
+                    />
+                  ))}
+                </PanelRows>
+              </Refreshing>
+              {data.total > data.perPage && (
+                <TablePagination
+                  className="border-t border-border px-4 py-3"
+                  page={data.page}
+                  pageSize={data.perPage}
+                  total={data.total}
+                  onPageChange={setPage}
+                />
+              )}
+            </Panel>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
 }
-
-const COLUMNS: Column<ReimbursementRow>[] = [
-  {
-    header: "Date",
-    accessor: (r) => format(new Date(r.createdAt), "PP"),
-  },
-  {
-    header: "Member",
-    accessor: (r) => r.user.name ?? r.user.email,
-  },
-  { header: "Description", accessor: (r) => r.description ?? "—" },
-  {
-    header: "Amount",
-    accessor: (r) => `${(r.grossPaise / 100).toFixed(2)} ${r.currency}`,
-  },
-  {
-    header: "Refunded",
-    accessor: (r) =>
-      r.refundedPaise > 0 ? `−${(r.refundedPaise / 100).toFixed(2)}` : "—",
-  },
-  {
-    // The payable figure. A fully refunded row stays visible at 0.00 rather
-    // than vanishing from the report.
-    header: "Net reimbursable",
-    accessor: (r) =>
-      `${(r.netReimbursablePaise / 100).toFixed(2)} ${r.currency}`,
-  },
-  {
-    header: "Payment",
-    accessor: (r) => (
-      <Badge variant="outline" className="font-mono text-xs">
-        {r.id.slice(0, 8)}
-      </Badge>
-    ),
-  },
-];
 
 export function MemberSpendPanel({ orgId }: Readonly<{ orgId: string }>) {
-  const searchParams = useSearchParams();
-  const page = Number(searchParams?.get("page") ?? "1") || 1;
-  const [range, setRange] = useState<DateRange>({ from: "", to: "" });
-  const { zone } = useViewerZone();
-
-  // Viewer-zone day bounds as ISO instants for the server's z.string().datetime();
-  // an open side is dropped, which the API reads as "no bound".
-  const { fromMs, toMs } = dateRangeBounds(range, zone);
-  const fromIso = fromMs === null ? undefined : new Date(fromMs).toISOString();
-  const toIso = toMs === null ? undefined : new Date(toMs).toISOString();
-
-  const apiUrl = new URLSearchParams({ page: String(page) });
-  if (fromIso) apiUrl.set("from", fromIso);
-  if (toIso) apiUrl.set("to", toIso);
-
-  const exportUrl = (() => {
-    const q = new URLSearchParams();
-    if (fromIso) q.set("from", fromIso);
-    if (toIso) q.set("to", toIso);
-    const qs = q.toString();
-    return `/api/organizations/${orgId}/reimbursements/export${qs ? `?${qs}` : ""}`;
-  })();
-
-  const { data, isLoading, isError, error } = useQuery<ReimbursementsResponse>({
-    queryKey: ["org-reimbursements", orgId, page, fromIso, toIso],
-    queryFn: async () => {
-      const res = await fetch(
-        `/api/organizations/${orgId}/reimbursements?${apiUrl.toString()}`,
-      );
-      if (res.status === 404) {
-        throw new Error(
-          "Member spend applies only when members pay for sessions themselves.",
-        );
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    },
+  const [month, setMonth] = useState("all");
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<MemberSpend | null>(null);
+  const spend = useQuery({
+    queryKey: ["org-reimbursements", orgId, month],
+    queryFn: () => getJson(spendUrl(orgId, monthQuery(month)), spendSchema),
+    placeholderData: keepPreviousData,
   });
+  if (spend.isError && !spend.data) {
+    return (
+      <ErrorState
+        title="We couldn’t load what you owe members"
+        description="This isn’t a zero. Check your connection and try again."
+        onRetry={() => void spend.refetch()}
+      />
+    );
+  }
+  if (!spend.data) return <PanelRowsSkeleton />;
 
-  // The card is labelled "Total to reimburse", so it shows the NET. It used to
-  // read the gross, which over-stated the payroll transfer by every refund.
-  const totalNetRupees = ((data?.totalNetPaise ?? 0) / 100).toFixed(2);
-  const totalRefundedRupees = ((data?.totalRefundedPaise ?? 0) / 100).toFixed(
-    2,
-  );
+  const { byMember, total, totalNetPaise, totalRefundedPaise } = spend.data;
+  const search = q.trim().toLowerCase();
+  const rows = byMember.filter((m) => nameOf(m).toLowerCase().includes(search));
+  const csv = new URLSearchParams(monthQuery(month)).toString();
+  const empty = month === "all" && total === 0;
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Members paid out of pocket for sessions under this organization. Pay
-          them back through your payroll using this report.
-        </p>
-        <Button asChild variant="outline" size="sm">
-          <a href={exportUrl} download>
-            <Download className="mr-2 h-4 w-4" />
-            Download CSV
-          </a>
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <DateRangeMenu
-          value={range}
-          onChange={setRange}
-          zone={zone}
-          direction="past"
-        />
-      </div>
-
-      {data && (
-        <div className="flex flex-wrap gap-3">
-          <div className="rounded-lg border bg-card p-4">
-            <p className="text-xs uppercase text-muted-foreground">
-              Total to reimburse
-            </p>
-            <p className="mt-1 text-2xl font-semibold">₹{totalNetRupees}</p>
-            {(data.totalRefundedPaise ?? 0) > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Net of ₹{totalRefundedRupees} refunded
-              </p>
-            )}
-          </div>
-          <div className="rounded-lg border bg-card p-4">
-            <p className="text-xs uppercase text-muted-foreground">
-              Members owed
-            </p>
-            <p className="mt-1 text-2xl font-semibold">
-              {data.byMember.filter((m) => m.netReimbursablePaise > 0).length}
-            </p>
-          </div>
-          <div className="rounded-lg border bg-card p-4">
-            <p className="text-xs uppercase text-muted-foreground">Payments</p>
-            <p className="mt-1 text-2xl font-semibold">{data.total}</p>
-          </div>
-        </div>
-      )}
-
-      {data && data.byMember.length > 0 && (
-        <div className="rounded-lg border bg-card p-4 space-y-3">
-          <p className="text-sm font-medium">Per-member spend</p>
-          <div className="divide-y">
-            {data.byMember.map((m) => (
-              <div
-                key={m.userId}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
-              >
-                <p className="font-medium">{m.name ?? m.email ?? m.userId}</p>
-                <p className="text-xs text-muted-foreground">
-                  {m.paymentCount} payment{m.paymentCount === 1 ? "" : "s"} ·
-                  Net reimbursable ₹{(m.netReimbursablePaise / 100).toFixed(2)}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <ScopedListTable
-        title="Reimbursable payments"
-        isLoading={isLoading}
-        isError={isError}
-        errorMessage={
-          error instanceof Error ? error.message : "Failed to load."
-        }
-        items={data?.items ?? []}
-        total={data?.total ?? 0}
-        page={data?.page ?? page}
-        perPage={data?.perPage ?? 20}
-        columns={COLUMNS}
-        rowKey={(r) => r.id}
-        emptyMessage="No reimbursable payments yet — members on this org haven't paid out of pocket for any sessions."
+      <Facts
+        items={[
+          {
+            label: "To pay back",
+            value: rupees(totalNetPaise),
+            hint:
+              totalRefundedPaise > 0
+                ? `After ${rupees(totalRefundedPaise)} of refunds`
+                : undefined,
+          },
+          {
+            label: "Members waiting",
+            value: byMember.filter((m) => m.netReimbursablePaise > 0).length,
+          },
+          { label: "Sessions", value: total },
+        ]}
       />
+      <Panel
+        title="Who you owe"
+        action={
+          !empty && (
+            <Button asChild variant="ghost" className="min-h-10">
+              <a
+                href={orgApi(
+                  orgId,
+                  `reimbursements/export${csv ? `?${csv}` : ""}`,
+                )}
+                aria-label="Download who you owe as CSV"
+              >
+                Download CSV
+              </a>
+            </Button>
+          )
+        }
+      >
+        {empty ? (
+          <EmptyState
+            className="px-5"
+            title="Nobody to pay back"
+            description="When a member pays for a session with their own card, it shows here."
+          />
+        ) : (
+          <>
+            <FilterBar
+              className="border-b border-border px-4 py-3 sm:px-5"
+              search={{ label: "Search by name", value: q, onChange: setQ }}
+              selects={[
+                {
+                  key: "month",
+                  label: "Month",
+                  value: month,
+                  onChange: setMonth,
+                  options: [
+                    { value: "all", label: "All months" },
+                    ...recentMonths(),
+                  ],
+                },
+              ]}
+            />
+            <Refreshing when={spend.isPlaceholderData}>
+              {rows.length === 0 ? (
+                <NoResults />
+              ) : (
+                <PanelRows>
+                  {rows.map((m) => (
+                    <PanelRow
+                      key={m.userId}
+                      title={nameOf(m)}
+                      detail={counted(m.paymentCount, "session")}
+                      status={
+                        <span className="text-sm font-semibold tabular-nums">
+                          {rupees(m.netReimbursablePaise)}
+                        </span>
+                      }
+                      actions={
+                        <Button
+                          variant="outline"
+                          className="min-h-10"
+                          aria-label={`Payments by ${nameOf(m)}`}
+                          onClick={() => setOpen(m)}
+                        >
+                          See payments
+                        </Button>
+                      }
+                    />
+                  ))}
+                </PanelRows>
+              )}
+            </Refreshing>
+          </>
+        )}
+      </Panel>
+      <p className="text-sm text-muted-foreground">
+        Pay them through your payroll. Familiarise doesn’t move this money, and
+        the list doesn’t know what you’ve already paid.
+      </p>
+      {open && (
+        <MemberPayments
+          orgId={orgId}
+          member={open}
+          month={month}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </>
   );
 }

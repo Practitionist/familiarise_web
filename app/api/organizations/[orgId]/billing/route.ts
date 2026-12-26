@@ -9,7 +9,6 @@
  * Shape (consumed by `BillingPageClient.fetchBilling`):
  *   {
  *     walletFrozen: boolean,
- *     walletFrozenReason: string | null,
  *     dunningSuspended: boolean,
  *     dunningSuspendedInvoiceNumber: string | null,
  *     fundingSource: FundingSource | null,
@@ -243,9 +242,6 @@ export async function GET(
 
   return NextResponse.json({
     walletFrozen,
-    walletFrozenReason: walletFrozen
-      ? "Wallet spend is paused pending a balance-reconciliation review."
-      : null,
     dunningSuspended: suspendingInvoice !== null,
     dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
     fundingSource: funding,

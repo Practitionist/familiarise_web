@@ -555,7 +555,9 @@ describe("at the same moment", () => {
       200, 409,
     ]);
     const loser = answers.find((r) => r.status === 409);
-    expect((await loser?.json()).code).toBe("BILLING_ACCOUNT_CONFLICT");
+    expect(await loser?.json()).toMatchObject({
+      code: "BILLING_ACCOUNT_CONFLICT",
+    });
     expect(await switches(org)).toHaveLength(1);
   });
 
@@ -620,9 +622,9 @@ describe("at the same moment", () => {
     await book();
 
     const res = await raced;
-    expect((await res?.json()).blockers).toEqual([
-      expect.objectContaining({ code: "CHARGES_NOT_INVOICED" }),
-    ]);
+    expect(await res?.json()).toMatchObject({
+      blockers: [{ code: "CHARGES_NOT_INVOICED" }],
+    });
     expect((await account(org)).fundingSource).toBe("INVOICE");
     // The charge is still billed in full.
     const billed = await rollupOrgInvoiceAccruals({

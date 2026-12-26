@@ -47,6 +47,7 @@ export async function GET(
                 industry: true,
                 website: true,
                 directoryType: true,
+                sizeBucket: true,
               },
             },
           },
@@ -101,6 +102,7 @@ export async function GET(
         industry: organization?.brandingProfile?.industry ?? null,
         website: organization?.brandingProfile?.website ?? null,
         directoryType: organization?.brandingProfile?.directoryType ?? null,
+        sizeBucket: organization?.brandingProfile?.sizeBucket ?? null,
         billingAccount:
           billingAccount && withSettlementCurrency(billingAccount),
         taxInfo,

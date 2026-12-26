@@ -1,491 +1,696 @@
 "use client";
 
 /**
- * Settings › Webhooks — outbound webhook endpoints and their lifecycle.
- *
- * Visible on `integrations.manage` (OWNER + BILLING_ADMIN), the roles the
- * create/edit/redeliver routes admit (#1527 §17b). Rotating a secret and
- * deleting an endpoint are OWNER-only on the server, so only an owner sees
- * those two. Everything else was API-only before #1527 Q6.
+ * Settings › Connect your systems: the addresses we send messages to, and one
+ * connection's own page (`?connection=<id>`). An owner makes new secrets,
+ * deletes, and decides who hears about members.
  */
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { ChevronLeft } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { z } from "zod";
 
-import { useState } from "react";
-import type { OutboxStatus } from "@prisma/client";
-import { OUTBOX_DELIVERED, OUTBOX_PARKED } from "@/lib/outbox/status";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { carriesMemberData } from "@/lib/enterprise/outbound-webhooks/event-types";
-
-import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
-import { PanelHeader } from "@/components/dashboard/PageScaffold";
-import { Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
+import { TextField, Tick } from "@/components/dashboard/form/fields";
+import { More, Note, Refreshing } from "@/components/dashboard/form/parts";
+import { KeyValueList } from "@/components/dashboard/Section";
+import { LinkRow } from "@/components/dashboard/LinkRow";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { FieldError } from "@/components/ui/field-error";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
-import { humanizeEnum, type Tone } from "@/lib/ui/tone";
+import {
+  getJson,
+  orgApi,
+  refusalText,
+  sendJson,
+} from "@/lib/dashboard/org-commerce/request";
+import { orgSettingsHref } from "@/lib/dashboard/org-settings-sections";
+import {
+  carriesMemberData,
+  type OutboundWebhookEvent,
+} from "@/lib/enterprise/outbound-webhooks/event-types";
+import { OUTBOX_DELIVERED, OUTBOX_PARKED } from "@/lib/outbox/status";
+import type { Tone } from "@/lib/ui/tone";
+import { counted } from "../billing/billing-words";
+import { ZonedDay } from "../billing/ZonedDay";
+import { useOrgRole } from "../useOrgRole";
+import { FormDialog } from "./parts";
 
-type WebhookRow = {
-  id: string;
-  url: string;
-  status: "ACTIVE" | "PAUSED" | "DISABLED";
-  eventSubscriptions: string[];
-  failureCount: number;
-  lastSuccessAt: string | null;
-  lastFailureAt: string | null;
-  createdAt: string;
-};
+const connectionSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  status: z.enum(["ACTIVE", "PAUSED", "DISABLED"]),
+  eventSubscriptions: z.array(z.string()),
+  failureCount: z.number(),
+  lastSuccessAt: z.string().nullable(),
+  lastFailureAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+type Connection = z.output<typeof connectionSchema>;
+export const connectionsSchema = z.object({ data: z.array(connectionSchema) });
+/** The secret comes back once, when it is made; it is never read again. */
+const withSecret = z.object({ endpoint: z.object({ secret: z.string() }) });
 
-type DeliveryRow = {
-  id: string;
-  eventType: string;
-  status: string;
-  httpStatusCode: number | null;
-  attempts: number;
-  lastError: string | null;
-  createdAt: string;
-};
+const messagesSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      eventType: z.string(),
+      status: z.string(),
+      httpStatusCode: z.number().nullable(),
+      attempts: z.number(),
+      createdAt: z.string(),
+    }),
+  ),
+  meta: z.object({ total: z.number(), page: z.number(), perPage: z.number() }),
+});
 
-const ALL_EVENTS = [
-  "member.added",
-  "member.removed",
-  "invoice.issued",
-  "invoice.paid",
-  "payout.completed",
-  "payout.failed",
-  "contract.signed",
-  "program.assigned",
-] as const;
+export const connectionsKey = (orgId: string) => ["org-webhooks", orgId];
 
-// #1762-4 — labels + tones instead of the raw enums.
-const ENDPOINT_STATUS: Record<
-  WebhookRow["status"],
-  { label: string; tone: Tone }
-> = {
-  ACTIVE: { label: "Active", tone: "success" },
-  PAUSED: { label: "Paused", tone: "caution" },
-  DISABLED: { label: "Disabled", tone: "neutral" },
-};
-
-const DELIVERY_STATUS: Record<string, { label: string; tone: Tone }> = {
-  PENDING: { label: "Queued", tone: "info" },
-  IN_FLIGHT: { label: "Delivering", tone: "neutral" },
-  RETRY: { label: "Retrying", tone: "caution" },
-  SENT: { label: "Delivered", tone: "success" },
-  FAILED: { label: "Failed (permanent)", tone: "critical" },
-  DEAD_LETTER: { label: "Gave up", tone: "critical" },
-} satisfies Record<OutboxStatus, { label: string; tone: Tone }>;
-
-/** The statuses the redeliver route accepts. */
-const REDELIVERABLE = new Set<string>([...OUTBOX_DELIVERED, ...OUTBOX_PARKED]);
-
-async function send(url: string, method: string, body?: unknown) {
-  const res = await fetch(url, {
-    method,
-    ...(body === undefined
-      ? {}
-      : {
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }),
-  });
-  const json = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(errorMessageFromBody(json, "That didn't work."));
-  return json;
-}
-
-function lastDelivery(row: WebhookRow): string {
-  if (row.lastSuccessAt) return new Date(row.lastSuccessAt).toLocaleString();
-  if (row.lastFailureAt) {
-    return `failed ${new Date(row.lastFailureAt).toLocaleString()}`;
-  }
-  return "—";
-}
-
-const webhookColumns: ResponsiveColumn<WebhookRow>[] = [
+/** One choice may stand for two events that only make sense together. */
+export const CHOICES: {
+  label: string;
+  short: string;
+  events: OutboundWebhookEvent[];
+}[] = [
   {
-    key: "url",
-    header: "URL",
-    primary: true,
-    className: "max-w-xs truncate",
-    cell: (row) => <code className="text-xs">{row.url}</code>,
+    label: "Someone joins or leaves",
+    short: "someone joins or leaves",
+    events: ["member.added", "member.removed"],
   },
   {
-    key: "status",
-    header: "Status",
-    cell: (row) => <StatusBadge {...ENDPOINT_STATUS[row.status]} />,
+    label: "Someone is added to a program",
+    short: "someone is added to a program",
+    events: ["program.assigned"],
   },
   {
-    key: "events",
-    header: "Events",
-    cell: (row) => (
-      <span className="text-xs text-muted-foreground">
-        {row.eventSubscriptions.join(", ")}
-      </span>
-    ),
+    label: "An invoice is sent",
+    short: "invoice sent",
+    events: ["invoice.issued"],
   },
   {
-    key: "failures",
-    header: "Failures",
-    className: "text-right tabular-nums",
-    headClassName: "text-right",
-    cell: (row) => row.failureCount,
+    label: "An invoice is paid",
+    short: "invoice paid",
+    events: ["invoice.paid"],
   },
   {
-    key: "lastDelivery",
-    header: "Last delivery",
-    className: "text-xs text-muted-foreground",
-    cell: lastDelivery,
+    label: "A payout arrives or fails",
+    short: "payout arrives or fails",
+    events: ["payout.completed", "payout.failed"],
+  },
+  {
+    label: "A contract is signed",
+    short: "contract signed",
+    events: ["contract.signed"],
   },
 ];
 
-function DeliveriesSheet({
+const EVENT: Record<string, string> = {
+  "member.added": "Someone joined",
+  "member.removed": "Someone left",
+  "program.assigned": "Someone was added to a program",
+  "invoice.issued": "Invoice sent",
+  "invoice.paid": "Invoice paid",
+  "payout.completed": "Payout arrived",
+  "payout.failed": "Payout failed",
+  "contract.signed": "Contract signed",
+} satisfies Record<OutboundWebhookEvent, string>;
+
+const has = (choice: (typeof CHOICES)[number], events: readonly string[]) =>
+  choice.events.some((e) => events.includes(e));
+
+function whatWeSend(events: readonly string[]): string {
+  const words = CHOICES.filter((c) => has(c, events)).map((c) => c.short);
+  const text = words.join(", ");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Nothing";
+}
+
+/** The events to save: an untouched choice keeps exactly what was stored for it. */
+export function chosenEvents(
+  ticked: ReadonlySet<string>,
+  was: readonly string[],
+): string[] {
+  return CHOICES.flatMap((c) => {
+    if (!ticked.has(c.label)) return [];
+    return has(c, was) ? c.events.filter((e) => was.includes(e)) : c.events;
+  });
+}
+
+function standing(c: Connection): { label: string; tone: Tone } {
+  if (c.status === "PAUSED") return { label: "Paused", tone: "neutral" };
+  if (c.status === "DISABLED") return { label: "Stopped", tone: "critical" };
+  return c.failureCount > 0
+    ? { label: "Needs a look", tone: "critical" }
+    : { label: "Working", tone: "success" };
+}
+
+const MESSAGE: Record<string, { label: string; tone: Tone }> = {
+  PENDING: { label: "Waiting to go", tone: "info" },
+  IN_FLIGHT: { label: "Sending", tone: "info" },
+  RETRY: { label: "Trying again", tone: "caution" },
+  SENT: { label: "Arrived", tone: "success" },
+  FAILED: { label: "Didn’t arrive", tone: "critical" },
+  DEAD_LETTER: { label: "Didn’t arrive", tone: "critical" },
+};
+/** What the send-again route takes: a message that arrived, or that we gave up on. */
+const SENDS_AGAIN = new Set<string>([...OUTBOX_DELIVERED, ...OUTBOX_PARKED]);
+
+/** Connects a system, or changes what a connected one is told. */
+function ConnectDialog({
   orgId,
-  endpoint,
+  connection,
+  onSecret,
   onClose,
 }: Readonly<{
   orgId: string;
-  endpoint: WebhookRow | null;
+  connection: Connection | null;
+  onSecret: (secret: string) => void;
   onClose: () => void;
 }>) {
+  const { can } = useOrgRole(orgId);
+  const queryClient = useQueryClient();
   const { toast } = useToast();
-  const qc = useQueryClient();
-  const deliveries = useQuery({
-    queryKey: ["org-webhook-deliveries", orgId, endpoint?.id],
-    queryFn: async (): Promise<DeliveryRow[]> => {
-      const json = await send(
-        `/api/organizations/${orgId}/webhooks/${endpoint?.id}/deliveries?perPage=50`,
-        "GET",
-      );
-      return (json as { data: DeliveryRow[] }).data;
-    },
-    enabled: endpoint !== null,
-  });
-  const redeliver = useMutation({
-    mutationFn: (deliveryId: string) =>
-      send(
-        `/api/organizations/${orgId}/webhooks/${endpoint?.id}/deliveries/${deliveryId}/redeliver`,
-        "POST",
-      ),
-    onSuccess: () => {
-      toast({ title: "Queued for redelivery" });
-      void qc.invalidateQueries({
-        queryKey: ["org-webhook-deliveries", orgId, endpoint?.id],
+  const members = can("webhooks.subscribe.memberEvents");
+  const was = connection?.eventSubscriptions ?? [];
+  const [url, setUrl] = useState(connection?.url ?? "");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(
+    () => new Set(CHOICES.filter((c) => has(c, was)).map((c) => c.label)),
+  );
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: async () => {
+      const eventSubscriptions = chosenEvents(ticked, was);
+      const address = url.trim();
+      if (!connection) {
+        const answer = await sendJson(orgApi(orgId, "webhooks"), "POST", {
+          url: address,
+          eventSubscriptions,
+        });
+        onSecret(withSecret.parse(answer).endpoint.secret);
+        return;
+      }
+      await sendJson(orgApi(orgId, `webhooks/${connection.id}`), "PATCH", {
+        ...(address !== connection.url && { url: address }),
+        eventSubscriptions,
       });
+      toast({ title: "Saved" });
     },
-    onError: (err: Error) =>
-      toast({
-        title: "Couldn't redeliver",
-        description: err.message,
-        variant: "destructive",
-      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: connectionsKey(orgId) });
+      onClose();
+    },
+    onError: (error) => setProblem(refusalText(error)),
   });
-
-  const columns: ResponsiveColumn<DeliveryRow>[] = [
-    {
-      key: "event",
-      header: "Event",
-      primary: true,
-      cell: (d) => <code className="text-xs">{d.eventType}</code>,
-    },
-    {
-      key: "status",
-      header: "Status",
-      cell: (d) => {
-        const s = DELIVERY_STATUS[d.status];
-        return (
-          <StatusBadge
-            label={s?.label ?? humanizeEnum(d.status)}
-            tone={s?.tone ?? "neutral"}
-          />
-        );
-      },
-    },
-    {
-      key: "when",
-      header: "Sent",
-      className: "text-xs text-muted-foreground",
-      cell: (d) =>
-        `${new Date(d.createdAt).toLocaleString()} · ${d.attempts} ${d.attempts === 1 ? "try" : "tries"}${d.httpStatusCode ? ` · HTTP ${d.httpStatusCode}` : ""}`,
-    },
-  ];
-
   return (
-    <Sheet open={endpoint !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-[480px]">
-        <SheetHeader>
-          <SheetTitle>Deliveries</SheetTitle>
-          <SheetDescription className="break-all">
-            {endpoint?.url}
-          </SheetDescription>
-        </SheetHeader>
-        <div className="mt-6">
-          <ResponsiveTable<DeliveryRow>
-            columns={columns}
-            rows={deliveries.data ?? []}
-            getRowId={(d) => d.id}
-            isLoading={deliveries.isLoading}
-            error={deliveries.isError ? "Couldn't load deliveries." : undefined}
-            onRetry={() => void deliveries.refetch()}
-            rowActions={(d) =>
-              REDELIVERABLE.has(d.status) ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={redeliver.isPending}
-                  onClick={() => redeliver.mutate(d.id)}
-                >
-                  Redeliver
-                </Button>
-              ) : null
-            }
-            empty="Nothing has been sent to this endpoint yet."
-          />
-        </div>
-      </SheetContent>
-    </Sheet>
+    <FormDialog
+      title={connection ? "Choose what we send" : "Connect a system"}
+      description="Tell us where to send messages, and which ones."
+      submitLabel={connection ? "Save" : "Connect it"}
+      pendingLabel="Saving…"
+      isPending={save.isPending}
+      problem={problem}
+      onSubmit={() => {
+        if (!url.trim().startsWith("https://")) {
+          setProblem("Enter an address that starts with https://.");
+          return;
+        }
+        if (ticked.size === 0) {
+          setProblem("Choose at least one thing to be told about.");
+          return;
+        }
+        setProblem(null);
+        save.mutate();
+      }}
+      onClose={onClose}
+    >
+      <TextField
+        label="Address"
+        type="url"
+        value={url}
+        onChange={setUrl}
+        placeholder="https://"
+        hint="Whoever looks after your system gives you this."
+      />
+      <fieldset>
+        <legend className="text-sm font-medium">Tell it when</legend>
+        {CHOICES.map((c) =>
+          members || !carriesMemberData(c.events) ? (
+            <Tick
+              key={c.label}
+              label={c.label}
+              checked={ticked.has(c.label)}
+              onChange={(on) =>
+                setTicked((all) => {
+                  const next = new Set(all);
+                  if (on) next.add(c.label);
+                  else next.delete(c.label);
+                  return next;
+                })
+              }
+            />
+          ) : (
+            <p key={c.label} className="py-2 text-[13px] text-muted-foreground">
+              {c.label}: only an owner can choose this.
+            </p>
+          ),
+        )}
+      </fieldset>
+    </FormDialog>
   );
 }
 
-export function WebhooksPanel({ orgId }: { orgId: string }) {
-  const { allowed, isLoading: isGateLoading } = useRequireOrgAccess(orgId, {
-    permission: "integrations.manage",
-  });
-  const { can } = useOrgRole(orgId);
-  const qc = useQueryClient();
+function Secret({
+  value,
+  onClose,
+}: Readonly<{ value: string; onClose: () => void }>) {
   const { toast } = useToast();
-
-  const [url, setUrl] = useState("");
-  const [selectedEvents, setSelectedEvents] = useState<Set<string>>(
-    new Set(["invoice.issued"]),
+  return (
+    <Note
+      action={
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() =>
+              navigator.clipboard
+                .writeText(value)
+                .then(() => toast({ title: "Copied" }))
+                .catch(() =>
+                  toast({
+                    title: "Not copied. Select it and copy it by hand.",
+                    variant: "destructive",
+                  }),
+                )
+            }
+          >
+            Copy
+          </Button>
+          <Button className="min-h-10" onClick={onClose}>
+            I’ve saved it
+          </Button>
+        </div>
+      }
+    >
+      <strong className="font-semibold">
+        Copy this secret now. We show it once.
+      </strong>{" "}
+      Your system uses it to check that a message is really from us.
+      <code className="mt-2 block select-all break-all rounded-md bg-card px-2 py-1 text-[13px] text-foreground">
+        {value}
+      </code>
+    </Note>
   );
-  // Secrets come back once (create or rotate) and are never refetched.
-  const [shownSecret, setShownSecret] = useState<string | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [deliveriesFor, setDeliveriesFor] = useState<WebhookRow | null>(null);
+}
 
-  const list = useQuery({
-    queryKey: ["org-webhooks", orgId],
-    queryFn: async () => {
-      const json = await send(`/api/organizations/${orgId}/webhooks`, "GET");
-      return (json as { data: WebhookRow[] }).data;
-    },
-    enabled: allowed,
+function Messages({
+  orgId,
+  connection,
+}: Readonly<{ orgId: string; connection: Connection }>) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [page, setPage] = useState(1);
+  const key = ["org-webhook-deliveries", orgId, connection.id];
+  const messages = useQuery({
+    queryKey: [...key, page],
+    queryFn: () =>
+      getJson(
+        orgApi(
+          orgId,
+          `webhooks/${connection.id}/deliveries?page=${page}&perPage=20`,
+        ),
+        messagesSchema,
+      ),
+    placeholderData: keepPreviousData,
   });
-
-  const create = useMutation({
-    mutationFn: (payload: { url: string; eventSubscriptions: string[] }) =>
-      send(`/api/organizations/${orgId}/webhooks`, "POST", payload),
-    onSuccess: (json) => {
-      setShownSecret(
-        (json as { endpoint: { secret: string } }).endpoint.secret,
-      );
-      setUrl("");
-      setSelectedEvents(new Set(["invoice.issued"]));
-      setCreateError(null);
-      void qc.invalidateQueries({ queryKey: ["org-webhooks", orgId] });
+  const again = useMutation({
+    mutationFn: (id: string) =>
+      sendJson(
+        orgApi(orgId, `webhooks/${connection.id}/deliveries/${id}/redeliver`),
+        "POST",
+      ),
+    onSuccess: async () => {
+      toast({ title: "We’ll send it again in a moment" });
+      await queryClient.invalidateQueries({ queryKey: key });
     },
-    onError: (err: Error) => setCreateError(err.message),
-  });
-
-  const setEndpointStatus = useMutation({
-    mutationFn: (vars: { id: string; status: "ACTIVE" | "PAUSED" }) =>
-      send(`/api/organizations/${orgId}/webhooks/${vars.id}`, "PATCH", {
-        status: vars.status,
-      }),
-    onSuccess: (_json, vars) => {
-      void qc.invalidateQueries({ queryKey: ["org-webhooks", orgId] });
+    onError: (error) =>
       toast({
-        title: vars.status === "PAUSED" ? "Endpoint paused" : "Endpoint active",
-      });
-    },
-    onError: (err: Error) =>
-      toast({
-        title: "Couldn't update endpoint",
-        description: err.message,
+        title: "Not sent",
+        description: refusalText(error),
         variant: "destructive",
       }),
   });
-
-  if (isGateLoading || !allowed) return null;
-
-  const rotate = async (row: WebhookRow) => {
-    const json = await send(
-      `/api/organizations/${orgId}/webhooks/${row.id}/rotate-secret`,
-      "POST",
+  const { data } = messages;
+  let body: ReactNode;
+  if (messages.isError && !data) {
+    body = (
+      <ErrorState
+        title="We couldn’t load the messages"
+        onRetry={() => void messages.refetch()}
+      />
     );
-    setShownSecret((json as { endpoint: { secret: string } }).endpoint.secret);
-    void qc.invalidateQueries({ queryKey: ["org-webhooks", orgId] });
-    toast({
-      title: "Secret rotated",
-      description: "The old secret keeps working for 24 hours.",
-    });
-  };
-
-  const remove = async (row: WebhookRow) => {
-    await send(`/api/organizations/${orgId}/webhooks/${row.id}`, "DELETE");
-    void qc.invalidateQueries({ queryKey: ["org-webhooks", orgId] });
-    toast({ title: "Endpoint deleted" });
-  };
-
-  const renderActions = (row: WebhookRow) => (
-    <div className="flex items-center justify-end gap-1">
-      <Button size="sm" variant="ghost" onClick={() => setDeliveriesFor(row)}>
-        Deliveries
-      </Button>
-      {row.status === "ACTIVE" ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={setEndpointStatus.isPending}
-          onClick={() =>
-            setEndpointStatus.mutate({ id: row.id, status: "PAUSED" })
-          }
-        >
-          Pause
-        </Button>
-      ) : (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={setEndpointStatus.isPending}
-          onClick={() =>
-            setEndpointStatus.mutate({ id: row.id, status: "ACTIVE" })
-          }
-        >
-          {row.status === "DISABLED" ? "Re-enable" : "Resume"}
-        </Button>
-      )}
-      {can("webhooks.rotateSecret") && (
-        <ConfirmDialog
-          title="Rotate the signing secret?"
-          description="A new secret is issued and shown once. The old one keeps verifying for 24 hours so your receiver can switch over."
-          confirmLabel="Rotate"
-          onConfirm={() => rotate(row)}
-          trigger={
-            <Button size="sm" variant="ghost">
-              Rotate secret
-            </Button>
-          }
-        />
-      )}
-      {can("webhooks.delete") && (
-        <ConfirmDialog
-          title="Delete this endpoint?"
-          description={`${row.url} stops receiving events immediately. This can't be undone.`}
-          confirmLabel="Delete endpoint"
-          tone="destructive"
-          onConfirm={() => remove(row)}
-          trigger={
-            <Button size="sm" variant="ghost">
-              Delete
-            </Button>
-          }
-        />
-      )}
-    </div>
-  );
-
-  return (
-    <>
-      <PanelHeader description="Subscribe external systems to organization events. Receivers verify an HMAC-SHA256 signature on every delivery." />
-      {shownSecret && (
-        <div className="rounded-md border border-border bg-muted p-3">
-          <p className="text-sm font-medium">
-            Copy this signing secret now — it won&apos;t be shown again.
-          </p>
-          <code className="mt-2 block break-all rounded bg-card px-2 py-1 text-xs">
-            {shownSecret}
-          </code>
-        </div>
-      )}
-      <Section title="Endpoints">
-        {list.isError ? (
-          <ErrorState
-            title="Couldn't load endpoints"
-            onRetry={() => void list.refetch()}
-          />
-        ) : (
-          <ResponsiveTable<WebhookRow>
-            columns={webhookColumns}
-            rows={list.data ?? []}
-            getRowId={(row) => row.id}
-            isLoading={list.isLoading}
-            rowActions={renderActions}
-            empty="No webhook endpoints yet. Add one below."
+  } else if (!data) {
+    body = <PanelRowsSkeleton titled={false} />;
+  } else if (data.data.length === 0) {
+    body = (
+      <EmptyState
+        className="px-5"
+        title="Nothing sent yet"
+        description="Each message we send to this address shows here."
+      />
+    );
+  } else {
+    body = (
+      <>
+        <Refreshing when={messages.isPlaceholderData}>
+          <PanelRows>
+            {data.data.map((m) => {
+              const name = EVENT[m.eventType] ?? "Message";
+              return (
+                <PanelRow
+                  key={m.id}
+                  title={name}
+                  detail={
+                    <>
+                      <ZonedDay at={m.createdAt} withTime />
+                      {m.attempts > 1 && ` · tried ${m.attempts} times`}
+                      {m.httpStatusCode !== null &&
+                        m.httpStatusCode >= 400 &&
+                        ` · your system answered ${m.httpStatusCode}`}
+                    </>
+                  }
+                  status={
+                    <StatusBadge
+                      withDot
+                      {...(MESSAGE[m.status] ?? {
+                        label: "Waiting to go",
+                        tone: "info",
+                      })}
+                    />
+                  }
+                  actions={
+                    SENDS_AGAIN.has(m.status) &&
+                    m.status !== "SENT" &&
+                    connection.status === "ACTIVE" && (
+                      <Button
+                        variant="outline"
+                        className="min-h-10"
+                        aria-label={`Send “${name}” again`}
+                        disabled={again.isPending}
+                        onClick={() => again.mutate(m.id)}
+                      >
+                        Send again
+                      </Button>
+                    )
+                  }
+                />
+              );
+            })}
+          </PanelRows>
+        </Refreshing>
+        {data.meta.total > data.meta.perPage && (
+          <TablePagination
+            className="border-t border-border px-4 py-3 sm:px-5"
+            page={data.meta.page}
+            pageSize={data.meta.perPage}
+            total={data.meta.total}
+            onPageChange={setPage}
           />
         )}
-      </Section>
-      <Section title="Add an endpoint" variant="card">
-        <div className="max-w-3xl space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="webhook-url">Receiver URL (https://…)</Label>
-            <Input
-              id="webhook-url"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://api.your-system.example/familiarise-webhook"
-            />
-          </div>
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Events</legend>
-            <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-              {ALL_EVENTS.filter(
-                // #1851 decision 11 — member events are the Owner's to send.
-                (ev) =>
-                  can("webhooks.subscribe.memberEvents") ||
-                  !carriesMemberData([ev]),
-              ).map((ev) => (
-                <label key={ev} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={selectedEvents.has(ev)}
-                    onChange={(e) => {
-                      const next = new Set(selectedEvents);
-                      if (e.target.checked) next.add(ev);
-                      else next.delete(ev);
-                      setSelectedEvents(next);
-                    }}
-                  />
-                  <code className="text-xs">{ev}</code>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <FieldError message={createError} />
-          <Button
-            disabled={!url || selectedEvents.size === 0 || create.isPending}
-            onClick={() =>
-              create.mutate({
-                url,
-                eventSubscriptions: Array.from(selectedEvents),
-              })
-            }
-          >
-            {create.isPending ? "Adding…" : "Add endpoint"}
-          </Button>
-        </div>
-      </Section>
-      <DeliveriesSheet
-        orgId={orgId}
-        endpoint={deliveriesFor}
-        onClose={() => setDeliveriesFor(null)}
-      />
+      </>
+    );
+  }
+  return <Panel title="Messages sent">{body}</Panel>;
+}
+
+function OneConnection({
+  orgId,
+  connection,
+  onSecret,
+}: Readonly<{
+  orgId: string;
+  connection: Connection;
+  onSecret: (secret: string) => void;
+}>) {
+  const { can } = useOrgRole(orgId);
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const { toast } = useToast();
+  const [open, setOpen] = useState<"edit" | "secret" | "delete" | null>(null);
+  const path = orgApi(orgId, `webhooks/${connection.id}`);
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: connectionsKey(orgId) });
+  // Whoever changes an address that hears about members decides where their data goes.
+  const mayChange =
+    can("webhooks.subscribe.memberEvents") ||
+    !carriesMemberData(connection.eventSubscriptions);
+  const running = connection.status === "ACTIVE";
+  const run = useMutation({
+    mutationFn: () =>
+      sendJson(path, "PATCH", { status: running ? "PAUSED" : "ACTIVE" }),
+    onSuccess: async () => {
+      toast({ title: running ? "Paused" : "Sending again" });
+      await refresh();
+    },
+    onError: (error) =>
+      toast({
+        title: "Not changed",
+        description: refusalText(error),
+        variant: "destructive",
+      }),
+  });
+  const attempt = async (work: () => Promise<unknown>) => {
+    try {
+      return await work();
+    } catch (error) {
+      throw new Error(refusalText(error));
+    }
+  };
+  return (
+    <>
+      <Panel
+        title={
+          <span className="[overflow-wrap:anywhere]">{connection.url}</span>
+        }
+        action={
+          <More
+            label="More for this connection"
+            items={[
+              ...(mayChange
+                ? [
+                    {
+                      label: "Choose what we send",
+                      onSelect: () => setOpen("edit"),
+                    },
+                    {
+                      label: running ? "Pause" : "Start sending again",
+                      onSelect: () => run.mutate(),
+                    },
+                  ]
+                : []),
+              ...(can("webhooks.rotateSecret")
+                ? [{ label: "New secret", onSelect: () => setOpen("secret") }]
+                : []),
+              ...(can("webhooks.delete")
+                ? [
+                    {
+                      label: "Delete",
+                      destructive: true,
+                      onSelect: () => setOpen("delete"),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        }
+        padded
+      >
+        <KeyValueList
+          items={[
+            {
+              label: "Status",
+              value: <StatusBadge withDot {...standing(connection)} />,
+            },
+            {
+              label: "We send",
+              value: whatWeSend(connection.eventSubscriptions),
+            },
+            { label: "Added", value: <ZonedDay at={connection.createdAt} /> },
+          ]}
+        />
+        {!mayChange && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            This one hears about members, so only an owner can change it.
+          </p>
+        )}
+      </Panel>
+      <Messages orgId={orgId} connection={connection} />
+      {open === "edit" && (
+        <ConnectDialog
+          orgId={orgId}
+          connection={connection}
+          onSecret={onSecret}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open === "secret" && (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => !next && setOpen(null)}
+          title="Make a new secret?"
+          description="We show it once. The old one works for 24 more hours, so your system can change over."
+          confirmLabel="Make it"
+          onConfirm={async () => {
+            const answer = await attempt(() =>
+              sendJson(`${path}/rotate-secret`, "POST"),
+            );
+            onSecret(withSecret.parse(answer).endpoint.secret);
+            await refresh();
+          }}
+        />
+      )}
+      {open === "delete" && (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => !next && setOpen(null)}
+          title="Delete this connection?"
+          description={`We stop sending to ${connection.url} now. This can’t be undone.`}
+          confirmLabel="Delete"
+          tone="destructive"
+          onConfirm={async () => {
+            await attempt(() => sendJson(path, "DELETE"));
+            toast({ title: "Deleted" });
+            router.replace(orgSettingsHref(orgId, "webhooks"));
+            await refresh();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function lastSent(c: Connection): ReactNode {
+  if (c.failureCount > 0) {
+    return ` · ${counted(c.failureCount, "message")} didn’t arrive`;
+  }
+  return c.lastSuccessAt ? (
+    <>
+      {" "}
+      · last sent <ZonedDay at={c.lastSuccessAt} withTime />
+    </>
+  ) : (
+    " · nothing sent yet"
+  );
+}
+
+export function WebhooksPanel({ orgId }: Readonly<{ orgId: string }>) {
+  const chosen = useSearchParams().get("connection");
+  const [adding, setAdding] = useState(false);
+  const [secret, setSecret] = useState<string | null>(null);
+  const base = orgSettingsHref(orgId, "webhooks");
+  const connections = useQuery({
+    queryKey: connectionsKey(orgId),
+    queryFn: () => getJson(orgApi(orgId, "webhooks"), connectionsSchema),
+  });
+  const rows = connections.data?.data;
+  const one = rows?.find((c) => c.id === chosen);
+
+  let body: ReactNode;
+  if (connections.isError && !rows) {
+    body = (
+      <ErrorState
+        title="We couldn’t load your connections"
+        description="They still work. Check your connection and try again."
+        onRetry={() => void connections.refetch()}
+      />
+    );
+  } else if (!rows) {
+    body = <PanelRowsSkeleton />;
+  } else if (one) {
+    body = (
+      <>
+        <Link
+          href={base}
+          className="inline-flex min-h-10 items-center gap-1 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronLeft className="h-4 w-4" aria-hidden />
+          All connections
+        </Link>
+        <OneConnection orgId={orgId} connection={one} onSecret={setSecret} />
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <p className="text-sm text-muted-foreground">
+          We send a message to your system’s address when something happens.
+          Someone technical sets this up.
+        </p>
+        <Panel
+          title="Connected"
+          count={rows.length > 0 ? rows.length : undefined}
+          action={
+            <Button
+              variant="ghost"
+              className="min-h-10"
+              onClick={() => setAdding(true)}
+            >
+              Add one
+            </Button>
+          }
+        >
+          {rows.length === 0 ? (
+            <EmptyState
+              className="px-5"
+              title="Nothing connected yet"
+              description="Connect your people or accounts software, and it hears about changes here by itself."
+            />
+          ) : (
+            <PanelRows>
+              {rows.map((c) => (
+                <LinkRow
+                  key={c.id}
+                  href={`${base}?connection=${c.id}`}
+                  title={c.url}
+                  detail={
+                    <>
+                      {whatWeSend(c.eventSubscriptions)}
+                      {lastSent(c)}
+                    </>
+                  }
+                >
+                  <StatusBadge withDot {...standing(c)} />
+                </LinkRow>
+              ))}
+            </PanelRows>
+          )}
+        </Panel>
+        {adding && (
+          <ConnectDialog
+            orgId={orgId}
+            connection={null}
+            onSecret={setSecret}
+            onClose={() => setAdding(false)}
+          />
+        )}
+      </>
+    );
+  }
+  return (
+    <div className="space-y-6">
+      {secret && <Secret value={secret} onClose={() => setSecret(null)} />}
+      {body}
+    </div>
   );
 }

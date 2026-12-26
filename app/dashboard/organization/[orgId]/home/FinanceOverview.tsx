@@ -7,12 +7,13 @@
  */
 import { LinkRow } from "@/components/dashboard/LinkRow";
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 
-import { BillingBlockBanner } from "@/components/billing/BillingBlockBanner";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
 import {
   deriveActionCenter,
   type OrgActivationSnapshot,
@@ -22,7 +23,9 @@ import { formatInvoiceDate } from "@/lib/time/invoice-date";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import type { OrgStatus } from "@prisma/client";
 
-import { fetchBilling, INVOICE_STATUS } from "../billing/billing-api";
+import { fetchBilling } from "../billing/billing-api";
+import { invoiceStatusBadge } from "../billing/billing-words";
+import { PaymentsHeld } from "../billing/PaymentsHeld";
 import { evidenceItems } from "./own-needs";
 import {
   fetchAuditRows,
@@ -69,7 +72,7 @@ function InvoicesPanel({
           {invoices.map((invoice) => (
             <LinkRow
               key={invoice.id}
-              href={`${href}?invoice=${invoice.id}`}
+              href={`${href}/invoices/${invoice.id}`}
               title={invoice.invoiceNumber}
               detail={invoiceLine(invoice)}
             >
@@ -77,7 +80,7 @@ function InvoicesPanel({
                 <span className="text-sm font-semibold tabular-nums">
                   {rupees(invoice.totalPaise)}
                 </span>
-                <StatusBadge {...INVOICE_STATUS[invoice.status]} />
+                <StatusBadge {...invoiceStatusBadge(invoice)} />
               </span>
             </LinkRow>
           ))}
@@ -175,14 +178,14 @@ export function FinanceOverview({
       "Unpaid",
       rupees(outstanding.amount),
       `${outstanding.invoiceCount} ${outstanding.invoiceCount === 1 ? "invoice" : "invoices"}${lateCount > 0 ? `, ${lateCount} late` : ""}`,
-      "billing",
+      "billing?tab=invoices",
     );
     if (pendingCharges) {
       figure(
         "Not on an invoice yet",
         rupees(pendingCharges.amount),
         `${pendingCharges.paymentCount} bookings`,
-        "billing?tab=invoices#accrued-usage",
+        "billing?tab=usage",
       );
     }
     figure(
@@ -215,11 +218,18 @@ export function FinanceOverview({
   return (
     <OverviewPage description={description}>
       {billing.data && (
-        <BillingBlockBanner
+        <PaymentsHeld
           walletFrozen={billing.data.walletFrozen}
-          walletFrozenReason={billing.data.walletFrozenReason}
           dunningSuspended={billing.data.dunningSuspended}
-          supportHref="/dashboard/go/auto/support"
+          help={
+            <Button
+              asChild
+              variant="outline"
+              className="min-h-10 bg-background"
+            >
+              <Link href="/dashboard/go/auto/support">Ask us</Link>
+            </Button>
+          }
         />
       )}
       {failed.length > 0 && (

@@ -168,7 +168,7 @@ export function deriveActivationChecklist(
         "address",
         "Add your registered address and GST state",
         s.buyerAddressComplete === true,
-        "settings/billing",
+        "settings/tax",
         "settings.ownerFields",
         owner,
       ),
@@ -278,7 +278,7 @@ export function deriveActionCenter(
       title,
       body: pays ? body : `${body} ${whoPays("pay it")}`,
       ctaLabel: pays ? "Pay it" : "See it",
-      ctaHref: one ? `${href}?invoice=${one.id}` : href,
+      ctaHref: one ? `${href}/invoices/${one.id}` : `${href}?tab=invoices`,
     });
   }
 

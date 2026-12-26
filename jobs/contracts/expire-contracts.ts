@@ -62,7 +62,7 @@ async function stageExpiredContractNotifications(
   stagedEmails: StagedEmail[];
 }> {
   const orgName = contract.organization?.name ?? "Organization";
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${contract.organizationId}/billing`;
+  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${contract.organizationId}/contracts/${contract.id}`;
   const operatorRows = tx.orgMembership?.findMany
     ? await tx.orgMembership.findMany({
         where: {
