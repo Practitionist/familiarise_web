@@ -41,6 +41,7 @@ import {
   verifyRecordingStart,
 } from "@/lib/stream/recording-stop";
 import { takeUnconfirmedVoice } from "@/lib/meetings/class-voice";
+import type { SweepRun } from "@/lib/stream/live-voices";
 import { addSeatHoldersToOpenCalls } from "@/lib/meetings/seat-call-members";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 
@@ -1550,6 +1551,8 @@ export interface AccessRevocationRow {
   planId: string;
   planType: CollaboratorType | null;
   createdAt: Date;
+  /** The row's generation; a class voice check acts only while the row still carries it. */
+  nextRetryAt?: Date | null;
 }
 
 /**
@@ -1561,7 +1564,7 @@ export interface AccessRevocationRow {
  */
 export async function redriveAccessRevocation(
   row: AccessRevocationRow,
-  opts: { deadlineMs?: number } = {},
+  opts: SweepRun = {},
 ): Promise<string | null> {
   const deadlineMs = Math.min(
     Date.now() + REDRIVE_SEAT_REVOCATION_BUDGET_MS,
@@ -1601,7 +1604,12 @@ export async function redriveAccessRevocation(
       await verifyRecordingStart(row.planId, row.userId);
       return null;
     case "CLASS_VOICE_CHECK":
-      return takeUnconfirmedVoice(row.planId, row.userId);
+      return takeUnconfirmedVoice(
+        row.planId,
+        row.userId,
+        row.nextRetryAt ?? null,
+        { failures: opts.failures, deadlineMs },
+      );
   }
 }
 

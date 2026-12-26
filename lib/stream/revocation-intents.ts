@@ -187,8 +187,8 @@ export async function orderVoiceCheck(
 }
 
 /**
- * The same for everyone a lock takes the voice of. An open order belongs to a grant still on its
- * way, which may land after the lock's revoke, so it is left to that grant's writer.
+ * The same for people whose voice is being taken. An open order may belong to a grant still on its
+ * way, which can land after the revoke, so it is left to that grant's writer.
  */
 export async function orderVoiceChecksInTx(
   tx: Tx,

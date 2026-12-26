@@ -35,7 +35,12 @@ vi.mock("../../lib/auth-helpers", () => ({
         typeof import("../../lib/auth/backoffice-permissions")
       >("../../lib/auth/backoffice-permissions")
     ).hasBackofficePermission(mockViewer.role, surface)
-      ? { session: { user: { id: "op-1", role: mockViewer.role } } }
+      ? {
+          session: {
+            user: { id: "op-1", role: mockViewer.role },
+            session: { createdAt: new Date() },
+          },
+        }
       : {
           error: (
             await vi.importActual<typeof import("next/server")>("next/server")
@@ -221,6 +226,8 @@ import {
 import { PATCH as discountCodePatch } from "../../app/api/admin/discount-codes/[codeId]/route";
 import { GET as announcementsManageGet } from "../../app/api/announcements/manage/route";
 
+import { eraseRequest } from "../fixtures/erasure-door";
+
 const APPOINTMENT_ID = "3b0a1b7c-42cd-465e-8b4d-8dccba7f8820";
 const ORG_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
@@ -359,12 +366,7 @@ const routes: Array<
     "compliance.manage",
     () =>
       erasureProcess(
-        new NextRequest(
-          "http://test/api/admin/erasure-requests/0193a8b2-0000-7000-8000-0000000000c1/process",
-          {
-            method: "POST",
-          },
-        ),
+        eraseRequest("0193a8b2-0000-7000-8000-0000000000c1"),
         idParams("id"),
       ),
     404,

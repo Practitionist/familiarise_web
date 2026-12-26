@@ -6,27 +6,32 @@
  * revocation outbox owes it to the sweep. Explained in `docs/stream/20-video/04-in-the-room.md`.
  */
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
 import { currentTeam, teamPlanOf } from "@/lib/collaborators/team";
 import { barredFromHosting } from "@/lib/enterprise/membership-guards";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import type { MeetingRouteGrant } from "@/lib/meetings/route-guard";
+import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { roomAppointmentType } from "@/lib/meetings/room-type";
-import { removeStageHolder } from "@/lib/meetings/stage-holders";
+import {
+  readStageHolders,
+  removeStageHolder,
+} from "@/lib/meetings/stage-holders";
 import {
   getStreamVideoClient,
   isExpectedStreamError,
   streamHttpStatus,
-  withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { mapBounded } from "@/lib/stream/batch";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import {
+  askStream,
   connectedAmong,
   LiveRoomUnavailableError,
   setPublishRights,
+  type SweepRun,
 } from "@/lib/stream/live-voices";
 import {
   lockRecordingRoom,
@@ -128,14 +133,63 @@ export async function claimClassVoice(room: {
 }
 
 /** Takes a learner off the list; a grant on its way to them then gives way to this. */
-export async function forgetClassVoice(
-  meetingId: string,
-  userId: string,
-): Promise<void> {
-  await prisma.$executeRaw`
+const forgetClassVoice = (db: Tx, meetingId: string, userId: string) =>
+  db.$executeRaw`
     UPDATE "Meeting"
     SET "speakingUserIds" = array_remove("speakingUserIds", ${userId}::uuid), "updatedAt" = now()
     WHERE "id" = ${meetingId}::uuid`;
+
+/**
+ * Before a host takes a learner off stage: they leave the list and their silence is ordered together,
+ * so a lock or the sweep still finds them if Stream refuses. Call `confirmed` once Stream took the revoke.
+ */
+export async function retireClassVoice(
+  meetingId: string,
+  userId: string,
+): Promise<{ confirmed: () => Promise<void> }> {
+  const generation = await prisma.$transaction(async (tx) => {
+    await lockRecordingRoom(tx, meetingId);
+    await forgetClassVoice(tx, meetingId, userId);
+    return orderVoiceChecksInTx(tx, meetingId, [userId]);
+  });
+  return {
+    confirmed: () => settleVoiceChecks(meetingId, [userId], generation),
+  };
+}
+
+/**
+ * Takes a learner off the list while their order is still the caller's `generation`, in one statement,
+ * so a newer grant that wrote it again or settled it keeps its place. `listed` is as it was before.
+ */
+async function forgetOwnedVoice(
+  meetingId: string,
+  userId: string,
+  generation: Date | null,
+): Promise<{ streamCallId: string; owned: boolean; listed: boolean } | null> {
+  const [room] = await prisma.$queryRaw<
+    { streamCallId: string; owned: boolean; listed: boolean }[]
+  >`
+    WITH room AS (
+      SELECT "streamCallId", ${userId}::uuid = ANY("speakingUserIds") AS listed
+      FROM "Meeting" WHERE "id" = ${meetingId}::uuid
+      FOR UPDATE
+    ), owned AS (
+      SELECT 1 FROM "StreamRevocationOutbox"
+      WHERE "kind" = 'CLASS_VOICE_CHECK' AND "planId" = ${meetingId}
+        AND "userId" = ${userId}::uuid AND "status" <> 'SENT'
+        AND "nextRetryAt" IS NOT DISTINCT FROM ${generation}::timestamptz
+        AND EXISTS (SELECT 1 FROM room)
+      FOR UPDATE
+    ), forgotten AS (
+      UPDATE "Meeting"
+      SET "speakingUserIds" = array_remove("speakingUserIds", ${userId}::uuid), "updatedAt" = now()
+      WHERE "id" = ${meetingId}::uuid AND EXISTS (SELECT 1 FROM owned)
+      RETURNING 1
+    )
+    SELECT "streamCallId", COALESCE(listed, false) AS listed,
+      EXISTS (SELECT 1 FROM owned) AS owned
+    FROM room`;
+  return room ?? null;
 }
 
 /**
@@ -180,14 +234,17 @@ async function isStranger(
   streamCallId: string,
   userId: string,
   error: unknown,
+  run?: SweepRun,
 ): Promise<boolean> {
   if (streamHttpStatus(error) !== 400) return false;
   try {
-    const { members } = await withStreamCircuitBreaker(() =>
-      roomCall(streamCallId).queryMembers({
-        filter_conditions: { user_id: userId },
-        limit: 1,
-      }),
+    const { members } = await askStream(
+      () =>
+        roomCall(streamCallId).queryMembers({
+          filter_conditions: { user_id: userId },
+          limit: 1,
+        }),
+      run,
     );
     return members.length === 0;
   } catch {
@@ -202,6 +259,7 @@ async function isStranger(
 async function takeVoices(
   streamCallId: string,
   userIds: readonly string[],
+  run?: SweepRun,
 ): Promise<Set<string>> {
   const unconfirmed = new Set<string>();
   const failed = (ids: readonly string[], error: unknown) => {
@@ -214,9 +272,9 @@ async function takeVoices(
   };
   await mapBounded([...userIds], async (userId) => {
     try {
-      await setPublishRights(streamCallId, userId, false);
+      await setPublishRights(streamCallId, userId, false, run);
     } catch (error) {
-      if (!(await isStranger(streamCallId, userId, error))) {
+      if (!(await isStranger(streamCallId, userId, error, run))) {
         failed([userId], error);
       }
     }
@@ -224,17 +282,19 @@ async function takeVoices(
   const revoked = userIds.filter((id) => !unconfirmed.has(id));
   if (revoked.length === 0) return unconfirmed;
   try {
-    const connected = await connectedAmong(streamCallId, revoked);
+    const connected = await connectedAmong(streamCallId, revoked, run);
     if (connected.size > 0) {
-      await withStreamCircuitBreaker(() =>
-        roomCall(streamCallId).muteUsers({
-          user_ids: [...connected],
-          audio: true,
-          video: true,
-          screenshare: true,
-          screenshare_audio: true,
-          muted_by_id: SYSTEM_VIDEO_USER_ID,
-        }),
+      await askStream(
+        () =>
+          roomCall(streamCallId).muteUsers({
+            user_ids: [...connected],
+            audio: true,
+            video: true,
+            screenshare: true,
+            screenshare_audio: true,
+            muted_by_id: SYSTEM_VIDEO_USER_ID,
+          }),
+        run,
       );
     }
   } catch (error) {
@@ -249,14 +309,23 @@ async function takeVoices(
 }
 
 /**
- * Takes back a claimed voice, whether or not its grant landed. Never throws: what Stream does not
- * confirm stays ordered, and a recording this person has not allowed stops.
+ * Takes back a claimed voice, whether or not its grant landed, unless a newer grant to the same learner
+ * stands. Never throws: what Stream does not confirm stays ordered, and a recording they have not allowed stops.
  */
 export async function dropClassVoice(claim: VoiceClaim): Promise<void> {
-  const { meetingId, streamCallId, userId, generation } = claim;
+  const { meetingId, streamCallId, userId } = claim;
   try {
+    let { generation } = claim;
+    // Unread, the voice is taken: silence is the safe side.
+    const room = await forgetOwnedVoice(meetingId, userId, generation).catch(
+      () => null,
+    );
+    if (room && !room.owned) {
+      if (room.listed) return;
+      // Nothing gives them a voice now and the newer order is settled, so this late grant needs its own.
+      generation = await orderVoiceChecksInTx(prisma, meetingId, [userId]);
+    }
     const unconfirmed = await takeVoices(streamCallId, [userId]);
-    await forgetClassVoice(meetingId, userId);
     if (unconfirmed.size === 0) {
       await settleVoiceChecks(meetingId, [userId], generation);
       return;
@@ -276,33 +345,53 @@ export interface RoomLockChange {
   stillHeard: string[];
 }
 
-/** Unlocking lets learners ask again; it gives nobody a voice. */
+/** Unlocking lets learners ask again; it gives nobody a voice. A host's choice is saved even where the seats already said so. */
 export async function unlockClassRoom(
   meetingId: string,
   seats: number,
 ): Promise<RoomLockChange> {
-  const { count } = await prisma.meeting.updateMany({
-    where: {
-      id: meetingId,
-      OR: [
-        { isRoomLocked: true },
-        ...(isLockedBySeats(seats) ? [{ isRoomLocked: null }] : []),
-      ],
-    },
-    data: { isRoomLocked: false },
-  });
-  return { changed: count > 0, stillHeard: [] };
+  const open = (isRoomLocked: true | null) =>
+    prisma.meeting.updateMany({
+      where: { id: meetingId, isRoomLocked },
+      data: { isRoomLocked: false },
+    });
+  const wasLocked = (await open(true)).count > 0;
+  const wasUnsettled = (await open(null)).count > 0;
+  return {
+    changed: wasLocked || (wasUnsettled && isLockedBySeats(seats)),
+    stillHeard: [],
+  };
+}
+
+/** Who Stream may hold a stage grant for that Postgres does not know of; a list that can't be read holds up no lock. */
+async function listedOnStage(streamCallId: string): Promise<string[]> {
+  try {
+    return await readStageHolders(streamCallId);
+  } catch (error) {
+    streamLogger.warn("A room is locked without its stage list", {
+      streamCallId,
+      error: reason(error),
+    });
+    return [];
+  }
 }
 
 /**
  * Locks the room and silences every learner who may be heard in it; `exempt` are heard by their role.
  * A room that is locked already keeps whoever a host has brought on since, and tries again whoever is still owed.
  */
-export async function lockClassRoom(
-  meetingId: string,
-  seats: number,
-  exempt: ReadonlySet<string>,
-): Promise<RoomLockChange> {
+export async function lockClassRoom({
+  meetingId,
+  streamCallId: seenCallId,
+  seats,
+  exempt,
+}: {
+  meetingId: string;
+  streamCallId: string;
+  seats: number;
+  exempt: ReadonlySet<string>;
+}): Promise<RoomLockChange> {
+  const onStage = await listedOnStage(seenCallId);
   const { changed, streamCallId, silence, generation } =
     await prisma.$transaction(async (tx) => {
       await lockRecordingRoom(tx, meetingId);
@@ -314,17 +403,26 @@ export async function lockClassRoom(
           speakingUserIds: true,
         },
       });
+      const { streamCallId } = room;
       const speaking = new Set(room.speakingUserIds);
+      const owed = await voiceChecksOwed(tx, meetingId);
       if (room.isRoomLocked ?? isLockedBySeats(seats)) {
-        const owed = await voiceChecksOwed(tx, meetingId);
+        if (room.isRoomLocked === null) {
+          await tx.meeting.update({
+            where: { id: meetingId },
+            data: { isRoomLocked: true },
+          });
+        }
         return {
           changed: false,
-          streamCallId: room.streamCallId,
+          streamCallId,
           silence: owed.filter((id) => !speaking.has(id) && !exempt.has(id)),
           generation: null,
         };
       }
-      const silence = [...speaking].filter((id) => !exempt.has(id));
+      const silence = [...new Set([...speaking, ...owed, ...onStage])].filter(
+        (id) => !exempt.has(id),
+      );
       await tx.meeting.update({
         where: { id: meetingId },
         data: {
@@ -336,12 +434,15 @@ export async function lockClassRoom(
       });
       return {
         changed: true,
-        streamCallId: room.streamCallId,
+        streamCallId,
         silence,
         generation: await orderVoiceChecksInTx(tx, meetingId, silence),
       };
     });
-  const unconfirmed = await takeVoices(streamCallId, silence);
+  // One report for the whole room, however many voices Stream refuses to take.
+  const failures = createRunFailureReporter("stream");
+  const unconfirmed = await takeVoices(streamCallId, silence, { failures });
+  failures.flush();
   if (generation) {
     await settleVoiceChecks(
       meetingId,
@@ -354,24 +455,22 @@ export async function lockClassRoom(
 
 /**
  * The sweep's turn at a voice nobody confirmed: its request died, or Stream refused the silence. It is
- * taken, and the learner may ask again. Returns the error to record, or null once nobody can be heard.
+ * taken, and the learner may ask again. Does nothing once the order is no longer the `generation` the
+ * sweep read. Returns the error to record, or null once nothing is left to take.
  */
 export async function takeUnconfirmedVoice(
   meetingId: string,
   userId: string,
+  generation: Date | null,
+  run: SweepRun,
 ): Promise<string | null> {
-  const room = await prisma.meeting.findUnique({
-    where: { id: meetingId },
-    select: { streamCallId: true },
-  });
-  if (!room) return null;
-  await forgetClassVoice(meetingId, userId);
-  const unconfirmed = await takeVoices(room.streamCallId, [userId]);
+  const room = await forgetOwnedVoice(meetingId, userId, generation);
+  if (!room?.owned) return null;
+  const { streamCallId } = room;
+  const unconfirmed = await takeVoices(streamCallId, [userId], run);
   if (unconfirmed.size === 0) return null;
   try {
-    const { call } = await withStreamCircuitBreaker(() =>
-      roomCall(room.streamCallId).get(),
-    );
+    const { call } = await askStream(() => roomCall(streamCallId).get(), run);
     if (call.ended_at) return null;
   } catch (error) {
     if (isGone(error)) return null;

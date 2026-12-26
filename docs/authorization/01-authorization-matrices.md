@@ -27,7 +27,7 @@ flowchart TB
 | ------------- | ---------------------------------- | ---------------------------------- | ------------------------------------ | ----------------------------- |
 | Platform role | `User.role`                        | 4 values                           | `PlatformRole` in the schema         | `isPrivileged()` in a handler |
 | Organisation  | `OrgMembership.role` and `persona` | 6 roles, 59 keys, 2 persona grants | `lib/auth/org-permissions.ts`        | `requireOrgAccess`            |
-| Back office   | `User.role` on a surface           | 4 roles, 52 keys                   | `lib/auth/backoffice-permissions.ts` | `requireBackofficeSurface`    |
+| Back office   | `User.role` on a surface           | 4 roles, 53 keys                   | `lib/auth/backoffice-permissions.ts` | `requireBackofficeSurface`    |
 
 A route that needs two axes checks both, and neither implies the other. A platform `ADMIN` reaching an organisation endpoint gets a synthetic `OWNER` membership only on `readOnly` gates; every write answers 403 `ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*` routes. Capability gates still apply, so an admin asking for a wallet-only endpoint of an invoiced organisation gets 404.
 
@@ -52,6 +52,7 @@ What each role may do is on [roles and permissions](../enterprise/00-foundations
 
 - **Staff own support end to end:** tickets, feedback, moderation, appointments and user verification.
 - **Staff read every money surface** and, above bounded limits, mutate none of it. A support agent who cannot see a payment cannot answer a billing ticket.
+- **Staff read lists on screen, and only an admin takes one as a file.** A download holds thousands of people's details and leaves our control, so `lists.export` is asked on top of the list's own key. One document for one case, such as an invoice PDF, is not a list.
 - **Staff read recording metadata, and only an admin plays a recording.** The content belongs to the two people in the session.
 - **Admins alone** execute money above the staff limits, own organisation lifecycle and platform configuration, and take destructive user actions. One admin's decision is final on a money action, behind step-up, budgets and the audit log.
 
@@ -71,7 +72,7 @@ A surface is a key. A route that needs a role distinction adds a key. A bare `is
 | Area             | Keys                                                                                                                                                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Money and tax    | `payments.manage`, `refunds.manage`, `disputes.manage`, `invoices.manage`, `mentorships.manage`, `payouts.manage`, `referrals.manage`, `approvalPayments.manage`, `classSeries.money`, `tds.read`    |
-| People and mail  | `users.moderate`, `recordings.play`, `leads.manage`, `newsletter.manage`, `newsletter.send`, `engineering.escalate`                                                                                  |
+| People and mail  | `users.moderate`, `recordings.play`, `leads.manage`, `newsletter.manage`, `newsletter.send`, `engineering.escalate`, `lists.export`                                                                  |
 | Platform control | `organizations.manage`, `announcements.manage`, `trialPricing.manage`, `discounts.manage`, `systemJobs.manage`, `maintenance.manage`, `videoConfig.manage`, `compliance.manage`, `incidents.declare` |
 
 `team.read` is split from `users.read` because a roster with every operator's 2FA state and last activity is reconnaissance for the door that suspends them. Its changes reuse `users.moderate`, because a second key for "change someone's access" is a second place to get the policy wrong. No route asks `approvalPayments.manage` today.

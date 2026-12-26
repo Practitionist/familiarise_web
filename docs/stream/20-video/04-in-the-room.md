@@ -92,9 +92,9 @@ On `raise_hand` the page raises the hand. Support crew always get `raise_hand`, 
 | `400 heard_by_role`            | a host, co-presenter or speaking crew member, who can speak already         |
 | `429`                          | more than 60 a minute                                                       |
 
-**The lock** is `Meeting.isRoomLocked`. While it is null, the seats decide: a class with more than 30 seats (`OPEN_ROOM_MAX_SEATS`, counted with `effectiveMaxParticipants`) is locked and a smaller one is open. A host's press settles it, and so does the first learner who speaks, so raising the number of seats later never locks a room with people speaking in it. A reopened room keeps its lock.
+**The lock** is `Meeting.isRoomLocked`. While it is null, the seats decide: a class with more than 30 seats (`OPEN_ROOM_MAX_SEATS`, counted with `effectiveMaxParticipants`) is locked and a smaller one is open. A host's lock or unlock settles it, also when it only repeats what the seats say, and so does the first learner who speaks. A later change of seats then changes nothing. `changed`, and the room event, tell only of a room that went from open to locked or back. A reopened room keeps its lock.
 
-**Locking** takes the microphone, camera and screen of every learner, also of one a host brought on stage before. Hosts, co-presenters and speaking crew keep theirs. A host may bring a learner on stage after the lock, and a second press of **lock** leaves that learner alone. **Unlocking** gives nobody a voice. The room event `familiarise.room.lock_changed` carries `locked`. Someone who joins later, or whose connection dropped, reads `GET …/lock`.
+**Locking** takes the microphone, camera and screen of every learner, also of one a host brought on stage before, and tries again anyone an earlier lock or **Take off stage** left unconfirmed. Whoever only the Redis stage list names is taken too; a list that cannot be read holds up no lock. Hosts, co-presenters and speaking crew keep theirs. A host may bring a learner on stage after the lock, and a second lock leaves that learner alone. **Unlocking** gives nobody a voice. The room event `familiarise.room.lock_changed` carries `locked`. Someone who joins later, or whose connection dropped, reads `GET …/lock`.
 
 ### What people see
 
@@ -139,11 +139,16 @@ sequenceDiagram
 | The voice is confirmed first              | the lock finds the learner on the list and silences them                                                                       |
 | Stream refuses the grant                  | the voice is taken back, and the learner may ask again                                                                         |
 | Stream refuses the silence                | the room stays locked and `stillHeard` names the learner; a second press tries again, and the job below does if nobody presses |
+| A newer grant to the same learner stands  | an older request's cleanup, or the job, leaves it alone                                                                        |
 | The request dies between grant and answer | the check it wrote first stays owed, even if a lock came in between                                                            |
 
-The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written before the grant and settled after the second look. A lock writes one for each learner it silences. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class the host's second press is the fast way.
+The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written before the grant and settled after the second look. A lock writes one for each learner it silences, and **Take off stage** writes one with the learner's removal from the list. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class a second lock is the fast way.
 
-**Example.** Hannah's class has 12 seats and starts at 18:00 IST. Grace presses her microphone at 17:58 and is told to wait. At 18:01 Hannah has started the class, and Grace is heard at once. At 18:10 Hannah locks the room: Grace goes silent, and Daniel's press raises his hand instead. Hannah lets Daniel speak. At 18:30 she unlocks the room, and Grace has to press again to be heard.
+A silence that is already on its way to Stream when a host invites the learner again can land after the invitation. The learner is then silent, and the host invites them once more.
+
+**Rolling back.** Code from before the migration `20261226183001_class_room_lock` cannot act on a `CLASS_VOICE_CHECK`, so let the open ones drain first.
+
+**Example.** Hannah's class has 12 seats and starts at 18:00 IST. At 17:58 Grace has no microphone button. At 18:01 Hannah has started the class, Grace presses **Unmute** and is heard at once. At 18:10 Hannah locks the room: Grace goes silent, and Daniel sees **Raise hand** instead of a microphone. He raises it and Hannah lets him speak. At 18:30 she unlocks the room, and Grace has to press again to be heard.
 
 ## Questions and room chat
 
