@@ -20,6 +20,11 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockSearch),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
+  toast,
+  useToast: () => ({ toast }),
+}));
 vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null, isPending: false }),
 }));
@@ -54,7 +59,7 @@ const ONE = {
   accountChanged: false,
   failedBecause: null,
   approval: { how: "press" },
-  needsFamiliarise: false,
+  needsFamiliarise: null,
   canCancel: true,
 };
 const READY = {
@@ -85,6 +90,7 @@ const SHARE = {
 let role = "OWNER";
 let ready: object = READY;
 let one: object = ONE;
+let answer: object = {};
 let earningsStatus = 200;
 let status = "PENDING";
 let shares: object[] = [];
@@ -100,6 +106,8 @@ beforeEach(() => {
   role = "OWNER";
   ready = READY;
   one = ONE;
+  answer = {};
+  toast.mockClear();
   earningsStatus = 200;
   status = "PENDING";
   shares = [SHARE];
@@ -114,7 +122,7 @@ beforeEach(() => {
         method: init.method,
         body: JSON.parse(String(init.body)),
       });
-      return Response.json({});
+      return Response.json(answer);
     }
     switch (path) {
       case "":
@@ -256,6 +264,55 @@ describe("deciding on a payout", () => {
       method: "PATCH",
       body: { status: "APPROVED" },
     });
+  });
+
+  it.each([
+    [
+      { why: "amount", recentPaise: 3_000_000 },
+      "because you already have ₹30,000 approved, or paid in the last 30 days, and this takes it above ₹50,000.",
+    ],
+    [{ why: "amount", recentPaise: 0 }, "because it’s above ₹50,000."],
+    [
+      { why: "account-changed" },
+      "because it was prepared within 7 days of a change of bank account.",
+    ],
+  ])(
+    "says on the page and in the dialog why we check it too: %o",
+    async (needsFamiliarise, why) => {
+      one = { ...ONE, needsFamiliarise };
+      payout();
+      expect(
+        await screen.findByText(/Once it’s approved here/),
+      ).toHaveTextContent(why);
+      await press("Approve ₹96,840");
+      expect(await screen.findByRole("dialog")).toHaveTextContent(why);
+    },
+  );
+
+  it("says which payouts we check once it waits for us", async () => {
+    one = {
+      ...ONE,
+      platformApprovalRequiredAt: AT,
+      approval: null,
+    };
+    payout();
+    expect(
+      await screen.findByText(
+        /takes what you’re paid in 30 days above ₹50,000/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says we’re checking it when another approval landed while the dialog was open", async () => {
+    answer = { payout: { platformApprovalRequiredAt: AT } };
+    payout();
+    await press("Approve ₹96,840");
+    await press("Approve");
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Approved. We’re checking it now",
+      }),
+    );
   });
 
   it("makes the only approver type the address, and sends what was typed", async () => {

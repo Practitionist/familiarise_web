@@ -4,11 +4,15 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import type { EarningStatus } from "@prisma/client";
+import type { EarningStatus, Prisma } from "@prisma/client";
 
-import { PATCH } from "../../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
+import {
+  GET,
+  PATCH,
+} from "../../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
 import { AUDIT_ACTIONS } from "../../../lib/enterprise/audit-actions";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import { lockOrgPayoutApprovals } from "../../../lib/payments/payouts/org-payout-approvals";
 import { holdOrgPayout } from "../../../lib/payments/payouts/org-payout-platform-hold";
 import {
   outstandingClawbackPaise,
@@ -72,7 +76,11 @@ async function seedEarningOn(
   return earning.id;
 }
 
-async function seedPayout(org: SponsorOrg, amountPaise: number) {
+async function seedPayout(
+  org: SponsorOrg,
+  amountPaise: number,
+  now: Partial<Prisma.OrganizationPayoutUncheckedCreateInput> = {},
+) {
   const payout = await prisma.organizationPayout.create({
     data: {
       organizationId: org.orgId,
@@ -84,6 +92,7 @@ async function seedPayout(org: SponsorOrg, amountPaise: number) {
       paymentGateway: "RAZORPAY",
       periodStart: daysFromNow(-30),
       periodEnd: daysFromNow(-1),
+      ...now,
     },
     select: { id: true },
   });
@@ -277,5 +286,148 @@ describe("PATCH an organisation payout", () => {
     expect(await auditActions(org.orgId)).toEqual([
       AUDIT_ACTIONS.PAYOUT.PAYOUT_STATUS_OVERRIDDEN,
     ]);
+  });
+});
+
+describe("what an organisation was paid over 30 days", () => {
+  /** What the payout page says beforehand, then where the approval leaves the payout. */
+  async function approve(org: SponsorOrg, payoutId: string) {
+    const page = await GET(jsonRequest("GET"), {
+      params: Promise.resolve({ orgId: org.orgId, payoutId }),
+    });
+    const { payout } = await page.json();
+    const answer = await patch(org, payoutId, { status: "APPROVED" });
+    expect(answer.status).toBe(200);
+    const { status, platformApprovalRequiredAt } = await payoutRow(payoutId);
+    const waits = status === "PENDING" && platformApprovalRequiredAt !== null;
+    if (!waits) expect(status).toBe("APPROVED");
+    expect(payout.needsFamiliarise !== null).toBe(waits);
+    return { waits, told: payout.needsFamiliarise };
+  }
+
+  it("needs us on the second of ₹30,000 and ₹25,000, and on any after it", async () => {
+    const org = await seedSponsorOrg();
+    const [first, second, third] = [
+      await seedPayout(org, 3_000_000),
+      await seedPayout(org, 2_500_000),
+      await seedPayout(org, 100),
+    ];
+
+    expect((await approve(org, first)).waits).toBe(false);
+    expect(await approve(org, second)).toEqual({
+      waits: true,
+      told: { why: "amount", recentPaise: 3_000_000 },
+    });
+    // The one waiting for us counts too, so nothing slips past it.
+    expect(await approve(org, third)).toEqual({
+      waits: true,
+      told: { why: "amount", recentPaise: 5_500_000 },
+    });
+    const audit = await prisma.orgAuditLog.findFirstOrThrow({
+      where: {
+        organizationId: org.orgId,
+        details: { path: ["payoutId"], equals: second },
+      },
+    });
+    expect(audit.details).toMatchObject({
+      platformReview: { why: "amount", recentPaise: 3_000_000 },
+    });
+  });
+
+  it("does not need us at exactly ₹50,000", async () => {
+    const org = await seedSponsorOrg();
+    await seedPayout(org, 3_000_000, {
+      status: "COMPLETED",
+      processedAt: daysFromNow(-29),
+    });
+    const [exact, over] = [
+      await seedPayout(org, 2_000_000),
+      await seedPayout(org, 1),
+    ];
+    expect((await approve(org, exact)).waits).toBe(false);
+    expect((await approve(org, over)).waits).toBe(true);
+  });
+
+  it.each<[string, Partial<Prisma.OrganizationPayoutUncheckedCreateInput>]>([
+    ["cancelled", { status: "CANCELLED" }],
+    ["failed", { status: "FAILED", failedAt: daysFromNow(-1) }],
+    ["reversed", { status: "REVERSED", processedAt: daysFromNow(-1) }],
+    [
+      "paid 31 days ago",
+      { status: "COMPLETED", processedAt: daysFromNow(-31) },
+    ],
+    ["not approved by anyone", { status: "PENDING" }],
+  ])("does not count one that is %s", async (_, now) => {
+    const org = await seedSponsorOrg();
+    await seedPayout(org, 4_000_000, now);
+    const next = await seedPayout(org, 2_500_000);
+    expect((await approve(org, next)).waits).toBe(false);
+  });
+
+  it.each<[string, Partial<Prisma.OrganizationPayoutUncheckedCreateInput>]>([
+    ["approved but not sent", { status: "APPROVED" }],
+    ["with the bank", { status: "PROCESSING" }],
+    [
+      "waiting for Familiarise",
+      { status: "PENDING", platformApprovalRequiredAt: daysFromNow(-40) },
+    ],
+    [
+      "paid this month but prepared long before",
+      { status: "COMPLETED", processedAt: daysFromNow(-1) },
+    ],
+  ])("counts one %s, however old", async (_, now) => {
+    const org = await seedSponsorOrg();
+    await seedPayout(org, 4_000_000, { createdAt: daysFromNow(-40), ...now });
+    const next = await seedPayout(org, 2_500_000);
+    expect((await approve(org, next)).waits).toBe(true);
+  });
+
+  it("never counts another organisation's money", async () => {
+    const other = await seedSponsorOrg();
+    await seedPayout(other, 4_000_000, { status: "APPROVED" });
+    const org = await seedSponsorOrg();
+    const next = await seedPayout(org, 2_500_000);
+    expect((await approve(org, next)).waits).toBe(false);
+  });
+
+  it("lets only one of two approvals at the same moment through", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const org = await seedSponsorOrg();
+      const pair = [
+        await seedPayout(org, 3_000_000),
+        await seedPayout(org, 3_000_000),
+      ];
+      const answers = await Promise.all(
+        pair.map((id) => patch(org, id, { status: "APPROVED" })),
+      );
+      expect(answers.map((r) => r.status)).toEqual([200, 200]);
+      const rows = await Promise.all(pair.map(payoutRow));
+      expect(rows.map((r) => r.status).sort()).toEqual(["APPROVED", "PENDING"]);
+    }
+  });
+
+  it("waits for its turn even when the other approval has not committed", async () => {
+    const org = await seedSponsorOrg();
+    const [first, second] = [
+      await seedPayout(org, 3_000_000),
+      await seedPayout(org, 3_000_000),
+    ];
+    let answered = false;
+    let late: ReturnType<typeof patch> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await lockOrgPayoutApprovals(tx, org.orgId);
+      late = patch(org, second, { status: "APPROVED" });
+      void late.then(() => {
+        answered = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(answered).toBe(false);
+      await tx.organizationPayout.update({
+        where: { id: first },
+        data: { status: "APPROVED" },
+      });
+    });
+    expect((await late)?.status).toBe(200);
+    expect((await payoutRow(second)).platformApprovalRequiredAt).not.toBeNull();
   });
 });
