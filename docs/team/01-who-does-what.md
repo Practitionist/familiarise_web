@@ -17,10 +17,10 @@ Three limits on what it contains. It holds no money figures: staff refund limits
 
 ## 1. Roles: who holds what
 
-| Person                                                    | Platform role | How many                     | Where they work                                                      |
-| --------------------------------------------------------- | ------------- | ---------------------------- | -------------------------------------------------------------------- |
-| The founder (Olivia Brown in the seeded cast)             | `ADMIN`       | Exactly one, by policy       | The admin tree, `/dashboard/admin/...`, landing on Home              |
-| An intern (Maria Brown, Michael Brown in the seeded cast) | `STAFF`       | As many as there are interns | The staff tree, `/dashboard/staff/...`, landing on the Support inbox |
+| Person                                                    | Platform role | How many                     | Where they work                                               |
+| --------------------------------------------------------- | ------------- | ---------------------------- | ------------------------------------------------------------- |
+| The founder (Olivia Brown in the seeded cast)             | `ADMIN`       | Exactly one, by policy       | The admin tree, `/dashboard/admin/...`, landing on Home       |
+| An intern (Maria Brown, Michael Brown in the seeded cast) | `STAFF`       | As many as there are interns | The staff tree, `/dashboard/staff/...`, landing on their Home |
 
 The matrix that decides every screen and every route is `BACKOFFICE_PERMISSIONS` in `lib/auth/backoffice-permissions.ts`. A route is refused with 403 `FORBIDDEN` when the role is not in its set, and a page redirects. The sidebar hides what a role cannot open, but the page and the API check again (`requireBackofficePage`, `requireBackofficeSurface`). The tree in the URL picks the audience: `STAFF` can never open the admin tree (`resolveBackofficeCapability` in `lib/backoffice/capability.ts`), and the founder opening the staff tree sees exactly what an intern sees.
 
@@ -56,17 +56,17 @@ The founder reads the headline first ("All clear", or "N new, M standing"), then
 
 ### The queues on Home
 
-The founder lands on **Home** (`/dashboard/admin/home`), which shows one tile for each queue that holds work, with its count and how long its oldest item has waited. Interns do not see that page: the staff tree redirects Home to the Support inbox, and the same counts show as badges beside the sidebar items. Both read one set of queue predicates (`lib/backoffice/queue-predicates.ts`) through `GET /api/backoffice/nav-counts`, so a badge and the page it opens always agree.
+The founder and interns both land on **Home** (`/dashboard/<tree>/home`), which lists each queue that holds work, most urgent first, with its count and how long its oldest item has waited; each person sees only the queues their role may act in. The same counts show as badges beside the sidebar items. Both read one set of queue predicates (`lib/backoffice/queue-predicates.ts`) through `GET /api/backoffice/nav-counts`, so a badge and the page it opens always agree.
 
-| Tile on Home                               | Where it opens | Who handles it                                                                              | Hand it to the founder when                                                                                 |
-| ------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Support, Support deadlines                 | Support inbox  | Interns. The Support deadlines tile counts the cases near or past a service-level deadline. | The remedy needs more than the staff limits, a chargeback is open, or the case is a safety or legal matter. |
-| Reports, Product reports                   | Moderation     | Interns decide the report.                                                                  | The outcome is a ban, a suspension or removing a public review: those need `users.moderate`.                |
-| Experts to verify, Organizations to verify | Verification   | Interns verify expert profiles. Organisation verification is the founder's.                 | Always for an organisation, and for an expert whose documents look wrong.                                   |
-| Refunds to finish by hand                  | Refunds        | The founder only (`refunds.manage`): seats the sweeps could not refund on their own.        | Not applicable: it starts with the founder.                                                                 |
-| Open disputes                              | Disputes       | Interns can read and track.                                                                 | Always: the response and the evidence need `disputes.manage`, and a missed deadline loses the dispute.      |
-| Payouts to approve                         | Payouts        | The founder approves (section 3). Interns can read, to answer "where is my payout".         | Always.                                                                                                     |
-| Erasure requests, Breach notices due       | Compliance     | The founder only: erasure requests and breaches.                                            | Not applicable.                                                                                             |
+| Line on Home                               | Where it opens   | Who handles it                                                                       | Hand it to the founder when                                                                                 |
+| ------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Support, near or past a deadline           | Support          | Interns. The deadline line counts the cases near or past a service-level deadline.   | The remedy needs more than the staff limits, a chargeback is open, or the case is a safety or legal matter. |
+| Reports, Product reports                   | Moderation       | Interns decide the report.                                                           | The outcome is a ban, a suspension or removing a public review: those need `users.moderate`.                |
+| Experts to verify, Organizations to verify | Verification     | Interns verify expert profiles. Organisation verification is the founder's.          | Always for an organisation, and for an expert whose documents look wrong.                                   |
+| Refunds to finish by hand                  | Refunds          | The founder only (`refunds.manage`): seats the sweeps could not refund on their own. | Not applicable: it starts with the founder.                                                                 |
+| Open disputes                              | Disputes         | Interns can read and track.                                                          | Always: the response and the evidence need `disputes.manage`, and a missed deadline loses the dispute.      |
+| Payouts to approve                         | Payouts          | The founder approves (section 3). Interns can read, to answer "where is my payout".  | Always.                                                                                                     |
+| Erasure requests, Breach notices due       | Data and privacy | The founder only: erasure requests and breaches.                                     | Not applicable.                                                                                             |
 
 Home shows three more tiles while they hold work: Sessions to decide (the Needs decision tab of Appointments), Held referrals (Pricing & referrals) and System backlog (the Backlog tab of System health, section 3).
 

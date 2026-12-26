@@ -89,7 +89,7 @@ it("a staff chat time reads IST with its UTC reading on hover", () => {
 
 it.each([
   "components/dashboard/backoffice/support/CaseWorkspace.tsx",
-  "components/dashboard/backoffice/support/CaseDetails.tsx",
+  "components/dashboard/backoffice/support/CaseFacts.tsx",
   "components/dashboard/backoffice/support/CaseChatPanel.tsx",
   "components/dashboard/backoffice/support/CaseChatTranscript.tsx",
   "components/dashboard/backoffice/support/CaseChatIntervention.tsx",

@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
@@ -261,8 +262,9 @@ function MetricsBody({ metrics }: Readonly<{ metrics: SupportMetrics }>) {
   );
 }
 
-/** Metrics: is support keeping up, over the period the URL names. */
-export default function MetricsPageClient() {
+/** Is support keeping up, over the period the URL names. */
+export default function SupportFiguresClient() {
+  const { basePath } = useBackofficeCapability();
   const list = useListParams({ filterKeys: FILTER_KEYS });
   const days = readMetricsPeriodDays(list.filters.days);
   const query = useQuery({
@@ -280,13 +282,14 @@ export default function MetricsPageClient() {
   return (
     <>
       <PageHeader
-        title="Metrics"
+        title="How support is doing"
+        back={{ href: `${basePath}/support`, label: "Support" }}
         actions={<PeriodSelect days={days} onChange={setDays} />}
       />
       <DashboardContent>
         {query.isError && (
           <ErrorState
-            title="Metrics could not be loaded"
+            title="These figures could not be loaded"
             onRetry={() => void query.refetch()}
           />
         )}

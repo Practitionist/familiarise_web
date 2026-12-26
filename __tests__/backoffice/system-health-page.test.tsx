@@ -323,11 +323,11 @@ describe.each([
   ["staff", STAFF_CAP],
   ["an admin in the staff tree", ADMIN_AS_STAFF_CAP],
 ])("for %s, who may read incidents and not manage jobs", (_who, cap) => {
-  it("opens on Incidents, the only tab, with the page's own title", async () => {
+  it("opens on Incidents, the only tab, titled Outages", async () => {
     await renderAs(cap);
     expect(mockGuard).toHaveBeenCalledWith(opensSystemHealth, "staff");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "System health",
+      "Outages",
     );
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Incidents",

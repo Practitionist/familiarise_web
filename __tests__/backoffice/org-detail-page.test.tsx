@@ -268,7 +268,7 @@ describe("the header", () => {
       "/dashboard/admin/users/u-1",
     );
     expect(
-      header().getByRole("link", { name: "Organizations" }),
+      header().getByRole("link", { name: "Organisations" }),
     ).toHaveAttribute("href", "/dashboard/admin/organizations");
   });
 

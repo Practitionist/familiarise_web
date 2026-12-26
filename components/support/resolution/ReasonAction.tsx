@@ -10,15 +10,18 @@ export function ReasonAction({
   confirmLabel,
   busy,
   minLength = 1,
+  defaultOpen = false,
   onConfirm,
 }: Readonly<{
   label: string;
   confirmLabel: string;
   busy: boolean;
   minLength?: number;
+  /** Shows the reason field at once, for a dialog opened to take this action. */
+  defaultOpen?: boolean;
   onConfirm: (reason: string, done: () => void) => void;
 }>) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [reason, setReason] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {

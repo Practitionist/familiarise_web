@@ -253,12 +253,14 @@ function VoidDialog({
 }
 
 function ReviewDialog({
+  personName,
   preview,
   limitPaise,
   busy,
   onClose,
   run,
 }: Readonly<{
+  personName?: string | null;
   preview: RefundPreview | null;
   limitPaise: number | null;
   busy: boolean;
@@ -294,7 +296,9 @@ function ReviewDialog({
     >
       <AlertDialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <AlertDialogHeader>
-          <AlertDialogTitle>Review refund</AlertDialogTitle>
+          <AlertDialogTitle>
+            {personName ? `Review refund to ${personName}` : "Review refund"}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {preview &&
               (preview.rail === "CREDITS"
@@ -600,6 +604,7 @@ function RecommendForm({
 /** The case's refund recommendations with their review, retry and void, and the form that recommends one. */
 export function RefundPanel({
   caseId,
+  personName,
   paymentId,
   paymentRail,
   data,
@@ -607,6 +612,8 @@ export function RefundPanel({
   run,
 }: Readonly<{
   caseId: string;
+  /** Who the money goes back to, named in the review step. */
+  personName?: string | null;
   paymentId?: string;
   paymentRail?: FundingRail;
   data: CaseResolution;
@@ -734,6 +741,7 @@ export function RefundPanel({
         )}
       </div>
       <ReviewDialog
+        personName={personName}
         preview={preview}
         limitPaise={data.refundLimitPaise}
         busy={busy}
@@ -796,6 +804,7 @@ export function PayoutHoldPanel({
       ))}
       {data.canManageHolds && paymentId && (
         <ReasonAction
+          defaultOpen={data.holds.every((hold) => hold.releasedAt !== null)}
           label="Hold payout"
           confirmLabel="Hold this payout"
           busy={busy}

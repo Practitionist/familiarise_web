@@ -47,7 +47,7 @@ export default function OrganizationsPageClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Organizations" />
+      <PageHeader title="Organisations" />
       <Tabs value={tab} onValueChange={onTabChange}>
         <TabsList>
           {tabs.map((key) => (

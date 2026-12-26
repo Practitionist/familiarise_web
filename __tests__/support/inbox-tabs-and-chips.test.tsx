@@ -14,6 +14,7 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/staff/support",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSelectedLayoutSegment: () => null,
   useSearchParams: () => {
     const search = useSyncExternalStore(
@@ -35,7 +36,10 @@ vi.mock("@/lib/navigation/history", () => ({
 vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
-    useBackofficeCapability: () => ({ basePath: "/dashboard/staff" }),
+    useBackofficeCapability: () => ({
+      basePath: "/dashboard/staff",
+      can: () => true,
+    }),
   }),
 );
 vi.mock("@/components/dashboard/backoffice/support/CaseList", () => ({
@@ -45,6 +49,9 @@ vi.mock(
   "@/components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({ StaffSupportComposeDialog: () => null }),
 );
+
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => false }));
+const ARTICLES = {} as Parameters<typeof SupportInboxShell>[0]["articles"];
 
 const ZERO = {
   "needs-reply": 0,
@@ -74,7 +81,7 @@ function renderInbox(url: string, counts: Partial<typeof ZERO>) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <SupportInboxShell>Pick a case</SupportInboxShell>
+      <SupportInboxShell articles={ARTICLES} helpArticles={[]} />
     </QueryClientProvider>,
   );
 }
@@ -101,19 +108,20 @@ it("shows four tabs with their counts and no chip while the other queues are emp
   });
   const tabs = within(screen.getByRole("tablist", { name: "Views" }));
   expect(
-    await tabs.findByRole("tab", { name: "Needs reply 7" }),
+    await tabs.findByRole("tab", { name: "Needs a reply 7" }),
   ).toHaveAttribute("aria-selected", "true");
   expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-    "Needs reply7",
-    "Mine3",
-    "Unassigned2",
+    "Needs a reply7",
+    "Yours3",
+    "Nobody has it2",
     "All41",
   ]);
   expect(chips()).toHaveLength(0);
   expect(screen.queryByText("Self-serve only")).not.toBeInTheDocument();
-  // Every count came from the one request; the shell asks for nothing per tab.
+  // Every count came from the one request; the only other read is the list's own.
   expect(mockFetch.mock.calls.map(([url]) => String(url))).toEqual([
     "/api/staff/support-inbox/counts",
+    "/api/staff/support-inbox?",
   ]);
   // The header no longer carries the team's totals.
   expect(screen.queryByText(/Open cases/)).not.toBeInTheDocument();

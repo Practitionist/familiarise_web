@@ -522,6 +522,18 @@ const nextConfig = {
         destination: "/mentorship",
         permanent: true,
       },
+      // Back-office pages that are now a tab of, or a page under, another one.
+      // Query strings carry over.
+      ...[
+        ["recordings", "appointments?tab=recordings"],
+        ["newsletter", "announcements?tab=newsletter"],
+        ["video-config", "maintenance?tab=calls"],
+        ["metrics", "support/figures"],
+      ].map(([from, to]) => ({
+        source: `/dashboard/:tree(admin|staff)/${from}`,
+        destination: `/dashboard/:tree/${to}`,
+        permanent: false,
+      })),
       // Data permissions is a tab of the Activity log. Query strings carry over.
       {
         source: "/dashboard/organization/:orgId/consent",

@@ -13,10 +13,11 @@ export function backOfficeScreen(page: Page) {
       .first(),
     /** The console's own navigation, the sign that its shell is on the page. */
     supportInboxLink: page
-      .getByRole("link", { name: /^Support inbox/ })
+      // The menu entry, with its count when cases wait.
+      .getByRole("link", { name: /^Support(\s*\d+)?$/ })
       .first(),
     usersHeading: page.getByRole("heading", {
-      name: "Users",
+      name: "People",
       exact: true,
       level: 1,
     }),

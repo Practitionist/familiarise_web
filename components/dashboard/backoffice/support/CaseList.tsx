@@ -11,11 +11,7 @@ import {
   ShortcutsSheet,
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
-import {
-  AllCaughtUp,
-  EmptyState,
-  NoResults,
-} from "@/components/dashboard/EmptyState";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -30,13 +26,13 @@ import { throwSupportError } from "@/lib/support/error-copy";
 import { INBOX_PAGE_SIZE } from "@/lib/support/inbox-query";
 import { nearestDeadlineChip } from "@/lib/support/sla-hint";
 import { supportKeys } from "@/lib/support/support-keys";
+import { CASE_TOPIC_LABEL } from "@/lib/support/case-topic";
 import {
   inboxBatchResponseSchema,
   type InboxBatchAction,
   type InboxBatchResult,
 } from "@/schemas/backoffice/support-inbox";
 import type { InboxRow } from "@/types/support-case";
-import { getInitials } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
 
 import { InboxBatchBar, batchOutcome } from "./InboxBatchBar";
@@ -49,115 +45,139 @@ const SHORTCUTS: readonly Shortcut[] = [
   { keys: "j", does: "Next case" },
   { keys: "k", does: "Previous case" },
   { keys: "Enter", does: "Open the case" },
-  { keys: "a", does: "Assign the case to me" },
+  { keys: "a", does: "Take the case" },
   { keys: "/", does: "Search" },
   { keys: "?", does: "Show this list" },
 ];
 
 const caseIdOf = (key: string) => parseCaseKey(key)?.id ?? null;
 
-/** One case: who and how old with its nearest deadline, then the subject; priority and owner on the right. */
+/**
+ * One case. In the list it says the subject, then who and what about; beside an
+ * open conversation it leads with the person. The link is the case's own page;
+ * the split view chooses the case instead.
+ */
 function CaseRow({
   row,
   href,
+  split,
   active,
   atCursor,
   selected,
   onSelect,
+  onChoose,
 }: Readonly<{
   row: InboxRow;
   href: string;
+  split: boolean;
   active: boolean;
   atCursor: boolean;
   selected: boolean;
   onSelect: (selected: boolean) => void;
+  onChoose: () => void;
 }>) {
   const deadline = nearestDeadlineChip(row.sla);
   const item = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
-    if (atCursor) item.current?.scrollIntoView?.({ block: "nearest" });
-  }, [atCursor]);
+    if (atCursor || (split && active))
+      item.current?.scrollIntoView?.({ block: "nearest" });
+  }, [atCursor, split, active]);
   const requester = row.requester.name ?? "Unknown user";
   const assignee = row.assignee
     ? (row.assignee.name ?? "Operator")
-    : "Unassigned";
+    : "Nobody yet";
+  const chip = SETTLED.has(row.status) ? caseStatus(row.status) : deadline;
+  // Only the priorities that change what to do next are written out.
+  const urgent =
+    row.priority === "HIGH" || row.priority === "URGENT"
+      ? ` · ${ticketPriority(row.priority).label} priority`
+      : "";
+  const wantsCall = row.requester.callbackRequested && (
+    <span className="font-medium text-foreground"> · wants a call</span>
+  );
+  const about = `${CASE_TOPIC_LABEL[row.topic]}${row.reference ? ` · ${row.reference}` : ""}`;
   return (
     <li
       ref={item}
       data-cursor={atCursor || undefined}
       aria-current={atCursor ? "true" : undefined}
       className={cn(
-        "flex items-start gap-1 transition-colors hover:bg-muted/50",
-        active && "bg-muted",
+        "relative flex items-start gap-1 hover:bg-muted/50",
+        active &&
+          "bg-muted before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-foreground",
         atCursor && "ring-2 ring-inset ring-ring",
       )}
     >
-      <div className="pl-3 pt-3.5">
+      <div className="pl-4 pt-4 sm:pl-5">
         <Checkbox
           checked={selected}
           onCheckedChange={(value) => onSelect(value === true)}
-          aria-label={`Select the case from ${requester}: ${row.subject}`}
+          aria-label={`Choose the case from ${requester}: ${row.subject}`}
         />
       </div>
       <Link
         href={href}
-        aria-current={active ? "page" : undefined}
-        className="block min-w-0 flex-1 py-3 pl-2 pr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        aria-current={active ? "true" : undefined}
+        onClick={(event) => {
+          // A new tab or window still opens the case's page.
+          if (!split || event.metaKey || event.ctrlKey || event.shiftKey)
+            return;
+          event.preventDefault();
+          onChoose();
+        }}
+        className={cn(
+          "flex min-h-[60px] min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5 py-3 pl-3 pr-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          !split && "sm:flex-nowrap sm:pr-5",
+        )}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            {/* The name and its age may take the whole line; in a narrow pane the deadline wraps under them, so the name is cut only when it alone is too long. */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <div
-                data-case-who=""
-                className="flex min-w-0 max-w-full items-center gap-2"
+        {split ? (
+          <span className="block w-full min-w-0">
+            <span className="flex items-baseline justify-between gap-3">
+              <span data-case-who="" className="truncate text-sm font-medium">
+                {requester}
+              </span>
+              <time
+                dateTime={row.lastActivityAt}
+                className="shrink-0 text-[13px] tabular-nums text-muted-foreground"
               >
-                <span className="truncate text-sm font-medium text-foreground">
-                  {requester}
-                </span>
-                <time
-                  dateTime={row.lastActivityAt}
-                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                >
+                {shortAge(row.lastActivityAt)}
+              </time>
+            </span>
+            <span className="mt-0.5 block break-words text-sm">
+              {row.subject}
+              {urgent}
+              {wantsCall}
+            </span>
+          </span>
+        ) : (
+          <span className="block min-w-0 flex-1 basis-60">
+            <span className="block break-words text-sm font-medium">
+              {row.subject}
+            </span>
+            <span className="block break-words text-[13px] leading-5 text-muted-foreground">
+              <span data-case-who="">
+                {requester}{" "}
+                <time dateTime={row.lastActivityAt} className="tabular-nums">
                   {shortAge(row.lastActivityAt)}
                 </time>
-              </div>
-              {deadline && (
-                <StatusBadge {...deadline} variant="dot" size="sm" />
-              )}
-            </div>
-            <div className="mt-0.5 flex items-center gap-2">
-              <p className="min-w-0 truncate text-sm text-muted-foreground">
-                {row.subject}
-              </p>
-              {row.requester.callbackRequested ? (
-                <StatusBadge label="Callback" tone="critical" size="sm" />
-              ) : (
-                SETTLED.has(row.status) && (
-                  <StatusBadge {...caseStatus(row.status)} size="sm" />
-                )
-              )}
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <StatusBadge
-              {...ticketPriority(row.priority)}
-              variant="dot"
-              size="sm"
-            />
-            <span
-              title={assignee}
-              className="text-xs font-medium tabular-nums text-muted-foreground"
-            >
-              <span className="sr-only">
-                {row.assignee ? `Assigned to ${assignee}` : "Unassigned"}
-              </span>
-              <span aria-hidden>
-                {row.assignee ? getInitials(assignee) : "—"}
-              </span>
+              </span>{" "}
+              · {about}
+              {urgent}
+              {wantsCall}
             </span>
-          </div>
-        </div>
+          </span>
+        )}
+        <span
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-1",
+            split
+              ? "w-full justify-between"
+              : "justify-end sm:w-72 sm:shrink-0 sm:justify-between",
+          )}
+        >
+          <span>{chip && <StatusBadge {...chip} />}</span>
+          <span className="text-[13px] text-muted-foreground">{assignee}</span>
+        </span>
       </Link>
     </li>
   );
@@ -177,7 +197,7 @@ function BatchNotice({
 }>) {
   const { summary, refused } = batchOutcome(action, results);
   return (
-    <div className="space-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+    <div className="space-y-1 border-b border-border px-4 py-2 text-sm sm:px-5">
       <div className="flex items-start justify-between gap-2">
         {/* The live region holds the tally only; the button and the case links sit outside it. */}
         <output className="block font-medium text-foreground">
@@ -215,11 +235,16 @@ function BatchNotice({
 /** The inbox's list pane: one server page of cases, ticked for batch actions and walked by keyboard. */
 export function CaseList({
   activeKey,
+  split = false,
+  onChoose,
   onFocusSearch,
   onClearFilters,
   filtered,
 }: Readonly<{
+  /** The case chosen in the split view; null in the list. */
   activeKey: string | null;
+  split?: boolean;
+  onChoose?: (key: string) => void;
   onFocusSearch: () => void;
   onClearFilters: () => void;
   /** A search or a filter other than the view is set. */
@@ -280,9 +305,9 @@ export function CaseList({
   useListKeyboardNav({
     count: rows.length,
     index,
-    // With a case open the keys walk from case to case; otherwise they move the cursor.
+    // Beside a conversation the keys walk from case to case; otherwise they move the cursor.
     onMove: (next) => {
-      if (activeKey && next >= 0) router.push(caseHref(rows[next].key));
+      if (split && next >= 0) onChoose?.(rows[next].key);
       else setCursor(next);
     },
     resetKey: listViewKey(list),
@@ -299,36 +324,45 @@ export function CaseList({
       "?": () => setHelpOpen(true),
     },
   });
-  const cursorRow = !activeKey && index >= 0 ? rows[index] : undefined;
+  const cursorRow = !split && index >= 0 ? rows[index] : undefined;
 
   if (cases.isError && !cases.data) {
     return (
       <ErrorState
-        title="Couldn't load the inbox"
+        title="Couldn't load the cases"
         onRetry={() => void cases.refetch()}
       />
     );
   }
   if (!cases.data) {
     return (
-      <div className="space-y-2">
+      <output aria-busy="true" className="block divide-y divide-border">
+        <span className="sr-only">Loading cases…</span>
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-20 w-full" />
+          <span key={i} className="block space-y-2 px-5 py-3">
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="h-3 w-1/3" />
+          </span>
         ))}
-      </div>
+      </output>
     );
   }
   const { total, truncated } = cases.data;
   const view = list.filters.view ?? "needs-reply";
   const allTicked = rows.length > 0 && ticked.length === rows.length;
 
-  let empty = <AllCaughtUp />;
+  let empty = (
+    <EmptyState
+      title="Nobody is waiting"
+      description="New cases show here the moment someone asks for help."
+    />
+  );
   if (filtered) empty = <NoResults onClear={onClearFilters} />;
   else if (view === "all")
     empty = <EmptyState icon={Inbox} title="No cases yet" />;
 
   return (
-    <div className="space-y-3">
+    <div>
       {ticked.length > 0 && (
         <InboxBatchBar
           count={ticked.length}
@@ -345,7 +379,7 @@ export function CaseList({
         />
       )}
       {batch.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="px-4 py-2 text-sm text-destructive sm:px-5">
           {batch.error instanceof Error
             ? batch.error.message
             : "That didn't go through. Please try again."}
@@ -363,7 +397,7 @@ export function CaseList({
         empty
       ) : (
         <>
-          <label className="flex items-center gap-2 px-3 text-xs text-muted-foreground">
+          <label className="flex min-h-10 items-center gap-3 border-b border-border px-4 text-[13px] text-muted-foreground sm:px-5">
             <Checkbox
               checked={allTicked}
               onCheckedChange={(value) =>
@@ -374,17 +408,19 @@ export function CaseList({
                 )
               }
             />
-            Select all on this page
+            <span>Choose all on this page</span>
           </label>
-          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+          <ul aria-label="Cases" className="divide-y divide-border">
             {rows.map((row, at) => (
               <CaseRow
                 key={row.key}
                 row={row}
                 href={caseHref(row.key)}
-                active={row.key === activeKey}
-                atCursor={!activeKey && at === index}
+                split={split}
+                active={split && row.key === activeKey}
+                atCursor={!split && at === index}
                 selected={selected.has(row.key)}
+                onChoose={() => onChoose?.(row.key)}
                 onSelect={(on) =>
                   setSelected((current) => {
                     const next = new Set(current);
@@ -403,20 +439,26 @@ export function CaseList({
         pageSize={INBOX_PAGE_SIZE}
         total={total}
         onPageChange={list.setPage}
+        className="border-t border-border px-4 py-3 sm:px-5"
       />
       {truncated && (
-        <p className="text-xs text-muted-foreground">
+        <p className="px-4 pb-3 text-[13px] text-muted-foreground sm:px-5">
           Showing the most recent cases. Narrow the filters to reach older ones.
         </p>
       )}
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 px-2 text-xs text-muted-foreground"
-        onClick={() => setHelpOpen(true)}
-      >
-        Keyboard shortcuts
-      </Button>
+      <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-5 py-2 text-[13px] text-muted-foreground sm:flex">
+        <span>J and K move</span>
+        <span>Enter opens</span>
+        <span>A takes it</span>
+        <span>/ searches</span>
+        <Button
+          variant="link"
+          className="h-10 px-0 text-[13px]"
+          onClick={() => setHelpOpen(true)}
+        >
+          Keyboard shortcuts
+        </Button>
+      </div>
       <ShortcutsSheet
         open={helpOpen}
         onOpenChange={setHelpOpen}

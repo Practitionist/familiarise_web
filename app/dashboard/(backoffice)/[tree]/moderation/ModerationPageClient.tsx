@@ -31,7 +31,7 @@ export function ModerationPageClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Moderation" />
+      <PageHeader title="Reported content" />
       <Tabs value={tab} onValueChange={onTabChange}>
         <TabsList>
           <TabsTrigger value="reports">

@@ -145,11 +145,25 @@ function renderPanel(resolution: CaseResolution, paymentId?: string) {
   });
   render(
     <QueryClientProvider client={client}>
-      <StaffCaseResolution caseId="case_1" paymentId={paymentId} />
+      <StaffCaseResolution
+        caseId="case_1"
+        payment={paymentId ? paymentOf(paymentId) : undefined}
+      />
     </QueryClientProvider>,
   );
+  // The refund's recommendations and form sit in the dialog its line opens.
+  fireEvent.click(screen.getByRole("button", { name: "Refund" }));
   return client;
 }
+
+const paymentOf = (id: string) => ({
+  id,
+  amountPaise: 300_000,
+  currency: "INR",
+  status: "SUCCEEDED",
+  createdAt: LONG_AGO,
+  rail: "GATEWAY" as const,
+});
 
 function sentBody() {
   const init = mockPost.mock.calls[0][1] as { body: string };
@@ -480,11 +494,17 @@ it("keeps a hold reason out of the refund recommendation and explains an empty h
     },
     "pay_1",
   );
+  const close = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  close();
+  fireEvent.click(screen.getByRole("button", { name: "See the payout hold" }));
   expect(screen.getByText("No unpaid earnings to hold")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Hold payout" }));
   fireEvent.change(screen.getByLabelText("Reason: Hold payout"), {
     target: { value: "Second chargeback" },
   });
+  close();
+  fireEvent.click(screen.getByRole("button", { name: "Refund" }));
   expect(
     screen.getByLabelText("Reason for the refund recommendation"),
   ).toHaveValue("");
