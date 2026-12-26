@@ -186,9 +186,12 @@ it("the Set outcome dialog says expert absent on a 1:1 consultation refunds in f
       })
     )[0],
   );
+  fireEvent.change(await screen.findByLabelText("Outcome"), {
+    target: { value: "HOST_ABSENT" },
+  });
   expect(
-    await screen.findByText(
-      /On a 1:1 consultation, "Expert never joined" records a strike for the expert and refunds the booking in full now\..*A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now/,
+    screen.getByText(
+      /On a one-to-one consultation the expert gets a strike and the booking is refunded in full now\..*A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now/,
     ),
   ).toBeTruthy();
 });

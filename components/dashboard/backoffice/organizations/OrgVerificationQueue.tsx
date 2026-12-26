@@ -40,7 +40,7 @@ export function OrgVerificationQueue() {
       return readListBody(
         res,
         organizationListPageSchema,
-        "Organizations could not load.",
+        "Organisations could not load.",
       );
     },
     placeholderData: keepPreviousData,

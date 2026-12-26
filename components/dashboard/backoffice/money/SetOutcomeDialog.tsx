@@ -39,7 +39,7 @@ function outcomeEffect(
     return "No make-up or refund is owed.";
   }
   if (outcome === "HOST_ABSENT" && !isGroupSession) {
-    return "On a one-to-one call the expert gets a strike and the booking is refunded in full now. A running booking whose every live session was missed is cancelled too. An unpaid booking has nothing to refund, and a cancelled one keeps what its cancellation paid.";
+    return "On a one-to-one consultation the expert gets a strike and the booking is refunded in full now. A booking still running, whose every live session was missed, is cancelled with that refund. A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now. An unpaid booking has nothing to refund, and a cancelled one keeps what its cancellation paid.";
   }
   return "The learner is owed a make-up or a refund.";
 }

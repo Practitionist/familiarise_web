@@ -253,7 +253,7 @@ export default async function BackofficeProductDetailPage({
         </Panel>
 
         {closedReports.length > 0 && (
-          <Panel title="Closed reports">
+          <Panel title="Resolved reports">
             <PanelRows>
               {closedReports.map((r) => (
                 <ListRow

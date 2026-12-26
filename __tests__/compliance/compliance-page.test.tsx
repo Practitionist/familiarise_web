@@ -140,43 +140,39 @@ beforeEach(() => mockFetch.mockReset());
 afterEach(cleanup);
 
 describe("tabs", () => {
-  it("are erasure requests, data breaches and the grievance summary; failed emails are not here", async () => {
+  it("are erase requests, breaches and the complaints report; failed emails are not here", async () => {
     renderPage("?tab=emails");
 
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Erasure requests",
-      "Data breaches",
-      "Grievance summary",
-    ]);
+    expect(
+      within(screen.getByRole("navigation", { name: "Sections" }))
+        .getAllByRole("link")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Erase requests", "Breaches", "Complaints report"]);
     // The old tab's URL falls back to the first tab and reads no email list.
-    await screen.findByRole("table");
+    await screen.findByText("Olivia Rao wants their data erased");
     expect(gets().some((url) => url.includes("failed-emails"))).toBe(false);
     expect(document.body.textContent).not.toMatch(/dead.?letter/i);
   });
 });
 
 describe("erasure requests", () => {
-  it("list when it was asked, who asked, why and the status, with no invented due date", async () => {
+  it("list who asked, when, why and the status, with no invented due date", async () => {
     renderPage();
-    const table = await screen.findByRole("table");
-
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((th) => th.textContent)
-        .filter(Boolean),
-    ).toEqual(["Requested", "Person", "Reason", "Status"]);
-    const row = within(table);
+    const row = within(
+      (await screen.findByText("Olivia Rao wants their data erased")).closest(
+        "li",
+      ) as HTMLElement,
+    );
     expect(row.getByText("1 Dec 2026, 2:10 pm IST")).toBeTruthy();
-    expect(row.getByText("I no longer use the service")).toBeTruthy();
+    expect(row.getByText("“I no longer use the service”")).toBeTruthy();
     expect(row.getByText("Pending")).toBeTruthy();
     expect(
       row.getByRole("link", { name: /Olivia Rao/ }).getAttribute("href"),
     ).toBe(`/dashboard/admin/users/${USER_ID}`);
     expect(document.body.textContent).not.toMatch(/due by/i);
     // The existing actions are still on an open request.
-    expect(row.getByRole("button", { name: "Process" })).toBeTruthy();
-    expect(row.getByRole("button", { name: "Reject" })).toBeTruthy();
+    expect(row.getByRole("button", { name: "Erase" })).toBeTruthy();
+    expect(row.getByRole("button", { name: "Refuse" })).toBeTruthy();
   });
 
   it("opens on the open requests and keeps a picked status in the URL", async () => {
@@ -211,15 +207,14 @@ describe("erasure requests", () => {
 });
 
 describe("deciding an erasure request", () => {
-  async function openDialog(button: "Process" | "Reject") {
+  async function openDialog(button: "Erase" | "Refuse") {
     renderPage();
-    const table = within(await screen.findByRole("table"));
-    fireEvent.click(table.getByRole("button", { name: button }));
+    fireEvent.click(await screen.findByRole("button", { name: button }));
     return within(await screen.findByRole("dialog"));
   }
 
   it("says what is erased, what is kept and that it can't be undone, and sends a body the door accepts", async () => {
-    const dialog = await openDialog("Process");
+    const dialog = await openDialog("Erase");
     expect(dialog.getByText(/can't be undone/)).toBeTruthy();
     expect(dialog.getByText("Erased")).toBeTruthy();
     expect(dialog.getByText("Kept, without their name")).toBeTruthy();
@@ -249,7 +244,7 @@ describe("deciding an erasure request", () => {
   });
 
   it("asks for a fresh sign-in when the door does, and sends the same body again", async () => {
-    const dialog = await openDialog("Process");
+    const dialog = await openDialog("Erase");
     const listed = mockFetch.getMockImplementation();
     let refused = false;
     mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -277,7 +272,7 @@ describe("deciding an erasure request", () => {
   });
 
   it("sends a refusal with its reason", async () => {
-    const dialog = await openDialog("Reject");
+    const dialog = await openDialog("Refuse");
     fireEvent.change(
       dialog.getByLabelText(
         "Lawful ground for refusing, without personal details",
@@ -286,7 +281,7 @@ describe("deciding an erasure request", () => {
         target: { value: "Open dispute" },
       },
     );
-    fireEvent.click(dialog.getByRole("button", { name: "Reject" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Refuse" }));
     await waitFor(() =>
       expect(posts()).toEqual([
         {

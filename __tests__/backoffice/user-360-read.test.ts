@@ -19,6 +19,7 @@ const mockDb = vi.hoisted(() => ({
   expertEarnings: { groupBy: vi.fn() },
   expertPayout: { findMany: vi.fn() },
   expertProfileVerification: { findMany: vi.fn() },
+  payoutAccount: { count: vi.fn() },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -257,6 +258,7 @@ describe("the Expert tab", () => {
     ]);
     mockDb.expertProfileVerification.findMany.mockResolvedValue([]);
     mockDb.expertTaxInfo.findUnique.mockResolvedValue(null);
+    mockDb.payoutAccount.count.mockResolvedValue(0);
     mockStrikes.mockResolvedValue({ windowDays: 90, count: 1, recent: [] });
     mockCollaborations.mockResolvedValue([]);
   };
