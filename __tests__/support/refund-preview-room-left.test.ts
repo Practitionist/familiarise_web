@@ -98,7 +98,14 @@ it("gives a staff reviewer the limit less what their own rows moved in the last 
   const read = mockOpsRows.mock.calls[0][0];
   expect(read.where.actorUserId).toBe("op-1");
   expect(read.where.action).toEqual({
-    in: ["support.refund.review", "appointment.cancel.platform"],
+    in: [
+      "support.refund.review",
+      "appointment.cancel.platform",
+      "appointment.seat.remove",
+      "session.set-outcome",
+      "session.confirm-outcome",
+      "class.cancel-session",
+    ],
   });
 });
 

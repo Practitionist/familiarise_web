@@ -71,6 +71,7 @@ const PRODUCTS = {
 
 const sent: { url: string; method: string; body: unknown }[] = [];
 let productsFail = false;
+let catalog: object = CATALOG;
 
 beforeEach(() => {
   window.matchMedia = ((query: string) => ({
@@ -81,6 +82,7 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
   mockSearch = "";
   productsFail = false;
+  catalog = CATALOG;
   sent.length = 0;
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -95,7 +97,7 @@ beforeEach(() => {
     if (url.includes("/digital-products")) {
       return Response.json(PRODUCTS, { status: productsFail ? 500 : 200 });
     }
-    if (url.includes("/catalog")) return Response.json(CATALOG);
+    if (url.includes("/catalog")) return Response.json(catalog);
     return Response.json({
       organization: { name: "Academy", status: "ACTIVE", canHost: true },
       membership: { role: "OWNER", persona: null, status: "ACTIVE" },
@@ -104,7 +106,7 @@ beforeEach(() => {
 });
 
 function show() {
-  render(
+  return render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -152,6 +154,25 @@ it.each([
   expect(screen.getAllByRole("button", { name: /^More for / })).toHaveLength(
     titles.length,
   );
+});
+
+it("never calls a running webinar or a class without times on sale", async () => {
+  const [w1] = CATALOG.webinars;
+  const [c1] = CATALOG.classes;
+  catalog = {
+    ...CATALOG,
+    webinars: [{ ...w1, facts: facts("closed", 9) }],
+    classes: [{ ...c1, facts: facts("untimed", 6) }],
+  };
+  mockSearch = "type=class";
+  const view = show();
+  expect(await screen.findByText("Needs times")).toBeInTheDocument();
+  view.unmount();
+  mockSearch = "status=closed";
+  show();
+  expect(await screen.findByText("Feedback that lands")).toBeInTheDocument();
+  expect(screen.getAllByText("Sales closed").length).toBeGreaterThan(0);
+  expect(screen.queryByText("System design")).toBeNull();
 });
 
 it("sets times only for a class nobody has bought that is still on", async () => {

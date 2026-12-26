@@ -33,20 +33,20 @@ const TABS = [
 ] as const;
 type PayoutsTab = (typeof TABS)[number]["value"];
 
-const EARLIER_NAMES: Record<string, PayoutsTab> = {
-  runs: "payouts",
-  "rate-cards": "shares",
-  "payout-account": "account",
-};
+const EARLIER_NAMES = new Map<string | null, PayoutsTab>([
+  ["runs", "payouts"],
+  ["rate-cards", "shares"],
+  ["payout-account", "account"],
+]);
 /** Sections that were anchors on the old page. */
-const EARLIER_ANCHORS: Record<string, PayoutsTab> = {
-  "#earnings": "earnings",
-  "#expert-routing": "shares",
-};
+const EARLIER_ANCHORS = new Map<string, PayoutsTab>([
+  ["#earnings", "earnings"],
+  ["#expert-routing", "shares"],
+]);
 
 export function payoutsTab(asked: string | null): PayoutsTab {
   const named = TABS.find((t) => t.value === asked)?.value;
-  return named ?? EARLIER_NAMES[asked ?? ""] ?? "payouts";
+  return named ?? EARLIER_NAMES.get(asked) ?? "payouts";
 }
 
 export function PayoutsPageClient({
@@ -68,7 +68,7 @@ export function PayoutsPageClient({
 
   const base = `/dashboard/organization/${orgId}/payouts`;
   useEffect(() => {
-    const was = EARLIER_ANCHORS[window.location.hash];
+    const was = EARLIER_ANCHORS.get(window.location.hash);
     if (was) router.replace(`${base}?tab=${was}`);
   }, [router, base]);
 

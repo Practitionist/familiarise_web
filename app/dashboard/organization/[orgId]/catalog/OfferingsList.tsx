@@ -40,6 +40,7 @@ import {
   setOnSale,
   type Offering,
   type OfferingKind,
+  type OfferingState,
 } from "./offerings-api";
 import { OfferingsHeader } from "./OfferingsHeader";
 
@@ -49,10 +50,15 @@ const PAGE_SIZE = 20;
 const STATUSES = [
   { value: "any", label: "Any status" },
   { value: "on-sale", label: "On sale" },
+  { value: "untimed", label: "Needs times" },
   { value: "draft", label: "Drafts" },
+  { value: "closed", label: "Sales closed" },
   { value: "over", label: "Finished" },
   { value: "archived", label: "Off sale" },
 ];
+
+/** Still running, so people can look at it even when they can't join. */
+const HAS_PAGE = new Set<OfferingState>(["on-sale", "untimed", "closed"]);
 
 function matches(
   o: Offering,
@@ -78,7 +84,7 @@ function moreFor(
   if (o.kind === "product") {
     items.push({ label: "Edit", href: `${base}/products/${o.id}` });
   } else {
-    if (o.state === "on-sale" && !o.membersOnly) {
+    if (HAS_PAGE.has(o.state) && !o.membersOnly) {
       items.push({
         label: "See its page",
         href: publicOfferingHref(o.kind, o.id),

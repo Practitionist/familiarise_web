@@ -2,7 +2,8 @@ import { SfuModels } from "@stream-io/video-react-sdk";
 import { z } from "zod";
 
 /** Why a join did not complete; a typed server refusal (401/403/404) is not a failure and never reaches this. */
-export type JoinFailureKind = "provider_unavailable" | "room_full" | "unknown";
+export type JoinFailureKind =
+  "provider_unavailable" | "room_full" | "maintenance" | "unknown";
 
 export interface JoinFailure {
   kind: JoinFailureKind;
@@ -24,6 +25,8 @@ export class JoinHttpError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Our own reduced-service mode refused the join; the video provider is not at fault. */
+    readonly maintenance = false,
   ) {
     super(message);
     this.name = "JoinHttpError";
@@ -62,6 +65,8 @@ export function classifyJoinFailure(error: unknown): JoinFailureKind {
 
   const message = error instanceof Error ? error.message : "";
   if (ROOM_FULL_MESSAGE_PATTERN.test(message)) return "room_full";
+
+  if (error instanceof JoinHttpError && error.maintenance) return "maintenance";
 
   if (error instanceof VideoClientTimeoutError) return "provider_unavailable";
   const status = statusErrorSchema.safeParse(error);
@@ -104,18 +109,23 @@ export const JOIN_FAILURE_COPY: Record<
   { title: string; guidance: string }
 > = {
   provider_unavailable: {
-    title: "Video provider unavailable",
+    title: "Video isn’t answering right now.",
     guidance:
-      "Our video provider is having trouble. Your session is protected — if it can't start, you'll be offered a reschedule or refund.",
+      "Our video provider is having trouble. Your session is protected. If it can’t start, you’ll be offered a reschedule or refund.",
   },
   room_full: {
-    title: "This session is full",
+    title: "This session is full.",
     guidance:
-      "This session is full. If you're already in it on another device, close that tab and try again.",
+      "If you’re already in it on another phone or computer, close it there and try again.",
+  },
+  maintenance: {
+    title: "Joining is paused for maintenance.",
+    guidance:
+      "We’re doing some work, so nobody can join just now. Please try again in a little while.",
   },
   unknown: {
-    title: "Couldn't join the session",
+    title: "We couldn’t get you in.",
     guidance:
-      "Something went wrong while joining. Try again; if it keeps happening, contact support from your appointment page.",
+      "Something went wrong while joining. Try once more. If it keeps happening, choose Get help and we’ll see it with your booking.",
   },
 };

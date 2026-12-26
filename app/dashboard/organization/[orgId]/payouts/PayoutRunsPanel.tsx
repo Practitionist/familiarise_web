@@ -21,6 +21,7 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
 import { useListParams } from "@/hooks/useListParams";
+import { useRerenderAfter } from "@/hooks/useRerenderAfter";
 import { toast } from "@/hooks/use-toast";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
 import { orgApi } from "@/lib/dashboard/org-commerce/request";
@@ -30,6 +31,7 @@ import {
   fetchPayouts,
   fetchReadiness,
   payoutsKey,
+  refreshPayouts,
   sendPayoutChange,
   type PayoutsPage,
   type Readiness,
@@ -161,7 +163,7 @@ function Prepare({
             periodEnd: new Date().toISOString(),
           });
           toast({ title: "It’s ready for approval" });
-          await queryClient.invalidateQueries({ queryKey: payoutsKey(orgId) });
+          await refreshPayouts(queryClient, orgId);
         }}
       />
     </>
@@ -226,6 +228,7 @@ export function PayoutRunsPanel({
     queryKey: [...payoutsKey(orgId), "ready"],
     queryFn: () => fetchReadiness(orgId),
   });
+  useRerenderAfter(readiness.data?.account?.waitsUntil ?? null);
 
   if (payouts.isError && !payouts.data) {
     return (

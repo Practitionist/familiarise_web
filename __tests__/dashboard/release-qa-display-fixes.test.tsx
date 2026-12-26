@@ -171,6 +171,13 @@ describe("who gives a new offering", () => {
     );
   });
 
+  it("forgets a chosen expert who can no longer be chosen", () => {
+    const { rerender } = render(page([ANANYA]));
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    rerender(page([{ ...ANANYA, checked: false }]));
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
   it("can't go on to a webinar without a checked expert, but can to a product", () => {
     mockPush.mockClear();
     render(page([ALEX]));

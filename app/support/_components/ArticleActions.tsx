@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { FOCUS } from "@/components/explore/details/styles";
+import { cn } from "@/utils/tailwind";
 import {
   articleToMarkdown,
   type SupportArticle,
 } from "../_data/support-content";
 
-/** Per-article actions: "Copy for LLM" copies the article as markdown. */
+/** Copies the guide as markdown, to paste into a message or an assistant. */
 export function ArticleActions({ article }: { article: SupportArticle }) {
   const [copied, setCopied] = useState(false);
   // Repeated copies replace the pending reset instead of racing it, and the
@@ -35,13 +36,20 @@ export function ArticleActions({ article }: { article: SupportArticle }) {
   }
 
   return (
-    <Button variant="outline" size="sm" onClick={copy}>
-      {copied ? (
-        <Check className="mr-2 h-4 w-4" aria-hidden />
-      ) : (
-        <Copy className="mr-2 h-4 w-4" aria-hidden />
+    <button
+      type="button"
+      onClick={copy}
+      className={cn(
+        "inline-flex min-h-11 items-center gap-2 font-semibold underline underline-offset-4",
+        FOCUS,
       )}
-      {copied ? "Copied" : "Copy for LLM"}
-    </Button>
+    >
+      {copied ? (
+        <Check className="h-4 w-4" aria-hidden />
+      ) : (
+        <Copy className="h-4 w-4" aria-hidden />
+      )}
+      <span role="status">{copied ? "Copied" : "Copy this guide as text"}</span>
+    </button>
   );
 }

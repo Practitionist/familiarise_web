@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { getJson, orgApi } from "@/lib/dashboard/org-commerce/request";
 import { getInitials } from "@/utils/formatting";
-import { payoutsKey, sendPayoutChange } from "./payout-api";
+import { payoutsKey, refreshPayouts, sendPayoutChange } from "./payout-api";
 
 const routing = z.object({
   data: z.array(
@@ -110,8 +110,8 @@ export function ExpertPayoutRoutingPanel({
         }
         description={
           toOrg
-            ? "From the next booking, their share comes to you and you pay them yourself. What they’ve already earned still goes to them."
-            : "From the next booking, their share goes to their own bank account. What’s already recorded for you still comes to you."
+            ? "Earnings recorded from now on come to you, and you pay them yourself. What’s already recorded for them still goes to them."
+            : "Earnings recorded from now on go to their own bank account. What’s already recorded for you still comes to you."
         }
         confirmLabel="Change it"
         onConfirm={async () => {
@@ -120,8 +120,8 @@ export function ExpertPayoutRoutingPanel({
             orgMembershipId: changing.orgMembershipId,
             payoutRecipient: toOrg ? "ORGANIZATION" : "SELF",
           });
-          toast({ title: "Changed for bookings from now on" });
-          await queryClient.invalidateQueries({ queryKey: payoutsKey(orgId) });
+          toast({ title: "Changed for earnings recorded from now on" });
+          await refreshPayouts(queryClient, orgId);
         }}
       />
     </>

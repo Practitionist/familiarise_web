@@ -15,6 +15,7 @@ import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
+import { useRerenderAfter } from "@/hooks/useRerenderAfter";
 import { longDay } from "@/lib/dashboard/org-commerce/days";
 import {
   getJson,
@@ -23,7 +24,7 @@ import {
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
 import { FormDialog } from "../settings/parts";
-import { payoutsKey } from "./payout-api";
+import { payoutsKey, refreshPayouts } from "./payout-api";
 
 const split = z.object({
   platformBps: z.number(),
@@ -153,7 +154,7 @@ function ChangeShares({
         reason: form.why.trim() || undefined,
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: payoutsKey(orgId) });
+      await refreshPayouts(queryClient, orgId);
       toast({ title: "The new shares are in use" });
       onClose();
     },
@@ -235,6 +236,13 @@ export function RateCardsPanel({
     queryKey: [...payoutsKey(orgId), "shares"],
     queryFn: () => getJson(orgApi(orgId, "rate-cards?scope=all"), sharesSchema),
   });
+
+  // The next moment a share starts or ends, so each moves to its place on time.
+  const [nextChange] = (read.data?.data ?? [])
+    .flatMap((c) => [c.effectiveFrom, c.effectiveTo ?? c.effectiveFrom])
+    .filter((at) => Date.parse(at) > Date.now())
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+  useRerenderAfter(nextChange ?? null);
 
   if (read.isError && !read.data) {
     return (
@@ -355,7 +363,7 @@ export function RateCardsPanel({
           } catch (error) {
             throw new Error(refusalText(error));
           }
-          await queryClient.invalidateQueries({ queryKey: payoutsKey(orgId) });
+          await refreshPayouts(queryClient, orgId);
         }}
       />
     </>

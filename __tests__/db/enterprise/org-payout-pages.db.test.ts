@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import type { EarningStatus, OrgRole } from "@prisma/client";
+import type { EarningStatus, OrgRole, Prisma } from "@prisma/client";
 
 vi.mock("../../../lib/auth-server", async () =>
   (
@@ -17,6 +17,7 @@ vi.stubEnv("ENABLE_HOST_ORGS", "true");
 
 import { GET as getEarnings } from "../../../app/api/organizations/[orgId]/earnings/route";
 import { GET as getChange } from "../../../app/api/organizations/[orgId]/payout-account/freeze/route";
+import { PUT as putAccount } from "../../../app/api/organizations/[orgId]/payout-account/route";
 import {
   GET as getPayout,
   PATCH as patchPayout,
@@ -26,7 +27,11 @@ import {
   GET as getPayouts,
   POST as postPayout,
 } from "../../../app/api/organizations/[orgId]/payouts/route";
-import { AUDIT_ACTIONS } from "../../../lib/enterprise/audit-actions";
+import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import {
+  clawbackRecoveredPaise,
+  ORG_CLAWBACK_KEY_PREFIX,
+} from "../../../lib/payments/payouts/clawback-recovery";
 import prisma from "../../../lib/prisma";
 import { NextRequest } from "next/server";
 import { seedHost, type SeededHost } from "../booking/harness";
@@ -226,6 +231,62 @@ describe("preparing, reading and cancelling a payout", () => {
     });
   });
 
+  it("still adds up after a payout that recovered an earlier refund is cancelled", async () => {
+    const org = await hostOrg();
+    await bankAccount(org.orgId);
+    await earn(org.orgId, await seedHost(), { orgShare: 400_000 });
+    // An earlier payout's booking was refunded: the organisation owes this back.
+    await postLedgerTxn(prisma, {
+      idempotencyKey: `${ORG_CLAWBACK_KEY_PREFIX}${randomUUID()}`,
+      kind: "ORG_PAYOUT",
+      description: "A refund after an earlier payout",
+      postings: [
+        {
+          account: { kind: "ORG_PAYABLE", organizationId: org.orgId },
+          direction: "CREDIT",
+          amountPaise: 60_000,
+        },
+        {
+          account: { kind: "ORG_RECEIVABLE", organizationId: org.orgId },
+          direction: "DEBIT",
+          amountPaise: 60_000,
+        },
+      ],
+    });
+    const { payout } = await (
+      await postPayout(
+        jsonRequest("POST", {
+          periodStart: daysFromNow(-30).toISOString(),
+          periodEnd: new Date().toISOString(),
+        }),
+        of(org.orgId),
+      )
+    ).json();
+    const read = async () =>
+      (await (await getPayout(url(), one(org.orgId, payout.id))).json()).payout;
+    const before = await read();
+    expect(before.clawbackRecoveredPaise).toBe(60_000);
+    expect(
+      (
+        await patchPayout(
+          jsonRequest("PATCH", { status: "CANCELLED" }),
+          one(org.orgId, payout.id),
+        )
+      ).status,
+    ).toBe(200);
+    // The debt is owed again, and the payout still explains its own amount.
+    expect(await clawbackRecoveredPaise(prisma, payout.id)).toBe(0);
+    const after = await read();
+    expect(after).toMatchObject({
+      status: "CANCELLED",
+      amountPaise: before.amountPaise,
+      clawbackRecoveredPaise: 60_000,
+    });
+    expect(
+      after.amountPaise + after.tdsAmountPaise + after.clawbackRecoveredPaise,
+    ).toBe(after.netPayoutPaise);
+  });
+
   it("asks the only approver for the address, and warns when the account changed after", async () => {
     const org = await hostOrg();
     const account = await bankAccount(org.orgId);
@@ -382,37 +443,93 @@ it("pages earnings to the end, each named with its expert and never its buyer", 
   for (const { userId } of buyers) expect(whole).not.toContain(userId);
 });
 
-it("tells an owner who last changed the bank account, and only an owner", async () => {
-  const org = await hostOrg();
-  await bankAccount(org.orgId);
-  const second = await addMember(org.orgId, "OWNER");
-  await prisma.user.update({
-    where: { id: second.userId },
-    data: { name: "Ananya Rao" },
-  });
-  const log = (actor: string | null, createdAt: Date, details: object) =>
-    prisma.orgAuditLog.create({
-      data: {
-        organizationId: org.orgId,
-        actorOrgMembershipId: actor,
-        category: "PAYOUT",
-        action: AUDIT_ACTIONS.PAYOUT.PAYOUT_ACCOUNT_UPDATED,
-        description: "x",
-        details,
-        createdAt,
+describe("what the Stop payouts page is told", () => {
+  const change = async (orgId: string) =>
+    (await getChange(url(), of(orgId))).json();
+  const save = (orgId: string) =>
+    putAccount(
+      jsonRequest("PUT", {
+        accountHolderName: "Nilgiri Academy",
+        accountNumber: "000011114821",
+        bankName: "HDFC Bank",
+        ifscCode: "HDFC0001234",
+      }),
+      of(orgId),
+    );
+
+  it("names who made the account on screen, and only an owner is told", async () => {
+    const org = await hostOrg();
+    const second = await addMember(org.orgId, "OWNER");
+    await prisma.user.update({
+      where: { id: second.userId },
+      data: { name: "Ananya Rao" },
+    });
+    expect((await save(org.orgId)).status).toBe(200);
+    signIn(second.userId);
+    // The same last four digits, so only the version tells the two apart.
+    expect((await save(org.orgId)).status).toBe(200);
+    expect(await change(org.orgId)).toMatchObject({
+      organizationName: "Nilgiri Academy",
+      account: {
+        last4: "4821",
+        changedAt: expect.any(String),
+        changedBy: "Ananya Rao",
+        stopped: false,
       },
     });
-  await log(org.owner.membershipId, daysFromNow(-9), { accountLast4: "4821" });
-  await log(second.membershipId, daysFromNow(-1), { accountLast4: "4821" });
-  // The check that follows a change is not a change.
-  await log(org.owner.membershipId, daysFromNow(-0.5), { last4: "4821" });
 
-  expect(await (await getChange(url(), of(org.orgId))).json()).toMatchObject({
-    organizationName: "Nilgiri Academy",
-    account: { last4: "4821", changedBy: "Ananya Rao", stopped: false },
-    waitingPaise: 0,
-    sentPaise: 0,
+    // Changed again by something that left no row: nobody is named.
+    await prisma.organizationPayoutAccount.update({
+      where: { organizationId: org.orgId },
+      data: { version: { increment: 1 } },
+    });
+    expect((await change(org.orgId)).account).toMatchObject({
+      changedAt: null,
+      changedBy: null,
+    });
+    signIn((await addMember(org.orgId, "BILLING_ADMIN")).userId);
+    expect((await getChange(url(), of(org.orgId))).status).toBe(403);
   });
-  signIn((await addMember(org.orgId, "BILLING_ADMIN")).userId);
-  expect((await getChange(url(), of(org.orgId))).status).toBe(403);
+
+  it("says money is with the bank only when the gateway has said so", async () => {
+    const org = await hostOrg();
+    await bankAccount(org.orgId);
+    const payout = (
+      amount: number,
+      data: Pick<Prisma.OrganizationPayoutUncheckedCreateInput, "status"> &
+        Partial<Prisma.OrganizationPayoutUncheckedCreateInput>,
+    ) =>
+      prisma.organizationPayout.create({
+        data: {
+          organizationId: org.orgId,
+          amountPaise: BigInt(amount),
+          grossRevenuePaise: BigInt(amount),
+          platformFeePaise: BigInt(0),
+          netPayoutPaise: BigInt(amount),
+          paymentGateway: "RAZORPAY",
+          periodStart: daysFromNow(-30),
+          periodEnd: daysFromNow(-1),
+          ...data,
+        },
+      });
+    const sending = {
+      status: "PROCESSING",
+      tdsDeductedAt: daysFromNow(-1),
+    } as const;
+    await payout(1, { status: "PENDING" });
+    await payout(20, { status: "APPROVED" });
+    // Claimed, and nothing of it sent.
+    await payout(300, { status: "PROCESSING" });
+    // A request that started, one the gateway holds, and one it has yet to send on.
+    await payout(4_000, { ...sending, sendStartedAt: daysFromNow(-1) });
+    await payout(50_000, { ...sending, gatewayPayoutId: randomUUID() });
+    await payout(600_000, { ...sending, gatewayStatus: "QUEUED" });
+    await payout(7_000_000, { ...sending, gatewayStatus: "PROCESSING" });
+    await payout(80_000_000, { status: "COMPLETED" });
+    expect(await change(org.orgId)).toMatchObject({
+      waitingPaise: 321,
+      maybeSentPaise: 654_000,
+      withBankPaise: 7_000_000,
+    });
+  });
 });

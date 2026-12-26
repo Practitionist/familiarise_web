@@ -16,6 +16,7 @@ const call = vi.hoisted(() => ({
   updateCallMembers: vi.fn(async () => ({})),
   updateUserPermissions: vi.fn(async () => ({})),
   getOrCreate: vi.fn(async () => ({})),
+  sendCallEvent: vi.fn(async () => ({})),
 }));
 const guard = vi.hoisted(() => vi.fn());
 
@@ -89,7 +90,10 @@ vi.mock("@/lib/novu/policy", () => ({
 
 import { POST as join } from "@/app/api/meetings/[meetingId]/join/route";
 import { POST as reopen } from "@/app/api/meetings/[meetingId]/reopen/route";
-import { POST as stage } from "@/app/api/meetings/[meetingId]/stage/route";
+import {
+  DELETE as lowerHand,
+  POST as stage,
+} from "@/app/api/meetings/[meetingId]/stage/route";
 import { stageHostLiveBell } from "@/lib/meetings/host-live";
 
 const classPlan = {
@@ -185,6 +189,35 @@ describe("the stage of an extra session", () => {
     admitted("host", extraOf(mentorshipBooking));
 
     expect((await grant()).status).toBe(400);
+  });
+});
+
+describe("an attendee lowering their hand", () => {
+  const lower = () => lowerHand(post(), params);
+
+  it("tells the room about the caller only, and changes no right", async () => {
+    admitted("participant", extraOf(classBooking));
+
+    expect((await lower()).status).toBe(200);
+
+    expect(call.sendCallEvent).toHaveBeenCalledWith({
+      user_id: "learner-1",
+      custom: {
+        type: "familiarise.stage.changed",
+        targetUserId: "learner-1",
+        action: "lower",
+      },
+    });
+    expect(call.updateUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it("says so when the host could not be told, and is refused outside a group room", async () => {
+    admitted("participant", extraOf(classBooking));
+    call.sendCallEvent.mockRejectedValueOnce(new Error("down"));
+    expect((await lower()).status).toBe(503);
+
+    admitted("participant", extraOf(mentorshipBooking));
+    expect((await lower()).status).toBe(400);
   });
 });
 

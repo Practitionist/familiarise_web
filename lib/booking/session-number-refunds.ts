@@ -24,7 +24,8 @@ const FAILED_SESSION = z.object({
   occurrenceId: z.string(),
 });
 
-const keyBase = (key: string) => key.split(":restored:")[0];
+/** A refund key without the suffix a restored credit adds to it. */
+export const keyBase = (key: string) => key.split(":restored:")[0];
 
 /** The occurrence a refund key of this payment returns one session for: its own session key or an incident's; else null. */
 export function sessionKeyOccurrence(
