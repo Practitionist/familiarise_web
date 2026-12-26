@@ -98,16 +98,16 @@ sequenceDiagram
 
 `executePatchLifecycleTx()` checks in this order, in one transaction:
 
-| Order | Refusal                                                     | Why                                                                                                                                                      |
-| ----- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | `404 NOT_FOUND`                                             | No such case                                                                                                                                             |
-| 2     | `400 CASE_CLOSED`                                           | A closed case takes only a status move or a legal-hold toggle                                                                                            |
-| 3     | `400 VALIDATION_FAILED`                                     | A problem link must name another unresolved `PROBLEM` case; the assignee must be `STAFF` or `ADMIN`                                                      |
-| 4     | `409` from the transition table                             | Checked as staff                                                                                                                                         |
-| 5     | `409 APPEAL_DECISION_REQUIRED`                              | An appeal with no decision cannot be resolved or closed                                                                                                  |
-| 6     | `400 RESOLUTION_NOTE_REQUIRED`                              | A move to `RESOLVED` needs a `closingMessage`, unless a decision is in force, whose explanation the customer reads. Guided and system resolves need none |
-| 7     | `409 RECOMMENDATION_OPEN`, `REAUTH_REQUIRED`, `MAINTENANCE` | Resolving or closing would release payout holds ([money remedies](05-money-remedies.md#payout-holds))                                                    |
-| 8     | `409 CONFLICT`                                              | Compare-and-set on `updatedAt`, plus the prior status for a status move                                                                                  |
+| Order | Refusal                                                                                      | Why                                                                                                                                                      |
+| ----- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `404 NOT_FOUND`                                                                              | No such case                                                                                                                                             |
+| 2     | `400 CASE_CLOSED`                                                                            | A closed case takes only a status move or a legal-hold toggle                                                                                            |
+| 3     | `400 VALIDATION_FAILED`                                                                      | A problem link must name another unresolved `PROBLEM` case; the assignee must be `STAFF` or `ADMIN`                                                      |
+| 4     | `409` from the transition table                                                              | Checked as staff                                                                                                                                         |
+| 5     | `409 APPEAL_DECISION_REQUIRED`                                                               | An appeal with no decision cannot be resolved or closed                                                                                                  |
+| 6     | `400 RESOLUTION_NOTE_REQUIRED`                                                               | A move to `RESOLVED` needs a `closingMessage`, unless a decision is in force, whose explanation the customer reads. Guided and system resolves need none |
+| 7     | `409 RECOMMENDATION_OPEN`, `403 REAUTH_REQUIRED`, `503 MAINTENANCE` or `MAINTENANCE_UNKNOWN` | Resolving or closing would release payout holds ([money remedies](05-money-remedies.md#payout-holds))                                                    |
+| 8     | `409 CONFLICT`                                                                               | Compare-and-set on `updatedAt`, plus the prior status for a status move                                                                                  |
 
 - **Appeals.** An appeal leaves review only through its decision, which resolves it in the same transaction. The problem cascade and the auto-close skip an undecided one (`NOT_UNDECIDED_APPEAL`), and no route lets the appellant withdraw it. The operator who made the appealed decision may work the case like anyone else; only their decision needs a self-review reason.
 - **Priority.** Raising it tightens targets that are not yet met and never extends one.
@@ -159,13 +159,13 @@ The 14 days are `REOPEN_WINDOW_MS` in `lib/support/deadline-policy.ts`. A reopen
 
 ## CSAT
 
-`POST /api/support/cases/[caseId]/csat` takes a whole number from 1 to 5 from anyone who can correspond on the case, at most 5 requests an hour. The case must be `RESOLVED` or `CLOSED` and resolved no more than 28 days ago. The write applies only while `csatRating` is empty, so a second rating gets 409. It adds a `CSAT_RATED` event, and the database also keeps the score between 1 and 5. Self-service helpfulness ratings are [a separate thing](01-intake-and-flows.md#deflection-and-helpfulness).
+`POST /api/support/cases/[caseId]/csat` takes a whole number from 1 to 5 from a customer who can correspond on the case, at most 5 requests an hour. The case must be `RESOLVED` or `CLOSED` and resolved no more than 28 days ago. The write applies only while `csatRating` is empty, so a second rating gets 409. It adds a `CSAT_RATED` event, and the database also keeps the score between 1 and 5. Self-service helpfulness ratings are [a separate thing](01-intake-and-flows.md#deflection-and-helpfulness).
 
 ## Errors and Sentry
 
 An expected refusal (a lifecycle refusal or a `CaseConflictError`) returns plain `{ error, code, ...detail }` and creates no Sentry event. Anything else goes through `supportError()` in `lib/api/support-http.ts`, which captures a 5xx as an error and a 4xx as a warning (never 401, 429, or a `NOT_FOUND` or `FORBIDDEN` with no exception) and never returns a 5xx's detail. The client treats a fixed set of 409 codes as final (`DEFINITE_CONFLICTS` in `lib/support/error-copy.ts`).
 
-Case actions, appeals, outside-requester intake and attachment uploads run Serializable inside `withSerializableRetry()` (up to 3 retries on a serialization failure or deadlock). The case service runs at default isolation and relies on its compare-and-sets and [the database rules](11-schema-and-invariants.md).
+Case actions, appeals, the email confirmation of an outside requester and attachment uploads run Serializable inside `withSerializableRetry()` (up to 3 retries on a serialization failure or deadlock). The case service runs at default isolation and relies on its compare-and-sets and [the database rules](11-schema-and-invariants.md).
 
 ## Why it works this way
 
@@ -189,7 +189,7 @@ Booking help, platform help, payment and organisation entry points all create or
 
 ### Why the channel never goes back to self-service
 
-**Enforced by** the writers: none sets `activeChannel` to anything but `HUMAN` after creation, and guided turns never write it. No database trigger backs this.
+**Enforced by** the writers: none sets `activeChannel` to anything but `HUMAN` after creation, and guided turns never write it.
 
 | Considered                                   | Why not                                                             |
 | -------------------------------------------- | ------------------------------------------------------------------- |
@@ -199,14 +199,17 @@ Booking help, platform help, payment and organisation entry points all create or
 
 **Decided** 12 November 2026 by the owner. **Enforced by** `reopenedClockPatch()` in `lib/support/sla.ts`; the rule in full is in [intake and flows](01-intake-and-flows.md#references-and-clocks).
 
-A reopened case must not be born already breached. The statutory deadline keeps its date, because it is a promise made at receipt and not an internal target. A case nobody had replied to also restarts its first-reply deadline.
+A reopened case must not be born already breached. The statutory deadline keeps its date, because it is a promise made at receipt and not an internal target. While that date is still ahead, the new target is never later than it. Once it has passed, the case works to its new target alone: `SupportCase.reopenedAt` records the reopen, and the badge, the sweep, the "Deadline near or past" view and the SLA order all skip the passed date (`effectiveResolutionDueAt()`, `statutoryStillBinds()`, `compareCasesBySla()`), so they agree. Compliance reporting still reads the original date. A case that was never acknowledged, not even by the automatic receipt, also restarts its first-reply deadline.
 
-| Considered                                              | Why not                                                |
-| ------------------------------------------------------- | ------------------------------------------------------ |
-| Resume the old clock, counting resolved time as a pause | The owner rejected it                                  |
-| Keep the original resolution deadline                   | The owner rejected it                                  |
-| Restart the statutory date as a new complaint           | It needs a legal view                                  |
-| Count resolving as the first reply                      | A silent resolve would satisfy the first-reply promise |
+| Considered                                               | Why not                                                                                                                                       |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resume the old clock, counting resolved time as a pause  | The owner rejected it                                                                                                                         |
+| Keep the original resolution deadline                    | The owner rejected it                                                                                                                         |
+| Restart the statutory date as a new complaint            | It needs a legal view                                                                                                                         |
+| Count resolving as the acknowledgement                   | A silent resolve would satisfy the first-reply promise                                                                                        |
+| Leave the old first-reply deadline running               | The case would read as overdue the moment it reopens                                                                                          |
+| Let the new target run past a statutory date still ahead | The promise made at receipt stands, so the target is capped at that date                                                                      |
+| Keep the statutory date without storing the reopen time  | A late reopen would look like a content-removal case, whose statutory date is earlier than its target by design, and read as breached at once |
 
 **Example.** Priya's `HIGH` case is resolved on Thursday 12 November 2026 at 10:00 IST and she reopens it on Friday 20 November at 09:00 IST. A `HIGH` case has 3 days, so the new target is Monday 23 November at 09:00 IST, the banked pause is zero, and the warning and breach notices can fire again.
 
@@ -224,7 +227,7 @@ A reopened case must not be born already breached. The statutory deadline keeps 
 
 ## Deprecated & Superseded Approaches
 
-- `SupportTicket` and `AppointmentSupportThread` became one `SupportCase`. `app/api/support/tickets/route.ts` remains as a staff-only outbound intake that nothing in the app calls.
+- `SupportTicket` and `AppointmentSupportThread` became one `SupportCase`. `app/api/support/tickets/route.ts` remains as a staff-only outbound intake.
 - A staff resolve could say nothing; it now needs a note or a decision.
 - A reply on a resolved case left every working view; it now stays until staff answer.
 - A `PATCH` repeating `RESOLVED` restamped `resolvedAt`.

@@ -48,12 +48,12 @@ flowchart TD
   R -->|no| NF
 ```
 
-| Outcome       | What it holds                                                                                                                                                                     |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Staff view    | Everything, including internal notes. The callback number needs `users.read`, and payment, refund and invoice subjects need `payments.read`                                       |
-| Customer view | Public messages and a short timeline. No internal notes and no assignee. Only the submitter sees the callback number                                                              |
-| Summary only  | The title "Organization support case", reference, status, category and date. No messages and no description (`projectCaseForViewer()`); no payment or rating; lists show the same |
-| 404           | Nothing. A member who filed an organisation case and then lost the permission lands here, even if the case was about them                                                         |
+| Outcome       | What it holds                                                                                                                                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Staff view    | Everything, including internal notes. The callback number needs `users.read`, and payment, refund and invoice subjects need `payments.read`                                                                                                          |
+| Customer view | Public messages and a short timeline. No internal notes and no assignee. Only the submitter sees the callback number                                                                                                                                 |
+| Summary only  | The title "Organization support case", reference, status, category and date. No messages and no description (`projectCaseForViewer()`); no payment or rating. Their own list adds the plan's title, the first start time and the organisation's name |
+| 404           | Nothing. A member who filed an organisation case and then lost the permission lands here, even if the case was about them                                                                                                                            |
 
 **Collaborators have no access to a case someone else opened.** A co-presenter or crew member of a webinar or class plan gets no list row, page, message, bell or email for it, because the access rules know only the submitter, organisation grants and staff. A complaint may be about them. Two other doors reach an accepted co-presenter and neither opens the case: an [evidence request](04-evidence-and-attachments.md) addressed to them, and the bell every party of a booking chat gets when staff read or join it ([chat access](06-chat-access-and-intervention.md)). The plan's host has no access to a learner's case either. A case a collaborator opened themselves is theirs like anyone's.
 
@@ -66,7 +66,7 @@ flowchart TD
 | An organisation scope                      | Needs the scope's permission on an `ACTIVE` membership, and an organisation id                                                                                                   |
 | About another member                       | Only an `ACTIVE` `OWNER` or `MAINTAINER` may name them, and they must be `ACTIVE` in the same organisation. The case becomes `ORG_OPERATIONS`, so the member sees only a summary |
 | With a payment                             | Only the filer's own payment, or for `ORG_BILLING` a payment billed to the organisation                                                                                          |
-| A personal request "about" an organisation | The member must be `ACTIVE` and hold `supportRequests.org` (`canRaiseAboutOrg()`). The tag does not make the organisation a correspondent                                        |
+| A personal request "about" an organisation | The member must be `ACTIVE`. The tag does not make the organisation a correspondent                                                                                              |
 
 When staff file a personal case for a customer, the customer is the submitter.
 
@@ -90,7 +90,8 @@ A case has one address. `lib/support/case-key.ts` writes `c_<caseId>` for a case
 - Every user tree (learner, expert, organisation, org-workspace) has a page per request at `.../support/requests/<caseKey>`.
 - The back office has one inbox at `.../support`, with a case at `.../support/c_<id>`. Views and filters live in the URL, 25 cases a page and up to 1,000 rows deep.
 - The inbox routes under `/api/staff/support-inbox` need `tickets.manage`, and responses are not cached. The case workspace adds contact details only with `users.read`, the payment card only with `payments.read` and error links only with `engineering.escalate`; recommendations and payout holds also need `payments.read`. A role without one of these still sees the rest.
-- Staff drafts of a private note are kept per case in the browser's local storage.
+- The composer keeps the reply and the private note as separate drafts. Its **Insert** menu offers saved replies and help articles.
+- One sheet remains: `PlatformSupportSheet`, for a person whose chat is unavailable and for starting a platform request. Every existing request opens as a page.
 
 The layout of the inbox is in the [support index](README.md#back-office-inbox-layout).
 

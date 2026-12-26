@@ -9,7 +9,7 @@ last-reviewed: 2026-12-24
 
 # Schema and invariants reference
 
-This page answers one question: which table holds each support fact, and what stops it from being wrong? "Database" means a constraint, index or trigger that holds whatever the code does. "App" means TypeScript that a new writer could bypass, so a new writer must call the same helper.
+This page answers one question: which table holds each support fact, and what stops it from being wrong? "Database" means a constraint, index or trigger that holds whatever the code does. "App" means shared TypeScript, so a new writer must call the same helper.
 
 ## Entity map
 
@@ -99,7 +99,7 @@ The first group is enforced by the database. Folders are under `prisma/migration
 
 `support_case_open_scope_key` has no `@@unique` twin in the schema, on purpose. The same folder also has partial indexes that only keep the sweep's scans cheap (`support_case_closed_at_idx`, `support_chat_access_*_idx`). Do not write an application reconciler for any rule above (`AGENTS.md` section 1.3).
 
-These rules are held only by the application:
+These rules are enforced in application code. A new writer calls the same helper:
 
 | Rule                                                                                                                                | Enforcer                                                                                                                                                        | Detail                                                                |
 | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -120,7 +120,7 @@ These rules are held only by the application:
 ## How to verify
 
 - Unit and route tests: `npx vitest run __tests__/support`, plus `__tests__/backoffice/support-*` and `__tests__/compliance/support-*`. Most mock Prisma, so they prove the application rules, not the database ones.
-- Database rules: `__tests__/db/support/*.db.test.ts` and `__tests__/db/audit-guard-triggers.db.test.ts`, run by CI's `db-tests` job or locally as [the database tier](../testing/vitest.md#the-database-tier) describes. No database test names the recommendation or attachment checks, the hold indexes or the chat-access guards.
+- Database rules: `__tests__/db/support/*.db.test.ts` and `__tests__/db/audit-guard-triggers.db.test.ts`, run by CI's `db-tests` job or locally as [the database tier](../testing/vitest.md#the-database-tier) describes. The tier refuses to start unless `CI=true` and `DATABASE_URL` names a database called `ci` on localhost (`assertDisposableDatabase()` in `__tests__/db/guard.ts`), so it can never run against a shared database.
 - A database that lacks an object the migrations declare: `DATABASE_URL=<url> npm run db:check` (`scripts/ci/check-db-sidecars.ts`, read-only).
 
 ## Where in code
