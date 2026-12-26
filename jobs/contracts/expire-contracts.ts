@@ -269,11 +269,8 @@ async function expireContracts(opts: {
             }
             // Before the seats close: a per-person fee counts them.
             const licence = await settleExpiredLicence(tx, c);
-            // #1846 SM-C14 — the same seat close the manual TERMINATED/EXPIRED
-            // PATCH runs: programs → EXPIRED, ACTIVE and PAUSED seats → CLOSED
-            // through the assignment CAS, in-period seats end now, billed seats
-            // released, one audit row per seat. History (engagementsUsed,
-            // UsageLedgerEntry) stays queryable because nothing is deleted.
+            // The same seat close a manual end runs: programs and seats close,
+            // billed seats are released, and nothing is deleted.
             const assignmentsClosed = await closeContractSeats(tx, {
               contractId: c.id,
               organizationId: c.organizationId,
