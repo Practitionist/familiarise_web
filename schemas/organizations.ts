@@ -653,6 +653,24 @@ export const InvitationAcceptBodySchema = z.object({
 });
 export type InvitationAcceptBody = z.infer<typeof InvitationAcceptBodySchema>;
 
+/** Why an accept was refused; the invite page shows one screen per code. */
+export const InvitationRefusalCodeSchema = z.enum([
+  "INVITATION_NOT_FOUND",
+  "INVITATION_NOT_FOR_YOU",
+  "INVITATION_EMAIL_UNVERIFIED",
+  "INVITATION_EXPIRED",
+  "INVITATION_CANCELLED",
+  "INVITATION_ALREADY_ACCEPTED",
+  "ALREADY_MEMBER",
+  "ONBOARDING_REQUIRED",
+  "CONSENT_REQUIRED",
+  "ORG_NOT_FOUND",
+  "ORG_NOT_ACCEPTING",
+  "MEMBERSHIP_ERASED",
+  "NOT_AN_EXPERT",
+]);
+export type InvitationRefusalCode = z.infer<typeof InvitationRefusalCodeSchema>;
+
 /** The body the invite page sends to accept. */
 export function invitationAcceptBody(
   token: string,
