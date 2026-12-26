@@ -94,5 +94,5 @@ export const WORKSPACE_PAGE_LABELS: Record<string, string> = {
   evidence: "Evidence requests",
   reports: "Reports & appeals",
   feedback: "Product feedback",
-  create: "New organization",
+  create: "New organisation",
 };

@@ -1,47 +1,36 @@
 "use client";
 
 /**
- * "All organizations" home (#1527 §7.4) — the portfolio facet.
- *
- *   1. Figures — orgs you own, their active members, and what they owe and
- *      hold, one total per currency (never a mixed-currency sum).
- *   2. Every active organization you belong to, grouped by your role in it;
- *      the rest sit in a collapsed "Not active (N)" group, as on Spend.
- *   3. "New organization" — the create wizard inside this same chrome.
- *
- * The server page SSR-prefetches the org list and the billing roll-up under
- * the same query keys used below, so first paint needs no fetch.
+ * "All organisations": what needs the owner first, then every organisation this
+ * person belongs to. One that isn't active is listed apart from the rest.
  */
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, Plus } from "lucide-react";
 import type { FundingSource, OrgRole, OrgStatus } from "@prisma/client";
 
-import {
-  DashboardHeader,
-  DashboardContent,
-} from "@/components/dashboard/PageScaffold";
-import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
-import { Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { DataCardSkeleton } from "@/components/dashboard/DataCard";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
-  deriveCapabilityKind,
-  CAPABILITY_LABEL,
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
+import { ORG_STATUS } from "@/lib/labels/backoffice-labels";
+import {
   FUNDING_SOURCE_LABEL,
   MEMBER_ROLE_LABEL,
 } from "@/lib/labels/org-labels";
-import { ORG_STATUS } from "@/lib/labels/backoffice-labels";
-import { formatCurrencyAmount } from "@/utils/formatting";
-import { useWorkspaceBilling } from "../hooks/useWorkspaceBilling";
-import { formatCurrencyTotals } from "../currency-totals";
-import { NotActiveGroup } from "../NotActiveGroup";
+
+import {
+  useWorkspaceBilling,
+  type WorkspaceBillingPerOrgRow,
+} from "../hooks/useWorkspaceBilling";
+import { OrgRow } from "../OrgRows";
 
 interface OrgMembershipRow {
   orgMembershipId: string;
@@ -64,228 +53,220 @@ interface OrgMembershipRow {
   };
 }
 
-/** Group order: the roles that run an org first. */
-const ROLE_ORDER: OrgRole[] = [
-  "OWNER",
-  "MAINTAINER",
-  "BILLING_ADMIN",
-  "MANAGER",
-  "SUPPORT",
-  "MEMBER",
-];
-
 async function fetchOrgs(): Promise<{ data: OrgMembershipRow[] }> {
   const res = await fetch("/api/organizations");
   if (!res.ok) throw new Error("Failed to load organizations");
   return res.json();
 }
 
-function formatWalletSuffix(
-  funding: string,
-  walletBalancePaise: number | null,
-  currency: string,
-): string {
-  if (funding !== "WALLET") return "";
-  if (walletBalancePaise !== null) {
-    return ` · ${formatCurrencyAmount(walletBalancePaise, currency)}`;
-  }
-  return " · not yet funded";
+type Money = WorkspaceBillingPerOrgRow | undefined;
+
+/** Something the owner can act on: a late invoice, or a wallet below its mark. */
+function needsOf(rows: OrgMembershipRow[], money: Map<string, Money>) {
+  return rows.flatMap(({ organization: org }) => {
+    const owed = money.get(org.id);
+    if (!owed) return [];
+    const base = `/dashboard/organization/${org.id}/billing`;
+    const needs = [];
+    if (owed.overdueCount > 0) {
+      needs.push({
+        key: `${org.id}-late`,
+        title: `${org.name} has a late invoice`,
+        detail: `${rupees(owed.outstandingPaise)} to pay`,
+        href: base,
+        action: "Pay it",
+      });
+    }
+    const account = org.billingAccount;
+    if (
+      account?.fundingSource === "WALLET" &&
+      account.walletBalancePaise !== null &&
+      account.minBalancePaise !== null &&
+      account.walletBalancePaise < account.minBalancePaise
+    ) {
+      needs.push({
+        key: `${org.id}-low`,
+        title: `${org.name} is running low`,
+        detail: `${rupees(account.walletBalancePaise)} left in the wallet`,
+        href: base,
+        action: "Add money",
+      });
+    }
+    return needs;
+  });
 }
 
-function OrgCard({ row }: Readonly<{ row: OrgMembershipRow }>) {
-  const org = row.organization;
-  const kind = deriveCapabilityKind(org.canSponsor, org.canHost);
-  const funding = org.billingAccount?.fundingSource ?? null;
-  const walletBalancePaise = org.billingAccount?.walletBalancePaise ?? null;
-  const minBalancePaise = org.billingAccount?.minBalancePaise ?? null;
-  const currency = org.billingAccount?.currency ?? "INR";
-  const isLowWallet =
-    funding === "WALLET" &&
-    walletBalancePaise !== null &&
-    minBalancePaise !== null &&
-    walletBalancePaise < minBalancePaise;
+function moneyBadge(owed: Money, fundingSource: FundingSource | null) {
+  if (!owed) return null;
+  if (owed.outstandingPaise > 0) {
+    return (
+      <StatusBadge
+        label={`${rupees(owed.outstandingPaise)} to pay`}
+        tone={owed.overdueCount > 0 ? "critical" : "caution"}
+        size="sm"
+      />
+    );
+  }
   return (
-    // The bare org route lands each role on its own page.
-    <Link
-      href={`/dashboard/organization/${org.id}`}
-      className="block rounded-xl border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-    >
-      <div className="flex items-center gap-3">
-        <Avatar className="h-10 w-10 rounded-lg">
-          <AvatarImage
-            src={org.logo ?? undefined}
-            alt={org.name}
-            className="object-cover"
-          />
-          <AvatarFallback className="rounded-lg bg-muted text-muted-foreground">
-            <Building2 className="h-5 w-5" />
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0">
-          <p className="truncate font-medium">{org.name}</p>
-          <p className="truncate text-xs text-muted-foreground">{org.slug}</p>
-        </div>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <StatusBadge {...ORG_STATUS[org.status]} size="sm" />
-        <Badge variant="secondary">{CAPABILITY_LABEL[kind]}</Badge>
-        {funding && (
-          <Badge variant="outline">
-            {FUNDING_SOURCE_LABEL[funding]}
-            {formatWalletSuffix(funding, walletBalancePaise, currency)}
-          </Badge>
-        )}
-        {isLowWallet && (
-          <StatusBadge label="Low wallet balance" tone="caution" size="sm" />
-        )}
-      </div>
-    </Link>
+    fundingSource === "WALLET" && (
+      <StatusBadge
+        label={`${rupees(owed.walletBalancePaise)} in the wallet`}
+        tone="neutral"
+        size="sm"
+      />
+    )
   );
 }
 
-export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
+function Organisations({
+  title,
+  rows,
+  money,
+  closed = false,
+}: Readonly<{
+  title: string;
+  rows: OrgMembershipRow[];
+  money: Map<string, Money>;
+  closed?: boolean;
+}>) {
+  if (rows.length === 0) return null;
+  return (
+    <Panel title={title} count={rows.length}>
+      <PanelRows>
+        {rows.map((row) => {
+          const org = row.organization;
+          const owed = money.get(org.id);
+          const funding = org.billingAccount?.fundingSource ?? null;
+          return (
+            <OrgRow
+              key={row.orgMembershipId}
+              // The bare org route lands each role on its own page.
+              href={`/dashboard/organization/${org.id}`}
+              name={org.name}
+              logo={org.logo}
+              detail={[
+                MEMBER_ROLE_LABEL[row.role],
+                owed &&
+                  `${owed.activeMembers.toLocaleString("en-IN")} ${owed.activeMembers === 1 ? "member" : "members"}`,
+                owed && funding && FUNDING_SOURCE_LABEL[funding],
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              aside={
+                closed ? (
+                  <StatusBadge {...ORG_STATUS[org.status]} size="sm" />
+                ) : (
+                  moneyBadge(owed, funding)
+                )
+              }
+            />
+          );
+        })}
+      </PanelRows>
+    </Panel>
+  );
+}
+
+export function HomePageClient({
+  orgWorkspaceId,
+}: Readonly<{ orgWorkspaceId: string }>) {
   const orgs = useQuery({
     queryKey: ["org-workspace-orgs"],
     queryFn: fetchOrgs,
   });
   // Shared with the Spend page under one query key — see useWorkspaceBilling.
   const rollup = useWorkspaceBilling(orgWorkspaceId);
-  const summary = rollup.data?.summary;
   const createHref = `/dashboard/org-workspace/${orgWorkspaceId}/create`;
+  const create = (
+    <Button asChild className="min-h-10">
+      <Link href={createHref}>New organisation</Link>
+    </Button>
+  );
 
   const rows = orgs.data?.data ?? [];
-  const inactiveRows = rows.filter((r) => r.organization.status !== "ACTIVE");
-  const groups = ROLE_ORDER.map((role) => ({
-    role,
-    rows: rows.filter(
-      (r) => r.role === role && r.organization.status === "ACTIVE",
-    ),
-  })).filter((g) => g.rows.length > 0);
+  const money = new Map<string, Money>(
+    (rollup.data?.perOrg ?? []).map((o) => [o.organizationId, o]),
+  );
+  const open = rows.filter((r) => r.organization.status === "ACTIVE");
+  const owned = open.filter((r) => r.role === "OWNER");
+  const needs = needsOf(owned, money);
 
-  let figures: React.ReactNode;
-  if (rollup.isError) {
-    figures = (
-      <ErrorState
-        title="Couldn't load your totals"
-        onRetry={() => void rollup.refetch()}
-      />
-    );
-  } else if (rollup.isLoading || !summary) {
-    figures = (
-      <StatRow columns={4}>
-        <StatSkeleton />
-        <StatSkeleton />
-        <StatSkeleton />
-        <StatSkeleton />
-      </StatRow>
-    );
-  } else {
-    figures = (
-      <StatRow columns={4}>
-        <Stat
-          label="Organizations you own"
-          value={summary.activeOrgs}
-          hint={
-            summary.inactiveOrgs > 0
-              ? `active; ${summary.inactiveOrgs} not active`
-              : undefined
-          }
+  const body = () => {
+    if (orgs.isError && !orgs.data) {
+      return (
+        <ErrorState
+          title="We couldn’t load your organisations"
+          description="Check your connection and try again."
+          onRetry={() => void orgs.refetch()}
         />
-        <Stat
-          label="Active members"
-          value={summary.totalActiveMembers.toLocaleString("en-IN")}
-        />
-        <Stat
-          label="Outstanding"
-          value={formatCurrencyTotals(summary.outstandingByCurrency)}
-          tone={
-            summary.outstandingByCurrency.some((t) => t.paise > 0)
-              ? "warning"
-              : "neutral"
-          }
-        />
-        <Stat
-          label="Wallet balances"
-          value={formatCurrencyTotals(summary.walletByCurrency)}
-        />
-      </StatRow>
-    );
-  }
-
-  let list: React.ReactNode;
-  if (orgs.isLoading) {
-    list = (
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <DataCardSkeleton />
-        <DataCardSkeleton />
-        <DataCardSkeleton />
-      </div>
-    );
-  } else if (orgs.isError) {
-    list = (
-      <ErrorState
-        title="Couldn't load your organizations"
-        onRetry={() => void orgs.refetch()}
-      />
-    );
-  } else if (rows.length === 0) {
-    list = (
-      <EmptyState
-        icon={Building2}
-        title="No organizations yet"
-        description="Create one to invite your team and start booking."
-        action={
-          <Button asChild size="sm">
-            <Link href={createHref}>Create your first organization</Link>
-          </Button>
-        }
-      />
-    );
-  } else {
-    list = (
+      );
+    }
+    if (!orgs.data) return <PanelSkeleton />;
+    if (rows.length === 0) {
+      return (
+        <Panel>
+          <EmptyState
+            className="px-5"
+            title="No organisations yet"
+            description="Create one for your college or company, then invite people."
+            action={create}
+          />
+        </Panel>
+      );
+    }
+    return (
       <>
-        {groups.map((g) => (
-          <Section
-            key={g.role}
-            title={`${MEMBER_ROLE_LABEL[g.role]} (${g.rows.length})`}
-          >
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {g.rows.map((row) => (
-                <OrgCard key={row.orgMembershipId} row={row} />
-              ))}
-            </div>
-          </Section>
-        ))}
-        {inactiveRows.length > 0 && (
-          <NotActiveGroup count={inactiveRows.length}>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {inactiveRows.map((row) => (
-                <OrgCard key={row.orgMembershipId} row={row} />
-              ))}
-            </div>
-          </NotActiveGroup>
+        {rollup.isError && !rollup.data && (
+          <Panel>
+            <ErrorState
+              title="We couldn’t load what your organisations owe and hold"
+              description="This isn’t a zero balance. Try again to see it."
+              onRetry={() => void rollup.refetch()}
+            />
+          </Panel>
         )}
+        {needs.length > 0 && (
+          <Panel title="Needs you" count={needs.length}>
+            <PanelRows>
+              {needs.map((need) => (
+                <PanelRow
+                  key={need.key}
+                  title={need.title}
+                  detail={need.detail}
+                  actions={
+                    <Button asChild variant="outline" className="min-h-10">
+                      <Link href={need.href}>{need.action}</Link>
+                    </Button>
+                  }
+                />
+              ))}
+            </PanelRows>
+          </Panel>
+        )}
+        <Organisations title="You own" rows={owned} money={money} />
+        <Organisations
+          title="You’re a member"
+          rows={open.filter((r) => r.role !== "OWNER")}
+          money={money}
+        />
+        <Organisations
+          title="Not open"
+          rows={rows.filter((r) => r.organization.status !== "ACTIVE")}
+          money={money}
+          closed
+        />
       </>
     );
-  }
+  };
 
   return (
     <>
       <DashboardHeader
-        title="All organizations"
-        description="Every organization you belong to, and what the ones you own owe and hold."
-        actions={
-          <Button asChild size="sm">
-            <Link href={createHref}>
-              <Plus className="mr-1 h-4 w-4" /> New organization
-            </Link>
-          </Button>
-        }
+        title="All organisations"
+        description="Every organisation you belong to."
+        actions={rows.length > 0 && create}
       />
-      <DashboardContent>
-        {figures}
-        {list}
-      </DashboardContent>
+      <DashboardContent>{body()}</DashboardContent>
     </>
   );
 }

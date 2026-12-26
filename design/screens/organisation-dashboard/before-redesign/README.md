@@ -17,3 +17,7 @@ Members was a table with an edit and a delete icon on each row, one dialog to ed
 ## Billing and settings
 
 Billing had three tabs and a More menu: invoices with figure tiles and a drawer for one invoice, a wallet or licence tab, a purchase-order table with its own tiles, and card disputes and member spend under More. Changing how the organisation pays was not offered: people wrote to support. Settings was a narrow list of six sections, and General was one long page with the profile, tax details, capabilities, refund rules, recordings and a "Danger Zone". The extra-session page was a stack of cards. The old files are under `src/`: `billing/`, `purchase-orders/`, `disputes/`, `reimbursements/`, `settings/` and `overage/page.tsx`. Route files, the list of sections and small readers are not kept.
+
+## Records, help and All organisations
+
+Reports was two rows of figure tiles and tables, with the last 30 days of wallet movements totalled by reason at the end. The activity log was a five-column table with one Category filter, and Data permissions two tables. Inside an organisation, Help & support listed cases in a table and repeated the session ratings on its activity page. All organisations showed figure tiles, cards grouped by role and a collapsed "Not active" group. The create wizard had a step of its own for revenue rates, which it never saved. The old files are under `src/`: `analytics/`, `audit/`, `support/`, `org-workspace/` and `components/organization/create-wizard/`.

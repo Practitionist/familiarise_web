@@ -142,6 +142,8 @@ export interface WorkspaceBillingPerOrgRow {
   walletBalancePaise: number;
   outstandingCount: number;
   outstandingPaise: number;
+  /** Of those unpaid, how many are past their due date. */
+  overdueCount: number;
   activeMembers: number;
 }
 
@@ -197,7 +199,7 @@ export async function getWorkspaceBillingRollup(
 
   const [invoiceAgg, memberAgg] = await Promise.all([
     prisma.organizationInvoice.groupBy({
-      by: ["billingAccountId"],
+      by: ["billingAccountId", "status"],
       where: {
         billingAccount: { ownerOrgId: { in: orgIds } },
         status: { in: ["ISSUED", "OVERDUE"] },
@@ -212,15 +214,21 @@ export async function getWorkspaceBillingRollup(
     }),
   ]);
 
-  const invoiceByBA = new Map(
-    invoiceAgg.map((row) => [
-      row.billingAccountId,
-      {
-        outstandingCount: row._count._all,
-        outstandingPaise: sumPaise(row._sum.totalPaise),
-      },
-    ]),
-  );
+  const invoiceByBA = new Map<
+    string,
+    { outstandingCount: number; outstandingPaise: number; overdueCount: number }
+  >();
+  for (const row of invoiceAgg) {
+    const sum = invoiceByBA.get(row.billingAccountId) ?? {
+      outstandingCount: 0,
+      outstandingPaise: 0,
+      overdueCount: 0,
+    };
+    sum.outstandingCount += row._count._all;
+    sum.outstandingPaise += sumPaise(row._sum.totalPaise);
+    if (row.status === "OVERDUE") sum.overdueCount += row._count._all;
+    invoiceByBA.set(row.billingAccountId, sum);
+  }
   const membersByOrg = new Map(
     memberAgg.map((row) => [row.organizationId, row._count._all]),
   );
@@ -238,6 +246,7 @@ export async function getWorkspaceBillingRollup(
       walletBalancePaise: ba?.walletBalancePaise ?? 0,
       outstandingCount: inv?.outstandingCount ?? 0,
       outstandingPaise: inv?.outstandingPaise ?? 0,
+      overdueCount: inv?.overdueCount ?? 0,
       activeMembers: membersByOrg.get(m.organization.id) ?? 0,
     };
   });
