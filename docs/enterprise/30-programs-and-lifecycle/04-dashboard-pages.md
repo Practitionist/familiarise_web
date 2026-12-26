@@ -47,19 +47,21 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
                                                   OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT -> /home;
                                                   no membership -> the personal dashboard
 /home                    Overview, shaped by role (see "`/home`" below).
-/my-program              LEARNER's allocation: assignments, cycle usage, coverage rules, upcoming
-                         sessions, utilization history, Leave organization. A host-only org
-                         shows an empty state.
-/compensation            The viewer's split and earnings under the org (anyone with an expert
-                         profile), and Leave organization. A sponsor-only org shows an empty state.
-/appointments            Tabs Mine | Everyone | Unscheduled; /appointments/[id] is the detail
-                         page, with /documents and /recordings beneath it.
+/my-program              LEARNER's places: what is used and left, what they cover, the sessions
+                         counted on each, money owed, members-only plans, Leave. A host-only
+                         org shows an empty state.
+/compensation            My pay: the viewer's earnings, share and sessions under the org (anyone
+                         with an expert profile), and Leave. A sponsor-only org shows an empty state.
+/appointments            Tabs Mine | Everyone | No time yet (?tab=unscheduled);
+                         /appointments/[id] is the detail page, with /documents and
+                         /recordings beneath it.
 /requests                Booking requests for members who deliver (an expert profile on a host org).
 /messages                Stream chat for this org's conversations only.
 /collaborations          Co-hosting: a delivering member's own plans. A viewer holding
                          catalog.manage is forwarded to /catalog/cohosts.
 /library                 Session documents | Session recordings, each Mine | Everyone.
-/members                 Tabs Members (roster, or the names-only directory) | Invitations.
+/members                 Tabs People (roster, or the names-only directory) | Invitations.
+                         ?member=<id> opens one person; /members/import imports learners.
 /programs                The list (in use and paused, ended). /programs/new creates one;
                          /programs/[id] is one program, with /change and /add beneath it.
 /contracts               The list. /contracts/new creates one; /contracts/[id] is one
@@ -93,13 +95,13 @@ content is now Billing tabs.
 
 | Page            | Tabs / sections                                                                                                                                                                                           | Notes                                                                                                                               |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `/members`      | `members` (roster), `invitations`                                                                                                                                                                         | Learners and Experts are role chips on the roster, not tabs. Invitations needs `invitations.manage`.                                |
+| `/members`      | `members` (roster), `invitations`                                                                                                                                                                         | Learning and teaching are a filter on the roster, not tabs. Invitations needs `invitations.manage`.                                 |
 | `/billing`      | `invoices` (Invoices & usage), `wallet` (WALLET or LICENSE funding), `purchase-orders` (`purchaseOrders.read`), `disputes` (`disputes.read`), `member-spend` (PERSONAL funding and `reimbursements.read`) | The Purchase orders tab opens by permission, not by `requiresPO`: `requiresPO` only makes a PO mandatory on contracts and invoices. |
 | `/payouts`      | `runs` (Runs & earnings), `payout-account`, `rate-cards` (Rate cards & routing)                                                                                                                           | A BILLING_ADMIN repoints an expert's payout recipient from the routing section.                                                     |
 | `/support`      | Support cases, Evidence requests, Member support activity                                                                                                                                                 | Layout-level links, not `?tab=`. Activity needs `operations.read`.                                                                  |
 | `/settings`     | one URL per section                                                                                                                                                                                       | Rendered by `SettingsLayout`; each section carries its own gate (see the matrix).                                                   |
 | `/library`      | Session documents, Session recordings; each with Mine and Everyone                                                                                                                                        | See "Library: Mine and Everyone".                                                                                                   |
-| `/appointments` | Mine, Everyone, Unscheduled                                                                                                                                                                               | See "Appointments scopes".                                                                                                          |
+| `/appointments` | Mine, Everyone, No time yet                                                                                                                                                                               | See "Appointments scopes".                                                                                                          |
 
 ### Appointments scopes
 
@@ -368,6 +370,18 @@ The shell's banner owns pending verification and suspension. While
 `ENABLE_LIVE_PAYOUTS=false`, `PROCESSING` payouts read as held, never failed
 ([feature flags](06-feature-flags-and-rollout.md)).
 
+## People pages
+
+| Page                   | What it offers                                                                                                                                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Members                | Search by name or email, role, learns or teaches, department, status and order, all in the address. A role without `members.read` sees names and roles only. A viewer with no My program, My pay or Settings leaves the organisation from here |
+| One person             | Role, department, status and, for finance, where an expert is paid (`members.manage`, `members.payoutRecipient.change`). Places on programs are sent only to `programs.read`                                                                   |
+| Invitations            | Copy the link, send again, send all unsent, cancel (`invitations.manage`)                                                                                                                                                                      |
+| Import                 | Learners only, from a file or a pasted list (`invitations.manage`, sponsoring organisations)                                                                                                                                                   |
+| Remove                 | What is still open is listed first, each with a link; sessions an expert still has to give stop everyone                                                                                                                                       |
+| Appointments, Everyone | Type, status, search and suspended members are server filters over every page. Search matches titles, experts, the person who asked and this organisation's paid seats, never another sponsor's or the public's                                |
+| One booking            | When and with whom. The program's name is sent only to `programs.read`; `operations.read` sees how many files and recordings exist, never what is in them                                                                                      |
+
 ## Programs and contracts pages
 
 One screen is one address. A list row opens the record, and every decision is its own page or one dialog. Buttons follow the permission matrix, and none that writes is offered while the organisation is not `ACTIVE`, because the routes refuse it.
@@ -443,10 +457,7 @@ expertProfile → learnerProfile`). Do not inline a ternary.
 
 ## Invitations dialog polish
 
-`/dashboard/organization/[orgId]/members?tab=invitations` disables the "Send
-invite" button with a tooltip when the org's status is
-`PENDING_VERIFICATION`. Any `ORG_NOT_VERIFIED` error returned from
-the POST is run through `humanizeOrgError` (`lib/labels/org-errors.ts`)
+Any `ORG_NOT_VERIFIED` error returned from the invitation POST is run through `humanizeOrgError` (`lib/labels/org-errors.ts`)
 before it reaches the toast, so users see the friendly sentence
 instead of the raw error code.
 

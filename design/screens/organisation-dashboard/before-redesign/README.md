@@ -9,3 +9,7 @@ These files no longer compile against the current model, so they are a reference
 ## Programs and contracts
 
 Each was one long page: a table with up to six buttons a row, and dialogs for create, edit, amend, manage, view and renew. The warnings about unusual funding pairings were banners with a confirmation box (`MotivationBanner`, `AdvancedPermutationGate`). They moved to one address per screen; the old files are under `src/` and the pictures are `programs-*.webp` and `contracts-*.webp`.
+
+## People
+
+Members was a table with an edit and a delete icon on each row, one dialog to edit, one to add a single address and one to paste a list; invitations were a second table with icon buttons. My program and My pay were stacked tables with their own upcoming sessions, and leaving was a form post that came back with an error code. Appointments ordered a table by booking date, searched only the page on screen and called the third tab Unscheduled. The old files are under `src/`: `members/`, `my-program/`, `compensation/`, `appointments/` and `LeaveOrganization.tsx`.
