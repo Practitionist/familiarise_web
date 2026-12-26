@@ -74,25 +74,28 @@ export async function platformCancelCharges(
   if (!appointment)
     throw new OpsRefusal("NOT_FOUND", "Appointment not found.", 404);
   // The cancel pays what was still due back on the booking, so only what it leaves unpaid is added.
-  const committed = await prisma.$transaction((tx) =>
-    readBookingCommittedRefunds(tx, appointmentId),
-  );
-  const charge = (paymentId: string, newPaise: number) => {
-    const on = committed.get(paymentId);
-    return on
-      ? chargeOn(paymentId, on, newPaise, "all")
-      : { paymentId, newPaise, priorPaise: 0 };
+  // Read after the balances: a refund that settles between the two then counts twice, never not at all.
+  const charge = async (due: { paymentId: string; newPaise: number }[]) => {
+    const committed = await prisma.$transaction((tx) =>
+      readBookingCommittedRefunds(tx, appointmentId),
+    );
+    return due.map(({ paymentId, newPaise }) => {
+      const on = committed.get(paymentId);
+      return on
+        ? chargeOn(paymentId, on, newPaise, "all")
+        : { paymentId, newPaise, priorPaise: 0 };
+    });
   };
   if (appointment.webinarId || appointment.classId) {
     const payments = await prisma.payment.findMany({
       where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
       select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
-    return payments.map((payment) =>
-      charge(
-        payment.id,
-        refundableBalancePaise(Number(payment.amountPaise), payment),
-      ),
+    return charge(
+      payments.map((payment) => ({
+        paymentId: payment.id,
+        newPaise: refundableBalancePaise(Number(payment.amountPaise), payment),
+      })),
     );
   }
   const ctx = await resolveBookingRefundContext({
@@ -101,6 +104,8 @@ export async function platformCancelCharges(
     mentorshipId: appointment.mentorshipId,
   });
   return ctx.paidPayment
-    ? [charge(ctx.paidPayment.id, expectedRefundPaise)]
+    ? charge([
+        { paymentId: ctx.paidPayment.id, newPaise: expectedRefundPaise },
+      ])
     : [];
 }
