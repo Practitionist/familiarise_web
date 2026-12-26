@@ -149,7 +149,7 @@ function RenewForm({
       );
     }
     const read = readTerms(terms, funding);
-    if ("error" in read) return setError(read.error);
+    if (!read.ok) return setError(read.error);
     setSaving(true);
     setError(null);
     const { effectiveTo, ...fields } = read.fields;

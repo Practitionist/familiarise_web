@@ -36,12 +36,7 @@ import {
   readRules,
   type RuleForm,
 } from "../program-form";
-import {
-  coversWords,
-  givesShort,
-  PLAN_WORDS,
-  listOf,
-} from "../program-words";
+import { coversWords, givesShort, PLAN_WORDS, listOf } from "../program-words";
 import { RuleFields } from "../RuleFields";
 
 const contracts = z.object({

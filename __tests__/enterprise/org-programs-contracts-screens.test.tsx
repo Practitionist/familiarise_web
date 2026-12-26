@@ -3,6 +3,7 @@
  * routes accept, an ended or suspended case offers no change, and overlapping
  * coverage is created only when the person says so.
  */
+import type { ComponentType } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   act,
@@ -125,7 +126,11 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 
-async function show(Page: typeof ProgramPage) {
+type Page = ComponentType<{
+  params: Promise<{ orgId: string; programId: string; contractId: string }>;
+}>;
+
+async function show(Page: Page) {
   await act(async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -175,9 +180,9 @@ it.each([
   viewer.role = role;
   await show(ContractPage);
   await screen.findByText("Terms");
-  expect(
-    screen.queryByRole("link", { name: "Renew or change" }) !== null,
-  ).toBe(can);
+  expect(screen.queryByRole("link", { name: "Renew or change" }) !== null).toBe(
+    can,
+  );
   expect(screen.queryByRole("switch") !== null).toBe(can);
 });
 

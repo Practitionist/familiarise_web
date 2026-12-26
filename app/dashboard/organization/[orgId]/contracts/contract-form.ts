@@ -62,15 +62,20 @@ function paiseOf(rupees: string): number | null {
   return Number.isSafeInteger(paise) && paise > 0 ? paise : null;
 }
 
-export function readDays(t: Pick<Terms, "from" | "to">) {
+type Refused = { ok: false; error: string };
+const refused = (error: string): Refused => ({ ok: false, error });
+
+export function readDays(
+  t: Pick<Terms, "from" | "to">,
+): Refused | { ok: true; from: Date; to: Date | null } {
   const from = dayStart(t.from);
-  if (!from) return { error: "Choose the day it starts." };
+  if (!from) return refused("Choose the day it starts.");
   const to = t.to ? dayStart(t.to) : null;
-  if (t.to && !to) return { error: "The end date isn’t a date." };
+  if (t.to && !to) return refused("The end date isn’t a date.");
   if (to && to <= from) {
-    return { error: "The end date must be after the start date." };
+    return refused("The end date must be after the start date.");
   }
-  return { from, to };
+  return { ok: true, from, to };
 }
 
 export function readPaymentDays(days: string): number | null {
@@ -79,65 +84,75 @@ export function readPaymentDays(days: string): number | null {
 }
 
 /** The term fields both the create and the replace routes take, or why not yet. */
-export function readTerms(t: Terms, funding: Funding | null) {
+interface TermFields {
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  autoRenew: boolean;
+  paymentTermsDays?: number;
+  licenseModel?: "FLAT_FEE" | "PER_SEAT";
+  licenseCycle?: Terms["cycle"];
+  licenseFeePaise?: number;
+  licenseRatePerSeatPaise?: number;
+}
+
+export function readTerms(
+  t: Terms,
+  funding: Funding | null,
+): Refused | { ok: true; fields: TermFields } {
   const days = readDays(t);
-  if ("error" in days) return days;
-  const fields: {
-    effectiveFrom: string;
-    effectiveTo: string | null;
-    autoRenew: boolean;
-    paymentTermsDays?: number;
-    licenseModel?: "FLAT_FEE" | "PER_SEAT";
-    licenseCycle?: Terms["cycle"];
-    licenseFeePaise?: number;
-    licenseRatePerSeatPaise?: number;
-  } = {
+  if (!days.ok) return days;
+  const fields: TermFields = {
     effectiveFrom: days.from.toISOString(),
     effectiveTo: days.to ? days.to.toISOString() : null,
     autoRenew: t.autoRenew,
   };
   if (hasPaymentDays(funding)) {
     const n = readPaymentDays(t.days);
-    if (n === null) return { error: "Days to pay must be between 1 and 120." };
+    if (n === null) return refused("Days to pay must be between 1 and 120.");
     fields.paymentTermsDays = n;
   }
   const amount = t.model === "FLAT_FEE" ? t.fee : t.rate;
   if (funding === "LICENSE" && amount.trim() !== "") {
     const paise = paiseOf(amount);
     if (paise === null)
-      return { error: "Enter the fee as an amount above zero." };
+      return refused("Enter the fee as an amount above zero.");
     fields.licenseModel = t.model;
     fields.licenseCycle = t.cycle;
     if (t.model === "FLAT_FEE") fields.licenseFeePaise = paise;
     else fields.licenseRatePerSeatPaise = paise;
   }
-  return { fields };
+  return { ok: true, fields };
+}
+
+interface DraftBody {
+  effectiveFrom?: string;
+  effectiveTo?: string | null;
+  paymentTermsDays?: number;
+  purchaseOrderId?: string | null;
+  autoRenew?: boolean;
 }
 
 /**
  * A draft's edit: only what changed is sent, so an untouched day keeps its
  * stored time.
  */
-export function draftChanges(saved: Terms, next: Terms) {
-  const body: {
-    effectiveFrom?: string;
-    effectiveTo?: string | null;
-    paymentTermsDays?: number;
-    purchaseOrderId?: string | null;
-    autoRenew?: boolean;
-  } = {};
+export function draftChanges(
+  saved: Terms,
+  next: Terms,
+): Refused | { ok: true; body: DraftBody } {
+  const body: DraftBody = {};
   const days = readDays(next);
-  if ("error" in days) return days;
+  if (!days.ok) return days;
   if (next.from !== saved.from) body.effectiveFrom = days.from.toISOString();
   if (next.to !== saved.to) {
     body.effectiveTo = days.to ? days.to.toISOString() : null;
   }
   if (next.days !== saved.days) {
     const n = readPaymentDays(next.days);
-    if (n === null) return { error: "Days to pay must be between 1 and 120." };
+    if (n === null) return refused("Days to pay must be between 1 and 120.");
     body.paymentTermsDays = n;
   }
   if (next.po !== saved.po) body.purchaseOrderId = next.po || null;
   if (next.autoRenew !== saved.autoRenew) body.autoRenew = next.autoRenew;
-  return { body };
+  return { ok: true, body };
 }

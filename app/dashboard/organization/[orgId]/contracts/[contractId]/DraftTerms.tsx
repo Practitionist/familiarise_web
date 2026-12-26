@@ -47,7 +47,7 @@ export function DraftTerms({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const changes = draftChanges(saved, terms);
-    if ("error" in changes) return setError(changes.error);
+    if (!changes.ok) return setError(changes.error);
     setSaving(true);
     setError(null);
     try {
