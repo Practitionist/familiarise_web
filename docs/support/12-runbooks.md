@@ -50,24 +50,26 @@ The approval's ops-log row (`support.refund.review`) also holds `refundId`, `rai
 ```mermaid
 flowchart TD
   accTitle: What to do with a stuck support refund
-  accDescr: Wait for a pending refund, settle a live chargeback first, and otherwise retry a failed or unsent refund as the person who approved it, or void it as an admin if it should not be sent and its plan has not settled.
+  accDescr: Wait for a pending refund, settle a live chargeback first, and otherwise retry a failed or unsent refund as the person who approved it, or void it as an admin if it should not be sent and its plan has not settled. A case decided otherwise takes no retry, so an admin voids and issues the refund.
   A["Approved, no money back"] --> B{"Refund under the key<br/>is PENDING or SUCCEEDED?"}
   B -->|yes| W["Wait: the webhook or<br/>reconcile-refunds settles it"]
   B -->|"no: FAILED, CANCELLED<br/>or none"| C{"Live chargeback<br/>on the payment?"}
   C -->|yes| D["Wait for its outcome,<br/>or void"]
   C -->|no| E{"Should it<br/>still be sent?"}
-  E -->|yes| R["Decider retries<br/>the approval"]
+  E -->|yes| G{"Case decided, and not<br/>REFUND_APPROVED?"}
+  G -->|no| R["Decider retries<br/>the approval"]
+  G -->|yes| I["Admin: void, then<br/>Issue refund"]
   E -->|no| P{"Taken off a plan that<br/>has since settled?"}
-  P -->|"yes: still owed"| R
+  P -->|"yes: still owed"| G
   P -->|no| V["Admin voids it"]
 ```
 
-| Step       | How                                                                                                                                                                                                                                                                                                           |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wait       | `reconcile-refunds` runs every 15 minutes. A normal bank refund stays `PENDING` for days                                                                                                                                                                                                                      |
-| Retry      | The person who approved it approves again from the case, with a fresh preview. All checks run again, and the timeline gets `RECOMMENDATION_DECIDED` with note `RETRIED`                                                                                                                                       |
-| Void       | An admin, with a reason (`VOID_RECOMMENDATION`). Refused with 409 `NOT_VOIDABLE` within 15 minutes of an unsent approval or of a retry, and for a plan that has settled. Sessions the refund removed go back on the plan. If the decider is not available and the case is undecided, void and recommend again |
-| Chargeback | A live one refuses every support refund (409 `REFUND_BLOCKED_BY_DISPUTE`). Work on it in the disputes console                                                                                                                                                                                                 |
+| Step       | How                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wait       | `reconcile-refunds` runs every 15 minutes. A normal bank refund stays `PENDING` for days                                                                                                                                                                                                                                                                                                                      |
+| Retry      | The person who approved it approves again from the case, with a fresh preview. All checks run again, and the timeline gets `RECOMMENDATION_DECIDED` with note `RETRIED`. If the case has since been decided with anything but `REFUND_APPROVED`, the retry answers 409 `CASE_ALREADY_DECIDED`: an admin voids the approval and, if the money is still due, sends it with **Issue refund** on the payment page |
+| Void       | An admin, with a reason (`VOID_RECOMMENDATION`). Refused with 409 `NOT_VOIDABLE` within 15 minutes of an unsent approval or of a retry, and for a plan that has settled. Sessions the refund removed go back on the plan. If the decider is not available and the case is undecided, void and recommend again                                                                                                 |
+| Chargeback | A live one refuses every support refund (409 `REFUND_BLOCKED_BY_DISPUTE`). Work on it in the disputes console                                                                                                                                                                                                                                                                                                 |
 
 **Verify.** The first query no longer returns the row, the timeline shows a live refund or `RECOMMENDATION_VOIDED`, and the case can be decided. An approval alone does not prove that money moved.
 
@@ -126,16 +128,16 @@ A moderation ban lists the class under `failures`, with the same line ending "th
 2. `REFUND_IN_PROGRESS`: the older refund is being sent or retried, for [about five hours](../finance/30-refunds-disputes/01-refunds.md#5-when-a-refund-does-not-finish) at most. Wait. If it fails for good it appears in the Refunds tab: settle it there.
 3. Cancel again from the same door. For a ban, run its bulk cancel again from the moderation console. A refused class is not retried by itself, and every step is safe to repeat.
 
-**Verify.** The cancel answers 200, and each seat's refund carries the event's own key (`event-cancel:<eventId>:pay:<paymentId>`).
+**Verify.** The cancel answers 200, and each seat's refund carries the event's own key (`event-cancel:<eventId>:pay:<paymentId>`, or `admin-event-refund:<eventId>:pay:<paymentId>` from the admin whole-event refund).
 
 ## Failed evidence purge
 
 **Symptom.** The sweep answers 500 with `evidence-purge case <id>: N file(s) not confirmed deleted`, or `evidence-purge: 2000+ live disputes; purge skipped this run`.
 
-**Confirm.** The first query finds cases whose files are due; [the purge](08-privacy-and-retention.md#the-evidence-purge) has the full rules.
+**Confirm.** The first query finds files that are due, the second text that is due; [the purge](08-privacy-and-retention.md#the-evidence-purge) has the full rules.
 
 ```sql
--- Closed for a year, not on legal hold, with live files. For the text stage use '3 years'.
+-- Files: closed for a year, not on legal hold, with live files.
 -- A case reached by a live chargeback, or by an open or recent appeal, is kept on purpose.
 SELECT c.id, c."referenceNumber", c."closedAt", a.id AS attachment_id, a."storagePath"
 FROM "SupportCase" c
@@ -143,12 +145,33 @@ JOIN "SupportCaseAttachment" a ON a."caseId" = c.id AND a."deletedAt" IS NULL
 WHERE c."closedAt" <= now() - interval '1 year' AND c."legalHoldAt" IS NULL
 ORDER BY c."closedAt";
 
+-- Text: closed for three years, with text or files the purge has not removed. The same cases are kept.
+SELECT c.id, c."referenceNumber", c."closedAt"
+FROM "SupportCase" c
+WHERE c."closedAt" <= now() - interval '3 years' AND c."legalHoldAt" IS NULL
+  AND (c.title <> 'Support case'
+    OR c.description <> '[deleted after the retention period]'
+    OR c."callbackPhone" IS NOT NULL OR c."externalRequesterEmail" IS NOT NULL
+    OR EXISTS (SELECT 1 FROM "SupportCaseAttachment" a
+      WHERE a."caseId" = c.id AND a."deletedAt" IS NULL)
+    OR EXISTS (SELECT 1 FROM "SupportCaseMessage" m
+      WHERE m."caseId" = c.id AND m.body <> '[deleted after the retention period]')
+    OR EXISTS (SELECT 1 FROM "SupportCaseEvidenceRequest" r
+      WHERE r."caseId" = c.id AND (r.prompt <> '[deleted after the retention period]'
+        OR r."responseBody" <> '[deleted after the retention period]'))
+    OR EXISTS (SELECT 1 FROM "SupportCaseEvent" e
+      WHERE e."caseId" = c.id AND e.note IS NOT NULL AND e.kind::text NOT IN (
+        'HOLD_APPLIED', 'HOLD_RELEASED', 'RECOMMENDATION_PROPOSED', 'RECOMMENDATION_DECIDED',
+        'RECOMMENDATION_VOIDED', 'DECISION_RECORDED', 'LEGAL_HOLD_CHANGED', 'EVIDENCE_PURGED',
+        'CHAT_ACCESS_GRANTED', 'CHAT_ACCESS_ENDED', 'CHAT_SUPPORT_MESSAGE', 'CHAT_REVIEW_NOTIFIED')))
+ORDER BY c."closedAt";
+
 -- Live chargebacks; 2,000 or more stop the whole arm
 SELECT count(*) FROM "Dispute"
 WHERE status NOT IN ('WON', 'LOST', 'CHARGE_REFUNDED', 'CLOSED', 'WARNING_CLOSED');
 ```
 
-**Impact.** Personal content stays longer than the privacy policy says. Other cases are still purged, but the run fails every 30 minutes.
+**Impact.** The case's content waits for a later run. Other cases are still purged, but the run fails every 30 minutes.
 
 **Fix.**
 
@@ -156,7 +179,7 @@ WHERE status NOT IN ('WON', 'LOST', 'CHARGE_REFUNDED', 'CLOSED', 'WARNING_CLOSED
 2. If the case must be kept, an admin places a [legal hold](#placing-or-lifting-a-legal-hold), and the purge skips it.
 3. "2000+ live disputes": the arm stays off until fewer are live. There is no override.
 
-**Verify.** The case has an `EVIDENCE_PURGED` event (`fromValue` is `FILES` or `TEXT`, `toValue` the number of files) and leaves the query. If the next run still answers 500, read its `errors`: they may name another case or arm.
+**Verify.** The case has an `EVIDENCE_PURGED` event (`fromValue` is `FILES` or `TEXT`, `toValue` the number of files) and leaves the query of that stage. The files stage keeps the text, so a case can leave the first query and stay in the second. If the next run still answers 500, read its `errors`: they may name another case or arm.
 
 ## Intervention seat stuck
 
@@ -187,12 +210,12 @@ ORDER BY a."createdAt";
 
 **Fix.** The [sweep](07-sla-sweep.md#5-chat-access-backstop) retries all of these, up to 10 rows a step, and repeating is safe. Run it now with [the last runbook](#re-running-the-support-sweep), or:
 
-| `stuck`                  | What the sweep does                                                                                                             | What you can do                                                                           |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `never seated`           | Joins again once the grant is 2 minutes old. A frozen chat waits until it thaws. A deleted one ends the grant as `CHANNEL_GONE` | If the seat is no longer needed, end the intervention (`END_INTERVENTION`)                |
-| `leave never completed`  | Sends the leave line, removes the member, stamps `streamLeftAt`. If another intervention sits in the chat, it only stamps       | Wait for the next run                                                                     |
-| `due to end`             | Ends the grant, then leaves                                                                                                     | Wait for the next run                                                                     |
-| `boundary` in the errors | Sets or clears the lock again for an hour after an intervention starts or ends there                                            | After that hour, start and end an intervention on the chat; each re-reads the wanted lock |
+| `stuck`                  | What the sweep does                                                                                                                                                           | What you can do                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `never seated`           | Joins again once the grant is 2 minutes old and posts the join line (`fs-join-<grantId>`). A frozen chat waits until it thaws. A deleted one ends the grant as `CHANNEL_GONE` | If the seat is no longer needed, end the intervention (`END_INTERVENTION`) |
+| `leave never completed`  | Posts the leave line (`fs-leave-<grantId>`), removes the member, stamps `streamLeftAt`. If another intervention sits in the chat, it only stamps                              | Wait for the next run                                                      |
+| `due to end`             | Ends the grant, then leaves                                                                                                                                                   | Wait for the next run                                                      |
+| `boundary` in the errors | Reads the wanted lock from the database and sets or clears it again, on chats where an intervention started or ended in the last hour                                         | Starting or ending an intervention on the chat does the same at once       |
 
 **Support is in the chat but no row matches.** The member was added, its stamp failed, and the grant then ended. The chat job removes it later ([failure modes](06-chat-access-and-intervention.md#failure-modes)). To act sooner, first check that no other intervention holds the seat:
 
@@ -206,7 +229,7 @@ Only if it returns no row, remove `familiarise-support` from that channel in the
 
 **The Support user itself is missing in Stream.** The next join creates it again, and the Stream user sync never deletes it.
 
-**Verify.** The first query no longer returns the grant. `familiarise-support` is a member only where a live grant is seated, and the next run has no `chat-access` error for it.
+**Verify.** The first query no longer returns the grant: it is seated, it has left, or it ended as `CHANNEL_GONE`. `familiarise-support` is a member only where a live grant is seated, and the next run has no `chat-access` error for it.
 
 **More.** [Joining, posting and leaving](06-chat-access-and-intervention.md#intervention-join-post-leave).
 
@@ -230,18 +253,18 @@ WHERE c.id = '<caseId>' ORDER BY e."createdAt";
 
 ## Re-running the support sweep
 
-An admin runs it from the All jobs tab of System health, with a reason and the word REFUND, because it can refund a lapsed conduct removal. The other way is the cleanup route with the cron secret:
+An admin runs it from the All jobs tab of System health, with a reason, a sign-in from the last 15 minutes and the word REFUND, because it can refund a lapsed conduct removal. The other way is the cleanup route with the cron secret:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cleanup/support-sla-sweep?limit=20"
 ```
 
-| Answer | Meaning                                                                        |
-| ------ | ------------------------------------------------------------------------------ |
-| 200    | Every row succeeded                                                            |
-| 409    | Another run is going                                                           |
-| 500    | At least one row failed; the body lists `errors`. The other rows are committed |
-| 503    | Maintenance is `OFFLINE`                                                       |
+| Answer | Meaning                                                                                                   |
+| ------ | --------------------------------------------------------------------------------------------------------- |
+| 200    | Every row succeeded                                                                                       |
+| 409    | Another run is going                                                                                      |
+| 500    | At least one row failed; the body lists `errors`. The other rows are committed                            |
+| 503    | Maintenance is `OFFLINE` or its state cannot be read, or the database was not available to take the lease |
 
 Running it again is safe: each arm is bounded and finishes a row once.
 

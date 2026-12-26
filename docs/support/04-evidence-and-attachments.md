@@ -20,7 +20,7 @@ When a customer complains about a session, staff usually need the other side's a
 | Person                               | Condition                                                                                                                                                                     |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An expert on the booking             | Their seat is `CONFIRMED` or `ATTENDED`                                                                                                                                       |
-| The plan's expert                    | Always, for any kind of plan                                                                                                                                                  |
+| The plan's expert                    | For any kind of plan, unless the expert profile was deleted                                                                                                                   |
 | A co-presenter of a webinar or class | An `ACCEPTED` collaborator of tier `PRESENTER`. Crew never answers for a session                                                                                              |
 | An operator of the host organisation | An `ACTIVE` `OWNER`, `MAINTAINER`, `MANAGER` or `SUPPORT` member, where the organisation hosts through a captured payment. A failed or abandoned payment makes nobody a party |
 

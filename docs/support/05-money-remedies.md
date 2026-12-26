@@ -31,7 +31,7 @@ A **door** is an operator entry point built with `withOpsAction()`: it checks th
 
 "Money doors open" means maintenance is off and its phase could be read (`assertMoneyDoorsOpen()`); otherwise the door answers 503 `MAINTENANCE` or `MAINTENANCE_UNKNOWN`. Declining a recommendation, intake and correspondence stay possible.
 
-**The two booking doors** run the participant's own cancel or reschedule route under a grant for one request, so its locks, transitions and notices are unchanged. An operator who is not a party gets 403 `PLATFORM_CANCEL_DOOR_REQUIRED` from the participant cancel, from declining a request and from a trial's decline or cancel, because each of those refunds the buyer; a reschedule answers `PLATFORM_RESCHEDULE_DOOR_REQUIRED`. The dashboard points them to the Ops panel instead.
+**The two booking doors** run the participant's own cancel or reschedule route under a grant for one request, so its locks, transitions and notices are unchanged. An operator who is not a party gets 403 `PLATFORM_CANCEL_DOOR_REQUIRED` from the participant cancel, from declining a request and from a trial's decline or cancel, because each of those refunds the buyer; a reschedule answers `PLATFORM_RESCHEDULE_DOOR_REQUIRED`. Instead of the participant's cancel and reschedule buttons, the booking shows them a link to its Ops panel.
 
 ## Recommendation to refund
 
@@ -58,7 +58,7 @@ stateDiagram-v2
 
 ### Recommending
 
-The payment must be linked to the case: its `PAYMENT` subject, or a payment on its booking. It must also sit in the case's scope (`financialPaymentScope()`): the requester's own for a personal case, one billed to the organisation for `ORG_BILLING`, and one billed to, hosted by or earned by it for `ORG_OPERATIONS`. The panel offers the subject, else the booking's captured payment. A class or webinar holds one payment per person, so there the case offers only the requester's own.
+The payment must be linked to the case: its `PAYMENT` subject, or a payment on its booking. It must also sit in the case's scope (`financialPaymentScope()`): the requester's own for a personal case, one billed to the organisation for `ORG_BILLING`, and one billed to, hosted by or earned by it for `ORG_OPERATIONS`. The panel offers the subject, else the booking's captured payment. A class or webinar holds one payment per person, so there the case offers only the requester's own, and none when the requester is the expert or an operator. The workspace shows the payment only to a viewer with `payments.read`.
 
 | Refused when                                                                 | Answer                                                                      |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -76,11 +76,11 @@ A booking made free by a discount code can be ended at ₹0: no money returns, b
 
 - Any other amount answers 409 `PREVIEW_CHANGED`, and more sessions than are still neither booked nor delivered 409 `SESSIONS_EXCEED_PLAN`. A plan that is cancelled, ended, settling or paid with credit takes no session count (400 `INVALID_SESSIONS`); refund by amount what is still owed.
 - The approval takes the sessions off the plan in its own commit (`removePlanSessions()`, a compare-and-set on `Mentorship.sessionsRefunded`), so the expert never delivers a session whose pay was reversed. A void puts them back; a retry leaves them off.
-- Staff may tick which voided sessions the refund covers. With none ticked, the session the case is about counts. A session named this way is not refunded again by a later cancel or incident, and cannot be given back as held (409 `OUTCOME_SETTLED`). A removal that names no session leaves a ruined one owed.
-- The plan's end refund waits while such a refund is failed or unsent. Once the plan has settled without those sessions their refund is still owed: a void answers 409 `NOT_VOIDABLE`, and a retry pays it once.
+- Staff may tick which sessions the refund covers: voided ones of this plan, each once, no more than the count, and none an earlier refund named (`assertSessionsLost()`, else 400 `INVALID_SESSIONS`). The approval checks again, so a session given back as held meanwhile stops it. With none ticked, the session the case is about counts. A session named this way is not refunded again by a later cancel or incident, and cannot be given back as held (409 `OUTCOME_SETTLED`). A removal that names no session leaves a ruined one owed.
+- The plan's end refund waits while such a refund is failed or unsent. Once the plan has settled without those sessions their refund is still owed: a void answers 409 `NOT_VOIDABLE`, and a retry pays it once. A void that loses a race on the plan's count answers 409 `CONFLICT` and changes nothing.
 - A later cancel or plan end leaves these sessions out, so none is paid twice.
 
-**A mentorship refunded by amount** must say what the money is for, with nothing preselected (400 `REFUND_PURPOSE_REQUIRED`): part of what the learner is owed, or goodwill on top. If a ₹6,000.00 plan of four sessions had one held, and support gave ₹500.00, a later cancel at full terms pays ₹4,000.00 when it was part of what was owed and ₹4,500.00 when it was goodwill. The learner's notices never mention the choice. The rules are finance's: [what the money is for](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#what-the-money-is-for).
+**A mentorship refunded by amount** must say what the money is for, with nothing preselected (400 `REFUND_PURPOSE_REQUIRED`): part of what the learner is owed, or goodwill on top. If a ₹6,000.00 plan of four sessions had one held, and support gave ₹500.00, a later cancel at full terms pays ₹4,000.00 when it was part of what was owed and ₹4,500.00 when it was goodwill. Any other refund refuses the choice (400 `INVALID_BODY`). The learner's notices never mention it. The rules are finance's: [what the money is for](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#what-the-money-is-for).
 
 ### Reviewing and sending
 
@@ -117,10 +117,10 @@ sequenceDiagram
 - **The claim** is a compare-and-set on the recommendation's own `decidedAt`, with the previewed balance checked in the same Serializable transaction. It does not depend on the case's version, so a new message on the case never blocks an approval.
 - **A cash refund of ₹10,000.00 (1,000,000 paise) or more** needs the word `REFUND`, checked before the audit row and again at the claim.
 - **A decided case takes no new approval** (409 `CASE_ALREADY_DECIDED`): what is still open can only be declined. The one exception is a retry of a failed refund under `REFUND_APPROVED`.
-- **A repeated click** on a live refund only gets that refund's answer. If it fails in between, the answer is 409 `REFUND_REPLAY_EXPIRED` and nothing is sent.
+- **A repeated click** on a live refund only gets that refund's answer, and its audit row records `movedPaise` 0. If it fails in between, the answer is 409 `REFUND_REPLAY_EXPIRED` and nothing is sent.
 - **An admin may approve a remedy they recommended,** and no refund waits for a second admin ([one admin decides](../finance/70-operations/02-admin-money-doors.md#one-admin-decides)).
 
-`refundBookingPayment()` returns the money the way it came: the gateway for a card or UPI, the internal ledger for an organisation-funded booking, credit for a credit-funded one. The support refund also settles what the payment already owes, unless it is goodwill ([one refund per obligation](../finance/30-refunds-disputes/05-one-refund-per-obligation.md)).
+`refundBookingPayment()` returns the money the way it came: the gateway for a card or UPI, the internal ledger for an organisation-funded booking, credit for a credit-funded one. The gateway is sent only "Support remedy" and the case reference as the reason, because Razorpay refuses a note over 512 characters. The support refund also settles what the payment already owes, unless it is goodwill ([one refund per obligation](../finance/30-refunds-disputes/05-one-refund-per-obligation.md)).
 
 ### Retry and void
 
@@ -141,7 +141,7 @@ The case page lists each approved refund that exists (`readOwnSupportCase()`): o
 
 ## Staff caps across every refund door
 
-`assertBoundedRefund()` holds a `STAFF` member to two limits. An `ADMIN` has neither.
+`assertBoundedRefund()` holds a `STAFF` member to two limits. Above them an `ADMIN` takes over.
 
 | Limit                             | Value                        | Above it                | Counts                                                                                |
 | --------------------------------- | ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
@@ -183,7 +183,7 @@ stateDiagram-v2
 | 2     | The sign-in is not fresh                       | 403 `REAUTH_REQUIRED`                      |
 | 3     | Maintenance is on, or its phase cannot be read | 503 `MAINTENANCE` or `MAINTENANCE_UNKNOWN` |
 
-Resolving a problem runs checks 2 and 3 for the holds of its open incidents too, because the [cascade](07-sla-sweep.md#3-problem-to-incident-cascade) releases them later. The hold and void doors run at the database's default isolation; the unique indexes and the event check make a repeat safe.
+Resolving a problem runs checks 2 and 3 for the holds of its open incidents too, because the [cascade](07-sla-sweep.md#3-problem-to-incident-cascade) releases them later. The unique indexes and the event check make a repeat safe.
 
 ## Rules and what enforces them
 

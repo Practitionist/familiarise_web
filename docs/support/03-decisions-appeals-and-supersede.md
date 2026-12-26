@@ -136,7 +136,7 @@ The appeal is a new `SupportCase`: category `SERVICE_APPEAL` or `MODERATION_APPE
 
 An undecided appeal cannot be resolved or closed by a status move (409 `APPEAL_DECISION_REQUIRED`). It ends with its decision, which an admin may still correct inside its own seven days.
 
-**Self-review.** Whoever made the appealed decision, or took the appealed moderation action, may work the appeal like anyone else. To decide it they must give a `selfReviewReason` of 20 to 2,000 characters. It is stored as an ops-log row `support.appeal.self-review` on the decision, in the same transaction, and the staff panel shows it. The appellant's notice says the same officer reviewed it and names routes outside the platform (`SELF_REVIEW_APPEAL_NOTICE`). Only the decider of the appealed row is asked, not of a row it replaced.
+**Self-review.** Whoever made the appealed decision, or took the appealed moderation action, may work the appeal like anyone else. To decide it they must give a `selfReviewReason` of 20 to 2,000 characters. It is stored as an ops-log row `support.appeal.self-review` on the decision, in the same transaction, and the staff panel shows it. The appellant's notice says the same officer reviewed it and names routes outside the platform (`SELF_REVIEW_APPEAL_NOTICE`).
 
 ### Overturning a moderation action
 
@@ -148,7 +148,7 @@ An undecided appeal cannot be resolved or closed by a status move (409 `APPEAL_D
 | Private rating excluded from the average                  | Reinstates it with `RATING_REINSTATED`                                                                                          |
 | Anything else, such as a suspension                       | Accepted only if a later `USER_REINSTATED` exists on the same report. Reverse it in the moderation workspace first, then decide |
 
-It is refused when a newer moderation action exists on the same content, or when the author has changed or withdrawn the review.
+It is refused when a newer moderation action exists on the same content, or when the author has withdrawn the removed content. An edit of the review that lands at the same moment also refuses it: decide again. An earlier edit does not.
 
 ## Worked example
 
@@ -158,7 +158,7 @@ Priya Anderson paid ₹1,180.00 (118,000 paise) for a consultation with Hannah A
 2. **Monday 12:05 IST.** Maria records `REFUND_APPROVED`. The case is `RESOLVED`, Priya and Hannah get bells, and `appealUntil` is Monday 18 January, 12:05 IST.
 3. **Tuesday 09:00 IST.** The explanation names the wrong session date. Olivia supersedes it with the same outcome and corrected words. That is allowed although the refund is live, because the outcome does not change. The deadline stays 18 January.
 4. **Wednesday 18:30 IST.** Hannah appeals Olivia's row. The appeal is `PERSONAL` and `HIGH`. An appeal of Maria's row would answer 409 `DECISION_SUPERSEDED` with the id of Olivia's.
-5. **Thursday 11:00 IST.** Maria decides `UPHELD` with no extra reason, because the appealed row is Olivia's. Had Olivia decided it, she would need a self-review reason and Hannah would be told. A further appeal answers 409 `FINAL_DECISION`.
+5. **Thursday 11:00 IST.** Grace Brown, another operator, decides `UPHELD`. Had Olivia decided it, she would need a self-review reason, and Hannah would be told that the same officer reviewed it. A further appeal answers 409 `FINAL_DECISION`.
 
 **What if** Maria had recorded `REFUND_APPROVED` before the recommendation was reviewed? No refund is live yet, so she gets 409 `REFUND_NOT_LIVE`.
 
@@ -188,7 +188,7 @@ The customer acts on what they were told, so what they were told must stay reada
 
 **Decided** 15 December 2026 by the owner. **Enforced by** `selfReviewReasonTx()`.
 
-With one admin, the person who decided is often the only one who can decide the appeal, and refusing them left such an appeal open for good. The logged reason and the notice to the appellant take the place of a second person. The wider rule is [one admin decides](../finance/70-operations/02-admin-money-doors.md#one-admin-decides).
+Refusing the first decider could leave an appeal with nobody to decide it. The logged reason and the notice to the appellant take the place of a second person. The wider rule is [one admin decides](../finance/70-operations/02-admin-money-doors.md#one-admin-decides).
 
 ### Why a retry replays only when the details match
 
