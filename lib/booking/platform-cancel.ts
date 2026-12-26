@@ -104,8 +104,6 @@ export async function platformCancelCharges(
     mentorshipId: appointment.mentorshipId,
   });
   return ctx.paidPayment
-    ? charge([
-        { paymentId: ctx.paidPayment.id, newPaise: expectedRefundPaise },
-      ])
+    ? charge([{ paymentId: ctx.paidPayment.id, newPaise: expectedRefundPaise }])
     : [];
 }
