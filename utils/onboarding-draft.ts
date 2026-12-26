@@ -163,7 +163,7 @@ const draftNumber = z.number().optional().catch(undefined);
 export const OrganisationDraftSchema = z.object({
   /** The sub-step reached (`getSteps` keys). */
   stepKey: z
-    .enum(["org-info", "billing", "revenue-rates", "invite-team", "review"])
+    .enum(["org-info", "billing", "invite-team", "review"])
     .optional()
     .catch(undefined),
   answers: z
@@ -186,9 +186,6 @@ export const OrganisationDraftSchema = z.object({
       gstStateCode: draftText,
       registeredAddress:
         RegisteredAddressFormSchema.optional().catch(undefined),
-      platformBps: draftNumber,
-      orgBps: draftNumber,
-      expertBps: draftNumber,
       inviteEmails: z.array(z.string()).optional().catch(undefined),
       inviteInput: draftText,
       inviteRole: z.enum(SELF_SERVICE_MEMBER_ROLES).optional().catch(undefined),

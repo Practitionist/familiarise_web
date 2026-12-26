@@ -40,11 +40,7 @@ import type {
 } from "@prisma/client";
 import { OrgRole, Persona } from "@prisma/client";
 import { ORG_ROLE_RANK } from "@/lib/auth/role-ranks";
-import {
-  hasOrgPermission,
-  rolesWithOrgPermission,
-  type OrgSurface,
-} from "@/lib/auth/org-permissions";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import type { Tone } from "@/lib/ui/tone";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
@@ -67,13 +63,6 @@ export const CAPABILITY_LABEL: Record<CapabilityKind, string> = {
   HOST: "Hosts experts",
   HYBRID: "Pays and hosts",
   INERT: "Not set up",
-};
-
-export const CAPABILITY_BADGE_CLASS: Record<CapabilityKind, string> = {
-  SPONSOR: "bg-blue-100 text-blue-900 border-blue-200",
-  HOST: "bg-emerald-100 text-emerald-900 border-emerald-200",
-  HYBRID: "bg-purple-100 text-purple-900 border-purple-200",
-  INERT: "bg-zinc-100 text-zinc-600 border-zinc-200",
 };
 
 // ───────────────────────────── FundingSource ─────────────────────────────
@@ -271,15 +260,6 @@ export function memberRoleLabel(
   if (persona === null) return MEMBER_ROLE_LABEL[role];
   if (role === "MEMBER") return PERSONA_LABEL[persona];
   return `${MEMBER_ROLE_LABEL[role]} · ${PERSONA_LABEL[persona]}`;
-}
-
-/** The roles holding `surface`, as words ("Owner or Billing admin"), for who-can-act copy. */
-export function rolesHoldingLabel(surface: OrgSurface): string {
-  const labels = rolesWithOrgPermission(surface).map(
-    (role) => MEMBER_ROLE_LABEL[role],
-  );
-  if (labels.length < 2) return labels[0] ?? "";
-  return `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}`;
 }
 
 // Derived from the Prisma enums, so a value added to the schema is accepted here.

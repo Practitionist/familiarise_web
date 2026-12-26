@@ -185,8 +185,14 @@ function ErasureScope() {
       <div>
         <dt className="font-medium">Kept, without their name</dt>
         <dd className="text-muted-foreground">
-          Payment, invoice and tax records, bookings, star ratings, complaints
-          and support cases, and recordings of classes and webinars.
+          Payment and tax records, bookings, star ratings, complaints and
+          support cases, and recordings of classes and webinars.
+        </dd>
+      </div>
+      <div>
+        <dt className="font-medium">Kept, with their name and email</dt>
+        <dd className="text-muted-foreground">
+          Invoices already issued to them, which are never changed.
         </dd>
       </div>
     </dl>
@@ -255,7 +261,9 @@ function ErasureActions({
           title="Reject this erasure request?"
           description="The reason is stored on the request and in the audit log. The law allows a refusal only on a lawful ground."
           confirmLabel="Reject"
-          requireReason={{ label: "Lawful ground for refusing" }}
+          requireReason={{
+            label: "Lawful ground for refusing, without personal details",
+          }}
           onConfirm={async ({ reason }) => {
             await postJson(`${ERASURE_ROUTE}/${erasure.id}/reject`, {
               reason,

@@ -5,12 +5,11 @@ import { useRouter } from "next/navigation";
 import { Check, X, Loader2 } from "lucide-react";
 import { ACTION_LINK, MUTED, Panel } from "@/components/onboarding/parts";
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
-import { cn } from "@/utils/tailwind";
 import { z } from "zod";
 import { getSteps } from "./types";
 import { StepButtons } from "./StepButtons";
 import type { StepProps } from "./types";
-import { PAY_WORDS } from "./words";
+import { PAY_WORDS, SHARES } from "./words";
 import {
   ORG_DIRECTORY_TYPE_LABEL,
   memberRoleLabel,
@@ -129,7 +128,7 @@ export function ReviewStep({
     registeredAddressBody(initialData.registeredAddress);
 
   // Derive step indices from the same getSteps logic used in page.tsx
-  const steps = getSteps({ canSponsor, canHost });
+  const steps = getSteps({ canSponsor });
   const idx = (key: string) => steps.findIndex((s) => s.key === key);
 
   const handleLaunch = async () => {
@@ -171,7 +170,7 @@ export function ReviewStep({
             website: initialData.website || undefined,
             ...(canSponsor
               ? {
-                  fundingSource: initialData.fundingSource ?? "PERSONAL",
+                  fundingSource,
                   paymentTermsDays: initialData.paymentTermsDays ?? 60,
                   gstStateCode: initialData.gstStateCode,
                   ...addressBody,
@@ -309,7 +308,6 @@ export function ReviewStep({
     ],
     ["Website", initialData.website],
   ];
-  const share = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
   return (
     <div className="space-y-5">
@@ -348,6 +346,7 @@ export function ReviewStep({
             ["Name", initialData.name || "Not added"],
             ["Billing email", initialData.billingEmail || "Not added"],
             ["What it does here", does],
+            ...(canHost ? [["Shares", SHARES] as [string, string]] : []),
             ...optional.flatMap(([label, value]): [string, string][] =>
               value ? [[label, value]] : [],
             ),
@@ -355,7 +354,7 @@ export function ReviewStep({
         </Panel>
 
         {canSponsor && (
-          <Panel title="Billing" aside={change("Billing", "billing")}>
+          <Panel title="How it pays" aside={change("How it pays", "billing")}>
             {facts([
               ["How it pays", PAY_WORDS[fundingSource].title],
               [
@@ -379,25 +378,6 @@ export function ReviewStep({
                   : "Not added",
               ],
             ])}
-          </Panel>
-        )}
-
-        {canHost && (
-          <Panel
-            title="Revenue rates"
-            aside={change("Revenue rates", "revenue-rates")}
-          >
-            {facts([
-              ["Platform", share(initialData.platformBps ?? 1000)],
-              ["Organisation", share(initialData.orgBps ?? 1000)],
-              ["Expert", share(initialData.expertBps ?? 8000)],
-            ])}
-            <p className={cn("mt-3", MUTED)}>
-              This split is not saved at launch. Set it under Payouts, Rate
-              cards &amp; routing once a platform admin approves your
-              organisation. Until you do, the standard split of 10% platform,
-              10% organisation and 80% expert applies.
-            </p>
           </Panel>
         )}
 

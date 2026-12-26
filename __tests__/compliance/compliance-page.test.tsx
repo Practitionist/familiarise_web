@@ -223,6 +223,7 @@ describe("deciding an erasure request", () => {
     expect(dialog.getByText(/can't be undone/)).toBeTruthy();
     expect(dialog.getByText("Erased")).toBeTruthy();
     expect(dialog.getByText("Kept, without their name")).toBeTruthy();
+    expect(dialog.getByText("Kept, with their name and email")).toBeTruthy();
 
     const erase = dialog.getByRole("button", { name: "Erase" });
     fireEvent.change(dialog.getByLabelText(/^Reason/), {
@@ -277,9 +278,14 @@ describe("deciding an erasure request", () => {
 
   it("sends a refusal with its reason", async () => {
     const dialog = await openDialog("Reject");
-    fireEvent.change(dialog.getByLabelText("Lawful ground for refusing"), {
-      target: { value: "Open dispute" },
-    });
+    fireEvent.change(
+      dialog.getByLabelText(
+        "Lawful ground for refusing, without personal details",
+      ),
+      {
+        target: { value: "Open dispute" },
+      },
+    );
     fireEvent.click(dialog.getByRole("button", { name: "Reject" }));
     await waitFor(() =>
       expect(posts()).toEqual([

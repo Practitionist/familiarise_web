@@ -30,6 +30,10 @@ vi.mock("@/app/checkout/plans/utils", () => ({
   loadScript: vi.fn(async () => true),
 }));
 
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+  useOrgRole: () => ({ can: () => true }),
+}));
+
 import { WalletTab } from "@/app/dashboard/organization/[orgId]/billing/WalletTab";
 
 const json = (body: unknown) => ({
@@ -147,7 +151,7 @@ it.each([
   ["no answer once, then still pending", [noAnswer, stillPending]],
   ["a 503, on every poll", [serverError]],
 ])(
-  "%s ends on Top-up pending with the dialog closed and no second initiation",
+  "%s ends on a payment still being confirmed with the dialog closed and no second initiation",
   async (_case, answers) => {
     statusAnswers = answers;
     const client = new QueryClient({
@@ -158,7 +162,7 @@ it.each([
         <WalletTab orgId="org-1" />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     for (let i = 0; i < 25; i++) {
       await act(async () => {
@@ -171,9 +175,9 @@ it.each([
       statusReads.every((url) => url.endsWith("/wallet/top-ups/tu-1")),
     ).toBe(true);
     expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Top-up pending" }),
+      expect.objectContaining({ title: "We have your payment" }),
     );
-    expect(screen.queryByText("Top up wallet")).toBeNull();
+    expect(screen.queryByLabelText("Amount")).toBeNull();
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(initiations).toBe(1);
     expect(document.body.textContent).not.toMatch(
@@ -196,7 +200,7 @@ it("an abort the page caused stops the poll quietly, with no error shown", async
       <WalletTab orgId="org-1" />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
   fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
   for (let i = 0; i < 5; i++) {
     await act(async () => {

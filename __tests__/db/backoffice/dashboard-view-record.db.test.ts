@@ -38,11 +38,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-async function seedBothSides() {
+type Person = { userId: string } & Record<DashboardKind, string>;
+
+async function seedBothSides(): Promise<Person> {
   const { userId, expertProfileId, learnerProfileId } = await seedDualRole();
   return { userId, expert: expertProfileId, learner: learnerProfileId };
 }
-type Person = Awaited<ReturnType<typeof seedBothSides>>;
 
 const giveReason = (person: Person, facet: DashboardKind, returnTo?: string) =>
   POST(post({ facet, returnTo }), {
@@ -147,6 +148,17 @@ describe("opening someone's dashboard as an operator", () => {
         href: `/dashboard/learner/${person.learner}/home`,
       });
     }
+  });
+
+  it("lets the operator in when the address wrote the id in capitals", async () => {
+    const shouted = { ...person, userId: person.userId.toUpperCase() };
+    expect((await giveReason(shouted, "expert")).status).toBe(200);
+    expect(await open(person, "expert")).toBe("in");
+  });
+
+  it("opens the dashboard's home when the page asked for has too long an address", async () => {
+    mockAskedFor = `/dashboard/learner/${person.learner}/payments?note=${"x".repeat(2000)}`;
+    expect(await open(person, "learner")).toBe(reasonBox(person, "learner"));
   });
 
   it("answers not found for a profile that does not exist", async () => {

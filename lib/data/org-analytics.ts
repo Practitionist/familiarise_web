@@ -24,6 +24,7 @@ import {
   walletActivityByReason,
   walletLedgerLineSelect,
 } from "@/lib/api/organizations/wallet";
+import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   istMonthKey,
@@ -285,8 +286,7 @@ export async function getOrgAnalytics(
     org.billingAccount?.fundingSource === "PERSONAL"
       ? prisma.payment.aggregate({
           where: {
-            organizationId: orgId,
-            paymentStatus: "SUCCEEDED",
+            ...memberPaidPaymentWhere(orgId),
             createdAt: { gte: thirtyDaysAgo },
           },
           _sum: { amountPaise: true },

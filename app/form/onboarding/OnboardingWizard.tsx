@@ -337,7 +337,6 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
 const ORG_STEP_COPY: Record<StepKey, [label: string, description: string]> = {
   "org-info": ["Organisation", "Its name, and who gets the invoices."],
   billing: ["Billing", "How it pays for its members."],
-  "revenue-rates": ["Revenue rates", "How each booking payment is split."],
   "invite-team": ["Team", "Invite people now, or later."],
   review: ["Check and finish", "Look it over, then create your organisation."],
 };

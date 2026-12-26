@@ -10,11 +10,13 @@ export type DashboardKind = z.infer<typeof dashboardKindSchema>;
 export const VIEW_DASHBOARD_ACTION = "user.view-dashboard";
 export const DASHBOARD_VIEW_WINDOW_MS = 60 * 60 * 1000;
 
+const RETURN_PATH_MAX_LENGTH = 2000;
+
 /** What the reason box sends, beside the reason every audited door takes. */
 export const viewDashboardShape = {
   facet: dashboardKindSchema,
   /** The page asked for first; one outside this dashboard is dropped, and its home opens. */
-  returnTo: z.string().max(2000).optional(),
+  returnTo: z.string().max(RETURN_PATH_MAX_LENGTH).optional(),
 };
 
 const KIND_PARAM = "viewDashboard";
@@ -26,14 +28,14 @@ const dashboardBase = (kind: DashboardKind, profileId: string) =>
 export const dashboardHomeHref = (kind: DashboardKind, profileId: string) =>
   `${dashboardBase(kind, profileId)}/home`;
 
-/** `raw` as a path of this site under this one dashboard, or null. An encoded slash is refused, never decoded. */
+/** `raw` as a path of this site under this one dashboard, or null. An encoded slash is refused, never decoded, and so is a path the door would find too long. */
 export function pathUnderDashboard(
   raw: string | null | undefined,
   kind: DashboardKind,
   profileId: string,
 ): string | null {
   const safe = safeSameOriginPath(raw);
-  if (!safe) return null;
+  if (!safe || safe.length > RETURN_PATH_MAX_LENGTH) return null;
   const pathname = safe.split(/[?#]/, 1)[0];
   const base = dashboardBase(kind, profileId);
   if (/%2f|%5c/i.test(pathname)) return null;
@@ -62,8 +64,12 @@ export function readDashboardViewRequest(
 ): { kind: DashboardKind; returnTo?: string } | null {
   const kind = dashboardKindSchema.safeParse(params.get(KIND_PARAM));
   if (!kind.success) return null;
+  const returnTo = params.get(RETURN_PARAM);
   return {
     kind: kind.data,
-    returnTo: params.get(RETURN_PARAM) ?? undefined,
+    returnTo:
+      returnTo && returnTo.length <= RETURN_PATH_MAX_LENGTH
+        ? returnTo
+        : undefined,
   };
 }

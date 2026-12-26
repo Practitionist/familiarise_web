@@ -7,6 +7,7 @@ import { fetchPayouts } from "@/app/dashboard/organization/[orgId]/home/overview
 
 it("an older payout past the first page still waits for approval", async () => {
   const payout = (platformApprovalRequiredAt: string | null) => ({
+    id: platformApprovalRequiredAt ? "newer" : "older",
     amountPaise: 100,
     periodStart: "2026-12-01T00:00:00Z",
     periodEnd: "2026-12-31T00:00:00Z",
@@ -23,7 +24,11 @@ it("an older payout past the first page still waits for approval", async () => {
 
   const { awaiting } = await fetchPayouts("org_1");
 
-  expect(awaiting).toMatchObject({ count: 1, amountPaise: 100 });
+  expect(awaiting).toMatchObject({
+    count: 1,
+    amountPaise: 100,
+    payoutId: "older",
+  });
   expect(fetcher.mock.calls[1][0]).toContain("offset=1");
   vi.unstubAllGlobals();
 });

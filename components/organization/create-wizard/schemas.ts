@@ -44,24 +44,5 @@ export const billingSchema = z.object({
   }),
 });
 
-// Basis points (integers summing to 10000) replace float percentages.
-// Integer math keeps rounding deterministic across high-volume settlements
-// and removes the need to chase drift between `SUM(splits) - grossAmount`.
-export const revenueRatesSchema = z
-  .object({
-    // The server refuses a platform share below the default card (10%).
-    platformBps: z.coerce
-      .number<number>()
-      .int()
-      .min(1000, "Platform commission is at least 10%")
-      .max(10000),
-    orgBps: z.coerce.number<number>().int().min(0).max(10000),
-    expertBps: z.coerce.number<number>().int().min(0).max(10000),
-  })
-  .refine((d) => d.platformBps + d.orgBps + d.expertBps === 10000, {
-    message: "Basis points must sum to exactly 10000 (100%)",
-  });
-
 export type OrgInfoFormData = z.infer<typeof orgInfoSchema>;
 export type BillingFormData = z.infer<typeof billingSchema>;
-export type RevenueRatesFormData = z.infer<typeof revenueRatesSchema>;

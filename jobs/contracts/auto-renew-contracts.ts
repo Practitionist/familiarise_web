@@ -69,7 +69,7 @@ async function stageAutoRenewedNotifications(
   stagedEmails: StagedEmail[];
 }> {
   const { organizationId, orgName, successorId, oldTo } = args;
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
+  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/contracts/${successorId}`;
   const operatorRows = tx.orgMembership?.findMany
     ? await tx.orgMembership.findMany({
         where: {
