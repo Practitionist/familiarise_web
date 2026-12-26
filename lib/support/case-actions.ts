@@ -3,6 +3,7 @@ import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
+  type RefundPurpose,
   type SupportCase,
   type SupportCaseDecision,
   type SupportCaseEventKind,
@@ -30,6 +31,10 @@ import { stageExternalRequesterEmail } from "./external-requester";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  chargeOn,
+  readCommittedRefunds,
+} from "@/lib/backoffice/session-refund-charges";
 import { refundInFlightOr } from "@/lib/backoffice/refund-doors";
 import {
   isDiscountFreeBooking,
@@ -55,7 +60,6 @@ import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-retu
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import {
   assertBoundedRefund,
-  committedSupportPaiseByPayment,
   SUPPORT_REFUND_SEND_GRACE_MS,
 } from "./money-policy";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "./staff-refund-limits";
@@ -603,15 +607,23 @@ export async function quoteCaseRefund(
   tx: Tx,
   caseId: string,
   /** No id: a quote for a remedy not yet recommended, so none is left out. */
-  recommendation: { id?: string; paymentId: string },
+  recommendation: {
+    id?: string;
+    paymentId: string;
+    amountPaise?: number | bigint;
+    purpose?: RefundPurpose | null;
+  },
 ) {
   const payment = await linkedPayment(tx, caseId, recommendation.paymentId);
-  const committed = await committedSupportPaiseByPayment(
-    tx,
-    [recommendation.paymentId],
-    { excludeRecommendationId: recommendation.id },
+  // A refund that is not goodwill pays what the payment owes first, so that part is not added again.
+  const { priorPaise: committedPaise } = chargeOn(
+    payment.id,
+    await readCommittedRefunds(tx, payment.id, {
+      excludeRecommendationId: recommendation.id,
+    }),
+    Number(recommendation.amountPaise ?? 0),
+    recommendation.purpose === "GOODWILL" ? "none" : "owed",
   );
-  const committedPaise = committed.get(recommendation.paymentId) ?? 0;
   const others = await tx.supportFinancialRecommendation.findMany({
     where: {
       paymentId: recommendation.paymentId,
@@ -674,6 +686,7 @@ async function assertRefundExecutable(
     id: string;
     paymentId: string;
     amountPaise: number | bigint;
+    purpose: RefundPurpose | null;
     proposedById: string;
   },
   input: { expectedRefundablePaise?: number; confirm?: string },
@@ -1729,6 +1742,7 @@ async function claimRefundRetry(
     id: string;
     paymentId: string;
     amountPaise: number | bigint;
+    purpose: RefundPurpose | null;
     proposedById: string;
   },
   input: ActionInput<"REVIEW_REFUND">,

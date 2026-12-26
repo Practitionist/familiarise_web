@@ -35,6 +35,8 @@ vi.mock("../../lib/prisma", () => ({
     },
     contract: {
       findFirst: vi.fn(),
+      // No contract renewed into this one.
+      findUnique: vi.fn(async () => null),
       create: vi.fn(),
       update: vi.fn(async function ({
         where,
@@ -291,7 +293,7 @@ describe("POST contracts/[contractId]/supersede — claim-before-repoint", () =>
         where: { id: "bsub-1" },
         data: expect.objectContaining({
           contractId: "c-2",
-          // The billing clock restarts at the successor's effectiveFrom.
+          // The licence follows the successor, and its reminder is due again.
           renewalReminderSentAt: null,
         }),
       }),

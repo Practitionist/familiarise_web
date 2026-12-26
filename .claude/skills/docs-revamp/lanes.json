@@ -347,7 +347,6 @@
         "docs/enterprise/70-design-decisions/19-personal-vs-org-dashboard-split.md",
         "docs/decisions/2026-09-27-backoffice-single-tree-and-capability.md",
         "docs/decisions/2026-09-27-dashboard-shell-and-context-switcher.md",
-        "docs/decisions/2026-11-03-dashboard-ia-drop-legacy-redirects.md",
         "docs/decisions/2026-11-08-dashboard-first-run-and-payment-legs.md",
         "docs/decisions/2026-11-16-train-6-back-office.md",
         "docs/decisions/2026-12-15-one-admin-decides.md"

@@ -52,9 +52,13 @@ Outside `[orgId]`:
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `GET, POST /api/organizations`               | Signed in. Creating needs the platform role `ORG_OPERATOR` (or `ADMIN`, or an account not yet onboarded)                      |
 | `GET /api/organizations/public`              | No session. Public organisations only                                                                                         |
-| `POST /api/organizations/invitations/accept` | Signed in, body `{ invitationId }`. 409 `ONBOARDING_REQUIRED` until the account is set up                                     |
+| `POST /api/organizations/invitations/accept` | Signed in, body `{ token, grantConsent? }`. Each refusal carries a `code` ([below](#invitation-accept-refusals))              |
 | `/api/org-workspace/[orgWorkspaceId]/…`      | Signed in, and the id must be the caller's own profile, else 404                                                              |
 | `/api/admin/organizations/…`                 | Back office: `organizations.manage` for lifecycle and SSO, `invoices.manage` for money ([below](#platform-admin-money-doors)) |
+
+<a id="invitation-accept-refusals"></a>
+
+**Invitation accept refusals.** `InvitationRefusalCodeSchema` (`schemas/organizations.ts`) lists the codes the invite page shows a screen for: `INVITATION_NOT_FOUND`, `INVITATION_NOT_FOR_YOU`, `INVITATION_EMAIL_UNVERIFIED`, `INVITATION_EXPIRED`, `INVITATION_CANCELLED`, `INVITATION_ALREADY_ACCEPTED`, `ALREADY_MEMBER`, `ONBOARDING_REQUIRED`, `CONSENT_REQUIRED`, `ORG_NOT_FOUND`, `ORG_NOT_ACCEPTING`, `MEMBERSHIP_ERASED` and `NOT_AN_EXPERT`. The organisation's id and name are returned only to the verified invitee.
 
 ## 2. Conventions
 

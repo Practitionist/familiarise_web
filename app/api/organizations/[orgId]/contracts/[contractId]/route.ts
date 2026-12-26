@@ -12,10 +12,12 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { transitionContract } from "@/lib/enterprise/transitions";
 import { getContractLockState } from "@/lib/enterprise/config-lock";
 import { computeCycleEnd } from "@/lib/enterprise/cycle-engine";
@@ -41,6 +43,31 @@ const TERM_FIELDS = [
   "paymentTermsDays",
   "terms",
 ] as const;
+
+const CONTRACT_INVOICES_SHOWN = 20;
+
+/** Places still running or to come on the contract's programs: they block ending it. */
+const countLivePlaces = (
+  db: Pick<Tx, "programAssignment">,
+  contractId: string,
+  now: Date,
+) =>
+  db.programAssignment.count({
+    where: {
+      program: { contractId },
+      status: { in: ["ACTIVE", "PAUSED"] },
+      periodEnd: { gte: now },
+    },
+  });
+
+/** Invoices billed under it and still owed: they block ending it too. */
+const countUnpaidInvoices = (
+  db: Pick<Tx, "organizationInvoice">,
+  contractId: string,
+) =>
+  db.organizationInvoice.count({
+    where: { contractId, status: { in: ["ISSUED", "OVERDUE"] } },
+  });
 
 const ContractStatusSchema = z.enum([
   "DRAFT",
@@ -103,7 +130,36 @@ export async function GET(
   // fields (effective dates, payment terms) without a second round-trip
   // (#777 §B). autoRenew stays editable regardless.
   const { locked } = await getContractLockState(contractId, contract.status);
+  // Money rows only for a role that reads billing; the same draft rule as the register.
+  const invoiceWhere = {
+    organizationId: orgId,
+    contractId,
+    ...visibleInvoiceWhere(access.member.role),
+  };
+  const billing = hasOrgPermission(access.member, "billing.read")
+    ? await Promise.all([
+        prisma.organizationInvoice.findMany({
+          where: invoiceWhere,
+          orderBy: { createdAt: "desc" },
+          take: CONTRACT_INVOICES_SHOWN,
+          select: {
+            id: true,
+            invoiceNumber: true,
+            totalPaise: true,
+            status: true,
+            dueDate: true,
+            issuedAt: true,
+          },
+        }),
+        prisma.organizationInvoice.count({ where: invoiceWhere }),
+      ])
+    : null;
   return NextResponse.json({
+    ...(billing && { invoices: billing[0], invoiceCount: billing[1] }),
+    blockers: {
+      livePlaces: await countLivePlaces(prisma, contractId, new Date()),
+      unpaidInvoices: await countUnpaidInvoices(prisma, contractId),
+    },
     contract: {
       ...contract,
       billingAccount: withSettlementCurrency(contract.billingAccount),
@@ -229,14 +285,11 @@ export async function PATCH(
       // cancel the assignments (or wait for the cycle to roll) before
       // they can terminate. EXPIRED is fine: the cycle naturally ended.
       if (body.status === "TERMINATED" && current.status === "ACTIVE") {
-        const now = new Date();
-        const liveAssignmentCount = await tx.programAssignment.count({
-          where: {
-            program: { contractId },
-            status: { in: ["ACTIVE", "PAUSED"] },
-            periodEnd: { gte: now },
-          },
-        });
+        const liveAssignmentCount = await countLivePlaces(
+          tx,
+          contractId,
+          new Date(),
+        );
         if (liveAssignmentCount > 0) {
           throw Object.assign(
             new Error(
@@ -246,15 +299,9 @@ export async function PATCH(
           );
         }
 
-        // #779 §A — terminating a contract while invoices billed under it are
-        // still owed (ISSUED/OVERDUE) would sever the money trail. DRAFT
-        // invoices haven't billed yet, so they don't block.
-        const outstandingInvoices = await tx.organizationInvoice.count({
-          where: {
-            contractId,
-            status: { in: ["ISSUED", "OVERDUE"] },
-          },
-        });
+        // Ending a contract with invoices still owed would sever the money
+        // trail. A draft invoice has not billed yet, so it does not block.
+        const outstandingInvoices = await countUnpaidInvoices(tx, contractId);
         if (outstandingInvoices > 0) {
           throw Object.assign(new Error("CONTRACT_HAS_OUTSTANDING_INVOICES"), {
             httpStatus: 409,

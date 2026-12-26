@@ -1,5 +1,5 @@
-import { HomeSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { PersonalHomeSkeleton } from "@/components/dashboard/home/HomeSkeleton";
 
 export default function Loading() {
-  return <HomeSkeleton />;
+  return <PersonalHomeSkeleton />;
 }

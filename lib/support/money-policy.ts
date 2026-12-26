@@ -1,11 +1,12 @@
 /**
- * Who may move support and platform-cancel refunds, and how much.
+ * Who may send or commit refunds from the back office, and how much.
  *
- * STAFF execute bounded refunds: at most ₹5,000 refunded per payment, counted
- * across every live refund and approved support remedy on it, and at most ₹30,000 per staff
- * member over a rolling 24 hours, summed from their own ops-log rows, each counting
- * what it moved or the reservation it wrote before money could move. ADMIN
- * executes above those limits, including a remedy they recommended themselves.
+ * STAFF are bounded on every door that refunds: support refunds, platform cancels, seat removals, and
+ * session decisions, which count when decided even if a later job sends the money. At most ₹5,000 refunded per
+ * payment, counted across every live refund and approved support remedy on it, and at most ₹30,000 per staff
+ * member over a rolling 24 hours, summed from their own ops-log rows, each counting what it moved or the
+ * reservation it wrote before money could move. ADMIN executes above those limits, including a remedy they
+ * recommended themselves.
  */
 
 import type { Prisma, PlatformRole } from "@prisma/client";
@@ -15,6 +16,7 @@ import { acquireLock, releaseLock } from "@/lib/redis";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   BOUNDED_REFUND_ACTIONS,
+  SESSION_REFUND_ACTIONS,
   STAFF_REFUND_PER_PAYMENT_PAISE,
   STAFF_REFUND_ROLLING_PAISE,
 } from "@/lib/support/staff-refund-limits";
@@ -47,6 +49,45 @@ function countedPaiseOf(after: Prisma.JsonValue | null): number {
   );
 }
 
+const SESSION_ACTIONS: ReadonlySet<string> = new Set(SESSION_REFUND_ACTIONS);
+
+/**
+ * What this actor's bounded rows of the trailing 24 hours count, leaving out `exceptOpsActionId`: the total, and
+ * the part each session holds. A session decided more than once counts its largest figure once.
+ */
+async function countedRefunds(
+  db: Pick<Tx, "opsActionLog">,
+  actorUserId: string,
+  now: Date,
+  exceptOpsActionId?: string,
+): Promise<{ totalPaise: number; bySession: ReadonlyMap<string, number> }> {
+  const rows = await db.opsActionLog.findMany({
+    where: {
+      actorUserId,
+      ...(exceptOpsActionId ? { id: { not: exceptOpsActionId } } : {}),
+      action: { in: [...BOUNDED_REFUND_ACTIONS] },
+      createdAt: {
+        gte: new Date(now.getTime() - STAFF_REFUND_ROLLING_WINDOW_MS),
+      },
+    },
+    select: { action: true, targetId: true, after: true },
+  });
+  const bySession = new Map<string, number>();
+  let totalPaise = 0;
+  for (const row of rows) {
+    const paise = countedPaiseOf(row.after);
+    if (!SESSION_ACTIONS.has(row.action)) {
+      totalPaise += paise;
+      continue;
+    }
+    const held = bySession.get(row.targetId) ?? 0;
+    if (paise <= held) continue;
+    bySession.set(row.targetId, paise);
+    totalPaise += paise - held;
+  }
+  return { totalPaise, bySession };
+}
+
 /**
  * Paise this actor moved or reserved through bounded refund doors in the trailing
  * 24 hours, leaving out `exceptOpsActionId`: the row that reserves the refund being checked.
@@ -57,19 +98,12 @@ export async function rollingRefundPaise(
   now: Date,
   exceptOpsActionId?: string,
 ): Promise<number> {
-  const rows = await db.opsActionLog.findMany({
-    where: {
-      actorUserId,
-      ...(exceptOpsActionId ? { id: { not: exceptOpsActionId } } : {}),
-      action: { in: [...BOUNDED_REFUND_ACTIONS] },
-      createdAt: {
-        gte: new Date(now.getTime() - STAFF_REFUND_ROLLING_WINDOW_MS),
-      },
-    },
-    select: { after: true },
-  });
-  return rows.reduce((sum, row) => sum + countedPaiseOf(row.after), 0);
+  return (await countedRefunds(db, actorUserId, now, exceptOpsActionId))
+    .totalPaise;
 }
+
+const roomBelow = (countedPaise: number) =>
+  Math.max(0, STAFF_REFUND_ROLLING_PAISE - countedPaise);
 
 /**
  * What a staff member may still refund before the rolling limit, never below
@@ -82,13 +116,9 @@ export async function staffRefundRoomPaise(
   now: Date,
   exceptOpsActionId?: string,
 ): Promise<number> {
-  const rolling = await rollingRefundPaise(
-    db,
-    actorUserId,
-    now,
-    exceptOpsActionId,
+  return roomBelow(
+    await rollingRefundPaise(db, actorUserId, now, exceptOpsActionId),
   );
-  return Math.max(0, STAFF_REFUND_ROLLING_PAISE - rolling);
 }
 
 /** Live refunds per payment that no support remedy owns: cancels and direct refunds from any door. */
@@ -116,8 +146,8 @@ export async function liveNonRemedyRefundPaiseByPayment(
 }
 
 /**
- * Approved, unvoided support remedies plus other live refunds per payment: the
- * `priorPaise` the per-payment staff limit counts. A remedy's own refund counts once, as the remedy.
+ * Approved, unvoided support remedies plus other live refunds per payment: the sent
+ * part of what the per-payment limit counts (`readCommittedRefunds` adds the unsent). A remedy's own refund counts once, as the remedy.
  * `excludeRecommendationId` leaves out the remedy being priced.
  */
 export async function committedSupportPaiseByPayment(
@@ -150,7 +180,7 @@ export interface RefundCharge {
   paymentId: string;
   /** New money this action sends back; 0 for a decline or a keyed replay. */
   newPaise: number;
-  /** Money already refunded or committed on the payment by other refunds and remedies. */
+  /** Money already refunded or committed on the payment, sent or not (`readCommittedRefunds`). */
   priorPaise: number;
 }
 
@@ -159,6 +189,8 @@ export interface MoneyActor {
   role: PlatformRole | null;
   /** The door's audit row that already reserves this refund, so the limit counts it once. */
   reservingOpsActionId?: string;
+  /** The session the action decides: what the actor's earlier rows on it hold already covers its refund. */
+  decidedSessionId?: string;
 }
 
 /** Refuses a STAFF refund above the per-payment or rolling limit; ADMIN passes. */
@@ -191,13 +223,14 @@ export async function assertBoundedRefund(
     );
   }
   const total = moving.reduce((sum, charge) => sum + charge.newPaise, 0);
-  const room = await staffRefundRoomPaise(
+  const counted = await countedRefunds(
     db,
     actor.userId,
     now,
     actor.reservingOpsActionId,
   );
-  if (total > room) {
+  const held = counted.bySession.get(actor.decidedSessionId ?? "") ?? 0;
+  if (total - held > roomBelow(counted.totalPaise)) {
     throw new OpsRefusal(
       "STAFF_DAILY_LIMIT",
       `You have reached the ${rupees(STAFF_REFUND_ROLLING_PAISE)} staff refund limit for the last 24 hours; an admin must send this refund.`,
@@ -206,21 +239,47 @@ export async function assertBoundedRefund(
   }
 }
 
+async function takeRefundLock(
+  key: string,
+  refusal: OpsRefusal,
+): Promise<() => Promise<void>> {
+  const token = await acquireLock(key, STAFF_REFUND_LOCK_TTL_MS);
+  if (!token) throw refusal;
+  return () => releaseLock(key, token);
+}
+
 /**
- * Serializes one staff member's bounded refunds, so parallel requests cannot
- * each pass the rolling limit before the others' ops-log rows land. The door
- * releases it after its ops-log row is written; the TTL covers a lost release.
+ * Serializes STAFF refunds from the limit check until the decision is stored: one at a time per member, for the rolling
+ * limit, and per booking whoever decides, for the per-payment one. `bookingRef` is the payment's appointment, or the
+ * payment itself on no booking. Both are refused when taken, never waited for, and are taken before any appointment or
+ * row lock. The door releases them after its ops-log row is written; the TTL covers a lost release.
  */
 export async function lockStaffRefunds(
   actor: MoneyActor,
+  bookingRef: string,
 ): Promise<() => Promise<void>> {
   if (actor.role !== "STAFF") return () => Promise.resolve();
-  const key = `staff-refund:${actor.userId}`;
-  const token = await acquireLock(key, STAFF_REFUND_LOCK_TTL_MS);
-  if (!token)
-    throw new OpsRefusal(
+  const releaseMember = await takeRefundLock(
+    `staff-refund:${actor.userId}`,
+    new OpsRefusal(
       "STAFF_REFUND_IN_PROGRESS",
       "Another refund of yours is still being sent. Try again in a moment.",
+    ),
+  );
+  try {
+    const releaseBooking = await takeRefundLock(
+      `staff-refund-booking:${bookingRef}`,
+      new OpsRefusal(
+        "BOOKING_REFUND_IN_PROGRESS",
+        "Another staff member's refund on this booking is still being decided. Try again in a moment.",
+      ),
     );
-  return () => releaseLock(key, token);
+    return async () => {
+      await releaseBooking();
+      await releaseMember();
+    };
+  } catch (error) {
+    await releaseMember();
+    throw error;
+  }
 }
