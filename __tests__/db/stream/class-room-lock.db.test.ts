@@ -3,6 +3,7 @@
  * against a fake Stream that answers who can publish, also when a lock and a grant cross each other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { StreamRevocationOutbox } from "@prisma/client";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
@@ -215,7 +216,7 @@ async function roomOf(occurrenceId: string, hostId: string) {
     },
     /** The sweep's turn at one order as it read it, whatever happened to it since. */
     redrive: async (
-      order: Awaited<ReturnType<typeof room.owed>>[number],
+      order: StreamRevocationOutbox,
       run: Parameters<typeof redriveAccessRevocation>[1] = {},
     ) => {
       const { userId, ...row } = order;

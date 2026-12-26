@@ -634,7 +634,10 @@ describe("retryModerationEnforcement", () => {
     expect(redriveAccessRevocation).toHaveBeenCalledTimes(1);
     expect(redriveAccessRevocation).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "SEAT_ACCESS_REVOKE" }),
-      { deadlineMs: 5_000_000 + 16_000 },
+      {
+        deadlineMs: 5_000_000 + 16_000,
+        failures: expect.objectContaining({ add: expect.any(Function) }),
+      },
     );
     expect(outboxUpdateMany).toHaveBeenCalledTimes(1);
     expect(outboxUpdateMany).toHaveBeenCalledWith(
