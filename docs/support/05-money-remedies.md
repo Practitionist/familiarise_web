@@ -1,208 +1,255 @@
 ---
-title: Money remedies — recommendations, refunds, staff caps and holds
+title: Money remedies
 type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-26
 ---
 
-# Money remedies: recommendations, refunds, staff caps and holds
+# Money remedies
 
-A support case never moves money by itself. It **deliberates**: staff link the payment, investigate, and write a **refund recommendation** (a payment, an amount in paise, a reason, and whether to release the seat). The **finance domain executes**: an operator reviews the recommendation through an audited door, and the approved amount goes back through the same refund service a normal cancellation uses. A **payout hold** works the same way. The case asks, and the shared `EarningsHold` model freezes the expert's unpaid earnings.
+This page answers one question: how does a support case get money back to a customer, or freeze an expert's pay?
 
-This page is the reference for those doors, their limits and their failure modes. Decisions that describe the money are in [decisions, appeals and supersede](03-decisions-appeals-and-supersede.md); the general admin money doors are in [`docs/finance/70-operations/02-admin-money-doors.md`](../finance/70-operations/02-admin-money-doors.md).
+A case never moves money by itself. Staff write a **refund recommendation**: a payment, an amount in paise, a reason, and whether to release the seat. An operator then reviews it through an audited door, and the money goes back through the same refund service a cancellation uses. A **payout hold** works the same way: the case asks, and finance's shared `EarningsHold` freezes the unpaid earnings.
 
-## The doors at a glance
+The decision that describes the money is on [decisions](03-decisions-appeals-and-supersede.md). What finance does with a refund or a hold is on [service complaints and remedies](../finance/30-refunds-disputes/03-service-complaints-and-remedies.md).
 
-Every case-scoped money or hold door is reached through `POST /api/support/cases/[caseId]/actions` (`app/api/support/cases/[caseId]/actions/route.ts`). The route parses the body with `CaseActionRequestSchema` and forwards the four door actions (`REVIEW_REFUND`, `VOID_RECOMMENDATION`, `APPLY_HOLD`, `RELEASE_HOLD`) to their ops doors (`OPS_DOORS`); `RECOMMEND_REFUND` stays a plain `performCaseAction()` action, and platform cancel and reschedule use their own staff appointment routes (last two rows). Each door is built with `withOpsAction()` (`lib/backoffice/ops-action-log.ts`), which checks the back-office surface, requires a fresh session (step-up), writes one `OpsActionLog` row with the operator's reason, and maps refusals to a plain JSON error.
+## The doors
 
-| Action                | Door                                                          | Surface                          | Ops-log action                    | Who holds the surface | Extra gates                                                                                        |
-| --------------------- | ------------------------------------------------------------- | -------------------------------- | --------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------- |
-| `RECOMMEND_REFUND`    | none (plain case action in `performCaseAction()`)             | `tickets.manage`                 | none                              | STAFF and ADMIN       | Case `expectedUpdatedAt` compare-and-set; one open recommendation per payment.                     |
-| `REVIEW_REFUND`       | `reviewSupportRefundDoor` (`lib/support/refund-door.ts`)      | `supportRefunds.executeBounded`  | `support.refund.review`           | STAFF and ADMIN       | Money budget, money doors open, staff caps, per-staff lock; refusals checked before any audit row. |
-| `VOID_RECOMMENDATION` | `voidSupportRecommendationDoor` (`lib/support/case-doors.ts`) | `refunds.manage`                 | `support.recommendation.void`     | ADMIN only            | Only an approval whose refund failed, was cancelled, or never started within 15 minutes.           |
-| `APPLY_HOLD`          | `applySupportHoldDoor` (`lib/support/case-doors.ts`)          | `supportHolds.manage`            | `support.hold.apply`              | STAFF and ADMIN       | Money doors open; a payout already sending refuses the hold.                                       |
-| `RELEASE_HOLD`        | `releaseSupportHoldDoor` (`lib/support/case-doors.ts`)        | `supportHolds.manage`            | `support.hold.release`            | STAFF and ADMIN       | Money doors open.                                                                                  |
-| Platform cancel       | `POST /api/staff/appointments/[appointmentId]/cancel`         | `appointments.cancelForPlatform` | `appointment.cancel.platform`     | STAFF and ADMIN       | Money budget, money doors open, the same staff caps and lock as a support refund.                  |
-| Platform reschedule   | `POST /api/staff/appointments/[appointmentId]/reschedule`     | `appointments.manage`            | `appointment.reschedule.platform` | STAFF and ADMIN       | Booking doors open (`assertBookingDoorsOpen()`). No money moves.                                   |
+A **door** is an operator entry point built with `withOpsAction()`: it checks the permission, asks for a sign-in confirmed in the last 15 minutes, needs a reason, and writes one `OpsActionLog` row. All case actions arrive at `POST /api/support/cases/[caseId]/actions`, which hands the four money and hold actions to their doors.
 
-Surface-to-role mapping lives in `lib/auth/backoffice-permissions.ts`. Holding `supportRefunds.executeBounded` is not the limit; the door applies the staff caps on top.
+| Action                | Ops-log action                    | Who                              | Extra checks                                                           |
+| --------------------- | --------------------------------- | -------------------------------- | ---------------------------------------------------------------------- |
+| `RECOMMEND_REFUND`    | none, it moves nothing            | `STAFF`, `ADMIN`                 | The case has not changed since it was read                             |
+| `REVIEW_REFUND`       | `support.refund.review`           | `STAFF` within the caps, `ADMIN` | 10 money actions a minute, money doors open, the previewed balance     |
+| `VOID_RECOMMENDATION` | `support.recommendation.void`     | `ADMIN`                          | The refund failed, was cancelled or never started within 15 minutes    |
+| `APPLY_HOLD`          | `support.hold.apply`              | `STAFF`, `ADMIN`                 | Money doors open, no payout being sent                                 |
+| `RELEASE_HOLD`        | `support.hold.release`            | `STAFF`, `ADMIN`                 | Money doors open                                                       |
+| Platform cancel       | `appointment.cancel.platform`     | `STAFF` within the caps, `ADMIN` | As a refund review, plus the word `CANCEL`. On the booking's Ops panel |
+| Platform reschedule   | `appointment.reschedule.platform` | `STAFF`, `ADMIN`                 | Booking doors open. No money moves                                     |
 
-The last two rows are booking doors that support staff use beside a case. They reuse the participant cancel and reschedule routes under a one-request grant (`grantPlatformCancel()` in `lib/booking/platform-cancel.ts`, `grantPlatformReschedule()` in `lib/booking/platform-reschedule.ts`), so the booking locks, compare-and-set transitions and notices stay the booking domain's own. Non-party operators see an Ops-panel hint instead of the participant Reschedule and Cancel buttons (`operatorOpsHref()` in `lib/backoffice/booking-href.ts`), and the participant routes refuse them without the grant (403 `PLATFORM_CANCEL_DOOR_REQUIRED`, `PLATFORM_RESCHEDULE_DOOR_REQUIRED`). The same `PLATFORM_CANCEL_DOOR_REQUIRED` refusal (`platformCancelDoorRefusal()`) guards a decline of a request (`PATCH` with `status: "REJECTED"` on the consultation and mentorship routes, detail and list) and a trial decline or cancel (`app/api/trials/[trialId]/route.ts`), because each refunds the buyer in full. A paid pending request has a tentative appointment, so the platform cancel door ends it; no staff door ends a paid trial yet.
+"Money doors open" means maintenance is off and its phase could be read (`assertMoneyDoorsOpen()`); otherwise the door answers 503 `MAINTENANCE` or `MAINTENANCE_UNKNOWN`. Declining a recommendation, intake and correspondence stay possible.
 
-## Invariants
-
-| Rule                                                                                                                                                                                                                          | Enforcer                                                                                                                                                                                                                                 | Test                                                                                               |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| At most one undecided recommendation per payment.                                                                                                                                                                             | The database: partial unique index `support_recommendation_one_open_per_payment`; the app checks first in `recommendRefundTx()` (409 `RECOMMENDATION_OPEN`).                                                                             | `__tests__/support/case-money-hardening.test.ts`                                                   |
-| A decided recommendation has a decider, a time and a verdict; a voided one was approved and now reads `approved = false`.                                                                                                     | The database: CHECK `support_recommendation_shape`.                                                                                                                                                                                      | No dedicated test.                                                                                 |
-| A refund belongs to at most one recommendation.                                                                                                                                                                               | The database: `@unique` on `SupportFinancialRecommendation.refundId`.                                                                                                                                                                    | No dedicated test.                                                                                 |
-| Exactly one reviewer claims a recommendation.                                                                                                                                                                                 | Compare-and-set on `decidedAt IS NULL` in `reviewRefundTx()`, inside a Serializable transaction.                                                                                                                                         | `__tests__/support/case-action-claims.test.ts`, `__tests__/db/support/refund-claim.db.test.ts`     |
-| An approval moves money only if the refundable balance still equals the figure the reviewer previewed.                                                                                                                        | App check `assertRefundExecutable()` (409 `PREVIEW_CHANGED`).                                                                                                                                                                            | `__tests__/support/case-money-hardening.test.ts`                                                   |
-| No support refund while a gateway chargeback is live, or before the payment is captured.                                                                                                                                      | App check `supportRefundBlocker()`, shared by the recommendation and `quoteCaseRefund()` (409 `REFUND_BLOCKED_BY_DISPUTE`, 409 `PAYMENT_NOT_SUCCEEDED`), using `DISPUTE_INACTIVE_FOR_GATING`.                                            | `__tests__/support/case-money-hardening.test.ts`                                                   |
-| STAFF refund at most ₹5,000 (500,000 paise) per payment, counting everything committed on it, sent or not.                                                                                                                    | App check `assertBoundedRefund()` in `lib/support/money-policy.ts` (403 `ADMIN_REQUIRED`).                                                                                                                                               | `__tests__/backoffice/support-money-doors.test.ts`                                                 |
-| STAFF refund at most ₹30,000 (3,000,000 paise) in any rolling 24 hours.                                                                                                                                                       | App check `assertBoundedRefund()` summing the reserved or moved paise of the staff member's own ops-log rows, every refunding door together (403 `STAFF_DAILY_LIMIT`).                                                                   | `__tests__/backoffice/support-money-doors.test.ts`                                                 |
-| Bounded refunds run one at a time per staff member and per booking.                                                                                                                                                           | Redis locks `staff-refund:<userId>` and `staff-refund-booking:<appointmentId>`, 120 s TTL (`lockStaffRefunds()`; 409 `STAFF_REFUND_IN_PROGRESS`, `BOOKING_REFUND_IN_PROGRESS`).                                                          | `__tests__/backoffice/support-money-doors.test.ts`                                                 |
-| Money and hold doors close in any maintenance phase other than OFF, and fail closed when the phase cannot be read.                                                                                                            | App check `assertMoneyDoorsOpen()` in `lib/backoffice/maintenance-gate.ts` (503 `MAINTENANCE` / `MAINTENANCE_UNKNOWN`).                                                                                                                  | `__tests__/backoffice/support-money-doors.test.ts`                                                 |
-| A session-count remedy refunds exactly `min(floor(paid × k / sold), refundable)` and removes k sessions from the plan in the approval's commit; a void restores them.                                                         | `assertSessionShare()` in `recommendRefundTx()`; `removePlanSessions()` / `restorePlanSessions()` CAS on `Mentorship.sessionsRefunded`; CHECKs `subscription_sessions_refunded_range` and `support_recommendation_sessions_removed_min`. | `__tests__/db/booking/train-b-schema.db.test.ts`, `__tests__/payments/train-b-refund-math.test.ts` |
-| A refund is sent at most once per recommendation, on every rail.                                                                                                                                                              | `dedupeKey = case-recommendation:<recommendationId>` passed to `refundBookingPayment()`.                                                                                                                                                 | `__tests__/support/case-money-hardening.test.ts`                                                   |
-| A support refund keeps the buyer's seat unless the recommendation says `releasesSeat`; a credit-funded recommendation must say it, because the credits rail always marks the seat `REFUNDED`.                                 | `executeApprovedRefund()` passes `keepSeat: !releasesSeat`.                                                                                                                                                                              | `__tests__/support/case-money-hardening.test.ts`                                                   |
-| One active support hold per earning per case.                                                                                                                                                                                 | The database: `earnings_hold_active_consultant_key` and `earnings_hold_active_org_key` on `(earning, reason, sourceRef)`.                                                                                                                | `__tests__/support/case-holds.test.ts`                                                             |
-| A case cannot resolve or close while it holds a payment, unless the operator is freshly authenticated, money doors are open and no recommendation is open. The 28-day auto-close is the exception: it releases as the system. | App check `holdReleaseRefusalTx()` in `lib/support/case-service.ts` (403 `REAUTH_REQUIRED`, 409 `RECOMMENDATION_OPEN`).                                                                                                                  | `__tests__/support/case-hold-lifecycle.test.ts`                                                    |
+**The two booking doors** run the participant's own cancel or reschedule route under a grant for one request, so its locks, transitions and notices are unchanged. An operator who is not a party gets 403 `PLATFORM_CANCEL_DOOR_REQUIRED` from the participant cancel, from declining a request and from a trial's decline or cancel, because each of those refunds the buyer; a reschedule answers `PLATFORM_RESCHEDULE_DOOR_REQUIRED`. The dashboard points them to the Ops panel instead.
 
 ## Recommendation to refund
 
+Look for the only state money leaves from, and the two ways out when it does not arrive.
+
 ```mermaid
 stateDiagram-v2
-    [*] --> Open: RECOMMEND_REFUND
-    Open --> Declined: REVIEW_REFUND approve=false
-    Open --> Approved: REVIEW_REFUND approve=true (claim committed)
-    Approved --> RefundLive: refundBookingPayment returns PENDING or SUCCEEDED
-    Approved --> RefundFailed: refund FAILED, CANCELLED, or never created
-    RefundFailed --> Approved: decider retries (same checks, RETRIED event)
-    RefundFailed --> Voided: admin VOID_RECOMMENDATION
-    Declined --> [*]
-    RefundLive --> [*]
-    Voided --> [*]
+  accTitle: States of a refund recommendation
+  accDescr: A recommendation is declined or approved. An approval sends a refund that goes live or fails. A failed one is retried by the person who approved it or voided by an admin.
+  state "Refund live" as Live
+  state "Refund failed or unsent" as Failed
+  [*] --> Open: RECOMMEND_REFUND
+  Open --> Declined: review, declined
+  Open --> Approved: review, claimed on decidedAt
+  Approved --> Live: PENDING or SUCCEEDED
+  Approved --> Failed: refused or never created
+  Live --> Failed: bank refuses it later
+  Failed --> Approved: decider retries
+  Failed --> Voided: admin voids
+  Declined --> [*]
+  Live --> [*]
+  Voided --> [*]
 ```
 
-**Recommend.** `recommendRefundTx()` checks the payment is linked to the case (`linkedPayment()`), takes a positive amount (or exactly 0 for a credit-funded `free_` payment, which restores credits in full), refuses a second open recommendation on the same payment, and writes `RECOMMENDATION_PROPOSED`. A payment is linked when it is a `PAYMENT` subject of the case or belongs to the case's appointment, and it must sit inside the case's financial scope: the requester's own payments for a PERSONAL case, the organization's billing account for ORG_BILLING, and billing, hosted or org-earning payments for ORG_OPERATIONS (`financialPaymentScope()` in `lib/support/case-payment.ts`).
+### Recommending
 
-**Which payment the panel offers.** The workspace read decides it on the server (`readCaseWorkspace()`): the case's `PAYMENT` subject, else the captured payment of the booking the case was opened from (`bookingPaymentWhere()`), inside the same financial scope. A 1:1 booking has one payer. A class or webinar has a payment per person, so only the requester's own counts there; an expert's or an operator's case on a shared booking offers none. For example, of two learners on one webinar, each one's case shows their own payment. The refund and payout-hold panels, the "Open payment" link and the admin's "Issue refund" link all use this payment, and it is read only for a viewer with `payments.read`.
+The payment must be linked to the case: its `PAYMENT` subject, or a payment on its booking. It must also sit in the case's scope (`financialPaymentScope()`): the requester's own for a personal case, one billed to the organisation for `ORG_BILLING`, and one billed to, hosted by or earned by it for `ORG_OPERATIONS`. The panel offers the subject, else the booking's captured payment. A class or webinar holds one payment per person, so there the case offers only the requester's own.
 
-**A plan refunded by session count.** For a 1:1 plan payment the form also takes a number of sessions k (`RECOMMEND_REFUND` `sessions`). The amount is then fixed: `min(floor(paid × k / sessions sold), refundable balance)`, shown to staff as the per-session sum ("9 of 78 sessions × about ₹200 each = ₹1,800 … 69 stay on it"), and the server refuses any other amount (409 `PREVIEW_CHANGED`), a k above the sessions not yet booked or delivered (409 `SESSIONS_EXCEED_PLAN`), a credit-paid plan or a payment that is not a plan (400 `INVALID_SESSIONS`). The recommendation stores k as `sessionsRemoved`. The form lists the plan's voided sessions, and the recommender may tick which ones the refund is for (`coveredOccurrenceIds`: voided sessions of this plan that no earlier refund named, at most k of them, else 400 `INVALID_SESSIONS`; the approval checks it again). With none ticked, a case about one session (`appointmentOccurrenceId`) stands for it. If a platform problem ruined a session so named, a later cancel or incident does not refund it again, and ops cannot give it back as held (`voidRefundExists`, 409 `OUTCOME_SETTLED`); a removal that names no session leaves the ruined one owed. The approval's commit adds k to `Mentorship.sessionsRefunded` by compare-and-set on the count it read (`removePlanSessions()` in `lib/booking/plan-refund.ts`; a lost race is 409 `CONFLICT`), so those sessions leave the plan and the expert never delivers a session whose earnings the refund reversed. When the refund fails (or never starts) and an admin voids the approval, the void's commit puts the sessions back by the same compare-and-set (`restorePlanSessions()`); a lost race refuses the void (409 `CONFLICT`) rather than voiding without the give-back. The Refunds needs-human item for that failed refund says so ("9 sessions go back to the plan if you void this refund"), and so does the void dialog. A retry keeps the sessions removed. A session count is accepted only on an open plan: live, before its end and with no owed refund marker on the payment (`planRefundBasis().open`), checked at the recommendation and again at the approval; a cancelled, ended or settling plan answers 400 `INVALID_SESSIONS` (refund by amount if anything is still owed). The plan-end settlement waits (`PlanWaiting`) while an approved session-count remedy's refund is failed or not sent, so ops retries or voids it first; once the plan has settled (completed or cancelled) without those sessions, their refund is still owed: a retry pays it once (its dedupe key) and a void is refused (409 `NOT_VOIDABLE`). The needs-human item says which applies, and names the plan when its end refund is waiting on this one. A cancel re-quotes (409 `REFUND_QUOTE_CHANGED`) if an approval removes sessions while it is quoting, because its CAS is pinned to the count it read. A cancel quote after a session-count refund leaves the removed sessions out of what it owes (the denominator stays the sessions sold), and nets money-only refunds unless they were marked as goodwill (next paragraph), so a session is paid once whichever door closes the plan. The plan-end settlement keeps dividing by the sessions sold and subtracts what was already returned, so a session is never paid twice. A money-only remedy (no session count) leaves the plan as it is. The staff caps apply to the amount as for any support refund.
+| Refused when                                                                 | Answer                                                                      |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| The payment is not linked, or not in scope                                   | 404 `PAYMENT_NOT_LINKED`                                                    |
+| It is not captured, fully refunded, or was for a seat that never had a price | 409 `PAYMENT_NOT_SUCCEEDED`, `ALREADY_FULLY_REFUNDED`, `PRICE_FREE_PAYMENT` |
+| A chargeback on it is live, on any rail                                      | 409 `REFUND_BLOCKED_BY_DISPUTE`. Wait for its outcome                       |
+| Another recommendation on it awaits review                                   | 409 `RECOMMENDATION_OPEN`                                                   |
+| It was paid with credit and the seat is not released                         | 400 `SEAT_RELEASE_REQUIRED`: credit always returns the whole booking        |
+| The amount is not above zero (or, for credit, not exactly zero)              | 400 `INVALID_AMOUNT`                                                        |
+| It carries an order bought after the conduct removal the case reviews        | 409 `PAYMENT_AFTER_REMOVAL`                                                 |
 
-**A plan refunded by amount: owed, or goodwill.** A refund of an amount on a 1:1 plan, with no session taken off it, has to say what it is for. The form asks with nothing chosen, and the server refuses the recommendation without an answer (400 `REFUND_PURPOSE_REQUIRED`). The choice is `RECOMMEND_REFUND` `purpose`, stored on the recommendation and then on the refund (`Refund.purpose`), and the approval's audit row carries it:
+A booking made free by a discount code can be ended at ₹0: no money returns, but the expert's earnings are reversed, and the preview says so.
 
-- **Part of what they are owed** (`PART_OF_OWED`): an advance. A later cancel, the plan's end and an outage found after the close all take it off what they pay.
-- **Goodwill, on top** (`GOODWILL`): none of them take it off, and it does not settle a refund the payment already owes. All refunds together still stop at what was paid, so goodwill can use up the room a later refund needs.
+**A mentorship refunded by sessions.** For a plan, staff may enter a number of sessions, and the amount is fixed: price × sessions ÷ sessions sold, rounded down, and never above the refundable balance. On a ₹15,600.00 plan of 78 sessions, 9 sessions return ₹1,800.00 and 69 stay.
 
-For example, take a ₹6,000 plan of four sessions on the platform's terms with one held, and ₹500 given by support before the learner cancels. As part of what they are owed, the cancel pays ₹4,000 and the learner has ₹4,500 in all. As goodwill, the cancel pays ₹4,500 and the learner has ₹5,000. A refund from before the choice existed has no purpose and counts as an advance. The choice is refused on any other refund: a session count, a credit-paid plan, a consultation, class or webinar. The learner's notices never mention it.
+- Any other amount answers 409 `PREVIEW_CHANGED`, and more sessions than are still neither booked nor delivered 409 `SESSIONS_EXCEED_PLAN`. A plan that is cancelled, ended, settling or paid with credit takes no session count (400 `INVALID_SESSIONS`); refund by amount what is still owed.
+- The approval takes the sessions off the plan in its own commit (`removePlanSessions()`, a compare-and-set on `Mentorship.sessionsRefunded`), so the expert never delivers a session whose pay was reversed. A void puts them back; a retry leaves them off.
+- Staff may tick which voided sessions the refund covers. With none ticked, the session the case is about counts. A session named this way is not refunded again by a later cancel or incident, and cannot be given back as held (409 `OUTCOME_SETTLED`). A removal that names no session leaves a ruined one owed.
+- The plan's end refund waits while such a refund is failed or unsent. Once the plan has settled without those sessions their refund is still owed: a void answers 409 `NOT_VOIDABLE`, and a retry pays it once.
+- A later cancel or plan end leaves these sessions out, so none is paid twice.
 
-**Preview.** `GET /api/support/cases/[caseId]/recommendations/[recommendationId]/preview` returns the side-effect-free quote from `quoteCaseRefund()`: the refundable balance less other approved remedies whose refund is not live yet, the money already committed on the payment, the funding rail, and any blocker. It also carries what the recommendation says the refund is for, which the review dialog shows above the confirm: the purpose, or how many sessions come off the plan and the lost sessions ticked with their times.
+**A mentorship refunded by amount** must say what the money is for, with nothing preselected (400 `REFUND_PURPOSE_REQUIRED`): part of what the learner is owed, or goodwill on top. If a ₹6,000.00 plan of four sessions had one held, and support gave ₹500.00, a later cancel at full terms pays ₹4,000.00 when it was part of what was owed and ₹4,500.00 when it was goodwill. The learner's notices never mention the choice. The rules are finance's: [what the money is for](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#what-the-money-is-for).
 
-**Review.** The reviewer posts `REVIEW_REFUND` with `approve`, a reason of 5–1,000 characters, and, for an approval, the `expectedRefundablePaise` they saw. `reviewSupportRefundDoor` then:
+### Reviewing and sending
 
-1. refuses, before any audit row, budget or lock, an approval without the preview figure (400 `INVALID_BODY`) and a review the run would refuse: an unknown or already decided recommendation, a blocked payment, or a STAFF approval above the caps (`assertCaseRefundReviewable()`, the door's `precheck`);
-2. checks the operator's money budget (`assertMoneyOpsBudget()` in `lib/backoffice/money-limit.ts`: 10 money actions per minute per operator, otherwise 429 `RATE_LIMITED`) and, for an approval, that money doors are open;
-3. takes the per-staff lock for a STAFF approver;
-4. runs `performCaseAction()`, whose `reviewRefundTx()` re-checks the decision state, the blockers, the preview and the staff caps, then claims the row with a compare-and-set on `decidedAt IS NULL`;
-5. after the claim commits, `executeApprovedRefund()` calls `refundBookingPayment()` (`lib/payments/operations/booking-refund.ts`) with the recommendation's amount, `dedupeKey = case-recommendation:<id>`, the recommendation id and `keepSeat`.
-
-The claim is guarded by the recommendation's own row and the previewed balance, not by the case's `updatedAt`, so an approval still works after customers and the sweep have touched the case. An ADMIN may approve a remedy they recommended themselves; STAFF recommend, and above the caps an ADMIN sends it.
-
-**Rails.** `refundBookingPayment()` returns the money through the payment's original funding rail: the gateway (Razorpay) for card and UPI payments, the internal rail for organization-funded bookings, and credit restoration for credit-funded bookings. The gateway call happens outside the claim transaction; the webhook or reconcile sweep then adopts provider truth and runs the ledger reversal, earnings reversal and GST credit-note cascade in `refundPayment()` (`lib/payments/operations/refund.ts`). The ops-log row records `movedPaise`, the new money or restored credit this call sent (0 on a retry of a live refund), which is what the staff rolling limit sums; a credit restoration is read before the restoration, which gives the consumed credit back.
-
-**The seat.** By default a support refund returns money only and the buyer keeps their seat. When the recommendation has `releasesSeat` ("Also release the customer's seat"), the participant seat the payment funded is marked `REFUNDED` once the refund is sent: the customer loses access to the sessions, recordings and session documents (those reads filter on a live participant, `liveParticipant()` in `lib/booking/participants.ts`), and a class or webinar seat can be booked by someone else. It does **not** cancel the booking or its sessions; staff use **Cancel booking** on the booking's Ops panel, which goes through the platform cancel door and its policy refund. On the credits rail the credits come back whole and the seat is always marked `REFUNDED`, so a credit-funded recommendation must release the seat: the recommendation form ticks and locks the seat option for a credit-funded payment ("Credits always return the whole booking, so the seat is released."), and the server refuses one without it with HTTP 400 `SEAT_RELEASE_REQUIRED`. On the gateway and internal rails the seat stamp happens in the transaction that settles the refund `SUCCEEDED`.
-
-**What the customer sees.** The customer's own case page (`readOwnSupportCase()` in `lib/support/own-case-read.ts`, rendered by `SupportRequestView`) lists each approved, unvoided remedy that has a refund row, worded by where the money went. `REFUND_RETURNED_TO` in `lib/payments/funding-rail.ts` maps the payment's funding rail to that destination, and the refund receipt email uses the same map. A gateway refund reads "Refund on its way" with the amount and "usually 5 to 7 working days to reach the account that paid" while PENDING, and "Refunded on <date>" once SUCCEEDED. An organisation-funded refund reads "Returned to the paying organisation on <date>" with the amount; it is reversed in the ledger and is SUCCEEDED at once. A credit restoration reads "Credits returned on <date>" with no amount, because its refund row is ₹0. The date is the settle cascade's claim (`Refund.cascadedAt`), or the row's last write when there is no claim; the refund has no settled-at column of its own. A remedy not yet sent, a FAILED or CANCELLED refund and a voided remedy show nothing extra; the decision card still states the outcome. A viewer who reads the case only as a summary (the subject of an organisation-filed case) gets no refunds.
-
-**Retry and void.** If the refund failed or was never created, the decider can retry the approval. `claimRefundRetry()` re-runs every executable check, locks the row against a concurrent void, and writes a `RECOMMENDATION_DECIDED` event with note `RETRIED`. Only an admin can void (`voidRecommendationTx()`), and only when the refund is FAILED or CANCELLED, or when no refund exists and the approval is older than the 15-minute send grace (`SUPPORT_REFUND_SEND_GRACE_MS`). A void refuses with 409 `NOT_VOIDABLE` if a refund with the recommendation's dedupe key is PENDING or SUCCEEDED, or a retry happened inside the grace. A void sets `approved = false`, `voidedAt` and `voidedById`, and writes `RECOMMENDATION_VOIDED`. The [runbook](12-runbooks.md#stuck-or-failed-support-refund) walks through it.
+The reviewer first reads a preview that changes nothing (`quoteCaseRefund()`): the refundable balance less other approved remedies not yet sent, what is committed on the payment, the rail, any blocker, and what a staff member may still refund today. Look for the commit in the middle: the approval is stored before any money moves.
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant St as Asha (STAFF)
-    participant Door as reviewSupportRefundDoor
-    participant DB as Postgres (Serializable)
-    participant Pay as refundBookingPayment
-    St->>Door: REVIEW_REFUND approve, expectedRefundablePaise
-    Door->>Door: step-up
-    Door->>DB: precheck: recommendation open, payment not blocked, staff caps
-    Door->>Door: budget, money doors open, staff lock
-    Door->>DB: re-check caps, preview, claim decidedAt
-    DB-->>Door: committed
-    Door->>Pay: dedupeKey case-recommendation:id, keepSeat
-    Pay-->>Door: refundId, rail, PENDING or SUCCEEDED
-    Door->>DB: OpsActionLog support.refund.review (movedPaise)
+  accTitle: Reviewing a refund recommendation
+  accDescr: The door checks the recommendation before any audit row, reserves a staff amount under two locks, claims the decision and commits, then sends the refund under one key. A failed send is retried by the decider or voided by an admin.
+  autonumber
+  participant R as Reviewer
+  participant D as Review door
+  participant DB as Postgres
+  participant F as Refund service
+  R->>D: approve, previewed balance, reason
+  D->>DB: precheck: open, not blocked, caps, typed word
+  alt refused
+    D-->>R: code, no audit row
+  else allowed
+    D->>D: rate limit, maintenance, staff locks
+    D->>DB: STAFF: audit row REQUESTED, amount reserved
+    D->>DB: check again, claim decidedAt, commit
+    D->>F: send, key case-recommendation:id
+    alt live
+      F-->>D: PENDING or SUCCEEDED
+      D->>DB: audit row final, movedPaise
+    else failed or unknown
+      R->>D: retry, same person and checks
+      Note over R,F: or an ADMIN voids it
+    end
+  end
 ```
+
+- **The claim** is a compare-and-set on the recommendation's own `decidedAt`, with the previewed balance checked in the same Serializable transaction. It does not depend on the case's version, so a new message on the case never blocks an approval.
+- **A cash refund of ₹10,000.00 (1,000,000 paise) or more** needs the word `REFUND`, checked before the audit row and again at the claim.
+- **A decided case takes no new approval** (409 `CASE_ALREADY_DECIDED`): what is still open can only be declined. The one exception is a retry of a failed refund under `REFUND_APPROVED`.
+- **A repeated click** on a live refund only gets that refund's answer. If it fails in between, the answer is 409 `REFUND_REPLAY_EXPIRED` and nothing is sent.
+- **An admin may approve a remedy they recommended,** and no refund waits for a second admin ([one admin decides](../finance/70-operations/02-admin-money-doors.md#one-admin-decides)).
+
+`refundBookingPayment()` returns the money the way it came: the gateway for a card or UPI, the internal ledger for an organisation-funded booking, credit for a credit-funded one. The support refund also settles what the payment already owes, unless it is goodwill ([one refund per obligation](../finance/30-refunds-disputes/05-one-refund-per-obligation.md)).
+
+### Retry and void
+
+| Way out | Who                             | When                                                            | What happens                                                                                                                  |
+| ------- | ------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Retry   | Only the person who approved it | The refund is `FAILED`, `CANCELLED` or was never created        | Every check runs again; a `RECOMMENDATION_DECIDED` event with note `RETRIED`; the same key, so the remedy has one live refund |
+| Void    | An `ADMIN`                      | The same, and with no refund only 15 minutes after the approval | `isApproved` false, `voidedAt`, `voidedById`, `RECOMMENDATION_VOIDED`; a session count goes back on the plan                  |
+
+A void is refused with 409 `NOT_VOIDABLE` while a refund under the key is live, or a retry began in the last 15 minutes. Both writes lock the same row, so one of them always sees the other. What to do is in the [runbook](12-runbooks.md#stuck-or-failed-support-refund).
+
+### The seat
+
+By default the buyer keeps the seat. With "Also release the customer's seat" it becomes `REFUNDED` when the refund settles: they lose the sessions, recordings and documents, and a class or webinar place opens to others. It does **not** cancel the booking; staff use **Cancel booking** on the Ops panel for that. A credit refund always ends the seat.
+
+### What the customer sees
+
+The case page lists each approved refund that exists (`readOwnSupportCase()`): on its way with its amount while `PENDING`, and once `SUCCEEDED` returned to the account that paid, to the paying organisation, or as credit with no amount, each with a date. A refund not sent, failed or voided shows nothing more, and someone who sees only a summary of the case sees no refunds.
 
 ## Staff caps across every refund door
 
-The caps are defined once in `lib/support/staff-refund-limits.ts` (`STAFF_REFUND_PER_PAYMENT_PAISE = 500_000`, `STAFF_REFUND_ROLLING_PAISE = 3_000_000`), a client-safe module so the dialogs can quote them, and enforced in `lib/support/money-policy.ts`.
+`assertBoundedRefund()` holds a `STAFF` member to two limits. An `ADMIN` has neither.
 
-- **Per payment.** `assertBoundedRefund()` refuses a STAFF refund when `priorPaise + newPaise` exceeds ₹5,000. `priorPaise` comes from `readCommittedRefunds()`: every live (PENDING or SUCCEEDED) refund on the payment that no remedy owns, every approved, unvoided remedy, and what is decided but not sent, such as a cancelled class session's share ([how it is counted once](../finance/70-operations/08-staff-refund-limits.md#what-is-already-committed-on-a-payment)). A remedy's own refund is counted once, as the remedy. The new amount is the remedy's value: its cash amount, or, on a credit-funded payment, the referral credit it restores (`remedyValuePaise` in `lib/support/case-actions.ts`, using `creditStillUsedPaise`). A credit-funded payment carries no card money, so counting its cash amount would let staff restore credit without limit.
-- **Rolling 24 hours.** The same check sums the staff member's ops-log rows for every door that refunds (`BOUNDED_REFUND_ACTIONS`): `support.refund.review`, `appointment.cancel.platform`, `appointment.seat.remove`, and the session decisions `session.set-outcome`, `session.confirm-outcome` and `class.cancel-session`, which count what they can refund even when a job sends it later ([how each is priced](../finance/70-operations/08-staff-refund-limits.md)). Each counts the larger of `after.movedPaise` and `after.reservedPaise`. Under the staff lock and before money can move, a STAFF approval or platform cancel writes its row REQUESTED with `reservedPaise`, its priced value. Success settles the row with what moved and `reservedPaise: 0`; a refusal decided before money moved settles it FAILED with `reservedPaise: 0`; a lost final audit write, an unknown outcome, or a success whose moved paise the door cannot read leaves the reservation counted. The approval's own limit check inside `performCaseAction` leaves out the door's reserving row (`reservingOpsActionId`), so a refund is counted once, not as its reservation and again as itself. For example, with ₹25,000 moved today, a ₹4,000 cancel whose final audit write is lost still counts, so a following ₹4,900 refund is refused at ₹33,900.
-- **Platform cancels count too.** The platform cancel door prices the refunds its cancel will send (`platformCancelCharges()`): the confirmed quote for a 1:1 booking, and every live seat's whole refundable balance for a webinar or class, each with the same `priorPaise`. It then runs the participant cancel route under a grant and logs `movedPaise`. When each door frees its locks and its reservation: [two locks](../finance/70-operations/08-staff-refund-limits.md#two-locks-from-the-check-to-the-stored-decision).
-- **ADMIN** skips both caps. Any role other than STAFF or ADMIN gets 403 `FORBIDDEN`.
-- **One admin's call.** No refund door, platform cancel or support refund, waits for a second admin. A privileged non-party who calls the participant cancel route directly gets 403 `PLATFORM_CANCEL_DOOR_REQUIRED`.
+| Limit                             | Value                        | Above it                | Counts                                                                                |
+| --------------------------------- | ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
+| Per payment                       | ₹5,000.00 (500,000 paise)    | 403 `ADMIN_REQUIRED`    | Everything committed on the payment, whoever sent it, sent or not                     |
+| Per staff member, in any 24 hours | ₹30,000.00 (3,000,000 paise) | 403 `STAFF_DAILY_LIMIT` | Their own ops-log rows of every action in `BOUNDED_REFUND_ACTIONS`, moved or reserved |
 
-The refund review dialog tells a STAFF reviewer what they can still refund: `staffRefundRoomPaise()` in `lib/support/money-policy.ts` is the rolling limit less that sum, never below zero, and `assertBoundedRefund()` refuses a refund above the same figure. A cash refund larger than that figure is held in the dialog, with the rolling limit's amount and "Ask an admin to send it", as one past the per-payment limit already is. A credit restoration is not held there, because the preview carries no credit value: the approval refuses it with `STAFF_DAILY_LIMIT` and the same words. The dialog says a refund cannot be undone, and an approval whose cash amount is ₹10,000 or more asks for REFUND, which the door's precheck requires (`assertReviewConfirmed` in `lib/support/refund-door.ts`, 400 `CONFIRM_WORD_REQUIRED`); only an admin approves that much. The execution transaction checks the word again where it claims the send or the retry (`assertRefundExecutable` in `lib/support/case-actions.ts`), against the recommendation's cash amount, so a refund that turns FAILED between the precheck and the claim still needs the word. The claim answers what it decided (`refundDispatch`: `SEND`, `RETRY` or `REPLAY`), and the send after the commit follows it: a request whose claim found the refund PENDING or SUCCEEDED passes `replayOnly`, so if that refund fails before the send, the answer is 409 `REFUND_REPLAY_EXPIRED`, nothing is sent, and the operator approves again with the word. The preview route (`GET /api/support/cases/[caseId]/recommendations/[recommendationId]/preview`) sends it as `roomLeftPaise`, null for an ADMIN. An admin lists staff refunds with the Audit log's "Refunds by staff" preset.
+The second limit covers every staff action that refunds: support refunds, platform cancels, removing an attendee, and decisions on a session. A credit refund counts at the credit it restores, not at ₹0.
 
-### Worked example: caps
+Two Redis locks keep parallel refunds from passing a limit together: `staff-refund:<userId>` and `staff-refund-booking:<appointmentId>`, each for 120 seconds. A taken lock refuses at once (409 `STAFF_REFUND_IN_PROGRESS` or `BOOKING_REFUND_IN_PROGRESS`). When the outcome of a send is unknown, the locks and the reserved amount stay, so it still counts. How each door is priced and what "committed" holds is on [staff refund limits](../finance/70-operations/08-staff-refund-limits.md). An admin lists these refunds with the Audit log's "Refunds by staff" preset.
 
-Priya Anderson's consultation payment is ₹1,180 (118,000 paise). Earlier a platform cancel by an admin refunded ₹590 (59,000 paise).
-
-- Staff member Asha recommends ₹400 (40,000 paise) of goodwill. `priorPaise` is 59,000 and `newPaise` is 40,000, a total of 99,000 paise, under the 500,000 cap. If Asha has already moved ₹29,800 (2,980,000 paise) today, the rolling check fails: 2,980,000 + 40,000 = 3,020,000 is above 3,000,000, so the door answers 403 `STAFF_DAILY_LIMIT` and an admin must send it.
-- For a webinar with a ₹30,000 (3,000,000 paise) seat, a staff approval of the whole seat fails the per-payment check (403 `ADMIN_REQUIRED`). An admin approves and sends it at once, with step-up and the typed confirm, whatever the number of ADMIN rows.
+**Example.** An admin's cancel already returned ₹590.00 of Priya Anderson's ₹1,180.00 payment. Maria Brown (staff) approves ₹400.00 of goodwill: the payment stands at ₹990.00, under ₹5,000.00. But Maria has refunded ₹29,800.00 since yesterday, and ₹30,200.00 is over the daily limit, so she gets 403 `STAFF_DAILY_LIMIT` and Olivia Brown (admin) sends it.
 
 ## Payout holds
 
-A support payout hold freezes an expert's or host's **unpaid** earnings on one payment while a case is investigated. It is not a separate model: it is `EarningsHold` rows with reason `SUPPORT_CASE` and `sourceRef = caseId` (`lib/support/case-holds.ts`). The case timeline owns the intent. The latest `HOLD_APPLIED` or `HOLD_RELEASED` event for a payment (`toValue` = payment id) says whether the case still holds it.
+A hold freezes the **unpaid** expert, collaborator and organisation earnings of one payment while the case is worked. It is a set of `EarningsHold` rows with reason `SUPPORT_CASE` and the case id as `sourceRef`. The case timeline owns the intent: the latest `HOLD_APPLIED` or `HOLD_RELEASED` event for a payment says whether the case still holds it.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Held: APPLY_HOLD (unsent payouts cancelled, earnings HELD)
-    Held --> Held: new earnings on the payment start frozen
-    Held --> Released: RELEASE_HOLD
-    Held --> Released: case RESOLVED or CLOSED (decision, staff move, cascade, auto-close)
-    Released --> Held: APPLY_HOLD again
-    Released --> [*]
+  accTitle: States of a support payout hold
+  accDescr: A payment is held by staff or by a conduct removal, new earnings on it start frozen, and it is released by staff or when the case resolves or closes, after which it may be held again.
+  [*] --> Held: APPLY_HOLD or a conduct removal
+  Held --> Held: new earnings start frozen
+  Held --> Released: RELEASE_HOLD
+  Held --> Released: case resolved or closed
+  Released --> Held: APPLY_HOLD again
+  Released --> [*]
 ```
 
-**Apply.** `holdPaymentForCase()` refuses with 409 `PAYOUT_IN_FLIGHT` when a linked payout is PROCESSING, cancels payouts that were batched but not sent (`cancelOpenPayoutsForPayment()`), refuses again if an earning is still BATCHED, and then places holds on every earning in a holdable status through `placeEarningsHolds()`, the single writer of `HELD` in `lib/payments/payouts/earnings-holds.ts`. A race with a payout raises 409 `EARNING_CHANGED`. A second APPLY on a payment the case already holds is a replay. The door's ops-log row records `heldPaise`, the payee money net of refunds that the hold froze.
+- **Applying** (`holdPaymentForCase()`) first cancels payouts that were never sent, then freezes every earning not yet paid. A payout being sent, or that may have reached the gateway, refuses the hold with 409 `PAYOUT_IN_FLIGHT`: a hold cannot recall money. An earning that keeps changing answers 409 `EARNING_CHANGED`. Applying twice changes nothing.
+- **It blocks the payout** because a payout batch takes only `READY` earnings and these are `HELD`. The audit row records `heldPaise`, the payee money frozen, less refunds.
+- **New earnings** on a held payment start frozen while the case is in work (`applyCaseHoldsToNewEarnings()`).
+- **Releasing** gives back only the case's own holds. A chargeback's hold on the same earning stays, because holds are matched by reason and source.
+- **Resolving or closing** the case releases all of them, writes a `HOLD_RELEASED` event per payment and one `support.case.release-holds` audit row. A person cannot do that while the case holds a payment unless the checks below pass.
+- **A close by the system** has no person to confirm it. It still waits for open money doors and no open recommendation (`systemCloseHoldRefusalTx()`). A hold may be placed on a resolved case; the [28-day auto-close](07-sla-sweep.md#2-auto-close) then releases it.
 
-**New earnings.** When earnings are written later for a held payment, `applyCaseHoldsToNewEarnings()` (called from `lib/payments/payouts/earnings-service.ts`) freezes them too, for every unresolved case that holds that payment.
+| Order | `holdReleaseRefusalTx()` refuses when          | Answer                                     |
+| ----- | ---------------------------------------------- | ------------------------------------------ |
+| 1     | A recommendation on the case awaits review     | 409 `RECOMMENDATION_OPEN`                  |
+| 2     | The sign-in is not fresh                       | 403 `REAUTH_REQUIRED`                      |
+| 3     | Maintenance is on, or its phase cannot be read | 503 `MAINTENANCE` or `MAINTENANCE_UNKNOWN` |
 
-**Release.** `RELEASE_HOLD` releases one payment's holds. Moving the case into RESOLVED or CLOSED releases all of them through `releaseAllCaseHolds()`, writes a `HOLD_RELEASED` event per payment, and records one `support.case.release-holds` ops-log row. That is why resolving needs step-up and open money doors. Releasing a support hold never releases a chargeback (`DISPUTE`) hold on the same earning, because the unique key and the release both match on reason and source.
+Resolving a problem runs checks 2 and 3 for the holds of its open incidents too, because the [cascade](07-sla-sweep.md#3-problem-to-incident-cascade) releases them later. The hold and void doors run at the database's default isolation; the unique indexes and the event check make a repeat safe.
 
-A hold blocks the payout because payout batching picks only `READY` earnings, and a held earning is `HELD`. A payout that was already sent cannot be recalled by a hold.
+## Rules and what enforces them
 
-`applyHoldTx()` does not check the case status, so a hold can be applied to a RESOLVED case; the 28-day auto-close then releases it as the system, in the same transaction as the close (`releaseAutoClosedCaseTx()` in `lib/support/sla-sweep.ts`, ops-log actor role SYSTEM), with no step-up because no person acts. The hold and void doors run at the database's default isolation inside `withOpsAction()`, not Serializable; they rely on the event-log replay check and the `EarningsHold` unique indexes.
+The full list, with the migration each guard is in, is on [schema and invariants](11-schema-and-invariants.md#rules-and-what-enforces-them).
 
-## Planned changes (owner decisions 2026-11-04)
+| Rule                                                      | Enforcer                                                                                       | Test                                               |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| One undecided recommendation per payment; one refund each | Database: `support_recommendation_one_open_per_payment`, unique `refundId`, `Refund.dedupeKey` | `__tests__/support/case-money-hardening.test.ts`   |
+| One reviewer claims it                                    | App: compare-and-set on `decidedAt`                                                            | `__tests__/db/support/refund-claim.db.test.ts`     |
+| Money moves only against the balance the reviewer saw     | App: `assertRefundExecutable()`                                                                | `__tests__/support/case-money-hardening.test.ts`   |
+| Staff caps                                                | App: `assertBoundedRefund()` under `lockStaffRefunds()`                                        | `__tests__/backoffice/support-money-doors.test.ts` |
+| Refunded sessions stay between 0 and the plan's total     | Database: `mentorship_sessions_refunded_range`, `support_recommendation_sessions_removed_min`  | `__tests__/db/booking/train-b-schema.db.test.ts`   |
+| One active hold per earning, reason and source            | Database: `earnings_hold_active_expert_key`, `earnings_hold_active_org_key`                    | `__tests__/support/case-holds.test.ts`             |
+| A case releases no hold without the checks above          | App: `holdReleaseRefusalTx()`, `systemCloseHoldRefusalTx()`                                    | `__tests__/support/case-hold-lifecycle.test.ts`    |
 
-Not built yet; the rules above still apply until each one lands.
+The database also keeps a recommendation's shape: `support_recommendation_shape` (a decided row has a decider, a time and a verdict, and a voided one is no longer approved) and `support_recommendation_purpose` (ticked sessions within the count, no purpose beside a count).
 
-- **Class-wide cancel.** STAFF recommend; an ADMIN executes one action that refunds every attendee for the sessions not yet held through the normal refund rails. ([#2563](https://github.com/Practitionist/familiarise_web/issues/2563))
-- **Make-up remedy.** A no-money remedy from a case ("add N sessions" or "add up to 4 weeks"), logged and visible to both sides; the same mechanism as the plan-end extra-weeks choice. ([#2563](https://github.com/Practitionist/familiarise_web/issues/2563), [#2561](https://github.com/Practitionist/familiarise_web/issues/2561))
-- **Per-class payout hold.** A half-missed class automatically holds only that class's unpaid host earnings (`SUPPORT_CASE` `EarningsHold`) until its case closes. ([#2563](https://github.com/Practitionist/familiarise_web/issues/2563))
+## When a door refuses
 
-## Failure modes
+| Answer                                      | Cause                                       | What to do                                                               |
+| ------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------ |
+| 409 `PREVIEW_CHANGED`                       | Another refund or remedy moved the balance  | Reload the preview and approve again                                     |
+| 409 `ALREADY_DECIDED` or `CONFLICT`         | Someone else reviewed it first              | Reload the case                                                          |
+| 403 `ADMIN_REQUIRED` or `STAFF_DAILY_LIMIT` | A staff cap                                 | An admin reviews it                                                      |
+| 502 `GATEWAY_REFUND_FAILED`                 | The gateway refused, and nothing is pending | Retry or void ([runbook](12-runbooks.md#stuck-or-failed-support-refund)) |
+| 409 `PAYOUT_IN_FLIGHT`                      | A payout on the payment is being sent       | Review it in the payouts console                                         |
 
-| Symptom                                             | Cause                                                                                                   | Recovery                                                                                                                             |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Approved recommendation, no refund or refund FAILED | The gateway refused the refund, or the process stopped between the committed claim and the refund call. | Retry as the decider, or have an admin void it after the 15-minute grace ([runbook](12-runbooks.md#stuck-or-failed-support-refund)). |
-| 409 `PREVIEW_CHANGED`                               | Another refund or remedy changed the refundable balance after the preview.                              | Reload the preview and approve again.                                                                                                |
-| 403 `ADMIN_REQUIRED` or `STAFF_DAILY_LIMIT`         | Staff caps.                                                                                             | An admin reviews.                                                                                                                    |
-| 503 `MAINTENANCE`                                   | Maintenance phase is not OFF.                                                                           | Wait. Intake and correspondence stay open; only money and hold doors close.                                                          |
-| 409 `PAYOUT_IN_FLIGHT` on APPLY_HOLD                | A payout for the payment is being sent.                                                                 | Review the payout in the payouts console; the hold cannot recall it.                                                                 |
-| 403 `REAUTH_REQUIRED` when resolving                | The case holds a payment and the session is not fresh.                                                  | Re-authenticate, then resolve.                                                                                                       |
+## Why it works this way
+
+### Why a case never moves money itself
+
+**Enforced by** the doors above: a case action changes another domain only through that domain's own functions.
+
+The first support tools reached their effects in three different ways, and some skipped limits, maintenance checks and audit rows that the admin money doors already had. With one kind of door, support gets every guard of the domain that owns the money, and one ops log answers who did what. Anything without a door of its own is done with the normal booking tools.
+
+### Why staff refund within caps
+
+**Decided** 4 November 2026 by the owner. **Enforced by** `assertBoundedRefund()` in `lib/support/money-policy.ts`.
+
+When only an admin could refund, every small goodwill refund waited in a queue. Now most need no admin. The caps count what every door committed, not each recommendation alone, so a large refund cannot be split into small ones. The amount is reserved on the audit row before money can move, so a send whose result was lost still counts.
+
+### Why a support hold is an earnings hold
+
+**Enforced by** `lib/support/case-holds.ts`, which writes only through `lib/payments/payouts/earnings-holds.ts`, the one writer of the `HELD` status.
+
+Payout batching already skips held earnings, so it needs no support-specific code, and each owner of a hold releases only its own.
+
+| Considered                        | Why not                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| A separate table of support holds | It was used first. It had no audit row and no release, so payouts stayed stuck while dashboards showed the money as ready |
 
 ## Where in code
 
-- `lib/support/case-actions.ts`: `recommendRefundTx()`, `quoteCaseRefund()`, `assertCaseRefundReviewable()`, `assertRefundExecutable()`, `reviewRefundTx()`, `claimRefundRetry()`, `voidRecommendationTx()`, `applyHoldTx()`, `releaseHoldTx()`, `executeApprovedRefund()`, `linkedPayment()`, `financialPaymentScope()`.
-- `lib/support/refund-door.ts`, `lib/support/case-doors.ts`, `lib/support/money-policy.ts`, `lib/support/case-holds.ts`.
-- `lib/backoffice/ops-action-log.ts` (`withOpsAction()`), `lib/backoffice/maintenance-gate.ts`.
-- `lib/booking/platform-cancel.ts`, `app/api/staff/appointments/[appointmentId]/cancel/route.ts`, `lib/booking/platform-reschedule.ts`, `app/api/staff/appointments/[appointmentId]/reschedule/route.ts`, `lib/backoffice/booking-href.ts`.
-- `lib/payments/operations/booking-refund.ts` (`refundBookingPayment()`), `lib/payments/payouts/earnings-holds.ts`.
-- `lib/booking/plan-refund.ts` (`sessionShareOf()`, `planRefundBasis()`, `removePlanSessions()`, `restorePlanSessions()`); `components/support/resolution/FinancialPanel.tsx` (the session-count form).
-- `prisma/sql/check-constraints.sql`: `support_recommendation_shape`, `support_recommendation_one_open_per_payment`, `support_recommendation_sessions_removed_min`, `subscription_sessions_refunded_range`, `earnings_hold_one_earning`, `earnings_hold_active_consultant_key`, `earnings_hold_active_org_key`.
+- `lib/support/case-actions.ts`: `recommendRefundTx()`, `quoteCaseRefund()`, `reviewRefundTx()`, `claimRefundRetry()`, `voidRecommendationTx()`, `executeApprovedRefund()`.
+- `lib/support/refund-door.ts`, `case-doors.ts`, `money-policy.ts`, `staff-refund-limits.ts`, `case-holds.ts`, `case-payment.ts`, `system-case-close.ts`.
+- `lib/booking/plan-refund.ts`, `platform-cancel.ts`, `platform-reschedule.ts`; `lib/payments/operations/booking-refund.ts`; `lib/backoffice/ops-action-log.ts`, `maintenance-gate.ts`.
+- `components/support/resolution/FinancialPanel.tsx`.
 
 ## Deprecated & Superseded Approaches
 
-- **`SupportPaymentHold`.** Holds used to be their own table with no ops-log row, no budget and no release, so payouts stayed stuck while dashboards still showed the money as ready. They now use `EarningsHold` reason `SUPPORT_CASE` behind `withOpsAction()` doors and release automatically at resolution.
-- **Seat eviction on goodwill refunds, and a misleading seat label.** A partial refund once marked the buyer's seat REFUNDED, which revoked recordings and class access. `keepSeat` is now the default and `releasesSeat` is explicit. The option was first labelled "Also cancel the service", which it never did; it is now "Also release the customer's seat", and the hint points to Cancel booking for a real cancellation.
-- **Case-version guard on an approval.** The approval used to replay a stale `expectedUpdatedAt`, so any message on the case left it stuck. The claim is now guarded by the recommendation row and the previewed balance.
-- **Admin-only execution.** Every support refund once needed an admin. STAFF now execute within caps, and one recommendation per payment can be open.
-- **A staff review sent past the rolling limit.** The dialog showed what was left of a STAFF reviewer's rolling limit but let them confirm a larger cash refund, which the approval then refused. It now holds the review and says an admin sends it.
-- **A ₹50,000 STAFF day.** The rolling STAFF limit was ₹50,000; it is ₹30,000, and the daily large-action digest lists every refund above ₹5,000 for the admins.
-- **Second-admin proposals and the author-versus-approver rule.** A support refund approval priced above ₹25,000 (this remedy plus what was committed on the payment) was held as an `OpsActionProposal` for a different ADMIN while two or more were active, and the author of a remedy could not approve it (`assertNotOwnRemedy`, `SAME_AUTHOR`). Both are removed: one admin decides ([one admin decides](../decisions/2026-12-15-one-admin-decides.md)).
-- **Money doors open during maintenance and STAFF refunds through the participant cancel route.** Both are closed: money doors check `assertMoneyDoorsOpen()`, and a non-party operator cancels only through the platform cancel door, whose refunds count toward the staff caps.
-- **STAFF refunds through a request decline or a trial cancel.** Closed: the request status and trial routes refuse a non-party operator with `PLATFORM_CANCEL_DOOR_REQUIRED` on every status they accept, as the cancel route does.
-- **Approval with no way back.** An approval committed before money moved, so a failed refund (a live chargeback, or a Razorpay `notes` field over 512 characters) left the recommendation "Approved" with no retry or void and no chargeback precondition. Approvals now check blockers first, retry and void exist, and the refund reason is the short `Support remedy <reference>`.
-- **Every money-only refund on a plan read as an advance.** Support gave ₹500 to say sorry and the next cancel took it back. The person sending the refund now says whether it is owed or goodwill.
-- **Partial refunds on a plan as goodwill money only.** A partial refund once left the plan's sessions untouched, so the expert still delivered sessions whose earnings had been reversed. A refund priced in sessions now removes them (`sessionsRefunded`).
-- **A refund the customer could not see.** Once approved, a support refund showed staff its state but told the customer nothing until the money arrived. The case page now shows it on its way and the day it settled.
-- **The HANDOVER action.** An organization "handover" action, shown even to customers, was removed with the money hardening; a test asserts the action is rejected.
+- `SupportPaymentHold` was the separate hold table.
+- A partial refund ended the buyer's seat, under the label "Also cancel the service".
+- An approval replayed the case's version, so any message left it stuck, and a failed one had no retry or void.
+- Only admins sent support refunds; then refunds above ₹25,000 waited for a second admin, and an author could not approve their own remedy.
+- The staff day was ₹50,000, and the dialog let staff confirm a refund the approval then refused.
+- Staff refunded through the participant cancel, a request decline or a trial cancel, and money doors stayed open during maintenance.
+- Every refund by amount on a plan counted as an advance, and left the plan's sessions in place.
+- The customer saw nothing of a refund until the money arrived.
+- An organisation "handover" action (`HANDOVER`) is rejected.
