@@ -255,7 +255,10 @@ export function OperatorAppointmentsClient({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Appointments" />
+      <PageHeader
+        title="Appointments"
+        description="Every booking on Familiarise."
+      />
       <Tabs value={shown} onValueChange={appointments.setTab}>
         <TabsList aria-label="Views" className="h-auto flex-wrap">
           {tabs.map((key) => {
