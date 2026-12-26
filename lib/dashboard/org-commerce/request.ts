@@ -109,6 +109,8 @@ const PLAIN: Record<string, string> = {
   EXPORT_NOT_READY: "That file isn’t ready yet. We email you when it is.",
   EXPORT_UNAVAILABLE: "We can’t get that file right now. Try again later.",
   EXPORT_KIND_FORBIDDEN: "Your role can’t ask for this file.",
+  SSO_ENCRYPTION_KEY_MISSING:
+    "We can’t add a sign-in service right now. Ask us in Help & support and we’ll fix it.",
   SSO_NOT_PROVEN:
     "An owner has to sign in with the service once before you can turn this on.",
   WEBHOOK_MEMBER_EVENTS_OWNER_ONLY:

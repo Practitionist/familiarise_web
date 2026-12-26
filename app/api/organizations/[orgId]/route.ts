@@ -279,7 +279,7 @@ async function verifyCanDisableSponsor(
   if (walletBalancePaise > 0) {
     throw Object.assign(
       new Error(
-        "Cannot disable canSponsor while wallet has a non-zero balance",
+        "There’s still money in the wallet. Use it, or ask us to return it, before you turn this off.",
       ),
       { httpStatus: 409 },
     );
@@ -687,7 +687,7 @@ export async function PATCH(
           if (!nextCanSponsor && !nextCanHost) {
             throw Object.assign(
               new Error(
-                "Cannot disable both capabilities — at least one of canSponsor/canHost must remain true.",
+                "An organisation has to pay for members’ sessions, host experts, or both, so this one stays on.",
               ),
               { httpStatus: 409 },
             );
