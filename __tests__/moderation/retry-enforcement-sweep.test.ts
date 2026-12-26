@@ -570,6 +570,7 @@ describe("retryModerationEnforcement", () => {
               "COLLAB_REVOKE",
               "RECORDING_STOP",
               "RECORDING_START_CHECK",
+              "CLASS_VOICE_CHECK",
             ],
           },
         },

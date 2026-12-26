@@ -662,7 +662,8 @@ function canStartRevocationRow(
     kind === "CONDUCT_CALL_BLOCK" ||
     kind === "COLLAB_REVOKE" ||
     kind === "RECORDING_STOP" ||
-    kind === "RECORDING_START_CHECK";
+    kind === "RECORDING_START_CHECK" ||
+    kind === "CLASS_VOICE_CHECK";
   return !isSeatKind || remainingMs >= MIN_SEAT_REVOCATION_SLICE_MS;
 }
 

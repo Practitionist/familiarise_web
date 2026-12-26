@@ -38,14 +38,18 @@ class FakeCall {
   beforeGrant: (() => Promise<unknown>) | null = null;
   /** Makes Stream fail every permission write. */
   permissionsDown = false;
+  /** True until a host goes live. */
+  backstage = true;
+  /** Whose microphone, camera and screen the server muted. */
+  readonly muted: string[] = [];
   constructor(readonly createdBy: string) {}
 
-  publishes(userId: string): boolean {
+  publishes(userId: string, right = "send-audio"): boolean {
     const role = this.roles.get(userId);
     if (!role) return false;
     return (
-      this.overrides.get(userId)?.get("send-audio") ??
-      (CALL_ROLE_GRANTS[role] ?? []).includes("send-audio")
+      this.overrides.get(userId)?.get(right) ??
+      (CALL_ROLE_GRANTS[role] ?? []).includes(right)
     );
   }
 }
@@ -187,6 +191,10 @@ const videoCall = (id: string) => ({
     call.overrides.set(payload.user_id, held);
     return {};
   },
+  muteUsers: async ({ user_ids = [] }: { user_ids?: string[] }) => {
+    fakeRooms.call(id).muted.push(...user_ids);
+    return {};
+  },
   kickUser: async () => ({}),
   sendCallEvent: async ({ custom }: { custom: unknown }) => {
     fakeRooms.call(id).events.push(custom);
@@ -217,6 +225,7 @@ const videoCall = (id: string) => ({
       call: {
         ended_at: null,
         session: null,
+        backstage: call?.backstage ?? true,
         recording: call?.recording ?? false,
       },
     };

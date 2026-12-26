@@ -26,6 +26,8 @@ A voice that arrives mid-session (on stage, or to a host or speaker who has just
 
 ## Going on stage
 
+In a class, a learner may also turn on their own microphone and camera while the room is open ([open and locked class rooms](#open-and-locked-class-rooms)). Everywhere else, and in a locked class room, a viewer asks a host first.
+
 A webinar or class viewer asks to speak with **Raise hand**, and a host answers with **Let them speak** or **Not now**, on the line or in People. Look for where the answer on recording is checked: a person on stage of a session that may be recorded must first say yes.
 
 ```mermaid
@@ -61,6 +63,7 @@ The host's page sends `{ targetUserId, action: "grant" \| "revoke", permissions?
 | `403 target_is_host`         | a revoke aimed at the plan owner, the session host or a presenter |
 | `403 target_not_participant` | the person has no live seat or team place                         |
 | `409 target_not_ready`       | the person has not allowed recording                              |
+| `409 room_changed`           | a class room was locked while the host let the person speak       |
 | `429`                        | more than 60 a minute                                             |
 
 The host never learns that consent is what is missing; the person is asked when they raise a hand. The grant is checked again after Stream accepts it, so a seat that ended or a no given meanwhile takes it back. Every change sends the room event `familiarise.stage.changed` with the `action`, which drops that person's raised hand from every host's list; on a `revoke`, the person who is waiting is told "Not now". Lowering your own hand calls `DELETE …/stage`, which sends the same event with `action: "lower"` and changes no right: a viewer may not send call events, so the server does. Raised hands live in each host's open page only, so a host who reloads loses them. **Take off stage** in People sends a revoke; the person stays as a viewer and may ask again.
@@ -68,6 +71,63 @@ The host never learns that consent is what is missing; the person is asked when 
 The list of who is on stage lives in Redis (`lib/meetings/stage-holders.ts`) and expires after 24 hours. It decides who is offered **Take off stage** and whose yes a recording waits for. It gives nobody a right: Stream enforces the grant.
 
 **Example.** At 18:20 IST Grace raises her hand in Hannah's class, which may be recorded. She has not answered, so she is asked first. She allows it, Hannah approves, and Grace can speak. At 18:40 Hannah takes her off stage.
+
+## Open and locked class rooms
+
+Learners join a class as `viewer` and cannot be heard, like everyone in a webinar. In an open class room our server gives a learner audio and video as soon as they ask. In a locked one the same press raises their hand. A webinar and a 1:1 have no lock and answer `400 not_a_class`. An extra session of a class is a class room.
+
+| Route          | Who                    | Sends                 | Answers                                                                                |
+| -------------- | ---------------------- | --------------------- | -------------------------------------------------------------------------------------- |
+| `POST …/speak` | a learner with a seat  | nothing               | `{ outcome: "granted", permissions }` or `{ outcome: "raise_hand" }`                   |
+| `GET …/lock`   | anyone admitted        | nothing               | `{ locked }`                                                                           |
+| `POST …/lock`  | a host or co-presenter | `{ locked: boolean }` | `{ locked, changed, stillHeard }`: `stillHeard` lists learners Stream has not silenced |
+
+On `raise_hand` the page raises the hand as it does today. Support crew always get `raise_hand`, because they hold no seat. Screen share is never given here: only a host gives it.
+
+| `speak` refuses with           | When                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `409 not_live`                 | no host has started the class yet (the call is in backstage), or it is over |
+| `409 recording_consent_needed` | the class may be recorded and this person has not said yes                  |
+| `403`, or `403 access_ended`   | they have no live seat in this session, or lost it during the request       |
+| `400 heard_by_role`            | a host, co-presenter or speaking crew member, who can speak already         |
+| `429`                          | more than 60 a minute                                                       |
+
+**The lock** is `Meeting.isRoomLocked`. While it is null, the seats decide: a class with more than 30 seats (`OPEN_ROOM_MAX_SEATS`, counted with `effectiveMaxParticipants`) is locked and a smaller one is open. A host's press settles it, and so does the first learner who speaks, so raising the number of seats later never locks a room with people speaking in it. A reopened room keeps its lock.
+
+**Locking** takes the microphone, camera and screen of every learner, also of one a host brought on stage before. Hosts, co-presenters and speaking crew keep theirs. A host may bring a learner on stage after the lock, and a second press of **lock** leaves that learner alone. **Unlocking** gives nobody a voice. The room event `familiarise.room.lock_changed` carries `locked`. Someone who joins later, or whose connection dropped, reads `GET …/lock`.
+
+### How a lock and a voice never cross
+
+Postgres decides and Stream follows (`lib/meetings/class-voice.ts`). `Meeting.speakingUserIds` lists the learners who may be heard. Look for the second look at that list, after Stream has answered.
+
+```mermaid
+sequenceDiagram
+  accTitle: A learner speaks while a host locks the room
+  accDescr: The learner is listed in Postgres before Stream grants the voice. A host's lock empties the list and silences the learner. The request then looks at the list again, finds the learner gone, and takes the voice back.
+  participant L as Learner's request
+  participant DB as Postgres
+  participant S as Stream
+  participant H as Host's lock
+  L->>DB: owe a voice check, then join the list if the room is open
+  H->>DB: lock the room and empty the list
+  H->>S: silence everyone who was on it
+  L->>S: grant audio and video
+  L->>DB: still on the list?
+  DB-->>L: no
+  L->>S: take the voice back
+```
+
+| When                                      | What happens                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| The lock is saved first                   | the learner cannot join the list, and gets `raise_hand`                                                                        |
+| The voice is confirmed first              | the lock finds the learner on the list and silences them                                                                       |
+| Stream refuses the grant                  | the voice is taken back, and the learner may ask again                                                                         |
+| Stream refuses the silence                | the room stays locked and `stillHeard` names the learner; a second press tries again, and the job below does if nobody presses |
+| The request dies between grant and answer | the check it wrote first stays owed, even if a lock came in between                                                            |
+
+The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written before the grant and settled after the second look. A lock writes one for each learner it silences. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class the host's second press is the fast way.
+
+**Example.** Hannah's class has 12 seats and starts at 18:00 IST. Grace presses her microphone at 17:58 and is told to wait. At 18:01 Hannah has started the class, and Grace is heard at once. At 18:10 Hannah locks the room: Grace goes silent, and Daniel's press raises his hand instead. Hannah lets Daniel speak. At 18:30 she unlocks the room, and Grace has to press again to be heard.
 
 ## Questions and room chat
 
@@ -109,8 +169,8 @@ The removed person loses chat, and every open room of the booking kicks and bloc
 
 ## Where in code
 
-- `app/api/meetings/[meetingId]/live/`, `host-live/`, `stage/`, `qa/`, `remove/`, `support/`
-- `lib/meetings/stage-qa.ts`, `stage-holders.ts`, `mirror-room-chat.ts`, `host-live.ts`
+- `app/api/meetings/[meetingId]/live/`, `host-live/`, `stage/`, `speak/`, `lock/`, `qa/`, `remove/`, `support/`
+- `lib/meetings/class-voice.ts`, `room-events.ts`, `stage-qa.ts`, `stage-holders.ts`, `mirror-room-chat.ts`, `host-live.ts`
 - `app/meetings/[id]/components/MeetingRoom.tsx`, `ControlBar.tsx`, `CallLayout.tsx`, `RoomLine.tsx`, `useStageControls.ts`, `AttendeeModeration.tsx`, `StageQaDrawer.tsx`, `StageChatDrawer.tsx`, `MorePanel.tsx`, `CallEnded.tsx`; styles in `app/meetings/room.css`
 - `app/meetings/[id]/hooks/useMeetingRecording.ts`, `lib/stream/incoming-video.ts`, `lib/stream/conduct-call-block.ts`
 

@@ -40,6 +40,7 @@ import {
   stopRecordingNow,
   verifyRecordingStart,
 } from "@/lib/stream/recording-stop";
+import { takeUnconfirmedVoice } from "@/lib/meetings/class-voice";
 import { addSeatHoldersToOpenCalls } from "@/lib/meetings/seat-call-members";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 
@@ -1599,6 +1600,8 @@ export async function redriveAccessRevocation(
       // What it cannot confirm it orders to stop, and that order carries on from here.
       await verifyRecordingStart(row.planId, row.userId);
       return null;
+    case "CLASS_VOICE_CHECK":
+      return takeUnconfirmedVoice(row.planId, row.userId);
   }
 }
 

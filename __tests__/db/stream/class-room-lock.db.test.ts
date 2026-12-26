@@ -1,0 +1,672 @@
+/**
+ * Who may be heard in a class room, on real Postgres rows: the speak, lock, stage, consent and join routes run
+ * against a fake Stream that answers who can publish, also when a lock and a grant cross each other.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
+import { POST as joinRoute } from "../../../app/api/meetings/[meetingId]/join/route";
+import {
+  GET as readLockRoute,
+  POST as lockRoute,
+} from "../../../app/api/meetings/[meetingId]/lock/route";
+import { POST as decideRoute } from "../../../app/api/meetings/[meetingId]/recording-consent/route";
+import { POST as reopenRoute } from "../../../app/api/meetings/[meetingId]/reopen/route";
+import { POST as speakRoute } from "../../../app/api/meetings/[meetingId]/speak/route";
+import { POST as stageRoute } from "../../../app/api/meetings/[meetingId]/stage/route";
+import { POST as startRoute } from "../../../app/api/stream/recordings/start/route";
+import { claimClassVoice } from "../../../lib/meetings/class-voice";
+import {
+  roomLockAnswerSchema,
+  roomLockChangedEventSchema,
+  roomLockSchema,
+  speakAnswerSchema,
+} from "../../../lib/meetings/stage-qa";
+import {
+  redriveAccessRevocation,
+  revokeEndedSeatAccess,
+} from "../../../lib/stream/access-revocation";
+import { clearAllStreamCaches } from "../../../lib/stream-cache";
+import {
+  HOUR_MS,
+  seedHost,
+  seedLearner,
+  seedOneToOne,
+} from "../booking/harness";
+import {
+  acceptedCoInstructor,
+  seatClassBuyer,
+  seedClassUnderWay,
+} from "../booking/harness-class-series";
+import { seedWebinar } from "../booking/harness-seats";
+import { fakeRooms } from "./harness-call-roles";
+
+vi.mock(
+  "../../../lib/stream-client",
+  async () =>
+    (
+      await vi.importActual<typeof import("./harness-call-roles")>(
+        "./harness-call-roles",
+      )
+    ).fakeRoomsClient,
+);
+/** Who is signed in, per request, so requests may run at once. */
+const mockCaller = await vi.hoisted(async () => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  return new AsyncLocalStorage<Record<string, unknown>>();
+});
+vi.mock("../../../lib/auth-server", () => ({
+  getSession: async () => ({ user: mockCaller.getStore() }),
+}));
+vi.mock("../../../lib/auth-helpers", () => ({
+  isPrivileged: () => false,
+  requireApiAuth: async () => ({ session: { user: mockCaller.getStore() } }),
+}));
+const limited = vi.hoisted(() => ({ on: false }));
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
+  applyRateLimit: async () =>
+    limited.on ? new Response("{}", { status: 429 }) : null,
+}));
+vi.mock("../../../lib/maintenance", () => ({
+  getMaintenanceState: async () => ({ phase: "OFF" }),
+}));
+vi.mock("../../../lib/compliance/dpdp", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/compliance/dpdp")>(
+    "../../../lib/compliance/dpdp",
+  )),
+  checkConsent: async () => true,
+}));
+vi.mock("../../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
+}));
+
+beforeEach(() => {
+  fakeRooms.reset();
+  clearAllStreamCaches();
+  limited.on = false;
+});
+
+const inFiveMinutes = () => new Date(Date.now() + 5 * 60_000);
+
+async function actAs<T>(userId: string, run: () => Promise<T>): Promise<T> {
+  const profile = await prisma.expertProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  const user = {
+    id: userId,
+    role: "USER",
+    banned: false,
+    expertProfileId: profile?.id ?? null,
+  };
+  return mockCaller.run(user, run);
+}
+
+const request = (body?: unknown) =>
+  new NextRequest("http://localhost/api", {
+    method: "POST",
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+const read = async (response: Response) => ({
+  status: response.status,
+  body: await response.json(),
+});
+
+/** What a page can do in a room, and what Stream then holds. */
+async function roomOf(occurrenceId: string, hostId: string) {
+  const provisioned = await actAs(hostId, () =>
+    provisionAppointmentMeeting({ id: occurrenceId }),
+  );
+  if (!provisioned.ok) throw new Error(provisioned.refusal);
+  let callId = provisioned.streamCallId;
+  const { id: meetingId } = await prisma.meeting.findUniqueOrThrow({
+    where: { streamCallId: callId },
+    select: { id: true },
+  });
+  const params = () => ({ params: Promise.resolve({ meetingId: callId }) });
+  const as = async (userId: string, run: () => Promise<Response>) =>
+    read(await actAs(userId, run));
+  const room = {
+    meetingId,
+    call: () => fakeRooms.call(callId),
+    goLive: () => {
+      fakeRooms.call(callId).backstage = false;
+    },
+    enter: async (...userIds: string[]) => {
+      for (const id of userIds) {
+        expect(
+          (await as(id, () => joinRoute(request(), params()))).status,
+        ).toBe(200);
+        fakeRooms.call(callId).connected.add(id);
+      }
+    },
+    speak: (userId: string) =>
+      as(userId, () => speakRoute(request(), params())),
+    outcome: async (userId: string) => {
+      const { body } = await room.speak(userId);
+      return speakAnswerSchema.parse(body).outcome;
+    },
+    setLock: (userId: string, locked: boolean) =>
+      as(userId, () => lockRoute(request({ locked }), params())),
+    lock: async (userId = hostId) => {
+      const { status, body } = await room.setLock(userId, true);
+      expect(status).toBe(200);
+      return roomLockAnswerSchema.parse(body);
+    },
+    isLockedFor: async (userId: string) => {
+      const { body } = await as(userId, () =>
+        readLockRoute(request(), params()),
+      );
+      return roomLockSchema.parse(body).locked;
+    },
+    stage: async (
+      targetUserId: string,
+      action: "grant" | "revoke",
+      permissions?: string[],
+    ) =>
+      (
+        await as(hostId, () =>
+          stageRoute(request({ targetUserId, action, permissions }), params()),
+        )
+      ).status,
+    decide: async (userId: string, decision: "GRANTED" | "DECLINED") =>
+      (
+        await as(userId, () =>
+          decideRoute(request({ decision, noticeVersion: 2 }), params()),
+        )
+      ).status,
+    record: async () =>
+      (await as(hostId, () => startRoute(request({ meetingId })))).status,
+    reopen: async () => {
+      await prisma.meeting.update({
+        where: { id: meetingId },
+        data: { endedAt: new Date(), endedReason: "CALL_ENDED" },
+      });
+      const { body } = await as(hostId, () => reopenRoute(request(), params()));
+      expect(body.reopened).toBe(true);
+      callId = body.streamCallId;
+    },
+    owed: () =>
+      prisma.streamRevocationOutbox.findMany({
+        where: {
+          planId: meetingId,
+          kind: "CLASS_VOICE_CHECK",
+          status: { not: "SENT" },
+        },
+      }),
+    sweep: async () => {
+      for (const { userId, ...row } of await room.owed()) {
+        if (!userId) throw new Error("an order names its learner");
+        const error = await redriveAccessRevocation({
+          ...row,
+          kind: "CLASS_VOICE_CHECK",
+          userId,
+        });
+        expect(error).toBeNull();
+      }
+    },
+    heard: (userId: string) => fakeRooms.call(callId).publishes(userId),
+  };
+  return room;
+}
+
+const SHAPE = { price: 8_000, sessions: 4, delivered: 2 };
+
+/** A class of `seats` whose next session starts in five minutes, with paid learners in its live room. */
+async function classRoom({ seats = 10, learners = 1, live = true } = {}) {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, SHAPE);
+  await prisma.class.update({
+    where: { id: cls.classId },
+    data: { maxParticipants: seats },
+  });
+  const startsAt = inFiveMinutes();
+  const occurrenceId = cls.occurrenceIds[SHAPE.delivered];
+  await prisma.appointmentOccurrence.update({
+    where: { id: occurrenceId },
+    data: { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+  });
+  const buyers: string[] = [];
+  for (let i = 0; i < learners; i++) {
+    buyers.push((await seatClassBuyer(cls, SHAPE)).userId);
+  }
+  const room = await roomOf(occurrenceId, host.userId);
+  await room.enter(host.userId, ...buyers);
+  if (live) room.goLive();
+  return { ...cls, host, occurrenceId, buyers, room };
+}
+
+const setRecording = (classId: string, recordingEnabled: boolean) =>
+  prisma.class.update({
+    where: { id: classId },
+    data: { classPlan: { update: { recordingEnabled } } },
+  });
+
+describe("an open class room", () => {
+  it("lets a learner speak at once with audio and video only, tells the room, and keeps it through a rejoin", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    expect(room.heard(learner)).toBe(false);
+    expect(await room.isLockedFor(learner)).toBe(false);
+
+    expect((await room.speak(learner)).body).toEqual({
+      outcome: "granted",
+      permissions: ["send-audio", "send-video"],
+    });
+
+    expect(room.call().roles.get(learner)).toBe("viewer");
+    expect(room.call().publishes(learner, "send-video")).toBe(true);
+    expect(room.call().publishes(learner, "screenshare")).toBe(false);
+    expect(room.call().events).toEqual([
+      {
+        type: "familiarise.stage.changed",
+        targetUserId: learner,
+        action: "grant",
+      },
+    ]);
+    expect(await room.owed()).toEqual([]);
+    await room.enter(learner);
+    expect(room.heard(learner)).toBe(true);
+  });
+
+  it("gives nothing before the class starts, to people without a place in it, or past the limit", async () => {
+    const waiting = await classRoom({ live: false, learners: 2 });
+    const [learner, removed] = waiting.buyers;
+    expect(await waiting.room.speak(learner)).toMatchObject({
+      status: 409,
+      body: { reason: "not_live" },
+    });
+
+    waiting.room.goLive();
+    const other = await classRoom();
+    expect((await waiting.room.speak(other.buyers[0])).status).toBe(403);
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: waiting.appointmentId, userId: removed },
+      data: { status: "CANCELLED" },
+    });
+    expect((await waiting.room.speak(removed)).status).toBe(403);
+    expect((await waiting.room.speak(waiting.host.userId)).body.reason).toBe(
+      "heard_by_role",
+    );
+    limited.on = true;
+    expect((await waiting.room.speak(learner)).status).toBe(429);
+    expect(waiting.room.call().permissionWrites.map((w) => w.user_id)).toEqual(
+      expect.not.arrayContaining([learner, removed, other.buyers[0]]),
+    );
+  });
+
+  it("takes the voice back when the seat ends while the grant is out", async () => {
+    const {
+      room,
+      appointmentId,
+      buyers: [learner],
+    } = await classRoom();
+    fakeRooms.during("permissions", async () => {
+      await prisma.appointmentParticipant.updateMany({
+        where: { appointmentId, userId: learner },
+        data: { status: "CANCELLED" },
+      });
+      await revokeEndedSeatAccess(appointmentId, [learner]);
+    });
+    expect((await room.speak(learner)).body.reason).toBe("access_ended");
+    expect(room.call().overrides.get(learner)?.get("send-audio")).toBe(false);
+  });
+
+  it("leaves nobody heard when Stream fails, and lets them ask again", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    room.call().permissionsDown = true;
+    expect((await room.speak(learner)).status).toBe(500);
+    expect(room.heard(learner)).toBe(false);
+    expect(await room.owed()).toHaveLength(1);
+
+    room.call().permissionsDown = false;
+    expect(await room.outcome(learner)).toBe("granted");
+    expect(await room.owed()).toEqual([]);
+  });
+
+  it("an extra session's room follows the seats of its class", async () => {
+    const {
+      appointmentId,
+      occurrenceId: ownSession,
+      host,
+      buyers,
+    } = await classRoom({ seats: 31 });
+    // The host's own session moves away to make room for the extra one.
+    await prisma.appointmentOccurrence.update({
+      where: { id: ownSession },
+      data: {
+        startsAt: new Date(Date.now() + 5 * HOUR_MS),
+        endsAt: new Date(Date.now() + 6 * HOUR_MS),
+      },
+    });
+    const startsAt = inFiveMinutes();
+    const extra = await prisma.appointment.create({
+      data: {
+        appointmentType: "EXTRA_SESSION",
+        extraOfAppointmentId: appointmentId,
+        occurrences: {
+          create: {
+            ordinal: 1,
+            startsAt,
+            endsAt: new Date(startsAt.getTime() + HOUR_MS),
+            isTentative: false,
+            expertProfileId: host.expertProfileId,
+          },
+        },
+      },
+      select: { occurrences: { select: { id: true } } },
+    });
+    const occurrenceId = extra.occurrences[0].id;
+    const room = await roomOf(occurrenceId, host.userId);
+    await room.enter(buyers[0]);
+    room.goLive();
+    expect(await room.outcome(buyers[0])).toBe("raise_hand");
+    expect((await room.setLock(host.userId, false)).status).toBe(200);
+    expect(await room.outcome(buyers[0])).toBe("granted");
+  });
+});
+
+describe("a locked class room", () => {
+  it("silences everyone but the hosts and speaking crew, answers a press with a raised hand, and gives nothing back on unlock", async () => {
+    const { room, classId, host, buyers } = await classRoom({ learners: 3 });
+    const [speaking, invited, quiet] = buyers;
+    const coHost = await acceptedCoInstructor(classId);
+    await room.enter(coHost.userId);
+    expect(await room.outcome(speaking)).toBe("granted");
+    expect(
+      await room.stage(invited, "grant", ["send-audio", "screenshare"]),
+    ).toBe(200);
+
+    expect((await room.setLock(quiet, true)).status).toBe(403);
+    expect(await room.lock(coHost.userId)).toEqual({
+      locked: true,
+      changed: true,
+      stillHeard: [],
+    });
+
+    for (const id of [speaking, invited]) {
+      expect(room.heard(id)).toBe(false);
+      expect(room.call().publishes(id, "screenshare")).toBe(false);
+    }
+    expect(room.call().muted.sort()).toEqual([speaking, invited].sort());
+    expect(room.heard(host.userId)).toBe(true);
+    expect(room.heard(coHost.userId)).toBe(true);
+    expect(roomLockChangedEventSchema.parse(room.call().events.at(-1))).toEqual(
+      {
+        type: "familiarise.room.lock_changed",
+        locked: true,
+      },
+    );
+    expect(await room.outcome(quiet)).toBe("raise_hand");
+    expect(await room.isLockedFor(quiet)).toBe(true);
+    await room.enter(speaking);
+    expect(room.heard(speaking)).toBe(false);
+
+    // Whoever a host brings on after the lock keeps speaking when it is pressed again.
+    expect(await room.stage(quiet, "grant")).toBe(200);
+    expect((await room.lock()).changed).toBe(false);
+    expect(room.heard(quiet)).toBe(true);
+    expect(await room.stage(quiet, "revoke")).toBe(200);
+
+    expect((await room.setLock(host.userId, false)).body).toEqual({
+      locked: false,
+      changed: true,
+      stillHeard: [],
+    });
+    expect(buyers.filter((id) => room.heard(id))).toEqual([]);
+    expect(await room.outcome(speaking)).toBe("granted");
+  });
+
+  it("is where more than 30 seats start, until a host opens it; more seats later lock nobody out of an open one", async () => {
+    const big = await classRoom({ seats: 31 });
+    expect(await big.room.isLockedFor(big.buyers[0])).toBe(true);
+    expect(await big.room.outcome(big.buyers[0])).toBe("raise_hand");
+    expect((await big.room.setLock(big.host.userId, false)).body.changed).toBe(
+      true,
+    );
+    expect(await big.room.outcome(big.buyers[0])).toBe("granted");
+
+    const small = await classRoom({ seats: 30 });
+    expect(await small.room.outcome(small.buyers[0])).toBe("granted");
+    await prisma.class.update({
+      where: { id: small.classId },
+      data: { maxParticipants: 60 },
+    });
+    expect(await small.room.isLockedFor(small.buyers[0])).toBe(false);
+  });
+
+  it("stays locked when it is reopened as a new call, and still tries those Stream never met there", async () => {
+    const {
+      room,
+      host,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    await room.reopen();
+    room.call().refusesStrangers = true;
+    expect(await room.lock()).toEqual({
+      locked: true,
+      changed: true,
+      stillHeard: [],
+    });
+    await room.reopen();
+    await room.enter(host.userId, learner);
+    room.goLive();
+    expect(await room.outcome(learner)).toBe("raise_hand");
+    expect(room.heard(learner)).toBe(false);
+  });
+
+  it("stays locked when Stream refuses the silence, names who is still heard, and finishes on the next press or sweep", async () => {
+    const {
+      room,
+      buyers: [learner, other],
+    } = await classRoom({ learners: 2 });
+    expect(await room.outcome(learner)).toBe("granted");
+    room.call().permissionsDown = true;
+    expect(await room.lock()).toEqual({
+      locked: true,
+      changed: true,
+      stillHeard: [learner],
+    });
+    expect(await room.outcome(other)).toBe("raise_hand");
+    expect((await room.lock()).stillHeard).toEqual([learner]);
+
+    const { overrides } = room.call();
+    const stillGiven = new Map(overrides.get(learner));
+    room.call().permissionsDown = false;
+    expect((await room.lock()).stillHeard).toEqual([]);
+    expect(room.heard(learner)).toBe(false);
+
+    overrides.set(learner, stillGiven);
+    await room.sweep();
+    expect(room.heard(learner)).toBe(false);
+  });
+});
+
+describe("a lock and a voice at the same moment", () => {
+  it.each(["the learner's own", "a host's"])(
+    "%s grant that lands after the lock's silence is taken back",
+    async (whose) => {
+      const {
+        room,
+        host,
+        buyers: [learner],
+      } = await classRoom();
+      fakeRooms.during("permissions", async () => {
+        expect((await room.lock()).changed).toBe(true);
+      });
+      if (whose === "a host's") {
+        expect(await room.stage(learner, "grant")).toBe(409);
+      } else {
+        expect(await room.outcome(learner)).toBe("raise_hand");
+      }
+      expect(room.heard(learner)).toBe(false);
+      expect(await room.owed()).toEqual([]);
+      expect(room.heard(host.userId)).toBe(true);
+    },
+  );
+
+  it("a press while the lock is still silencing others is a raised hand", async () => {
+    const {
+      room,
+      buyers: [learner, late],
+    } = await classRoom({ learners: 2 });
+    expect(await room.outcome(learner)).toBe("granted");
+    fakeRooms.during("permissions", async () => {
+      expect(await room.outcome(late)).toBe("raise_hand");
+    });
+    await room.lock();
+    expect([learner, late].filter((id) => room.heard(id))).toEqual([]);
+  });
+
+  it("a grant whose request died after the lock is taken by the sweep", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    const claim = await claimClassVoice({
+      meetingId: room.meetingId,
+      userId: learner,
+      seats: 10,
+      byHost: false,
+    });
+    expect(claim).not.toBeNull();
+    await room.lock();
+    room.call().overrides.set(learner, new Map([["send-audio", true]]));
+    expect(await room.owed()).toHaveLength(1);
+
+    await room.sweep();
+    expect(room.heard(learner)).toBe(false);
+  });
+
+  it("many presses and two locks at once end silent and locked", async () => {
+    const { room, host, buyers } = await classRoom({ learners: 6 });
+    await Promise.all([
+      ...buyers.slice(0, 3).map((id) => room.speak(id)),
+      room.setLock(host.userId, true),
+      ...buyers.slice(3).map((id) => room.speak(id)),
+      room.setLock(host.userId, true),
+    ]);
+    expect(await room.isLockedFor(host.userId)).toBe(true);
+    expect(buyers.filter((id) => room.heard(id))).toEqual([]);
+  });
+});
+
+describe("a class that may be recorded", () => {
+  it("lets only a learner who allowed it speak, takes the voice on a later no, and records with whoever said yes", async () => {
+    const {
+      room,
+      classId,
+      buyers: [yes, no],
+    } = await classRoom({ learners: 2 });
+    await setRecording(classId, true);
+
+    expect((await room.speak(no)).body.reason).toBe("recording_consent_needed");
+    expect(await room.decide(no, "DECLINED")).toBe(200);
+    expect((await room.speak(no)).status).toBe(409);
+    expect(await room.decide(yes, "GRANTED")).toBe(200);
+    expect(await room.outcome(yes)).toBe("granted");
+
+    expect(await room.record()).toBe(200);
+    expect(room.call().heardAtStart).toContain(yes);
+    expect(room.call().heardAtStart).not.toContain(no);
+    expect((await room.speak(no)).status).toBe(409);
+
+    expect(await room.decide(yes, "DECLINED")).toBe(200);
+    expect(room.heard(yes)).toBe(false);
+    expect((await room.speak(yes)).status).toBe(409);
+    expect(room.call().recording).toBe(true);
+  });
+
+  it("a no given while the grant is out takes it back", async () => {
+    const {
+      room,
+      classId,
+      buyers: [learner],
+    } = await classRoom();
+    await setRecording(classId, true);
+    await room.decide(learner, "GRANTED");
+    fakeRooms.during("permissions", async () => {
+      expect(await room.decide(learner, "DECLINED")).toBe(200);
+    });
+    expect((await room.speak(learner)).body.reason).toBe(
+      "recording_consent_needed",
+    );
+    expect(room.heard(learner)).toBe(false);
+  });
+
+  it("a recording made possible later waits for a learner who is already speaking", async () => {
+    const {
+      room,
+      classId,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    await setRecording(classId, true);
+    expect(await room.record()).toBe(409);
+    expect(await room.decide(learner, "GRANTED")).toBe(200);
+    expect(await room.record()).toBe(200);
+  });
+});
+
+it("a webinar and a 1:1 have neither a lock nor a voice to ask for, and a webinar's stage writes nothing here", async () => {
+  const webinar = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const attendee = await seedLearner();
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId: webinar.appointmentId,
+      userId: attendee.userId,
+      role: "LEARNER",
+      status: "CONFIRMED",
+    },
+  });
+  const host = await seedHost();
+  const client = await seedLearner();
+  const startsAt = inFiveMinutes();
+  const oneToOne = await seedOneToOne(
+    "consultation",
+    host,
+    client,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    { status: "APPROVED", isTentative: false },
+  );
+  for (const [appointmentId, hostId, learnerId] of [
+    [webinar.appointmentId, webinar.host.userId, attendee.userId],
+    [oneToOne.appointmentId, host.userId, client.userId],
+  ]) {
+    const { id } = await prisma.appointmentOccurrence.findFirstOrThrow({
+      where: { appointmentId },
+      select: { id: true },
+    });
+    const room = await roomOf(id, hostId);
+    await room.enter(hostId, learnerId);
+    room.goLive();
+    expect((await room.speak(learnerId)).body.reason).toBe("not_a_class");
+    expect((await room.setLock(hostId, true)).body.reason).toBe("not_a_class");
+    if (appointmentId === webinar.appointmentId) {
+      expect(room.heard(learnerId)).toBe(false);
+      expect(await room.stage(learnerId, "grant")).toBe(200);
+      expect(room.heard(learnerId)).toBe(true);
+    }
+    expect(await room.owed()).toEqual([]);
+    expect(
+      await prisma.meeting.findUniqueOrThrow({
+        where: { id: room.meetingId },
+        select: { isRoomLocked: true, speakingUserIds: true },
+      }),
+    ).toEqual({ isRoomLocked: null, speakingUserIds: [] });
+  }
+});
