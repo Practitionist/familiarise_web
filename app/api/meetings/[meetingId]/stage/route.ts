@@ -324,7 +324,16 @@ export async function POST(
       seats !== null && takesAll
         ? await retireClassVoice(access.meetingId, targetUserId)
         : null;
-    const voice =
+    const roomChanged = () =>
+      NextResponse.json(
+        {
+          error:
+            "The room changed while you let this person speak. Please try again.",
+          reason: "room_changed",
+        },
+        { status: 409 },
+      );
+    const claim =
       seats !== null &&
       action === "grant" &&
       !(await heardByRole(access)).has(targetUserId)
@@ -335,6 +344,9 @@ export async function POST(
             byHost: true,
           })
         : null;
+    // Another grant to this person is still on its way, or their silence was just refused.
+    if (claim === "busy" || claim === "locked") return roomChanged();
+    const voice = claim;
     const dropVoice = async () => {
       if (voice) await dropClassVoice(voice);
     };
@@ -367,14 +379,7 @@ export async function POST(
     }
     if (voice && !(await confirmClassVoice(voice))) {
       await dropVoice();
-      return NextResponse.json(
-        {
-          error:
-            "The room changed while you let this person speak. Please try again.",
-          reason: "room_changed",
-        },
-        { status: 409 },
-      );
+      return roomChanged();
     }
     // Whoever keeps one of the rights is still on stage.
     if (takesAll) {

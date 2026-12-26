@@ -233,9 +233,14 @@ async function roomOf(occurrenceId: string, hostId: string) {
         seats: 10,
         byHost: false,
       });
-      if (!claim) throw new Error("the room is locked");
+      if (typeof claim === "string") throw new Error(claim);
       return claim;
     },
+    /** Every open order was written longer ago than a Stream request can last. */
+    age: () =>
+      prisma.$executeRaw`
+        UPDATE "StreamRevocationOutbox" SET "updatedAt" = now() - interval '1 minute'
+        WHERE "planId" = ${meetingId} AND "status" <> 'SENT'`,
     /** What Stream does when a grant lands, however late. */
     land: (userId: string) =>
       fakeRooms
@@ -361,6 +366,8 @@ describe("an open class room", () => {
     expect(await room.owed()).toHaveLength(1);
 
     room.call().permissionsDown = false;
+    expect((await room.speak(learner)).status).toBe(429);
+    await room.age();
     expect(await room.outcome(learner)).toBe("granted");
     expect(await room.owed()).toEqual([]);
   });
@@ -587,6 +594,96 @@ describe("a lock and a voice at the same moment", () => {
   });
 });
 
+describe("a second grant to a learner whose first is still on its way", () => {
+  it("is refused, so the first keeps the only order: locked away and dead, its late voice is still owed", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    await room.claim(learner);
+    const first = await room.owed();
+    expect((await room.speak(learner)).status).toBe(429);
+    expect(await room.stage(learner, "grant")).toBe(409);
+    expect(await room.owed()).toEqual(first);
+    expect(room.call().permissionWrites.map((w) => w.user_id)).not.toContain(
+      learner,
+    );
+
+    await room.lock();
+    room.land(learner);
+    expect(await room.owed()).toHaveLength(1);
+    await room.sweep();
+    expect(room.heard(learner)).toBe(false);
+  });
+
+  it("is refused also when both arrive at one moment", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    const answers = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        claimClassVoice({
+          meetingId: room.meetingId,
+          userId: learner,
+          seats: 10,
+          byHost: false,
+        }),
+      ),
+    );
+    expect(answers.filter((a) => a === "busy")).toHaveLength(3);
+    expect(await room.owed()).toHaveLength(1);
+  });
+
+  it("is let through once the first can no longer land, after a refused silence too", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    room.call().permissionsDown = true;
+    expect(await room.stage(learner, "revoke")).toBe(500);
+    room.call().permissionsDown = false;
+    expect(await room.stage(learner, "grant")).toBe(409);
+    await room.age();
+    expect(await room.stage(learner, "grant")).toBe(200);
+    expect(await room.owed()).toEqual([]);
+  });
+});
+
+it("a press refused by a lock leaves no order, so the sweep leaves a host's later grant alone", async () => {
+  const {
+    room,
+    buyers: [learner],
+  } = await classRoom();
+  await room.lock();
+  expect(await room.stage(learner, "grant")).toBe(200);
+
+  // The request read an open room just before the lock was saved.
+  await claimClassVoice({
+    meetingId: room.meetingId,
+    userId: learner,
+    seats: 10,
+    byHost: false,
+  });
+  expect(await room.owed()).toEqual([]);
+  await room.sweep();
+  expect(room.heard(learner)).toBe(true);
+});
+
+it("a full class pressing at once is all let through", async () => {
+  const { room, buyers } = await classRoom({ learners: 12 });
+  expect(await Promise.all(buyers.map((id) => room.outcome(id)))).toEqual(
+    buyers.map(() => "granted"),
+  );
+  const { speakingUserIds } = await prisma.meeting.findUniqueOrThrow({
+    where: { id: room.meetingId },
+    select: { speakingUserIds: true },
+  });
+  expect(speakingUserIds.sort()).toEqual([...buyers].sort());
+  expect(await room.owed()).toEqual([]);
+});
+
 describe("a voice Stream did not confirm as taken", () => {
   it("off stage: a refused revoke stays owed, and the next lock names the learner and then silences them", async () => {
     const {
@@ -752,6 +849,7 @@ describe("the sweep and a late cleanup", () => {
     } = await classRoom();
     const older = await room.claim(learner);
     const [stale] = await room.owed();
+    await room.age();
     expect(await room.outcome(learner)).toBe("granted");
 
     expect(await room.redrive(stale)).toBeNull();
@@ -768,6 +866,7 @@ describe("the sweep and a late cleanup", () => {
       buyers: [learner],
     } = await classRoom();
     const older = await room.claim(learner);
+    await room.age();
     expect(await room.outcome(learner)).toBe("granted");
     await room.lock();
     room.land(learner);

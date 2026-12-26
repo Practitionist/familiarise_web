@@ -136,7 +136,13 @@ export async function POST(
       seats,
       byHost: false,
     });
-    if (!voice) return answer({ outcome: "raise_hand" });
+    if (voice === "locked") return answer({ outcome: "raise_hand" });
+    if (voice === "busy") {
+      return NextResponse.json(
+        { error: "One moment, please. Then press again." },
+        { status: 429 },
+      );
+    }
     try {
       // Listed before the grant, so a recording's start never meets a voice it does not know of.
       await addStageHolder(voice.streamCallId, userId);

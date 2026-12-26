@@ -54,15 +54,15 @@ flowchart TB
 
 The host's page sends `{ targetUserId, action: "grant" \| "revoke", permissions? }` to `POST …/stage`. `permissions` is a list from `send-audio`, `send-video` and `screenshare`; a grant defaults to audio and video, and a revoke to all three. The grant sits on top of the `viewer` role, survives a rejoin and ends when a host takes the person off or the call ends. `GET …/stage` lists who is on stage.
 
-| Refusal                      | When                                                              |
-| ---------------------------- | ----------------------------------------------------------------- |
-| `403 not_host`               | the caller is not a host or co-presenter                          |
-| `400`                        | the room is a 1:1                                                 |
-| `403 target_is_host`         | a revoke aimed at the plan owner, the session host or a presenter |
-| `403 target_not_participant` | the person has no live seat or team place                         |
-| `409 target_not_ready`       | the person has not allowed recording                              |
-| `409 room_changed`           | a class room was locked while the host let the person speak       |
-| `429`                        | more than 60 a minute                                             |
+| Refusal                      | When                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| `403 not_host`               | the caller is not a host or co-presenter                                              |
+| `400`                        | the room is a 1:1                                                                     |
+| `403 target_is_host`         | a revoke aimed at the plan owner, the session host or a presenter                     |
+| `403 target_not_participant` | the person has no live seat or team place                                             |
+| `409 target_not_ready`       | the person has not allowed recording                                                  |
+| `409 room_changed`           | a class room was locked meanwhile, or another grant to the person is still on its way |
+| `429`                        | more than 60 a minute                                                                 |
 
 The host never learns that consent is what is missing; the person is asked when they raise a hand. The grant is checked again after Stream accepts it, so a seat that ended or a no given meanwhile takes it back. Every change sends the room event `familiarise.stage.changed` with the `action`, which drops that person's raised hand from every host's list; on a `revoke`, the person who is waiting is told "Not now". Lowering your own hand calls `DELETE …/stage`, which sends the same event with `action: "lower"` and changes no right: a viewer may not send call events, so the server does. Raised hands live in each host's open page only, so a host who reloads loses them. **Take off stage** in People sends a revoke; the person stays as a viewer and may ask again.
 
@@ -88,7 +88,7 @@ These are server routes; no page calls them yet, so on screen a learner still ra
 | `409 recording_consent_needed` | the class may be recorded and this person has not said yes                  |
 | `403`, or `403 access_ended`   | they have no live seat in this session, or lost it during the request       |
 | `400 heard_by_role`            | a host, co-presenter or speaking crew member, who can speak already         |
-| `429`                          | more than 60 a minute                                                       |
+| `429`                          | more than 60 a minute, or their earlier request may still be on its way     |
 
 **The lock** is `Meeting.isRoomLocked`. While it is null, the seats decide: a class with more than 30 seats (`OPEN_ROOM_MAX_SEATS`, counted with `effectiveMaxParticipants`) is locked and a smaller one is open. A host's lock or unlock settles it, also when it only repeats what the seats say, and so does the first learner who speaks. A later change of seats then changes nothing. `changed`, and the room event, tell only of a room that went from open to locked or back. A reopened room keeps its lock.
 
@@ -115,16 +115,17 @@ sequenceDiagram
   L->>S: take the voice back
 ```
 
-| When                                      | What happens                                                                                                                   |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| The lock is saved first                   | the learner cannot join the list, and gets `raise_hand`                                                                        |
-| The voice is confirmed first              | the lock finds the learner on the list and silences them                                                                       |
-| Stream refuses the grant                  | the voice is taken back, and the learner may ask again                                                                         |
-| Stream refuses the silence                | the room stays locked and `stillHeard` names the learner; a second press tries again, and the job below does if nobody presses |
-| A newer grant to the same learner stands  | an older request's cleanup, or the job, leaves it alone                                                                        |
-| The request dies between grant and answer | the check it wrote first stays owed, even if a lock came in between                                                            |
+| When                                           | What happens                                                                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| The lock is saved first                        | the learner cannot join the list, and gets `raise_hand`                                                                        |
+| The voice is confirmed first                   | the lock finds the learner on the list and silences them                                                                       |
+| Stream refuses the grant                       | the voice is taken back, and the learner may ask again                                                                         |
+| Stream refuses the silence                     | the room stays locked and `stillHeard` names the learner; a second press tries again, and the job below does if nobody presses |
+| A newer grant to the same learner stands       | an older request's cleanup, or the job, leaves it alone                                                                        |
+| A second request while the first is on its way | it is refused and writes nothing, so each order has one owner                                                                  |
+| The request dies between grant and answer      | the check it wrote first stays owed, even if a lock came in between                                                            |
 
-The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written before the grant and settled after the second look. A lock writes one for each learner it silences, and **Take off stage** writes one with the learner's removal from the list. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class a second lock is the fast way.
+The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written in the one statement that lists the learner and settled after the second look. While it is younger than 20 seconds (`GRANT_IN_FLIGHT_SECONDS`, longer than a Stream request can last), no other grant to that learner is taken. The same wait follows a silence Stream refused, since that leaves the same row. A lock writes one for each learner it silences, and **Take off stage** writes one with the learner's removal from the list. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class a second lock is the fast way.
 
 A silence that is already on its way to Stream when a host invites the learner again can land after the invitation. The learner is then silent, and the host invites them once more.
 
