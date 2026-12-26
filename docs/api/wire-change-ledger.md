@@ -1084,6 +1084,14 @@ Nothing is renamed. One key and two read-only routes are added; both routes answ
 | the same route                           | res | new route | `{ rows, nextCursor }`: rows as in `earnings[]` of the route above, `nextCursor` `{ createdAt, id }` or null at the end; `Cache-Control: no-store` |
 | `GET /api/expert/earnings/export` (new)  | qry | new route | `fy`, such as `2026-27`; absent for every year. The answer is a CSV file, limited to 10 a minute                                                   |
 
+### 6.37 Back-office records and downloads (`claude/safety-records`)
+
+Nothing is renamed. These doors ask for more than before; all of them are for `STAFF` or `ADMIN` only.
+
+| Route                                                                                                                                                    | Dir | Old                                           | New                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------------------------------------------- | ---------------------------------------------------------------- |
+| `format=csv` on the admin payments, refunds, disputes, payouts, invoices, audit log, TDS and newsletter lists; the GST register and TDS return downloads | res | `STAFF` got the file where they held the list | 403 `FORBIDDEN` unless the viewer holds `lists.export` (`ADMIN`) |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

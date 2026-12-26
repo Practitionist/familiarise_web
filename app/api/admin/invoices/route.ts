@@ -24,6 +24,7 @@ import type {
   OrgInvoiceListItem,
 } from "@/lib/backoffice/invoice-list-schemas";
 import { readPageParams, type PageParams } from "@/lib/backoffice/list-paging";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { removedParamResponse } from "@/lib/backoffice/removed-param";
@@ -282,6 +283,8 @@ async function consumerInvoices(
 
   // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
   if (query.data.format === "csv") {
+    const refused = refuseListExport(session);
+    if (refused) return refused;
     const rows = await readConsumerInvoices(where, {
       take: CSV_EXPORT_ROW_CAP + 1,
     });
@@ -313,6 +316,8 @@ async function orgInvoices(sp: URLSearchParams, session: Session) {
   const where = orgInvoiceWhere(query.data);
 
   if (query.data.format === "csv") {
+    const refused = refuseListExport(session);
+    if (refused) return refused;
     const rows = await readOrgInvoices(where, { take: CSV_EXPORT_ROW_CAP + 1 });
     // Every read is done before the audit row, so a recorded export always sends its file.
     const items = await toOrgInvoiceItems(rows);

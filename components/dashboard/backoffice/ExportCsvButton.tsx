@@ -3,6 +3,7 @@
 import { Download, Loader2 } from "lucide-react";
 import { useState } from "react";
 
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -14,12 +15,14 @@ import { downloadCsv } from "@/lib/csv/download-csv";
 /**
  * Downloads a list as CSV from the list's own endpoint. `filters` is the query
  * the list sends without `page` and `limit`, so the file holds the rows the
- * operator is looking at across every page.
+ * operator is looking at across every page. Renders nothing for a viewer
+ * without `lists.export`, whom the endpoint refuses.
  */
 export function ExportCsvButton({
   endpoint,
   filters,
 }: Readonly<{ endpoint: string; filters: URLSearchParams }>) {
+  const { can } = useBackofficeCapability();
   const { toast } = useToast();
   const [exporting, setExporting] = useState(false);
 
@@ -44,6 +47,7 @@ export function ExportCsvButton({
     }
   };
 
+  if (!can("lists.export")) return null;
   return (
     <Button
       type="button"

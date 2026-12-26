@@ -25,6 +25,7 @@ import {
   csvRupees,
   type CsvColumn,
 } from "@/lib/backoffice/csv-export";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import {
   opsActorOf,
   recordCsvExport,
@@ -105,6 +106,8 @@ export async function GET(req: NextRequest) {
     };
 
     if (query.format === "csv") {
+      const refused = refuseListExport(auth.session);
+      if (refused) return refused;
       const rows = await exportOperatorPayouts(filters);
       await recordCsvExport({
         actor: opsActorOf(auth.session),

@@ -40,6 +40,7 @@ The matrix that decides every screen and every route is `BACKOFFICE_PERMISSIONS`
 - Verify organisations (`organizations.manage`), play a recording (`recordings.play`), and handle erasure requests and breaches (`compliance.manage`).
 - Run the platform: System health's Problems, Backlog and All jobs tabs (`systemJobs.manage`), Maintenance (`maintenance.manage`), the trial-price floor, video quality, announcements, the newsletter send, the Leads tab of Organizations, the TDS tab of Invoices & tax and declaring an incident.
 - Read the whole Audit log for every operator (an intern sees only their own rows).
+- Download a list or a tax register as a file (`lists.export`). An intern reads the same lists on screen and has no Export CSV button.
 
 **Who must hold which role.** The founder holds `ADMIN`. Every intern holds `STAFF`. Nothing in the code forces a single `ADMIN`: the Add staff form (`POST /api/admin/team/members`) offers both roles. Do not give an intern `ADMIN`. No rule changes with the number of `ADMIN` rows; the one two-person rule left, the organisation payout co-approval in section 4, separates the organisation's side from ours.
 

@@ -129,7 +129,7 @@ const parse = (csv: string) =>
 
 beforeEach(() => {
   mockRequireSurface.mockReset().mockResolvedValue({
-    session: { user: { id: "staff-1", role: "STAFF" } },
+    session: { user: { id: "admin-1", role: "ADMIN" } },
   });
   mockPaymentFindMany.mockReset().mockResolvedValue([paymentRow]);
   mockPaymentCount.mockReset().mockResolvedValue(1);

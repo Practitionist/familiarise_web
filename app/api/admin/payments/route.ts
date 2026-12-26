@@ -22,6 +22,7 @@ import {
   type RefundedMarker,
 } from "@/lib/backoffice/money-list-schemas";
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
@@ -163,6 +164,8 @@ export async function GET(req: NextRequest) {
 
     // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
     if (query.data.format === "csv") {
+      const refused = refuseListExport(auth.session);
+      if (refused) return refused;
       const rows = await readPayments(where, { take: CSV_EXPORT_ROW_CAP + 1 });
       const { status, type, orgId, from, to, search } = query.data;
       await recordCsvExport({

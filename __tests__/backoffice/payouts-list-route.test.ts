@@ -28,7 +28,7 @@ const mockCount = vi.hoisted(() => vi.fn());
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
-    session: { user: { id: "op-1", role: "STAFF" } },
+    session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
 vi.mock("../../lib/payments/payouts", () => ({

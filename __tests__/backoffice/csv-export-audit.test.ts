@@ -387,18 +387,11 @@ describe("the row count an export records", () => {
   });
 });
 
-describe("a staff member exporting the audit log", () => {
-  it("exports their own rows only, and is recorded as the actor of the export", async () => {
+describe("a staff member asking for the audit log as a file", () => {
+  it("is refused, and no export is recorded", async () => {
     mockRole = "STAFF";
     const res = await call(opsLogGet, "/api/admin/ops-actions?format=csv");
-    expect(res.status).toBe(200);
-    expect(mockRead.opsActionLog).toMatchObject({
-      where: { actorUserId: ACTOR },
-    });
-    expect(rowWritten()).toMatchObject({
-      actorUserId: ACTOR,
-      actorRole: "STAFF",
-      action: "auditLog.export",
-    });
+    expect(res.status).toBe(403);
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ vi.mock("../../lib/prisma", () => ({
 
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
-    session: { user: { id: "op-1", role: "STAFF" } },
+    session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
 

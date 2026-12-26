@@ -3,8 +3,8 @@
  */
 
 /**
- * The audit log route: `format=csv` exports the filtered log under the same
- * scoping as the page, so a staff member exports only their own rows.
+ * The audit log route: a staff member reads only their own rows on screen and
+ * cannot take them as a file; `format=csv` answers an admin the filtered log.
  */
 
 import { beforeEach, expect, it, vi } from "vitest";
@@ -69,10 +69,27 @@ beforeEach(() => {
   mockCount.mockResolvedValue(0);
 });
 
-it("exports a staff member's own rows whatever actor the query names", async () => {
+it("lists a staff member's own rows whatever actor the query names", async () => {
+  const res = await get(
+    "?actorUserId=0193a8b2-0000-7000-8000-0000000000ad&preset=staff-refunds",
+  );
+  expect(res.status).toBe(200);
+  expect(mockFindMany.mock.calls[0][0].where).toMatchObject({
+    actorUserId: "0193a8b2-0000-7000-8000-000000000051",
+  });
+});
+
+it("refuses a staff member the file, even of their own rows", async () => {
+  const res = await get("?format=csv");
+  expect(res.status).toBe(403);
+  expect(mockFindMany).not.toHaveBeenCalled();
+});
+
+it("exports the filtered log for an admin", async () => {
+  mockViewer = { id: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" };
   mockFindMany.mockResolvedValue([row()]);
   const res = await get(
-    "?format=csv&actorUserId=0193a8b2-0000-7000-8000-0000000000ad&preset=staff-refunds&until=2026-12-09",
+    "?format=csv&actorUserId=0193a8b2-0000-7000-8000-000000000051&preset=staff-refunds&until=2026-12-09",
   );
   expect(res.status).toBe(200);
   expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");

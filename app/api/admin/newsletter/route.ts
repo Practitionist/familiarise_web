@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { pageNumberSchema, pageSizeSchema } from "@/lib/backoffice/list-paging";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import prisma from "@/lib/prisma";
 import {
@@ -48,6 +49,8 @@ export async function GET(request: NextRequest): Promise<Response> {
     const { format, ...filters } = parsed.data;
 
     if (format === "csv") {
+      const refused = refuseListExport(auth.session);
+      if (refused) return refused;
       const csv = await exportMailingListMembersCsv(filters);
       // A bulk export of mailing-list addresses leaves one audit row, or no file.
       // The search text may be an email, so the row keeps only whether one was applied.
