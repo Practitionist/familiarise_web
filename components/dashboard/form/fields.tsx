@@ -286,7 +286,7 @@ export function Tick({
         checked={checked}
         disabled={disabled}
         onCheckedChange={(v) => onChange(v === true)}
-        className="mt-0.5 rounded-[4px]"
+        className="mt-0.5"
       />
       {leading}
       <label
