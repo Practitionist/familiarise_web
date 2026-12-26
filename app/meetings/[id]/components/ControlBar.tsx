@@ -8,12 +8,13 @@ import {
   MoreHorizontal,
   Users,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
-import { CameraButton, MicButton } from "./DeviceButtons";
+import { CameraButton, MicButton, type OwnDevices } from "./DeviceButtons";
 import { ReactionsControl } from "./ReactionsControl";
 import { ScreenShareControl } from "./ScreenShareControl";
 import { BarButton } from "./ui";
+import { cn } from "@/utils/tailwind";
 
 export type RoomPanel = "chat" | "qa" | "participants" | "more" | null;
 
@@ -43,12 +44,37 @@ export interface ControlBarProps {
   handsWaiting: number;
   /** An attendee's hand, where they may ask to speak. */
   hand?: { raised: boolean; onToggle: () => void };
+  /** A class learner's own microphone and camera, before they have the right to use them. */
+  ownDevices?: OwnDevices;
+  /** A class host's lock control. */
+  lock?: (className: string) => ReactNode;
   /** The host's Record button, where the session can be recorded. */
   record?: (className: string) => ReactNode;
   leave: ReactNode;
 }
 
 const WIDE_ONLY = "hidden lg:flex";
+
+/** Keeps the keyboard's place when a lock swaps the microphone and camera for a raised hand, or back. */
+function useKeepFocus(swap: string) {
+  const group = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (hadFocus.current && document.activeElement === document.body) {
+      group.current?.querySelector("button")?.focus();
+    }
+  }, [swap]);
+  return {
+    ref: group,
+    onFocus: () => {
+      hadFocus.current = true;
+    },
+    onBlur: (event: React.FocusEvent) => {
+      // A button that leaves the page takes its focus nowhere.
+      if (event.relatedTarget) hadFocus.current = false;
+    },
+  };
+}
 
 /** One bar with words, the same places in every kind of session. A phone keeps five. */
 export function ControlBar({
@@ -60,27 +86,38 @@ export function ControlBar({
   openQuestions,
   handsWaiting,
   hand,
+  ownDevices,
+  lock,
   record,
   leave,
 }: Readonly<ControlBarProps>) {
   const rights = useRoomRights();
+  const speaks = rights.speak || ownDevices !== undefined;
+  const voiceGroup = useKeepFocus(speaks ? "devices" : "hand");
   const look = (name: RoomPanel) => (panel === name ? "on" : "plain");
 
   return (
     <nav
       data-testid="control-bar"
       aria-label="Call controls"
-      className="relative flex shrink-0 items-stretch gap-1 px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:px-4 lg:py-3 landscape-compact:py-1"
+      className={cn(
+        "relative flex shrink-0 items-stretch gap-1 px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:px-4 lg:py-3 landscape-compact:py-1",
+        // One control more than any other room, so each is a little narrower until there is space.
+        lock && "lg:[&_button]:w-[4.9rem] xl:[&_button]:w-[5.5rem]",
+      )}
     >
-      <div className="contents lg:flex lg:gap-1">
-        {rights.speak && (
+      <div {...voiceGroup} className="contents lg:flex lg:gap-1">
+        {speaks && (
           <div className="flex min-w-0 flex-1 lg:flex-none [&>div]:w-full">
-            <MicButton />
+            <MicButton own={rights.speak ? undefined : ownDevices} />
           </div>
         )}
-        {rights.show && <CameraButton />}
+        {(rights.show || ownDevices) && (
+          <CameraButton own={rights.show ? undefined : ownDevices} />
+        )}
         {rights.speak && <ScreenShareControl className={WIDE_ONLY} />}
         {record?.(WIDE_ONLY)}
+        {lock?.(WIDE_ONLY)}
         {hand && (
           <BarButton
             data-testid="raise-hand-button"
@@ -93,7 +130,7 @@ export function ControlBar({
         )}
         {rights.react && (
           <ReactionsControl
-            className={rights.speak || hand ? WIDE_ONLY : undefined}
+            className={speaks || hand ? WIDE_ONLY : undefined}
           />
         )}
       </div>
@@ -118,7 +155,7 @@ export function ControlBar({
             look={look("qa")}
             badge={panel === "qa" ? 0 : openQuestions}
             badgeLabel="open"
-            className={rights.speak ? WIDE_ONLY : undefined}
+            className={speaks ? WIDE_ONLY : undefined}
             icon={<ListChecks className="h-6 w-6" />}
             onClick={() => onToggle("qa")}
           />

@@ -14,6 +14,8 @@ import {
 import { cn } from "@/utils/tailwind";
 
 import type { SessionInfo } from "../session-info";
+import { listNames } from "./class-room-copy";
+import { letThem } from "./StageControls";
 import { FOCUS, Spinner } from "./ui";
 import { useOverrun } from "./useOverrun";
 import type { StageState } from "./useStageControls";
@@ -140,11 +142,11 @@ export function RoomLine({
     const rest = more.length > 0 ? ` ${more.length} more in People.` : "";
     return {
       tone: "plain",
-      text: `${name} would like to speak.${rest}`,
+      text: `${name} would like to ${stage.wantsToShare(first) ? "share their screen" : "speak"}.${rest}`,
       actions: [
         {
-          label: "Let them speak",
-          name: `Let them speak: ${name}`,
+          label: letThem(stage, first),
+          name: `${letThem(stage, first)}: ${name}`,
           onClick: () => void stage.approve(first),
         },
         {
@@ -155,6 +157,40 @@ export function RoomLine({
       ],
       testId: "request-line",
     };
+  };
+
+  /** Learners a lock has not silenced yet, which a second try of the same lock reaches. */
+  const stillHeardLine = (): Line | null => {
+    const control = stage.lockControl;
+    if (!control || control.stillHeard.length === 0) return null;
+    return {
+      tone: "amber",
+      text: `The room is locked, but ${listNames(control.stillHeard.map(({ name }) => name))} may still be heard.`,
+      actions: [
+        {
+          label: "Try again",
+          name: "Try again to mute them",
+          onClick: control.retry,
+          busy: control.isChanging,
+          testId: "retry-lock",
+        },
+      ],
+      testId: "still-heard-line",
+    };
+  };
+
+  /** What a learner who can speak in a class is told; in an open room their own buttons say it all. */
+  const onStageLine = (): Line | null => {
+    if (!stage.isOnStage) return null;
+    if (!stage.isClassRoom || stage.isSpeaker) {
+      return {
+        tone: "plain",
+        text: "You’re on stage. Everyone can see and hear you.",
+      };
+    }
+    return stage.roomLocked
+      ? { tone: "plain", text: "The host has let you speak." }
+      : null;
   };
 
   const pick = (): Line | null => {
@@ -182,6 +218,11 @@ export function RoomLine({
     }
     const time = timeLine();
     if (time?.tone === "red") return time;
+    const stillHeard = stillHeardLine();
+    if (stillHeard) return stillHeard;
+    if (stage.lockNews) {
+      return { tone: "plain", text: stage.lockNews, testId: "lock-news" };
+    }
     if (connection.isPoor) {
       return {
         tone: "amber",
@@ -210,13 +251,10 @@ export function RoomLine({
             : "Some video is paused so the sound stays clear. It comes back by itself.",
       };
     }
-    if (stage.isOnStage) {
-      return {
-        tone: "plain",
-        text: "You’re on stage. Everyone can see and hear you.",
-      };
+    if (stage.mutedText) {
+      return { tone: "plain", text: stage.mutedText, testId: "lock-news" };
     }
-    return null;
+    return onStageLine();
   };
 
   const line = pick();

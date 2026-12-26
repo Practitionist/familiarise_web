@@ -33,8 +33,14 @@ const CHOICES: { decision: ConsentDecision; label: string }[] = [
 ];
 
 /** What the lobby says to someone who can't be heard: a viewer, or a host or speaker a running recording keeps silent. */
-export function silentLobbyText(notice: RecordingNotice | null): string {
+export function silentLobbyText(
+  notice: RecordingNotice | null,
+  isClassRoom = false,
+): string {
   if (!notice?.required || notice.audience === "VIEWER") {
+    if (isClassRoom) {
+      return "You’ll join with your microphone and camera off. Once the class starts, you can turn them on, or raise your hand if the room is locked.";
+    }
     return "You'll join to listen and watch. Raise your hand in the room to ask to speak.";
   }
   return notice.decision === "GRANTED"

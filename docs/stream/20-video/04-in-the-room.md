@@ -14,9 +14,9 @@ What people can do during a call, and who may do it. Call roles are on [rooms an
 
 The room is three rows: the title, recording sign and time left; one coloured line; the picture with one bar of controls under it, each with its word. Chat, Questions, People and More open beside the picture, or in its place on a phone held upright. A phone keeps five controls on the bar and lists the rest under More.
 
-The line says only the most important thing that is true: waiting to start, the room about to close, a weak connection (with **Use less data**, one step down in received video), a request to speak, the time near and past the end, your own raised hand, video Stream has paused, or that you are on stage.
+The line says only the most important thing that is true: waiting to start, the room about to close, a weak connection (with **Use less data**, one step down in received video), a request to speak, the time near and past the end, your own raised hand, video Stream has paused, or that you are on stage. In a class it also says, for ten seconds, how the room is when you arrive and each time a host locks or opens it.
 
-In a webinar or class only people who can be seen or heard get a tile, and always the host and co-presenters (`canBeSeenOrHeard`, passed to Stream's `filterParticipants`), so silent viewers cannot push the host out of sight. Audio is not filtered. A class opens with everyone the same size; other rooms open with the speaker large. A shared screen always takes the speaker layout.
+In a webinar or class only people who can be seen or heard get a tile, and always the host and co-presenters (`canBeSeenOrHeard`, passed to Stream's `filterParticipants`), so silent viewers cannot push the host out of sight. Audio is not filtered. A class opens with everyone the same size; other rooms open with the speaker large. A shared screen always takes the speaker layout. Each row of the same-size grid gets an equal share of the height, so no tile covers the bar.
 
 ## Backstage and Go Live
 
@@ -82,7 +82,7 @@ Learners join a class as `viewer` and cannot be heard, like everyone in a webina
 | `GET …/lock`   | anyone admitted        | nothing               | `{ locked }`                                                                           |
 | `POST …/lock`  | a host or co-presenter | `{ locked: boolean }` | `{ locked, changed, stillHeard }`: `stillHeard` lists learners Stream has not silenced |
 
-On `raise_hand` the page raises the hand as it does today. Support crew always get `raise_hand`, because they hold no seat. Screen share is never given here: only a host gives it.
+On `raise_hand` the page raises the hand. Support crew always get `raise_hand`, because they hold no seat. Screen share is never given here: only a host gives it.
 
 | `speak` refuses with           | When                                                                        |
 | ------------------------------ | --------------------------------------------------------------------------- |
@@ -95,6 +95,22 @@ On `raise_hand` the page raises the hand as it does today. Support crew always g
 **The lock** is `Meeting.isRoomLocked`. While it is null, the seats decide: a class with more than 30 seats (`OPEN_ROOM_MAX_SEATS`, counted with `effectiveMaxParticipants`) is locked and a smaller one is open. A host's press settles it, and so does the first learner who speaks, so raising the number of seats later never locks a room with people speaking in it. A reopened room keeps its lock.
 
 **Locking** takes the microphone, camera and screen of every learner, also of one a host brought on stage before. Hosts, co-presenters and speaking crew keep theirs. A host may bring a learner on stage after the lock, and a second press of **lock** leaves that learner alone. **Unlocking** gives nobody a voice. The room event `familiarise.room.lock_changed` carries `locked`. Someone who joins later, or whose connection dropped, reads `GET …/lock`.
+
+### What people see
+
+Everyone in a class sees **Room open** or **Room locked** beside the number of people here. The buttons follow the lock.
+
+| Who                          | Room open                                                                    | Room locked                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| a learner                    | **Unmute** and **Camera**: each asks `speak`, then turns on only that device | **Raise hand** in their place                                                       |
+| a learner who was speaking   | their microphone and camera as in any call                                   | both go off at once, and the line says the host locked the room and to raise a hand |
+| the expert and co-presenters | **Lock room**, on the bar or under More on a phone                           | **Unlock room**, lit; the line names anyone in `stillHeard` with **Try again**      |
+
+A lock asks the host first only when a learner is sending sound or video, and names them. Before the class starts a learner has none of these buttons, and a host can already lock the room.
+
+A press shows **Turning on…** until Stream's own `call.permissions_updated` arrives, because the SDK refuses to publish before it. A second press on the same button does nothing, and one on the other device joins the same request. If the learner leaves meanwhile, nothing turns on. When recording needs a yes, the question opens and the same device goes on after **Allow**. Every other refusal is a short message, and the button stays for another try.
+
+The page reads `GET …/lock` on joining, after a reconnect and when a voice is lost, and tries again by itself when that fails. An event always outranks an older read. While the lock is unknown the learner may press and the server decides. The words are in `class-room-copy.ts`.
 
 ### How a lock and a voice never cross
 
@@ -171,7 +187,7 @@ The removed person loses chat, and every open room of the booking kicks and bloc
 
 - `app/api/meetings/[meetingId]/live/`, `host-live/`, `stage/`, `speak/`, `lock/`, `qa/`, `remove/`, `support/`
 - `lib/meetings/class-voice.ts`, `room-events.ts`, `stage-qa.ts`, `stage-holders.ts`, `mirror-room-chat.ts`, `host-live.ts`
-- `app/meetings/[id]/components/MeetingRoom.tsx`, `ControlBar.tsx`, `CallLayout.tsx`, `RoomLine.tsx`, `useStageControls.ts`, `AttendeeModeration.tsx`, `StageQaDrawer.tsx`, `StageChatDrawer.tsx`, `MorePanel.tsx`, `CallEnded.tsx`; styles in `app/meetings/room.css`
+- `app/meetings/[id]/components/MeetingRoom.tsx`, `ControlBar.tsx`, `CallLayout.tsx`, `RoomLine.tsx`, `useStageControls.ts`, `useRoomLock.ts`, `useLockControl.ts`, `useLockNews.ts`, `useClassVoice.ts`, `LockRoom.tsx`, `class-room-copy.ts`, `AttendeeModeration.tsx`, `StageQaDrawer.tsx`, `StageChatDrawer.tsx`, `MorePanel.tsx`, `CallEnded.tsx`; styles in `app/meetings/room.css`
 - `app/meetings/[id]/hooks/useMeetingRecording.ts`, `lib/stream/incoming-video.ts`, `lib/stream/conduct-call-block.ts`
 
 ## Deprecated & Superseded Approaches

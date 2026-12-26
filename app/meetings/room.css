@@ -134,26 +134,85 @@
   max-width: none;
   padding-inline: 0;
 }
+/* Each row of the grid gets its share of the height, so no tile ever covers the bar. */
+.rm-stage
+  .str-video__paginated-grid-layout
+  .str-video__paginated-grid-layout__group {
+  --rows: 4;
+  height: 100%;
+  align-content: center;
+}
+.rm-stage
+  .str-video__paginated-grid-layout
+  .str-video__paginated-grid-layout__group
+  .str-video__participant-view {
+  max-height: calc((100% - (var(--rows) - 1) * 0.5rem) / var(--rows));
+}
+.rm-stage
+  .str-video__paginated-grid-layout
+  .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--one {
+  --rows: 1;
+}
+.rm-stage
+  .str-video__paginated-grid-layout
+  .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--two-four {
+  --rows: 1;
+}
+.rm-stage
+  .str-video__paginated-grid-layout
+  .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--two-four:has(
+    > :nth-child(3)
+  ) {
+  --rows: 2;
+}
+.rm-stage
+  .str-video__paginated-grid-layout
+  .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--five-nine {
+  --rows: 3;
+}
 
 .rm-stage
   .str-video__speaker-layout__spotlight
   .str-video__participant-view--speaking:has(.str-video__video--screen-share) {
   box-shadow: none;
 }
-/* A phone stacks two to four people rather than shrinking them side by side. */
+/* A phone stacks two to four people rather than shrinking them side by side, and shows more in pairs. */
 @media (max-width: 639px) {
+  .rm-stage
+    .str-video__paginated-grid-layout
+    .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--two-four {
+    --rows: 2;
+  }
+  .rm-stage
+    .str-video__paginated-grid-layout
+    .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--two-four:has(
+      > :nth-child(3)
+    ) {
+    --rows: 3;
+  }
+  .rm-stage
+    .str-video__paginated-grid-layout
+    .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--two-four:has(
+      > :nth-child(4)
+    ) {
+    --rows: 4;
+  }
+  .rm-stage
+    .str-video__paginated-grid-layout
+    .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--five-nine {
+    --rows: 5;
+  }
   .rm-stage
     .str-video__paginated-grid-layout
     .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--two-four
     .str-video__participant-view {
     flex-basis: 100%;
-    max-height: calc(50% - 6px);
   }
   .rm-stage
     .str-video__paginated-grid-layout
-    .str-video__paginated-grid-layout__group {
-    height: 100%;
-    align-content: center;
+    .str-video__paginated-grid-layout__group.str-video__paginated-grid-layout--five-nine
+    .str-video__participant-view {
+    flex-basis: calc(50% - 0.25rem);
   }
 }
 
