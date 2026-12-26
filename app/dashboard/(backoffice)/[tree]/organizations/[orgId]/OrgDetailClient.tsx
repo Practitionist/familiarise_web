@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 
+import { OrgCreditLimit } from "@/components/dashboard/backoffice/organizations/OrgCreditLimit";
 import { OrgDetailHeader } from "@/components/dashboard/backoffice/organizations/OrgDetailHeader";
 import {
   OrgInvoicesTab,
@@ -14,8 +15,8 @@ import {
   OrgContractsTab,
   OrgMembersTab,
 } from "@/components/dashboard/backoffice/organizations/OrgRecordTabs";
-import { DashboardContent } from "@/components/dashboard/PageScaffold";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RecordLayout } from "@/components/dashboard/backoffice/record-parts";
+import { LinkTabs } from "@/components/dashboard/LinkTabs";
 import { useListParams } from "@/hooks/useListParams";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
 import {
@@ -23,17 +24,18 @@ import {
   ORG_DETAIL_TABS,
   type OrgDetailTab,
 } from "@/lib/backoffice/org-detail-schemas";
-import { replaceUrl } from "@/lib/navigation/history";
 
 const TAB_KEYS = ["tab"] as const;
 const DEFAULT_TAB: OrgDetailTab = "overview";
 
-/** The tab's name, with its count where the page's own read has one. */
-function tabLabel(tab: OrgDetailTab, counts: OrgDetail["counts"]): string {
-  const label = ORG_DETAIL_TAB_LABEL[tab];
-  if (tab === "members") return `${label} (${counts.members})`;
-  if (tab === "contracts") return `${label} (${counts.contracts})`;
-  return label;
+/** How many sit behind a tab, where the page's own read says. */
+function tabCount(
+  tab: OrgDetailTab,
+  counts: OrgDetail["counts"],
+): number | undefined {
+  if (tab === "members") return counts.members;
+  if (tab === "contracts") return counts.contracts;
+  return undefined;
 }
 
 function TabBody({
@@ -43,7 +45,11 @@ function TabBody({
 }: Readonly<{ tab: OrgDetailTab; org: OrgDetail; invoicesHref: string }>) {
   switch (tab) {
     case "overview":
-      return <OrgOverviewTab org={org} invoicesHref={invoicesHref} />;
+      return (
+        <RecordLayout side={<OrgCreditLimit org={org} />}>
+          <OrgOverviewTab org={org} invoicesHref={invoicesHref} />
+        </RecordLayout>
+      );
     case "members":
       return <OrgMembersTab orgId={org.id} />;
     case "bookings":
@@ -64,34 +70,25 @@ function TabBody({
  * other tab is in the URL (`?tab=`) and reads its ten newest rows when opened.
  */
 export function OrgDetailClient({ org }: Readonly<{ org: OrgDetail }>) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const { filters } = useListParams({ filterKeys: TAB_KEYS });
   // An unknown tab opens the Overview.
   const tab = ORG_DETAIL_TABS.find((key) => key === filters.tab) ?? DEFAULT_TAB;
-  const onTabChange = (value: string) =>
-    replaceUrl(value === DEFAULT_TAB ? pathname : `${pathname}?tab=${value}`);
+  const href = (key: OrgDetailTab) =>
+    key === DEFAULT_TAB ? pathname : `${pathname}?tab=${key}`;
 
   return (
     <>
       <OrgDetailHeader org={org} />
-      <DashboardContent>
-        <Tabs value={tab} onValueChange={onTabChange}>
-          <TabsList>
-            {ORG_DETAIL_TABS.map((key) => (
-              <TabsTrigger key={key} value={key}>
-                {tabLabel(key, org.counts)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <TabsContent value={tab} className="space-y-4">
-            <TabBody
-              tab={tab}
-              org={org}
-              invoicesHref={`${pathname}?tab=invoices`}
-            />
-          </TabsContent>
-        </Tabs>
-      </DashboardContent>
+      <LinkTabs
+        current={href(tab)}
+        tabs={ORG_DETAIL_TABS.map((key) => ({
+          label: ORG_DETAIL_TAB_LABEL[key],
+          href: href(key),
+          count: tabCount(key, org.counts),
+        }))}
+      />
+      <TabBody tab={tab} org={org} invoicesHref={href("invoices")} />
     </>
   );
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -9,16 +8,11 @@ import { useBackofficeCapability } from "@/components/dashboard/backoffice/Backo
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { StaffSupportComposeDialog } from "@/components/dashboard/backoffice/support/StaffSupportComposeDialog";
+import { More } from "@/components/dashboard/form/parts";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
 import { formatPerson } from "@/lib/backoffice/person";
 import { orgStatus } from "@/lib/labels/backoffice-labels";
@@ -58,7 +52,7 @@ function UnfreezeWallet({
   return (
     <ConfirmDialog
       trigger={
-        <Button size="sm" variant="outline">
+        <Button variant="outline" className="min-h-10">
           Unfreeze wallet
         </Button>
       }
@@ -86,8 +80,8 @@ function UnfreezeWallet({
 
 /**
  * Which organisation this is: how it pays, its status, its GSTIN and its
- * owner. "Open case" writes to the owner; the wallet can be unfrozen while it
- * is frozen; the audit log sits in the overflow menu.
+ * owner. Writing to the owner is the button; the wallet can be unfrozen while
+ * it is frozen; what we did there sits in the menu.
  */
 export function OrgDetailHeader({ org }: Readonly<{ org: OrgDetail }>) {
   const { basePath, can } = useBackofficeCapability();
@@ -104,9 +98,9 @@ export function OrgDetailHeader({ org }: Readonly<{ org: OrgDetail }>) {
         meta={
           <>
             <span>Funding: {orgFundingLabel(billingAccount)}</span>
-            <StatusBadge {...orgStatus(org.status)} size="sm" />
+            <StatusBadge {...orgStatus(org.status)} />
             {org.walletFrozen && (
-              <StatusBadge label="Wallet frozen" tone="critical" size="sm" />
+              <StatusBadge label="Wallet frozen" tone="critical" />
             )}
             {gstin && (
               <span className="inline-flex items-center gap-1.5">
@@ -119,26 +113,24 @@ export function OrgDetailHeader({ org }: Readonly<{ org: OrgDetail }>) {
         actions={
           <>
             {canOpenCase && (
-              <Button size="sm" onClick={() => setCaseOpen(true)}>
-                Open case
+              <Button className="min-h-10" onClick={() => setCaseOpen(true)}>
+                Write to the owner
               </Button>
             )}
             {billingAccount && org.walletFrozen && (
               <UnfreezeWallet billingAccountId={billingAccount.id} />
             )}
             {can("opsLog.read") && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="outline" aria-label="More actions">
-                    <MoreHorizontal className="h-4 w-4" aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <Link href={orgAuditHref(basePath, org.id)}>Audit log</Link>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <div className="flex justify-end">
+                <More
+                  items={[
+                    {
+                      label: "Everything we did here",
+                      href: orgAuditHref(basePath, org.id),
+                    },
+                  ]}
+                />
+              </div>
             )}
           </>
         }
