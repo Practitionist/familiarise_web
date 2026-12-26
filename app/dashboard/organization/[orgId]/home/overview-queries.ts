@@ -132,6 +132,7 @@ export const fetchLatestInvoices = async (orgId: string) =>
 const payouts = z.object({
   data: z.array(
     z.object({
+      id: z.string(),
       amountPaise: z.number(),
       periodStart: z.string(),
       periodEnd: z.string(),
@@ -172,6 +173,7 @@ export async function fetchPayouts(orgId: string) {
           amountPaise: waiting.reduce((sum, p) => sum + p.amountPaise, 0),
           periodStart: first.periodStart,
           periodEnd: first.periodEnd,
+          payoutId: waiting.length === 1 ? first.id : null,
         }
       : null,
   };

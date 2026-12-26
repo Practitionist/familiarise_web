@@ -6,7 +6,7 @@ import {
   useCall,
   useCallStateHooks,
 } from "@stream-io/video-react-sdk";
-import { MicOff } from "lucide-react";
+import { VolumeX } from "lucide-react";
 
 import {
   AlertDialog,
@@ -20,6 +20,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
+
+import { ASK_FOOTER, ASK_PANEL, ASK_TEXT, ASK_TITLE, roomButton } from "./ui";
 
 /** Host control that mutes every participant's microphone after a confirm; Stream enforces the capability again server-side. */
 export function MuteAllButton() {
@@ -56,31 +58,37 @@ export function MuteAllButton() {
       <AlertDialogTrigger asChild>
         <button
           type="button"
-          aria-label="Mute everyone"
-          title="Mute everyone"
           data-testid="mute-all-button"
           disabled={isMuting}
-          className="rounded-xl bg-zinc-800 p-3 transition-colors hover:bg-zinc-700 disabled:opacity-50"
+          className={roomButton("ghost")}
         >
-          <MicOff className="h-5 w-5 text-white" />
+          <VolumeX aria-hidden className="h-5 w-5" />
+          Mute everyone
         </button>
       </AlertDialogTrigger>
-      <AlertDialogContent>
+      <AlertDialogContent className={ASK_PANEL}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Mute everyone?</AlertDialogTitle>
-          <AlertDialogDescription>
+          <AlertDialogTitle className={ASK_TITLE}>
+            Mute everyone?
+          </AlertDialogTitle>
+          <AlertDialogDescription className={ASK_TEXT}>
             Every participant&apos;s microphone is turned off. They can turn it
             back on themselves.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogFooter className={ASK_FOOTER}>
           <AlertDialogAction
             data-testid="mute-all-confirm"
+            className={roomButton("main")}
             onClick={() => void muteEveryone()}
           >
             Mute everyone
           </AlertDialogAction>
+          <AlertDialogCancel
+            className={roomButton("ghost", "mt-0 text-white hover:text-white")}
+          >
+            Stay in the call
+          </AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

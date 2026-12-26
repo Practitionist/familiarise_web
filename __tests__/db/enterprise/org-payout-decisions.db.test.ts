@@ -9,6 +9,7 @@ import type { EarningStatus } from "@prisma/client";
 import { PATCH } from "../../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
 import { AUDIT_ACTIONS } from "../../../lib/enterprise/audit-actions";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import { holdOrgPayout } from "../../../lib/payments/payouts/org-payout-platform-hold";
 import {
   outstandingClawbackPaise,
   recoverClawbackOnPayout,
@@ -171,6 +172,31 @@ describe("PATCH an organisation payout", () => {
     expect(await auditActions(org.orgId)).toEqual([
       AUDIT_ACTIONS.PAYOUT.PAYOUT_CANCELLED,
     ]);
+  });
+
+  it("cannot cancel its way out of a Familiarise hold, even at the same moment", async () => {
+    const org = await seedSponsorOrg();
+    const held = await seedPayout(org, 100_000);
+    const earningId = await seedEarningOn(org.orgId, held, "BATCHED");
+    await holdOrgPayout(prisma, held);
+
+    const refused = await patch(org, held, { status: "CANCELLED" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "PAYOUT_HELD" });
+    expect((await payoutRow(held)).status).toBe("PENDING");
+    expect(await earningRow(earningId)).toMatchObject({
+      status: "BATCHED",
+      orgPayoutId: held,
+    });
+
+    const racing = await seedPayout(org, 100_000);
+    await Promise.allSettled([
+      holdOrgPayout(prisma, racing),
+      patch(org, racing, { status: "CANCELLED" }),
+    ]);
+    const after = await payoutRow(racing);
+    // One of the two wins: a held payout is never also cancelled.
+    expect(after.platformHeldAt === null).toBe(after.status === "CANCELLED");
   });
 
   it("refuses the creator while a second approver exists, then lets that person approve", async () => {

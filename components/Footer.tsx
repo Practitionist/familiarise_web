@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { COMPANY_INFO } from "@/lib/company";
 import { NEWSLETTER_NOTICE } from "@/lib/newsletter/notice";
-import { isChromeHidden } from "@/lib/navigation/public-chrome";
+import { isFooterHidden } from "@/lib/navigation/public-chrome";
 
 interface FooterLink {
   label: string;
@@ -106,7 +106,7 @@ const Footer: React.FC = () => {
 
   // Route list lives in lib/navigation/public-chrome.ts — it was duplicated
   // across Navbar/Footer/HeaderSpacer and had already drifted.
-  if (isChromeHidden(pathname)) return null;
+  if (isFooterHidden(pathname)) return null;
 
   const subscribeButtonLabel = {
     idle: "Subscribe",

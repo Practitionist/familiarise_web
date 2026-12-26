@@ -77,6 +77,8 @@ export interface OrgActivationSnapshot {
     amountPaise: number;
     periodStart: string;
     periodEnd: string;
+    /** The payout itself, when only one waits. */
+    payoutId: string | null;
   } | null;
 }
 
@@ -407,7 +409,9 @@ export function deriveActionCenter(
         ? `${money(payouts.amountPaise)} for ${date(payouts.periodStart)} to ${date(payouts.periodEnd)}.`
         : `${money(payouts.amountPaise)} in total.`,
       ctaLabel: "Review",
-      ctaHref: `${base}/payouts`,
+      ctaHref: payouts.payoutId
+        ? `${base}/payouts/${payouts.payoutId}`
+        : `${base}/payouts?state=waiting`,
     });
   }
 

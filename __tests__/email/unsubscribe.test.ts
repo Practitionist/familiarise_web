@@ -30,6 +30,8 @@ vi.mock("../../lib/novu/client", () => ({
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
+
 import { NextRequest } from "next/server";
 import {
   buildEmailUnsubscribeUrl,
@@ -163,6 +165,27 @@ describe("resubscribe", () => {
     expect((await post(good, "https://evil.example")).status).toBe(403);
     expect((await post(good)).status).toBe(403);
     expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it("shows a page, never JSON, when a browser's change can't be saved", async () => {
+    mockUpsert.mockRejectedValue(new Error("database down"));
+    const off = await POST(
+      new NextRequest(LINK, {
+        method: "POST",
+        headers: { accept: "text/html" },
+      }),
+    );
+    expect(off.status).toBe(303);
+    expect(off.headers.get("location")).toContain("failed=off");
+
+    const url = resubscribeUrl(LINK);
+    const on = await post(url, new URL(url).origin);
+    expect(on.status).toBe(303);
+    expect(on.headers.get("location")).toContain("failed=on");
+
+    // A mail client's one-click POST still gets the status it retries on.
+    const oneClick = await POST(new NextRequest(LINK, { method: "POST" }));
+    expect(oneClick.status).toBe(500);
   });
 
   it("has no GET, so a prefetch can never flip it", () => {

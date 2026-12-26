@@ -3,7 +3,10 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { renderMemo } from "@/lib/render-memo";
-import { BOUNDED_REFUND_ACTIONS } from "@/lib/support/staff-refund-limits";
+import {
+  DIRECT_REFUND_ACTIONS,
+  SESSION_REFUND_ACTIONS,
+} from "@/lib/support/staff-refund-limits";
 import { NO_ROW_ID, searchId } from "@/schemas/common/id";
 import {
   isDateOnly,
@@ -50,7 +53,14 @@ function createdAtWhere(
 const PRESET_WHERE: Record<OpsLogPreset, Prisma.OpsActionLogWhereInput> = {
   "staff-refunds": {
     actorRole: "STAFF",
-    action: { in: [...BOUNDED_REFUND_ACTIONS] },
+    OR: [
+      { action: { in: [...DIRECT_REFUND_ACTIONS] } },
+      // Most session decisions refund nobody; only one that reserved a refund is listed.
+      {
+        action: { in: [...SESSION_REFUND_ACTIONS] },
+        after: { path: ["reservedPaise"], gt: 0 },
+      },
+    ],
   },
 };
 

@@ -28,6 +28,7 @@ vi.mock("@/lib/stream/audio-level", () => ({
 }));
 vi.mock("@/app/meetings/[id]/session-info", () => ({
   formatScheduledAt: () => null,
+  formatTimeOfDay: () => null,
   sessionHeading: () => "Session",
   sessionSubheading: () => null,
   useSessionInfo: () => ({
@@ -88,7 +89,7 @@ describe("a listen-only viewer's lobby", () => {
 
     await waitFor(() => expect(room.microphone.disable).toHaveBeenCalled());
     expect(room.microphone.enable).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /microphone/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /mic/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /camera/i })).toBeNull();
     expect(screen.queryByText(/we can hear you|say something/i)).toBeNull();
     expect(screen.queryByText(/audio only/i)).toBeNull();
@@ -105,7 +106,7 @@ describe("a listen-only viewer's lobby", () => {
 
     await waitFor(() => expect(room.microphone.enable).toHaveBeenCalled());
     expect(
-      screen.getByRole("button", { name: "Turn microphone off" }),
+      screen.getByRole("button", { name: "Mic on", pressed: true }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/listen and watch/i)).toBeNull();
   });

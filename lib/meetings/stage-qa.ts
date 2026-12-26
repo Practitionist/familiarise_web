@@ -39,10 +39,14 @@ export const stageRequestSchema = z.object({
 
 export const stageHoldersSchema = z.object({ userIds: z.array(z.string()) });
 
-/** The room event that says a host answered this person's request, or took them off the stage. */
+/**
+ * The room event that says a person's place on the stage changed: a host answered
+ * their request or took them off (`grant`, `revoke`), or they took the request back (`lower`).
+ */
 export const stageChangedEventSchema = z.object({
   type: z.literal(STAGE_QA_EVENT_TYPES.STAGE_CHANGED),
   targetUserId: z.string().min(1),
+  action: z.enum(["grant", "revoke", "lower"]).optional(),
 });
 
 /** Retain room Q&A and live chat state in Redis for 24 hours across reloads and late joins. */

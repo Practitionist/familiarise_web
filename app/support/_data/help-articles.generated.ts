@@ -153,21 +153,23 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "booking",
     title: "What session types can I book?",
     excerpt:
-      "1-on-1 consultations, mentorships, classes, and webinars — how they differ.",
+      "One-to-one consultations, mentorships, classes, webinars, trials and digital products.",
     updated: "December 2026",
     contactCategory: "booking",
     related: ["booking/picking-slots", "payments/refunds-explained"],
     sections: [
       {
-        heading: "The four offerings",
+        heading: "What experts offer",
         paragraphs: [
-          "Experts publish four kinds of services. Each has different scheduling, pricing, and cancellation rules, so check the listing before you pay.",
+          "Each has different scheduling, pricing, and cancellation rules, so check the listing before you pay.",
         ],
         list: [
           "1-on-1 consultation: a private session with one expert at a mutually agreed slot.",
-          "Mentorship: ongoing mentoring over a period, with multiple sessions. You can cancel anytime: sessions not yet scheduled are refunded in full, scheduled ones by how much notice you give, and sessions already held are not refunded.",
+          "Mentorship: ongoing mentoring over a period, with multiple sessions. You can cancel anytime: sessions not yet scheduled are refunded in full, scheduled ones by how much notice you give, and sessions already held are not refunded. If you moved a session yourself, the shortest notice you gave counts. An organisation that pays can set its own terms, which may refund less than the full price even for sessions not yet scheduled.",
           "Class: a structured group course with a fixed schedule and tiered cancellation deadlines.",
           "Webinar: a large live event or workshop, usually a single date and time.",
+          "Trial: a short first session offered with a mentorship, free or paid. You can take one trial with each expert.",
+          "Digital product: something you buy once and open from your Library. There is no session to book.",
         ],
       },
     ],
@@ -260,7 +262,7 @@ export const generatedHelpArticles: SupportArticle[] = [
           "Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.",
         ],
         list: [
-          "Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded.",
+          "Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded. If you moved a session yourself, the shortest notice you gave when moving it is the notice that counts. If your organisation paid, its own terms apply, and they can refund less than the full price even for sessions not yet scheduled.",
           "Expert-initiated cancellations always refund in full.",
         ],
       },
@@ -439,14 +441,21 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "How do I join my video session?",
     excerpt:
       "Joining from your dashboard or email, the lobby check, and permissions.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/join-errors", "video/dropped-call"],
     sections: [
       {
         heading: "Join from your booking",
         paragraphs: [
-          "Open the booking in Appointments shortly before start time and choose Join. The lobby lets you preview your camera and microphone, pick speaker and camera devices, and confirm permissions before entering.",
+          "Open the booking in Appointments shortly before start time and choose Join. Before you join you see your camera preview, buttons for your microphone and camera, a meter that shows we can hear you, and lists to pick your camera, microphone and speakers. Then press Join now.",
+        ],
+      },
+      {
+        heading: "In the room",
+        paragraphs: [
+          "The buttons sit in one bar at the bottom, each with its name: your microphone, camera and screen sharing on the left, then chat, questions, people, more and leave. On a phone, the less used ones are under More. To tell us something is wrong during a call, choose More, then Report a problem.",
+          "In a webinar or class you join to listen and watch. Press Raise hand to ask to speak.",
         ],
       },
       {
@@ -460,23 +469,28 @@ export const generatedHelpArticles: SupportArticle[] = [
   {
     slug: "join-errors",
     category: "video",
-    title:
-      "“Doesn't exist”, “not authorized”, or “failed to join” — what to do?",
+    title: "I can’t get into my session. What do I do?",
     excerpt: "What each join error means and the fix for each.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/how-to-join", "booking/cancel-and-no-show"],
     sections: [
       {
         heading: "Match the message",
         paragraphs: [
-          "Each error points at a different cause, so match yours before retrying.",
+          "Each message points at a different cause, so match yours before retrying.",
         ],
         list: [
-          "Need to log in: sign in with the account that made the booking, then rejoin.",
-          "Doesn't exist or ended: the session window closed or was cancelled — check Appointments for the current status.",
-          "Not authorized: you are signed in as a different user, or the booking belongs to another account or organisation seat.",
-          "Failed to join: usually network or permissions — refresh, allow camera/mic, and try a supported browser.",
+          '"You need to be logged in to join this meeting": sign in with the account that made the booking, then open the link again.',
+          '"The room opens at …": you are early. The page shows when the session is and moves on by itself. You can also press Check again.',
+          '"This session has ended": the room is closed. Check Appointments for the booking\'s status. The host can sometimes reopen the room.',
+          '"We couldn\'t find this session": the link does not match a session. Open the session from Appointments instead.',
+          '"We can\'t let you in": the line under it gives the reason. Often you are signed in with a different account from the one that holds the booking, so choose Use another account.',
+          '"We need your yes for live video": we need your consent before you can join. Press Agree and continue.',
+          '"We couldn\'t get you in": press Try again, check your connection, allow the camera and microphone, and try a supported browser. If it keeps happening, choose Get help.',
+          '"This session is full": if you are already in it on another phone or computer, close it there and try again.',
+          '"Video isn\'t answering right now": the video service is having trouble. The page retries by itself.',
+          '"Joining is paused for maintenance": we are doing some work. Try again in a little while.',
         ],
       },
     ],
@@ -485,16 +499,15 @@ export const generatedHelpArticles: SupportArticle[] = [
     slug: "dropped-call",
     category: "video",
     title: "My call dropped — how do I rejoin?",
-    excerpt:
-      "Offline vs reconnecting states, the Rejoin button, and camera behavior.",
-    updated: "September 2026",
+    excerpt: "Offline and reconnecting messages, Join again, and your camera.",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/how-to-join", "recordings/finding-recordings"],
     sections: [
       {
         heading: "Rejoin, don't panic",
         paragraphs: [
-          "Brief drops reconnect automatically. If you see a Rejoin option, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A persistent “you are offline” message means your own connection is down: check Wi-Fi or mobile data first.",
+          "Brief drops reconnect automatically. If you see Join again, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A message saying your device is offline means your own connection is down: check Wi-Fi or mobile data first. If your connection is weak, choose Use less data to keep the sound steady.",
         ],
       },
       {
@@ -538,14 +551,14 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "video",
     title: "Where is the chat during and after my session?",
     excerpt: "In-call chat, post-session access, and retention windows.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["recordings/class-materials", "video/dropped-call"],
     sections: [
       {
         heading: "During and after",
         paragraphs: [
-          "Each session has its own chat channel for links, notes, and follow-ups shared during the call. The channel stays available after the session so you can retrieve what was posted.",
+          "In the room, choose Chat in the bar at the bottom. It opens beside the picture. Each session has its own chat channel for links, notes, and follow-ups shared during the call. The channel stays available after the session so you can retrieve what was posted.",
         ],
       },
       {

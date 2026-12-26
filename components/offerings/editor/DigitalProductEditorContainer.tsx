@@ -112,7 +112,7 @@ function homeRoutes(home: ProductEditorHome) {
   }
   const catalog = `/dashboard/organization/${home.orgId}/catalog`;
   return {
-    listHref: `${catalog}?tab=products`,
+    listHref: `${catalog}?type=product`,
     editHref: (id: string) => `${catalog}/products/${encodeURIComponent(id)}`,
     createUrl: `/api/organizations/${encodeURIComponent(home.orgId)}/digital-products`,
     listQueryKey: orgDigitalProductsQueryKey(home.orgId),

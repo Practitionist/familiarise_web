@@ -52,9 +52,13 @@ Outside `[orgId]`:
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `GET, POST /api/organizations`               | Signed in. Creating needs the platform role `ORG_OPERATOR` (or `ADMIN`, or an account not yet onboarded)                      |
 | `GET /api/organizations/public`              | No session. Public organisations only                                                                                         |
-| `POST /api/organizations/invitations/accept` | Signed in, body `{ invitationId }`. 409 `ONBOARDING_REQUIRED` until the account is set up                                     |
+| `POST /api/organizations/invitations/accept` | Signed in, body `{ token, grantConsent? }`. Each refusal carries a `code` ([below](#invitation-accept-refusals))              |
 | `/api/org-workspace/[orgWorkspaceId]/…`      | Signed in, and the id must be the caller's own profile, else 404                                                              |
 | `/api/admin/organizations/…`                 | Back office: `organizations.manage` for lifecycle and SSO, `invoices.manage` for money ([below](#platform-admin-money-doors)) |
+
+<a id="invitation-accept-refusals"></a>
+
+**Invitation accept refusals.** `InvitationRefusalCodeSchema` (`schemas/organizations.ts`) lists the codes the invite page shows a screen for: `INVITATION_NOT_FOUND`, `INVITATION_NOT_FOR_YOU`, `INVITATION_EMAIL_UNVERIFIED`, `INVITATION_EXPIRED`, `INVITATION_CANCELLED`, `INVITATION_ALREADY_ACCEPTED`, `ALREADY_MEMBER`, `ONBOARDING_REQUIRED`, `CONSENT_REQUIRED`, `ORG_NOT_FOUND`, `ORG_NOT_ACCEPTING`, `MEMBERSHIP_ERASED` and `NOT_AN_EXPERT`. The organisation's id and name are returned only to the verified invitee.
 
 ## 2. Conventions
 
@@ -97,6 +101,7 @@ A 404 can mean "not yours". A 409 means the state moved or a rule blocks: read a
 | `INVITE_EMAIL_DAILY_LIMIT`, `EMAIL_SENDING_STOPPED`                                           | 429, 503   | Nothing was written                                                                                                                                |
 | `PAYOUT_RECIPIENT_REQUIRES_FINANCE`                                                           | 403        | Changing where an expert is paid needs `members.payoutRecipient.change`                                                                            |
 | `PAYOUT_SECOND_APPROVER_REQUIRED`, `PAYOUT_SELF_APPROVAL_CONFIRM_REQUIRED`                    | 403, 409   | The [two-person rule](../../finance/40-payouts/05-org-payouts-and-clawbacks.md) on payout approval                                                 |
+| `PAYOUT_HELD`, `PAYOUT_CHANGED`                                                               | 409        | Familiarise holds the payout, so it can't be cancelled; or it moved since it was read                                                              |
 | `LEGACY_CLAIM_NO_TOKEN`                                                                       | 422        | Create the domain claim again, then verify it                                                                                                      |
 | `WEBHOOK_MEMBER_EVENTS_OWNER_ONLY`                                                            | 403        | [Member data](../40-compliance-and-data/04-outbound-webhooks.md#2-who-may-manage-endpoints)                                                        |
 | `EXPORT_NOT_READY`, `EXPORT_EXPIRED`                                                          | 409, 410   | [Exports](../40-compliance-and-data/03-data-export.md)                                                                                             |

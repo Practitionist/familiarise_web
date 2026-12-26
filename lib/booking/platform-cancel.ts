@@ -15,9 +15,10 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import {
-  committedSupportPaiseByPayment,
-  type RefundCharge,
-} from "@/lib/support/money-policy";
+  chargeOn,
+  readBookingCommittedRefunds,
+} from "@/lib/backoffice/session-refund-charges";
+import type { RefundCharge } from "@/lib/support/money-policy";
 
 const grants = new WeakMap<Request, { opsActionId: string }>();
 
@@ -72,35 +73,37 @@ export async function platformCancelCharges(
   });
   if (!appointment)
     throw new OpsRefusal("NOT_FOUND", "Appointment not found.", 404);
+  // The cancel pays what was still due back on the booking, so only what it leaves unpaid is added.
+  // Read after the balances: a refund that settles between the two then counts twice, never not at all.
+  const charge = async (due: { paymentId: string; newPaise: number }[]) => {
+    const committed = await prisma.$transaction((tx) =>
+      readBookingCommittedRefunds(tx, appointmentId),
+    );
+    return due.map(({ paymentId, newPaise }) => {
+      const on = committed.get(paymentId);
+      return on
+        ? chargeOn(paymentId, on, newPaise, "all")
+        : { paymentId, newPaise, priorPaise: 0 };
+    });
+  };
   if (appointment.webinarId || appointment.classId) {
     const payments = await prisma.payment.findMany({
       where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
       select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
-    const committed = await committedSupportPaiseByPayment(
-      prisma,
-      payments.map((p) => p.id),
+    return charge(
+      payments.map((payment) => ({
+        paymentId: payment.id,
+        newPaise: refundableBalancePaise(Number(payment.amountPaise), payment),
+      })),
     );
-    return payments.map((payment) => ({
-      paymentId: payment.id,
-      newPaise: refundableBalancePaise(Number(payment.amountPaise), payment),
-      priorPaise: committed.get(payment.id) ?? 0,
-    }));
   }
   const ctx = await resolveBookingRefundContext({
     appointmentId,
     consultationId: appointment.consultationId,
     mentorshipId: appointment.mentorshipId,
   });
-  if (!ctx.paidPayment) return [];
-  const committed = await committedSupportPaiseByPayment(prisma, [
-    ctx.paidPayment.id,
-  ]);
-  return [
-    {
-      paymentId: ctx.paidPayment.id,
-      newPaise: expectedRefundPaise,
-      priorPaise: committed.get(ctx.paidPayment.id) ?? 0,
-    },
-  ];
+  return ctx.paidPayment
+    ? charge([{ paymentId: ctx.paidPayment.id, newPaise: expectedRefundPaise }])
+    : [];
 }

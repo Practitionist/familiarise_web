@@ -3,12 +3,13 @@ import { notFound, redirect } from "next/navigation";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { deliversForOrg } from "@/lib/dashboard/nav/organization";
-import { InvitationsPanel } from "@/components/collaborators/InvitationsPanel";
 import {
   DashboardHeader,
   DashboardContent,
 } from "@/components/dashboard/PageScaffold";
 import { withQuery } from "@/lib/navigation/with-query";
+
+import { CoHosting } from "./CoHosting";
 
 /**
  * Co-hosting: a delivering member's own plans with this org. Viewers who
@@ -45,10 +46,10 @@ export default async function OrgCollaborationsPage({
     <>
       <DashboardHeader
         title="Co-hosting"
-        description={`Invitations to answer, the plans you help deliver, and the teams on your own webinars and classes at ${access.org.name}.`}
+        description="Sessions you give together with someone else."
       />
       <DashboardContent>
-        <InvitationsPanel orgScope={orgId} orgView={false} />
+        <CoHosting orgId={orgId} />
       </DashboardContent>
     </>
   );

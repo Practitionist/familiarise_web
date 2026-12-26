@@ -8,6 +8,12 @@ import SupportArticlePage from "@/app/support/[category]/[slug]/page";
 import { supportArticles } from "@/app/support/_data/support-content";
 import { metadata as notFoundMetadata } from "@/app/support/not-found";
 
+vi.mock("@/components/marketing/font", () => ({
+  hanken: { variable: "" },
+}));
+vi.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: null }),
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/support",
   notFound: () => {
@@ -28,8 +34,10 @@ describe("help article page", () => {
     const html = renderToStaticMarkup(
       await page(article.category, article.slug),
     );
-    expect(html).toMatch(/<h2 class="scroll-mt-\S+ pt-4 text-fluid-2xl/);
-    expect(html).toContain('<ul class="list-disc space-y-2 pl-6">');
+    expect(html).toMatch(/<h2 class="font-headline /);
+    expect(html).toContain(
+      '<ul class="list-disc space-y-2 pl-6 marker:text-page-deep">',
+    );
   });
 
   it("calls notFound for an unknown article and exports no robots value of its own", async () => {
