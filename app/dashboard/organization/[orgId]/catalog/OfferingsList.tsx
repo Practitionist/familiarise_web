@@ -268,15 +268,22 @@ export function OfferingsList({
             <EmptyState
               className="px-5"
               title="Invite an expert first"
-              description="What you sell is given by an expert at your organisation. Invite one, and come back once we’ve checked them."
+              description="Webinars and classes are given by an expert at your organisation. Invite one, and come back once we’ve checked them."
               action={
-                can("invitations.manage") && (
-                  <Button asChild className="min-h-10">
-                    <Link href={`/dashboard/organization/${orgId}/members`}>
-                      Go to Members
-                    </Link>
-                  </Button>
-                )
+                <div className="flex flex-wrap justify-center gap-2">
+                  {can("invitations.manage") && (
+                    <Button asChild className="min-h-10">
+                      <Link href={`/dashboard/organization/${orgId}/members`}>
+                        Go to Members
+                      </Link>
+                    </Button>
+                  )}
+                  {sellsProducts && orgActive && (
+                    <Button asChild variant="outline" className="min-h-10">
+                      <Link href={`${base}/products/new`}>Add a product</Link>
+                    </Button>
+                  )}
+                </div>
               }
             />
           )}

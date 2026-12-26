@@ -18,6 +18,7 @@ vi.mock("../../lib/auth-client", () => ({
 }));
 
 import { PayoutPage } from "../../app/dashboard/organization/[orgId]/payouts/[payoutId]/PayoutPage";
+import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "../../lib/payments/payouts/payout-requirements";
 import { PayoutsPageClient } from "../../app/dashboard/organization/[orgId]/payouts/PayoutsPageClient";
 
 const AT = "2026-12-05T06:00:00.000Z";
@@ -118,6 +119,27 @@ beforeEach(() => {
             pendingPaise: 9_684_000,
             counts: { PENDING: 1, total: 1 },
           },
+        });
+      case "/payout-account":
+        return Response.json({ payoutAccount: null });
+      case "/expert-payout-routing":
+        return Response.json({ data: [] });
+      case "/rate-cards":
+        return Response.json({
+          data: [
+            {
+              id: "rc_1",
+              planType: "WEBINAR",
+              planId: null,
+              platformBps: 1000,
+              orgBps: 3000,
+              expertBps: 6000,
+              effectiveFrom: AT,
+              effectiveTo: null,
+            },
+          ],
+          standard: { platformBps: 1000, orgBps: 1000, expertBps: 8000 },
+          scopedInUse: false,
         });
       case "/earnings":
         return Response.json({
@@ -283,6 +305,99 @@ describe("deciding on a payout", () => {
     expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel it" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+  });
+});
+
+describe("the bank account", () => {
+  it("says before saving that payouts to it wait, and sends only what the bank needs", async () => {
+    mockSearch = "tab=account";
+    list();
+    await press("Add a bank account");
+    const form = await screen.findByRole("dialog");
+    expect(form).toHaveTextContent(
+      `start ${PAYOUT_ACCOUNT_COOLING_OFF_MS / 3_600_000} hours after you save them, even if you already use this account`,
+    );
+    const type = (label: string | RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type("Name on the account", "Nilgiri Academy");
+    type("Account number", "123456789012");
+    type("Account number again", "123456789013");
+    type("Bank", "HDFC Bank");
+    type("IFSC", "hdfc0001234");
+    await press("Save account");
+    expect(await screen.findByRole("alert")).toHaveTextContent("don’t match");
+    expect(sent).toEqual([]);
+
+    type("Account number again", "1234 5678 9012");
+    await press("Save account");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      url: "/api/organizations/o1/payout-account",
+      method: "PUT",
+      body: {
+        accountHolderName: "Nilgiri Academy",
+        bankName: "HDFC Bank",
+        accountNumber: "123456789012",
+        ifscCode: "HDFC0001234",
+      },
+    });
+  });
+
+  it("is changed by an owner only", async () => {
+    role = "BILLING_ADMIN";
+    mockSearch = "tab=account";
+    list();
+    expect(await screen.findByText(/An owner adds/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add a bank account" }),
+    ).toBeNull();
+  });
+});
+
+describe("the shares", () => {
+  const open = () => {
+    mockSearch = "tab=shares";
+    list();
+  };
+
+  it("offers one share for every booking while nothing else is used", async () => {
+    open();
+    await press("Change it");
+    await screen.findByRole("dialog");
+    expect(screen.queryByText("Webinars only")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type("You %", "15");
+    await press("Use these shares");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "They make 105% now.",
+    );
+    type("Familiarise %", "5");
+    await press("Use these shares");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Familiarise’s share is at least 10%.",
+    );
+    expect(sent).toEqual([]);
+    type("Familiarise %", "10");
+    type("Expert %", "75");
+    await press("Use these shares");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      platformBps: 1000,
+      orgBps: 1500,
+      expertBps: 7500,
+      planType: null,
+    });
+  });
+
+  it("shows no share for one kind of session, because none is in use", async () => {
+    open();
+    expect(
+      await screen.findByText(/Familiarise 10%, Academy 10%, the expert 80%/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/one kind of session/)).toBeNull();
+    expect(screen.queryByText("Webinars")).toBeNull();
   });
 });
 

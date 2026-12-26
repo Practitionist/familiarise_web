@@ -73,7 +73,7 @@ export function ShareRow({
             {share}
           </span>
           <span className="block text-xs text-muted-foreground">
-            of each place
+            of each seat
           </span>
         </span>
         <ChevronRight

@@ -48,6 +48,12 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);

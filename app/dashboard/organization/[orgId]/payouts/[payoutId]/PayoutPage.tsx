@@ -60,6 +60,9 @@ const Amount = ({
 function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
   const { refundsPaise, clawbackRecoveredPaise } = payout;
   const tds = payout.tdsAmountPaise ?? 0;
+  const neverArrived = ["CANCELLED", "FAILED", "REVERSED"].includes(
+    payout.status,
+  );
   return (
     <Panel title={`How we got to ${rupees(payout.amountPaise)}`}>
       <PanelRows>
@@ -93,11 +96,9 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
           />
         )}
         <PanelRow
-          title="To your bank"
+          title={neverArrived ? "Would have reached your bank" : "To your bank"}
           detail={
-            payout.bank &&
-            payout.status !== "CANCELLED" &&
-            payout.status !== "FAILED"
+            payout.bank && !neverArrived
               ? `${payout.bank.name}, ending ${payout.bank.last4}`
               : undefined
           }
@@ -131,7 +132,7 @@ function Standing({
     return (
       <Note>
         <strong className="font-semibold">We’re checking this payout.</strong>{" "}
-        Nothing is sent until we’ve finished, and you don’t need to do anything.
+        Nothing is sent until we’ve finished.
       </Note>
     );
   }

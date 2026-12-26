@@ -52,13 +52,13 @@ export function TeamDrawer({
         <KeyValueList
           items={[
             {
-              label: "Price of a place",
+              label: "Price of a seat",
               value: plan.pricePaise > 0 ? rupees(plan.pricePaise) : "Free",
             },
             {
               label:
                 plan.host === "You" ? "Your share" : `${plan.host}’s share`,
-              value: `${100 - teamSharePercent(members)}% of each place`,
+              value: `${100 - teamSharePercent(members)}% of each seat`,
             },
           ]}
         />
@@ -89,7 +89,7 @@ export function TeamDrawer({
           )}
           {pending > 0 && (
             <p className="text-[13px] text-muted-foreground">
-              Someone who hasn’t answered earns only on places sold after they
+              Someone who hasn’t answered earns only on seats sold after they
               say yes.
             </p>
           )}
@@ -100,6 +100,7 @@ export function TeamDrawer({
             planTitle={plan.title}
             planPricePaise={plan.pricePaise}
             team={members}
+            label="Invite a co-host"
           />
         )}
       </div>

@@ -68,9 +68,9 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
                          Card disputes. /billing/invoices/[id] is one invoice.
 /catalog                 Offerings › What you offer: plans and products in one list, narrowed
                          by ?type= and ?status=. /catalog/new asks what it is and who gives
-                         it, then opens /catalog/[type]/new or /catalog/products/new. Times
-                         of an unsold class: /catalog/class/[classId]/timings. No page opens
-                         a saved webinar or class again. Products need ENABLE_HOST_ORGS.
+                         it, then opens /catalog/[type]/new or /catalog/products/new. Times of
+                         an unsold class: /catalog/class/[classId]/timings. No page opens a
+                         saved webinar or class again.
 /catalog/files           Offerings › Files: every plan's files; ?planId= manages one plan's.
 /catalog/cohosts         Offerings › Co-hosts: who gives each hosted plan; ?plan= opens one.
 /payouts                 Tabs Payouts | Earnings | Shares | Bank account. /payouts/[id] is one
@@ -127,15 +127,12 @@ cancel or ask to reschedule a 1:1 booking from it. Every refusal is
 
 ### Payout routing, approval and compensation
 
-Three pages here each read a matrix key. On Org › Payouts › Shares,
-a holder of `payouts.read` sees each EXPERT member's name and current payout
-recipient, and a holder of `members.payoutRecipient.change` (OWNER or BILLING_ADMIN)
-changes it through `/api/organizations/[orgId]/expert-payout-routing`; this is where a
-BILLING_ADMIN, who cannot open the member list, decides where experts are
-paid. `/payouts/[id]` reads who prepared the payout and how this viewer may
-approve it (`readOrgPayout` in `lib/data/org-payouts.ts`): with one press, by typing
-the slug when nobody else can, or not at all, with the names of who can. Cancel shows
-to `payouts.manage` while it waits and Familiarise does not hold it. An
+On Org › Payouts › Shares, a holder of `payouts.read` sees each EXPERT
+member's name and current payout recipient, and a holder of
+`members.payoutRecipient.change` (OWNER or BILLING_ADMIN) changes it, because a
+BILLING_ADMIN cannot open the member list. `/payouts/[id]` reads who prepared the
+payout and how this viewer may approve it (`readOrgPayout`): with one press, by
+typing the slug when nobody else can, or not at all, with the names of who can. An
 EXPERT's `/compensation` page shows only the split that applies to that
 expert, resolved as their membership override, else the org default, else the
 platform default, and the offering editor's Materials tab shows the expert a
@@ -282,10 +279,9 @@ Points the table compresses:
   (`lib/data/org-receivables.ts`). "To pay now" is what is left on issued and
   overdue invoices after credit notes and part payments. "Not paid yet" on the
   charges page is the `ORG_RECEIVABLE` ledger balance, invoiced or not.
-- **Payouts.** `payouts/ready` says what a payout prepared now would gather, from the
-  oldest ready earning, and what would refuse it, so the button shows only when it
-  works. A share for one kind of session shows only while
-  `RATE_CARD_SCOPED_RESOLUTION` is on, because nothing uses it otherwise.
+- **Payouts.** `payouts/ready` says what a payout would gather and what would
+  refuse it. A share for one kind of session shows only while
+  `RATE_CARD_SCOPED_RESOLUTION` is on.
 - **My pay and Requests are not role pages.** They follow the member's
   own expert profile, which is why the sidebar offers My pay only to
   the EXPERT role while the page also admits an OWNER who delivers.

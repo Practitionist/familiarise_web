@@ -98,7 +98,7 @@ function Invitation({ collab }: Readonly<{ collab: CollaborationWithPlan }>) {
             </strong>
           )}
           As {formatRole(terms.role).toLowerCase()} · you’d get{" "}
-          {terms.sharePercent}% of each place · answer by{" "}
+          {terms.sharePercent}% of each seat · answer by{" "}
           {formatDay(answerBy, zone)}
         </>
       }
@@ -180,18 +180,20 @@ function HelpingDrawer({
             />
           )}
           <Schedule collab={collab} />
-          <EndCollaborationDialog
-            kind="leave"
-            planRef={{ planType: collab.planType, planId: collab.planId }}
-            planTitle={collab.planTitle}
-            collaboratorId={collab.id}
-            personName="You"
-            trigger={
-              <Button variant="outline" className="min-h-10">
-                Stop helping with this
-              </Button>
-            }
-          />
+          <div>
+            <EndCollaborationDialog
+              kind="leave"
+              planRef={{ planType: collab.planType, planId: collab.planId }}
+              planTitle={collab.planTitle}
+              collaboratorId={collab.id}
+              personName="You"
+              trigger={
+                <Button variant="outline" className="min-h-10">
+                  Stop helping with this
+                </Button>
+              }
+            />
+          </div>
         </div>
       </SheetContent>
     </Sheet>
