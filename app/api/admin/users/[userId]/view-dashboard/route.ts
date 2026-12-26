@@ -22,6 +22,7 @@ export const POST = withOpsAction(
       const user = await tx.user.findUnique({
         where: { id: params.userId },
         select: {
+          id: true,
           expertProfile: { select: { id: true } },
           learnerProfile: { select: { id: true } },
         },
@@ -30,7 +31,7 @@ export const POST = withOpsAction(
         body.facet === "expert"
           ? user?.expertProfile?.id
           : user?.learnerProfile?.id;
-      if (!profileId) {
+      if (!user || !profileId) {
         throw new OpsRefusal(
           "NO_SUCH_DASHBOARD",
           "This person has no dashboard of that kind.",
@@ -38,7 +39,8 @@ export const POST = withOpsAction(
         );
       }
       return {
-        target: { kind: "User", id: params.userId },
+        // The guard matches the id as Postgres writes it, whatever case the address used.
+        target: { kind: "User", id: user.id },
         after: { facet: body.facet, profileId },
         response: {
           href:

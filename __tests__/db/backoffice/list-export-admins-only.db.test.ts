@@ -157,7 +157,8 @@ describe("a list's file is for admins", () => {
       await signIn("STAFF");
       const { GET } = routeModule.parse(await import(join(ROOT, file)));
       const res = await GET(new NextRequest(`http://test/${file}?fy=2026-27`));
-      expect(res.status).not.toBe(403);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toContain("application/json");
     },
   );
 });
