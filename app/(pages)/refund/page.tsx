@@ -144,11 +144,7 @@ export default function RefundPolicyPage() {
       </div>
 
       <h3>3.5 Voided Sessions and Missed-Session Remedies</h3>
-      {/* #1569 B2: the owner-decided void rule (D1) and remedy (D4,
-                  D6, D7), stated once here instead of the per-shape "flags
-                  it after ~2 hours, consultations only" language this section
-                  replaced. Credits are not offered; every remedy below is a
-                  cash refund. */}
+      {/* One void rule and remedy for every session type. No credits: each remedy here is a cash refund. */}
       <div>
         <div>
           <p>

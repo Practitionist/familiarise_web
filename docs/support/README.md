@@ -62,3 +62,7 @@ On the admin inbox, **Support reports** expands the Self-Serve Health and Monthl
 ## Deprecated & Superseded Approaches
 
 The previous `docs/support/` set described separate tickets and appointment threads, a single production-architecture page and a short schema page. Those pages were replaced by this set, and links elsewhere in the docs were repointed to the new pages. Separate ticket and thread tables, import aliases and legacy API stubs were removed in the pre-MVP cleanup, and canonical cases are seeded directly.
+
+## The public help centre
+
+`/support` lists every guide on one page and narrows the list as the reader types (`?q=`). Every help page ends the same way: a support request for a signed-in person, the contact form for everyone else, the refund and grievance pages, and the safety notice. A topic's `heading` in `support-categories.ts` is its short name there; `title` names it in page titles and dashboard help panels.
