@@ -146,9 +146,9 @@ describe("org appointments filter row", () => {
     });
     expect(
       screen.getByRole("searchbox", {
-        name: "Search plan or member on this page",
+        name: "Search by person or session",
       }),
-    ).toHaveAttribute("placeholder", "Search plan or member on this page…");
+    ).toHaveAttribute("placeholder", "Search by person or session");
     for (const name of ["Type", "Status"]) {
       expect(landmark).toContainElement(screen.getByRole("combobox", { name }));
     }
