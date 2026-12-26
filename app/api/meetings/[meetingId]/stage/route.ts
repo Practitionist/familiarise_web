@@ -23,6 +23,7 @@ import {
   confirmClassVoice,
   dropClassVoice,
   heardByRole,
+  maySendGrant,
   retireClassVoice,
 } from "@/lib/meetings/class-voice";
 import { announceStageChange } from "@/lib/meetings/room-events";
@@ -352,6 +353,10 @@ export async function POST(
     };
     // Listed before the grant, so a recording's start never meets a voice it does not know of.
     if (action === "grant") await addStageHolder(resolvedCallId, targetUserId);
+    if (voice && !maySendGrant(voice)) {
+      await dropVoice();
+      return roomChanged();
+    }
     try {
       await withStreamCircuitBreaker(async () => {
         const call = getStreamVideoClient().video.call(

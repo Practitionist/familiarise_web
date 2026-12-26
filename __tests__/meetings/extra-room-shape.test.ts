@@ -84,7 +84,7 @@ vi.mock("@/lib/stream/access-revocation", () => ({
 }));
 /** Its rules run on real rows in `class-room-lock.db.test.ts`; here only that the stage asks it. */
 const voice = vi.hoisted(() => ({
-  claimClassVoice: vi.fn(async () => ({})),
+  claimClassVoice: vi.fn(async () => ({ claimedAt: Date.now() })),
   confirmClassVoice: vi.fn(async () => true),
   heardByRole: async () => new Set<string>(),
 }));

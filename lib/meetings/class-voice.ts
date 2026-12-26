@@ -104,10 +104,19 @@ export interface VoiceClaim {
   streamCallId: string;
   userId: string;
   generation: Date;
+  /** Before the order was written, so a grant's age is never judged too young. */
+  claimedAt: number;
 }
 
-/** A voice check younger than this may belong to a grant Stream has not answered yet. */
-const GRANT_IN_FLIGHT_SECONDS = STREAM_VIDEO_TIMEOUT_MS / 1_000 + 5;
+/** A claim older than this no longer sends its grant to Stream. */
+const GRANT_START_MS = 5_000;
+/** A voice check younger than this may belong to a grant Stream has not answered yet: one that started in time and ran until it timed out. */
+const GRANT_IN_FLIGHT_SECONDS =
+  (GRANT_START_MS + STREAM_VIDEO_TIMEOUT_MS) / 1_000;
+
+/** Whether this grant may still be sent; later than that, another may own the learner's order. */
+export const maySendGrant = (claim: VoiceClaim) =>
+  Date.now() - claim.claimedAt < GRANT_START_MS;
 
 /**
  * Puts a learner among those who may be heard, with the order that owes their voice to the sweep.
@@ -124,6 +133,7 @@ export async function claimClassVoice(room: {
   byHost: boolean;
 }): Promise<VoiceClaim | "locked" | "busy"> {
   const { meetingId, userId, seats, byHost } = room;
+  const claimedAt = Date.now();
   const generation = voiceCheckDue();
   const lockedBySeats = isLockedBySeats(seats);
   const [answer] = await prisma.$queryRaw<
@@ -161,7 +171,13 @@ export async function claimClassVoice(room: {
   if (!answer) throw new Error("the meeting is gone");
   if (!answer.allowed) return "locked";
   if (!answer.ordered) return "busy";
-  return { meetingId, userId, generation, streamCallId: answer.streamCallId };
+  return {
+    meetingId,
+    userId,
+    generation,
+    claimedAt,
+    streamCallId: answer.streamCallId,
+  };
 }
 
 /** Takes a learner off the list; a grant on its way to them then gives way to this. */
