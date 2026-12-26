@@ -66,14 +66,15 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
 /billing                 Tabs, the way the organisation pays first: Wallet, Licence or
                          To pay back | Invoices | Not invoiced yet | Purchase orders |
                          Card disputes. /billing/invoices/[id] is one invoice.
-/catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one: a
-                         webinar with its time, a class whose times are set next, on
-                         /catalog/class/[classId]/timings. No page here opens a saved draft
-                         again, so none is offered.
-                         Tab Products (while ENABLE_HOST_ORGS is on): the org's digital
-                         products; /catalog/products/new and /catalog/products/[id].
-/catalog/cohosts         Offerings › Co-hosts: every hosted plan and its collaborators.
-/payouts                 Tabs Runs & earnings | Payout account | Rate cards & routing.
+/catalog                 Offerings › What you offer: plans and products in one list, narrowed
+                         by ?type= and ?status=. /catalog/new asks what it is and who gives
+                         it, then opens /catalog/[type]/new or /catalog/products/new. Times of
+                         an unsold class: /catalog/class/[classId]/timings. No page opens a
+                         saved webinar or class again.
+/catalog/files           Offerings › Files: every plan's files; ?planId= manages one plan's.
+/catalog/cohosts         Offerings › Co-hosts: who gives each hosted plan; ?plan= opens one.
+/payouts                 Tabs Payouts | Earnings | Shares | Bank account. /payouts/[id] is one
+                         payout: its bookings, approving it, cancelling it.
 /analytics               Reports: six months of sessions and spending, ratings, people, CSV.
 /audit                   Activity log: per-org OrgAuditLog, filtered by area, action, person and date.
 /audit/consent           Activity log › Data permissions: the ConsentArtifact roster;
@@ -96,7 +97,7 @@ content is now Billing tabs.
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `/members`      | `members` (roster), `invitations`                                                                                                                                                                           | Learning and teaching are a filter on the roster, not tabs. Invitations needs `invitations.manage`.                                 |
 | `/billing`      | `wallet`, `licence` or `member-spend` by how the organisation pays, `invoices`, `usage` (monthly invoice, or something still owed), `purchase-orders` (`purchaseOrders.read`), `disputes` (`disputes.read`) | The Purchase orders tab opens by permission, not by `requiresPO`: `requiresPO` only makes a PO mandatory on contracts and invoices. |
-| `/payouts`      | `runs` (Runs & earnings), `payout-account`, `rate-cards` (Rate cards & routing)                                                                                                                             | A BILLING_ADMIN repoints an expert's payout recipient from the routing section.                                                     |
+| `/payouts`      | Payouts, `earnings`, `shares`, `account`; `runs`, `rate-cards` and `payout-account` still open theirs                                                                                                       | A BILLING_ADMIN repoints an expert's payout recipient under Shares.                                                                 |
 | `/support`      | Cases, Your answer needed, Members' sessions                                                                                                                                                                | Layout-level links, not `?tab=`. Members' sessions needs `operations.read`.                                                         |
 | `/settings`     | one URL per section                                                                                                                                                                                         | Rendered by `SettingsLayout`; each section carries its own gate (see the matrix).                                                   |
 | `/library`      | Session documents, Session recordings; each with Mine and Everyone                                                                                                                                          | See "Library: Mine and Everyone".                                                                                                   |
@@ -126,15 +127,12 @@ cancel or ask to reschedule a 1:1 booking from it. Every refusal is
 
 ### Payout routing, approval and compensation
 
-Three pages and tabs here each read a matrix key. Org › Payouts carries an "Experts' payout routing" section, where
-a holder of `payouts.read` sees each EXPERT member's name and current payout
-recipient, and a holder of `members.payoutRecipient.change` (OWNER or BILLING_ADMIN)
-changes it through a confirm dialog backed by
-`/api/organizations/[orgId]/expert-payout-routing`; this is where a
-BILLING_ADMIN, who cannot open the member list, decides where experts are
-paid. Org › Payouts › Runs labels a PENDING batch "Awaiting approval", offers
-an "Awaiting approval (n)" filter, and shows Approve to holders of
-`payouts.approve`, because an org batch is paid only after approval. An
+On Org › Payouts › Shares, a holder of `payouts.read` sees each EXPERT
+member's name and current payout recipient, and a holder of
+`members.payoutRecipient.change` (OWNER or BILLING_ADMIN) changes it, because a
+BILLING_ADMIN cannot open the member list. `/payouts/[id]` reads who prepared the
+payout and how this viewer may approve it (`readOrgPayout`): with one press, by
+typing the slug when nobody else can, or not at all, with the names of who can. An
 EXPERT's `/compensation` page shows only the split that applies to that
 expert, resolved as their membership override, else the org default, else the
 platform default, and the offering editor's Materials tab shows the expert a
@@ -240,7 +238,7 @@ while the page itself renders an empty state when the capability is absent.
 | `/programs`                           | `canSponsor`            | `programs.read`; manage `programs.manage`                               |   ✓   |   ✓    |  read   |  read   |    —    |   —    |    —    |
 | `/contracts`                          | `canSponsor`            | `contracts.read`; manage `contracts.manage`                             |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
 | `/billing`                            | `canSponsor`            | `billing.read`; manage `billing.manage`                                 |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
-| `/catalog`, `/catalog/[type]/new`     | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog`, `/files`, `/new`          | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/catalog/class/[classId]/timings`    | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                 |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/catalog/products/*`                 | `canHost`               | `catalog.manage`                                                        |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/collaborations`                     | `canHost`               | `deliversForOrg`, own plans; `catalog.manage` is forwarded to Co-hosts  |   →   |   →    |    —    |    →    |    —    |  own   | own (p) |
@@ -279,9 +277,9 @@ Points the table compresses:
   (`lib/data/org-receivables.ts`). "To pay now" is what is left on issued and
   overdue invoices after credit notes and part payments. "Not paid yet" on the
   charges page is the `ORG_RECEIVABLE` ledger balance, invoiced or not.
-- **Payouts.** Three tabs. A BILLING_ADMIN cannot read the member list, so the
-  Expert routing section on the Rate cards & routing tab is where it decides
-  where experts are paid.
+- **Payouts.** `payouts/ready` says what a payout would gather and what would
+  refuse it. A share for one kind of session shows only while
+  `RATE_CARD_SCOPED_RESOLUTION` is on.
 - **My pay and Requests are not role pages.** They follow the member's
   own expert profile, which is why the sidebar offers My pay only to
   the EXPERT role while the page also admits an OWNER who delivers.

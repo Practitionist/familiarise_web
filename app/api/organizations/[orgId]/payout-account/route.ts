@@ -75,6 +75,8 @@ export async function GET(
       razorpayFundAccountId: true,
       status: true,
       verifiedAt: true,
+      payoutsAllowedFromAt: true,
+      payoutsFrozenAt: true,
       createdAt: true,
       updatedAt: true,
     },

@@ -1,286 +1,300 @@
 "use client";
 
-import { useState } from "react";
+/** Payouts › Bank account: where the organisation is paid, and changing it. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState } from "react";
+import { z } from "zod";
 
-import { KeyValueList, Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { ErrorState } from "@/components/dashboard/ErrorState";
 import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { TextField, TwoFields } from "@/components/dashboard/form/fields";
+import { Note } from "@/components/dashboard/form/parts";
+import { Panel } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { KeyValueList } from "@/components/dashboard/Section";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
-import { FieldError, invalidProps } from "@/components/ui/field-error";
-import { useToast } from "@/hooks/use-toast";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { toast } from "@/hooks/use-toast";
+import { getJson, orgApi } from "@/lib/dashboard/org-commerce/request";
+import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "@/lib/payments/payouts/payout-requirements";
 import type { Tone } from "@/lib/ui/tone";
-import { fetchWithReauth } from "@/lib/auth/reauth-client";
-import { PAYOUT_ACCOUNT_WAIT_COPY } from "@/lib/payments/payouts/payout-requirements";
+import { ZonedDay } from "../billing/ZonedDay";
+import { FormDialog } from "../settings/parts";
+import { payoutsKey, sendPayoutChange } from "./payout-api";
 
-type AccountStatus =
-  "PENDING_VERIFICATION" | "VERIFIED" | "FAILED_VERIFICATION" | "SUSPENDED";
+const account = z.object({
+  accountHolderName: z.string(),
+  accountNumberLast4: z.string(),
+  bankName: z.string(),
+  ifscCode: z.string().nullable(),
+  status: z.enum([
+    "PENDING_VERIFICATION",
+    "VERIFIED",
+    "FAILED_VERIFICATION",
+    "SUSPENDED",
+  ]),
+  payoutsAllowedFromAt: z.string().nullish(),
+  payoutsFrozenAt: z.string().nullish(),
+});
+type Account = z.output<typeof account>;
+const answer = z.object({ payoutAccount: account.nullable() });
 
-interface PayoutAccount {
-  accountHolderName: string;
-  accountNumberLast4: string;
-  bankName: string;
-  ifscCode: string | null;
-  status: AccountStatus;
-  verifiedAt: string | null;
-}
-
-const ACCOUNT_STATUS: Record<AccountStatus, { label: string; tone: Tone }> = {
-  PENDING_VERIFICATION: { label: "Confirming", tone: "caution" },
-  VERIFIED: { label: "Verified", tone: "success" },
-  FAILED_VERIFICATION: { label: "Couldn't verify", tone: "critical" },
-  SUSPENDED: { label: "Suspended", tone: "critical" },
+const STATUS: Record<Account["status"], { label: string; tone: Tone }> = {
+  PENDING_VERIFICATION: { label: "Being checked", tone: "caution" },
+  VERIFIED: { label: "Checked", tone: "success" },
+  FAILED_VERIFICATION: { label: "Couldn’t be checked", tone: "critical" },
+  SUSPENDED: { label: "Can’t be used", tone: "critical" },
 };
 
-// Same checks as the expert Get-paid form (PayoutAccountForm.tsx).
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const ACCOUNT_NUMBER = /^\d{9,18}$/;
+const WAIT_HOURS = PAYOUT_ACCOUNT_COOLING_OFF_MS / 3_600_000;
 
-const queryKey = (orgId: string) => ["org-payout-account", orgId] as const;
-
-interface FormErrors {
-  holder?: string;
-  bankName?: string;
-  accountNumber?: string;
-  confirm?: string;
-  ifsc?: string;
-}
-
-function AccountForm({
+function AccountDialog({
   orgId,
-  onSaved,
-}: Readonly<{ orgId: string; onSaved: () => void }>) {
-  const [holder, setHolder] = useState("");
-  const [bankName, setBankName] = useState("");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [confirmNumber, setConfirmNumber] = useState("");
-  const [ifsc, setIfsc] = useState("");
-  const [errors, setErrors] = useState<FormErrors>({});
+  first,
+  onClose,
+}: Readonly<{ orgId: string; first: boolean; onClose: () => void }>) {
   const queryClient = useQueryClient();
-  const { toast } = useToast();
-
-  const save = useMutation({
-    mutationFn: async (body: Record<string, string>) => {
-      const res = await fetchWithReauth(
-        `/api/organizations/${orgId}/payout-account`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(
-          errorMessageFromBody(json, "Could not save the account."),
-        );
-      }
-      return json as { payoutAccount: PayoutAccount };
-    },
-    onSuccess: async ({ payoutAccount }) => {
-      await queryClient.invalidateQueries({ queryKey: queryKey(orgId) });
-      toast({
-        title:
-          payoutAccount.status === "VERIFIED"
-            ? "Account verified"
-            : "Account saved",
-        description:
-          payoutAccount.status === "VERIFIED"
-            ? "The ₹1 test deposit confirmed the account."
-            : "We are confirming it with a ₹1 test deposit; check back in a minute.",
-      });
-      setAccountNumber("");
-      setConfirmNumber("");
-      onSaved();
-    },
-    onError: (err: Error) =>
-      toast({
-        title: "Not saved",
-        description: err.message,
-        variant: "destructive",
-      }),
+  const [form, setForm] = useState({
+    holder: "",
+    number: "",
+    again: "",
+    bank: "",
+    ifsc: "",
   });
+  const set = (key: keyof typeof form) => (value: string) =>
+    setForm((f) => ({ ...f, [key]: value }));
+  const number = form.number.replaceAll(/\s/g, "");
+  const again = form.again.replaceAll(/\s/g, "");
+  const ifsc = form.ifsc.trim().toUpperCase();
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const number = accountNumber.replace(/\s+/g, "");
-    const code = ifsc.trim().toUpperCase();
-    const next: FormErrors = {};
-    if (holder.trim().length < 2) {
-      next.holder = "Enter the name exactly as the bank has it.";
+  const [problem, setProblem] = useState<string | null>(null);
+  const wrong = (): string | null => {
+    if (form.holder.trim().length < 2) {
+      return "Enter the name exactly as the bank has it.";
     }
-    if (bankName.trim().length === 0) next.bankName = "Enter the bank's name.";
     if (!ACCOUNT_NUMBER.test(number)) {
-      next.accountNumber = "Account numbers are 9 to 18 digits.";
-    } else if (number !== confirmNumber.replace(/\s+/g, "")) {
-      next.confirm = "The two account numbers do not match.";
+      return "Account numbers have 9 to 18 digits.";
     }
-    if (!IFSC.test(code)) next.ifsc = "IFSC codes look like HDFC0001234.";
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
-    save.mutate({
-      accountHolderName: holder.trim(),
-      bankName: bankName.trim(),
-      accountNumber: number,
-      ifscCode: code,
-    });
+    if (number !== again) return "The two account numbers don’t match.";
+    if (!form.bank.trim()) return "Enter the bank’s name.";
+    return IFSC.test(ifsc) ? null : "IFSC codes look like HDFC0001234.";
   };
 
-  const field = (
-    id: keyof FormErrors,
-    label: string,
-    value: string,
-    onChange: (v: string) => void,
-    extra: React.InputHTMLAttributes<HTMLInputElement> = {},
-  ) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={`payout-${id}`}>{label}</Label>
-      <Input
-        id={`payout-${id}`}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        {...invalidProps(errors[id], `payout-${id}-error`)}
-        {...extra}
-      />
-      <FieldError id={`payout-${id}-error`} message={errors[id]} />
-    </div>
-  );
+  const save = useMutation({
+    mutationFn: async () =>
+      answer.parse(
+        await sendPayoutChange(orgId, "payout-account", "PUT", {
+          accountHolderName: form.holder.trim(),
+          bankName: form.bank.trim(),
+          accountNumber: number,
+          ifscCode: ifsc,
+        }),
+      ),
+    onSuccess: async ({ payoutAccount }) => {
+      await queryClient.invalidateQueries({ queryKey: payoutsKey(orgId) });
+      toast(
+        payoutAccount?.status === "VERIFIED"
+          ? { title: "Bank account saved and checked" }
+          : {
+              title: "Bank account saved",
+              description: "We’re checking it now. It can take a few minutes.",
+            },
+      );
+      onClose();
+    },
+    onError: (error: Error) => setProblem(error.message),
+  });
 
   return (
-    <form
-      onSubmit={submit}
-      className="max-w-3xl space-y-4"
-      aria-label="Organization payout account"
+    <FormDialog
+      title={first ? "Add a bank account" : "Change the bank account"}
+      description="We send ₹1 to check it. Every owner here gets an email about it."
+      submitLabel="Save account"
+      pendingLabel="Checking…"
+      isPending={save.isPending}
+      problem={problem}
+      onClose={onClose}
+      onSubmit={() => {
+        const found = wrong();
+        setProblem(found);
+        if (!found) save.mutate();
+      }}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        {field("holder", "Account holder name", holder, setHolder, {
-          autoComplete: "name",
-        })}
-        {field("bankName", "Bank name", bankName, setBankName)}
-        {field(
-          "accountNumber",
-          "Account number",
-          accountNumber,
-          setAccountNumber,
-          {
-            inputMode: "numeric",
-            autoComplete: "off",
-          },
-        )}
-        {field(
-          "confirm",
-          "Confirm account number",
-          confirmNumber,
-          setConfirmNumber,
-          {
-            inputMode: "numeric",
-            autoComplete: "off",
-          },
-        )}
-        {field("ifsc", "IFSC", ifsc, setIfsc, {
-          autoCapitalize: "characters",
-        })}
-      </div>
-      <p className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
-        {PAYOUT_ACCOUNT_WAIT_COPY}
+      <TextField
+        label="Name on the account"
+        hint="Exactly as the bank has it."
+        value={form.holder}
+        maxLength={200}
+        onChange={set("holder")}
+      />
+      <TwoFields>
+        <TextField
+          label="Account number"
+          value={form.number}
+          autoComplete="off"
+          maxLength={34}
+          onChange={set("number")}
+        />
+        <TextField
+          label="Account number again"
+          value={form.again}
+          autoComplete="off"
+          maxLength={34}
+          onChange={set("again")}
+        />
+      </TwoFields>
+      <TwoFields>
+        <TextField
+          label="Bank"
+          value={form.bank}
+          maxLength={120}
+          onChange={set("bank")}
+        />
+        <TextField
+          label="IFSC"
+          placeholder="HDFC0001234"
+          value={form.ifsc}
+          maxLength={11}
+          onChange={set("ifsc")}
+        />
+      </TwoFields>
+      <p className="text-[13px] leading-5 text-muted-foreground">
+        For safety, payouts to these details start {WAIT_HOURS} hours after you
+        save them, even if you already use this account. A first account added
+        before you’ve earned anything doesn’t wait. We keep only the last four
+        digits.
       </p>
-      <p className="text-xs text-muted-foreground">
-        The full account number goes to our payout partner once to confirm the
-        account with a ₹1 test deposit. We keep only its last four digits.
-      </p>
-      <Button type="submit" disabled={save.isPending}>
-        {save.isPending ? "Saving…" : "Save account"}
-      </Button>
-    </form>
+    </FormDialog>
   );
 }
 
-/**
- * Payouts › Payout account (#1527 Q6): the bank account org payouts settle
- * to. GET is MANAGER+ (read-only here); PUT is OWNER-only on the server, so
- * only an owner sees the form.
- */
+/** What keeps payouts from this account right now. */
+function Held({ held }: Readonly<{ held: Account }>) {
+  if (held.payoutsFrozenAt) {
+    return (
+      <Note
+        tone="error"
+        action={
+          <Button asChild variant="outline" className="min-h-10 bg-background">
+            <Link href="/dashboard/go/auto/support">Ask us</Link>
+          </Button>
+        }
+      >
+        <strong className="font-semibold">Payouts are stopped.</strong> No money
+        is sent until our team has checked this account with you.
+      </Note>
+    );
+  }
+  if (held.status === "FAILED_VERIFICATION" || held.status === "SUSPENDED") {
+    return (
+      <Note tone="error">
+        <strong className="font-semibold">
+          We can’t pay into this account.
+        </strong>{" "}
+        Check the name, number and IFSC, then save them again.
+      </Note>
+    );
+  }
+  const from = held.payoutsAllowedFromAt;
+  return from && Date.parse(from) > Date.now() ? (
+    <Note>
+      For safety, payouts to this account start on{" "}
+      <ZonedDay at={from} withTime />.
+    </Note>
+  ) : null;
+}
+
 export function PayoutAccountPanel({
   orgId,
   canEdit,
 }: Readonly<{ orgId: string; canEdit: boolean }>) {
   const [editing, setEditing] = useState(false);
-  const { data, isPending, isError, refetch } = useQuery({
-    queryKey: queryKey(orgId),
-    queryFn: async (): Promise<PayoutAccount | null> => {
-      const res = await fetch(`/api/organizations/${orgId}/payout-account`);
-      if (!res.ok) throw new Error("Failed to load the payout account");
-      const json = (await res.json()) as {
-        payoutAccount: PayoutAccount | null;
-      };
-      return json.payoutAccount;
-    },
+  const read = useQuery({
+    queryKey: [...payoutsKey(orgId), "account"],
+    queryFn: () => getJson(orgApi(orgId, "payout-account"), answer),
   });
 
-  if (isPending) return <Skeleton className="h-40 w-full" />;
-  if (isError) {
+  if (read.isError && !read.data) {
     return (
       <ErrorState
-        title="Couldn't load the payout account"
-        onRetry={() => void refetch()}
+        title="We couldn’t load the bank account"
+        description="Nothing has changed. Check your connection and try again."
+        onRetry={() => void read.refetch()}
       />
     );
   }
+  if (!read.data) return <PanelRowsSkeleton rows={3} />;
+  const saved = read.data.payoutAccount;
 
-  if (!data || editing) {
-    if (!canEdit) {
-      return (
-        <EmptyState
-          title="No payout account yet"
-          description="An owner of this organization adds the bank account payouts are sent to."
-        />
-      );
-    }
-    return (
-      <Section
-        title={data ? "Change payout account" : "Add a payout account"}
-        description="Payout runs send this organization's share to this account."
-        actions={
-          data ? (
-            <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          ) : undefined
-        }
-      >
-        <AccountForm orgId={orgId} onSaved={() => setEditing(false)} />
-      </Section>
-    );
-  }
-
-  const status = ACCOUNT_STATUS[data.status];
   return (
-    <Section
-      title="Payout account"
-      description="Payout runs send this organization's share here."
-      variant="card"
-      actions={
-        canEdit ? (
-          <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-            Change
-          </Button>
-        ) : undefined
-      }
-    >
-      <KeyValueList
-        items={[
-          { label: "Status", value: <StatusBadge {...status} /> },
-          { label: "Account holder", value: data.accountHolderName },
-          { label: "Bank", value: data.bankName },
-          { label: "Account", value: `•••• ${data.accountNumberLast4}` },
-          { label: "IFSC", value: data.ifscCode ?? "—" },
-        ]}
-      />
-    </Section>
+    <>
+      {saved && <Held held={saved} />}
+      {saved ? (
+        <Panel
+          title="Bank account"
+          padded
+          action={
+            canEdit && (
+              <Button
+                variant="ghost"
+                className="min-h-10"
+                onClick={() => setEditing(true)}
+              >
+                Change it
+              </Button>
+            )
+          }
+        >
+          <KeyValueList
+            items={[
+              { label: "Name", value: saved.accountHolderName },
+              {
+                label: "Bank",
+                value: `${saved.bankName}, ending ${saved.accountNumberLast4}`,
+              },
+              { label: "IFSC", value: saved.ifscCode ?? "Not added" },
+              {
+                label: "Status",
+                value: <StatusBadge {...STATUS[saved.status]} size="sm" />,
+              },
+            ]}
+          />
+        </Panel>
+      ) : (
+        <Panel>
+          <EmptyState
+            className="px-5"
+            title="No bank account yet"
+            description={
+              canEdit
+                ? "Add the account you’d like to be paid into."
+                : "An owner adds the account you’re paid into."
+            }
+            action={
+              canEdit && (
+                <Button className="min-h-10" onClick={() => setEditing(true)}>
+                  Add a bank account
+                </Button>
+              )
+            }
+          />
+        </Panel>
+      )}
+      {!canEdit && saved && (
+        <p className="text-sm text-muted-foreground">
+          Only an owner can change the bank account.
+        </p>
+      )}
+      {editing && (
+        <AccountDialog
+          orgId={orgId}
+          first={saved === null}
+          onClose={() => setEditing(false)}
+        />
+      )}
+    </>
   );
 }

@@ -1,11 +1,9 @@
 "use client";
 
 /**
- * The Collaborations page. Personal view: invitations waiting for the viewer,
- * the plans they help deliver, and their own plans that have a team.
- * Organisation view (`orgView`): every plan the organisation hosts that has a
- * team, managed by its operators. `orgScope` limits the hosted plans to one
- * organisation; unset, it shows the viewer's personal plans.
+ * The expert's own Collaborations page: invitations waiting for them, the plans
+ * they help deliver, and their personal plans that have a team. An
+ * organisation's co-hosts have pages of their own.
  */
 
 import { useId, type ReactNode } from "react";
@@ -24,7 +22,9 @@ import type {
   HostedPlanEntry,
 } from "./types";
 
-function collaborationsOf(data: CollaborationsData): CollaborationWithPlan[] {
+export function collaborationsOf(
+  data: CollaborationsData,
+): CollaborationWithPlan[] {
   return [
     ...data.webinarCollaborations.flatMap((c) =>
       c.webinarPlan
@@ -55,7 +55,7 @@ function collaborationsOf(data: CollaborationsData): CollaborationWithPlan[] {
   ];
 }
 
-function hostedPlansOf(data: CollaborationsData): HostedPlanEntry[] {
+export function hostedPlansOf(data: CollaborationsData): HostedPlanEntry[] {
   return [
     ...data.hostedWebinarPlans.map((p) => ({
       planType: "webinar" as const,
@@ -99,14 +99,8 @@ function Section({
   );
 }
 
-export function InvitationsPanel({
-  orgScope,
-  orgView = false,
-}: Readonly<{ orgScope?: string; orgView?: boolean }> = {}) {
-  const { data, isPending, isError, error, refetch } = useMyCollaborations({
-    orgScope,
-    orgView,
-  });
+export function InvitationsPanel() {
+  const { data, isPending, isError, error, refetch } = useMyCollaborations();
 
   if (isPending) {
     return (
@@ -142,38 +136,15 @@ export function InvitationsPanel({
       <EmptyState
         icon={Inbox}
         title="No collaborations yet"
-        description={
-          orgView
-            ? "A webinar or class of this organisation appears here once it has a collaborator. Its host invites the first one from the plan's Collaborators tab."
-            : "Invitations from other experts appear here. To bring someone onto one of your webinars or classes, open the plan and use its Collaborators tab."
-        }
+        description="Invitations from other experts appear here. To bring someone onto one of your webinars or classes, open the plan and use its Collaborators tab."
         action={
-          orgView ? undefined : (
-            <Button asChild variant="outline" size="sm">
-              <Link href={goHref("expert", "sell/programs")}>
-                Go to your group programs
-              </Link>
-            </Button>
-          )
+          <Button asChild variant="outline" size="sm">
+            <Link href={goHref("expert", "sell/programs")}>
+              Go to your group programs
+            </Link>
+          </Button>
         }
       />
-    );
-  }
-
-  if (orgView) {
-    return (
-      <Section title="Plans with collaborators" count={hostedPlans.length}>
-        <div className="space-y-3">
-          {hostedPlans.map((plan) => (
-            <HostedPlanCard
-              key={`${plan.planType}-${plan.planId}`}
-              plan={plan}
-              hostUser={plan.host}
-              hostLabel={plan.host?.name ?? "The organisation"}
-            />
-          ))}
-        </div>
-      </Section>
     );
   }
 
