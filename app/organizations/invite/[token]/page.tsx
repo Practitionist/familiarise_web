@@ -95,7 +95,7 @@ export default function InviteAcceptPage({
         ? { phase: "valid", invitation: parsed.data }
         : { phase: "unreachable" };
     };
-    read()
+    void read()
       .catch((): Preview => ({ phase: "unreachable" }))
       .then((next) => {
         if (current) setPreview(next);

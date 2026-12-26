@@ -27,7 +27,7 @@ export function PolicyJump({
   return (
     <div className="mt-7 grid gap-3 lg:hidden">
       <label className="grid gap-1.5 font-bold">
-        Policy
+        <span>Policy</span>
         <select
           value={current}
           onChange={(event) => router.push(event.target.value)}
@@ -42,7 +42,7 @@ export function PolicyJump({
       </label>
       {sections.length > 2 && (
         <label className="grid gap-1.5 font-bold">
-          Go to a section
+          <span>Go to a section</span>
           <select
             value=""
             onChange={(event) => {
