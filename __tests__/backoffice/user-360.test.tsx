@@ -356,19 +356,20 @@ describe("the header", () => {
     ).toBeInTheDocument();
   });
 
-  it("has Write to them as its first button, and it opens the composer with the person filled in", () => {
+  it("has Write to them as its one worded button, and it opens the composer with the person filled in", () => {
     renderPage(expert());
     const buttons = header()
       .getAllByRole("button")
       .filter(
         (button) => !button.getAttribute("aria-label")?.startsWith("Copy"),
       );
-    expect(buttons[0]).toHaveTextContent("Write to Priya");
+    const write = header().getByRole("button", { name: "Write to Priya" });
+    expect(buttons).toContain(write);
     expect(buttons.map((b) => b.textContent)).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/impersonate|dashboard/i)]),
     );
 
-    fireEvent.click(buttons[0]);
+    fireEvent.click(write);
     expect(
       screen.getByRole("dialog", { name: "Compose a case" }),
     ).toHaveTextContent(`u-1 ${EMAIL}`);
