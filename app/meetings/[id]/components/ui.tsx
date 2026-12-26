@@ -7,7 +7,7 @@ import { type ComponentProps, forwardRef, type ReactNode } from "react";
 import { cn } from "@/utils/tailwind";
 
 export const FOCUS =
-  "focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-current";
+  "focus-visible:[outline-style:solid] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-current";
 
 export const HEADLINE = "font-headline font-extrabold tracking-[-0.035em]";
 
@@ -71,7 +71,7 @@ export const BarButton = forwardRef<
       </span>
       <span>{label}</span>
       {Boolean(badge) && (
-        <span className="absolute right-1.5 top-1 grid h-5 min-w-5 place-items-center rounded-full bg-amber-300 px-1 text-xs font-bold text-black lg:right-3">
+        <span className="absolute left-1/2 top-1 ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-amber-300 px-1 text-xs font-bold text-black">
           {badgeLabel && <span className="sr-only">, {badgeLabel}: </span>}
           {badge}
         </span>

@@ -136,6 +136,14 @@ export default function CallEnded({
               See the support request
             </Link>
           )}
+          {outcome === "ended" && !isHost && appointmentId && (
+            <Link
+              href={goHref("auto", `appointments/${appointmentId}`)}
+              className={roomButton("main")}
+            >
+              Open the booking
+            </Link>
+          )}
           {outcome === "left" && onRejoin && (
             <button
               type="button"

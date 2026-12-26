@@ -108,8 +108,8 @@ export function MeetingLobbyGateCard({
       >
         {scheduled ? (
           <p>
-            Your session is scheduled for {scheduled}. The room opens{" "}
-            {WINDOW_MINUTES} minutes before.
+            Session time: {scheduled}. The room opens {WINDOW_MINUTES} minutes
+            before.
           </p>
         ) : (
           <p>{access.message}</p>
