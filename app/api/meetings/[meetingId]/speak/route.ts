@@ -144,6 +144,11 @@ export async function POST(
         { status: 429 },
       );
     if (voice === "busy") return busy();
+    // Reopened since it was found live, so nobody has asked about the call the voice would be given in.
+    if (voice.streamCallId !== access.streamCallId) {
+      await dropClassVoice(voice);
+      return busy();
+    }
     try {
       // Listed before the grant, so a recording's start never meets a voice it does not know of.
       await addStageHolder(voice.streamCallId, userId);

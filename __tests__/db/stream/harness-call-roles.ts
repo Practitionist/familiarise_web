@@ -62,6 +62,7 @@ const notFound = () =>
 
 type VendorOp =
   | "create"
+  | "get"
   | "query"
   | "members"
   | "permissions"
@@ -221,7 +222,7 @@ const videoCall = (id: string) => ({
   get: async () => {
     const call = fakeRooms.calls.get(id);
     if (call?.stopsDown) throw gatewayTimeout();
-    return {
+    const answer = {
       call: {
         ended_at: null,
         session: null,
@@ -229,6 +230,8 @@ const videoCall = (id: string) => ({
         recording: call?.recording ?? false,
       },
     };
+    await fakeRooms.arrive("get");
+    return answer;
   },
 });
 

@@ -143,9 +143,13 @@ sequenceDiagram
 | A second request while the first is on its way | it is refused and writes nothing, so each order has one owner                                                                  |
 | The request dies between grant and answer      | the check it wrote first stays owed, even if a lock came in between                                                            |
 
-The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written in the one statement that lists the learner and settled after the second look. A grant that has not gone out within 5 seconds of it (`GRANT_START_MS`) is dropped, and while it is younger than 20 seconds (`GRANT_IN_FLIGHT_SECONDS`: those 5 and the 15 a Stream request can last), no other grant to that learner is taken. The same wait follows a silence Stream refused, since that leaves the same row. A lock writes one for each learner it silences, and **Take off stage** writes one with the learner's removal from the list. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class a second lock is the fast way.
+The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written in the one statement that lists the learner and settled after the second look. A grant that has not gone out within 5 seconds of it (`GRANT_START_MS`) is dropped, and while it is open and younger than 20 seconds (`GRANT_IN_FLIGHT_SECONDS`: those 5 and the 15 we wait for Stream), no other grant to that learner is taken. A confirmed grant settles it, so nothing waits after a yes. The same wait follows a silence Stream refused, since that leaves the same row. A lock writes one for each learner it silences, and **Take off stage** writes one with the learner's removal from the list. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class a second lock is the fast way.
 
 A silence that is already on its way to Stream when a host invites the learner again can land after the invitation. The learner is then silent, and the host invites them once more.
+
+**What `stillHeard` can miss.** We stop waiting after 15 seconds, but Stream may still carry the grant out later. If a second grant and a lock both finished in between, that learner is heard in a locked room without being named. **Take off stage** silences them.
+
+**Recording.** A start and a no look at the stage list in Redis and at `speakingUserIds`, since a silence that crosses a new grant can drop the learner from the first. Whoever only the second names, without a yes, is silenced before the recording starts.
 
 **Rolling back.** Code from before the migration `20261226183001_class_room_lock` cannot act on a `CLASS_VOICE_CHECK`, so let the open ones drain first.
 
