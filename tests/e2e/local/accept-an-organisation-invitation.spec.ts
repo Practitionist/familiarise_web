@@ -73,12 +73,16 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   const theirPage = await anotherPerson();
   const invite = invitationScreen(theirPage);
   await invite.open(sent!.token);
-  await expect(invite.heading(ORGANISATION.name)).toBeVisible();
-  await expect(invite.invitedAs).toContainText("as a Learner");
+  await expect(invite.invitedHeading(ORGANISATION.name)).toBeVisible();
+  await expect(invite.invitedAs).toContainText("as a learner");
   await invite.signInToAccept();
   await signInScreen(theirPage).signIn(INVITEE.email, PASSWORD);
 
-  // Signing in returns to the link, which accepts and moves on by itself.
+  // Signing in returns to the link, which asks before joining.
+  await expect(invite.askToJoin(ORGANISATION.name)).toBeVisible();
+  expect(await memberships()).toEqual([]);
+  await invite.join(ORGANISATION.name);
+  await invite.openOrganisation(ORGANISATION.name);
   await expect(theirPage).toHaveURL(
     new RegExp(`/dashboard/organization/${organisation.id}/home$`),
   );

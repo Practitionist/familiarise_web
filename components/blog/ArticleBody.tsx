@@ -92,7 +92,7 @@ function elements(article: Article) {
     h3: (props: ComponentProps<"h3">) => (
       <h3
         id={props.id}
-        className={`${HEADING_OFFSET_CLASS} pt-2 text-fluid-xl font-semibold`}
+        className={`${HEADING_OFFSET_CLASS} pt-2 text-xl font-bold`}
       >
         {props.children}
       </h3>
@@ -102,7 +102,10 @@ function elements(article: Article) {
       <ul className={ARTICLE_UL_CLASS}>{props.children}</ul>
     ),
     ol: (props: ComponentProps<"ol">) => (
-      <ol start={props.start} className="list-decimal space-y-2 pl-6">
+      <ol
+        start={props.start}
+        className="list-decimal space-y-2 pl-6 marker:text-page-deep"
+      >
         {props.children}
       </ol>
     ),

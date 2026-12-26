@@ -284,7 +284,7 @@ sequenceDiagram
 - A completed reset verifies an unverified address, because it proves the inbox, and clears that address's sign-in wait.
 - Because the check runs before the token is consumed, a refused password does not burn the link.
 - An operator's first reset is their invitation: the mail says "set your password" and no "password changed" notice follows.
-- `POST /change-password` needs a fresh session and the breach check. The Settings form asks to sign out other devices and keeps this one, whose new session keeps the original sign-in time. A "password changed" notice follows.
+- `POST /change-password` needs a fresh session and the breach check. The Settings form asks to sign out other devices and keeps this one, whose new session keeps the original sign-in time. A "password changed" notice follows. The same form offers "I don't remember it", which requests a reset link for the signed-in address, because `/auth/forgot-password` turns signed-in visitors away.
 
 **Example.** Priya asks for a reset at 18:00 IST. The link works until 18:30. She sets a new password at 18:05, every device is signed out, and she signs in again with the new one.
 

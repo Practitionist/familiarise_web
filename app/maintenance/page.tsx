@@ -1,99 +1,139 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { z } from "zod";
 
 import { BrandWordmark } from "@/components/brand/BrandWordmark";
-import { formatEta } from "@/utils/formatting";
+import { hanken } from "@/components/marketing/font";
+import { HEADING, WRAP } from "@/components/marketing/Section";
+import { COMPANY_INFO } from "@/lib/company";
+import { cn } from "@/utils/tailwind";
 
-const AUTO_REFRESH_INTERVAL = 30_000; // 30 seconds
+import { returnPath } from "./return-path";
+
+const CHECK_EVERY_MS = 30_000;
+
+const HEALTH = z.object({
+  maintenance: z.object({
+    phase: z.string(),
+    reason: z.string().nullable().optional(),
+    estimatedEnd: z.string().nullable().optional(),
+  }),
+});
+
+const india = (options: Intl.DateTimeFormatOptions, date: Date) =>
+  new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    ...options,
+  }).format(date);
+
+/** The expected return in India time; null when unset, unreadable or past. */
+function returnTime(estimatedEnd: string | null) {
+  const end = new Date(estimatedEnd ?? "");
+  if (Number.isNaN(end.getTime()) || end.getTime() <= Date.now()) return null;
+  const clock = india({ hour: "numeric", minute: "2-digit" }, end);
+  const day = india({ day: "numeric", month: "long" }, end);
+  const today = day === india({ day: "numeric", month: "long" }, new Date());
+  return today
+    ? { short: clock, long: `${clock} today` }
+    : { short: `${clock}, ${day}`, long: `${clock} on ${day}` };
+}
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 export default function MaintenancePage() {
-  const [eta, setEta] = useState<string | null>(null);
+  const [estimatedEnd, setEstimatedEnd] = useState<string | null>(null);
   const [reason, setReason] = useState<string | null>(null);
+  const [back, setBack] = useState(false);
 
   useEffect(() => {
-    // Check maintenance status periodically and refresh when it ends
-    const checkStatus = async () => {
+    // `mayReload` is false on the first check: a page that was just rewritten
+    // here would otherwise reload at once, over and over, if the two disagree.
+    const check = async (mayReload: boolean) => {
       try {
         const res = await fetch("/api/health");
-        const data = await res.json();
-        if (data.maintenance?.phase === "OFF") {
-          window.location.href = "/";
+        const { maintenance } = HEALTH.parse(await res.json());
+        // Reduced service keeps the site open, so only OFFLINE holds people here.
+        if (maintenance.phase !== "OFFLINE") {
+          const path = returnPath(window.location);
+          if (path === null && !mayReload) return;
+          setBack(true);
+          clearInterval(interval);
+          if (path === null) window.location.reload();
+          else window.location.replace(path);
           return;
         }
-        setEta(data.maintenance?.estimatedEnd ?? null);
-        setReason(data.maintenance?.reason ?? null);
+        setEstimatedEnd(maintenance.estimatedEnd ?? null);
+        setReason(maintenance.reason ?? null);
       } catch {
-        // Health endpoint is exempt from maintenance — if it fails, just retry
+        // The health check is exempt from maintenance; try again next time.
       }
     };
 
-    checkStatus();
-    const interval = setInterval(checkStatus, AUTO_REFRESH_INTERVAL);
+    const interval = setInterval(() => void check(true), CHECK_EVERY_MS);
+    void check(false);
     return () => clearInterval(interval);
   }, []);
 
+  const time = returnTime(estimatedEnd);
+  let title = "We’re fixing a few things.";
+  if (back) title = "We’re back. Taking you in.";
+  else if (time) title = `${title} Back by ${time.short}.`;
+
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-gray-50 via-white to-gray-100">
-      {/* Animated background shapes */}
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute -left-40 -top-40 h-80 w-80 animate-pulse rounded-full bg-gray-200/40 blur-3xl" />
-        <div className="absolute -bottom-40 -right-40 h-80 w-80 animate-pulse rounded-full bg-gray-200/40 blur-3xl [animation-delay:1s]" />
-      </div>
-
-      <div className="relative z-10 mx-auto max-w-md px-6 text-center">
-        {/* Logo */}
-        <div className="mb-8 flex h-10 items-center justify-center">
-          <BrandWordmark size="lg" />
+    <main
+      className={cn(
+        hanken.variable,
+        "flex min-h-screen flex-col bg-black text-white",
+      )}
+    >
+      <header className={cn(WRAP, "flex min-h-20 items-center")}>
+        <BrandWordmark size="md" tone="inverse" />
+      </header>
+      <div
+        className={cn(WRAP, "flex flex-1 flex-col justify-center pb-24 pt-8")}
+      >
+        <h1 className={cn(HEADING, "max-w-[11em]")}>{title}</h1>
+        <div className="mt-6 max-w-[36em] space-y-4 text-lg text-zinc-300">
+          {back ? (
+            <p role="status">Opening the page you were on.</p>
+          ) : (
+            <>
+              <p>
+                {reason
+                  ? sentence(reason)
+                  : "Familiarise is closed for a short while."}{" "}
+                Your bookings, files and payments are safe.
+              </p>
+              <p>
+                {time
+                  ? `That’s ${time.long}, India time.`
+                  : "We don’t have a time yet."}{" "}
+                This page checks every 30 seconds and opens by itself.
+              </p>
+            </>
+          )}
         </div>
-
-        {/* Icon */}
-        <div className="mb-6 flex justify-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-            <svg
-              className="h-8 w-8 text-muted-foreground"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={1.5}
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 1 1-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 0 0 4.486-6.336l-3.276 3.277a3.004 3.004 0 0 1-2.25-2.25l3.276-3.276a4.5 4.5 0 0 0-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085"
-              />
-            </svg>
-          </div>
-        </div>
-
-        {/* Messaging */}
-        <h1 className="mb-3 text-fluid-3xl font-semibold tracking-tight text-foreground">
-          We&apos;re improving things
-        </h1>
-        <p className="mb-6 text-muted-foreground">
-          {reason ||
-            "Familiarise is undergoing scheduled maintenance. We'll be back shortly with a better experience."}
-        </p>
-
-        {/* ETA */}
-        {eta && (
-          <div className="mb-8 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground shadow-sm">
-            <span className="font-medium">Estimated return:</span>{" "}
-            {formatEta(eta)}
-          </div>
+        {!back && (
+          <ul className="mt-10 max-w-[44rem] border-b border-zinc-700">
+            {[
+              [
+                "Is your session today?",
+                "Keep this page open. When we’re back, join from your booking as usual.",
+              ],
+              ["Need us now?", `Write to ${COMPANY_INFO.email}.`],
+            ].map(([question, answer]) => (
+              <li
+                key={question}
+                className="grid gap-x-8 gap-y-1 border-t border-zinc-700 py-4 sm:grid-cols-[14rem_1fr]"
+              >
+                <b>{question}</b>
+                <span className="text-zinc-300">{answer}</span>
+              </li>
+            ))}
+          </ul>
         )}
-
-        {/* Progress indicator */}
-        <div className="mb-8 flex justify-center gap-1.5">
-          <div className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:0ms]" />
-          <div className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:150ms]" />
-          <div className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:300ms]" />
-        </div>
-
-        <p className="text-xs text-muted-foreground/70">
-          This page auto-refreshes every 30 seconds
-        </p>
       </div>
-    </div>
+    </main>
   );
 }

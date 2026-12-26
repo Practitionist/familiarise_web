@@ -129,7 +129,14 @@ vi.mock("../../lib/prisma", () => {
         return row;
       }),
     },
-    payment: { findFirst: vi.fn(async () => mockStore.payment) },
+    payment: {
+      findFirst: vi.fn(async () => mockStore.payment),
+      // On no booking, so only refunds and remedies are committed on it.
+      findUnique: vi.fn(async () => ({
+        ...mockStore.payment,
+        appointmentId: null,
+      })),
+    },
     refund: {
       findFirst: vi.fn(async () => mockStore.keyedRefund),
       findMany: vi.fn(async ({ where }: { where: Where }) =>

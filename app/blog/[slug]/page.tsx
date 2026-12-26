@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 
 import { ArticleBody } from "@/components/blog/ArticleBody";
 import { ArticleLayout } from "@/components/blog/ArticleLayout";
+import { PALETTES } from "@/components/marketing/palettes";
+import { Shell } from "@/components/marketing/Shell";
 import { visibleArticles } from "@/lib/blog/loader";
 import { articleJsonLd, articleMetadata } from "@/lib/blog/seo";
 
@@ -28,12 +30,14 @@ export default async function BlogArticlePage({ params }: Props) {
   if (!article) notFound();
 
   return (
-    <ArticleLayout article={article} articles={visibleArticles()}>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: articleJsonLd(article) }}
-      />
-      <ArticleBody article={article} />
-    </ArticleLayout>
+    <Shell palette={PALETTES.cobalt}>
+      <ArticleLayout article={article} articles={visibleArticles()}>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: articleJsonLd(article) }}
+        />
+        <ArticleBody article={article} />
+      </ArticleLayout>
+    </Shell>
   );
 }
