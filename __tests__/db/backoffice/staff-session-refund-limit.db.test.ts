@@ -31,6 +31,7 @@ import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { decideWithinStaffLimit } from "../../../lib/backoffice/session-refund-limit";
 import { OpsRefusal } from "../../../lib/backoffice/ops-refusal-error";
+import { BookingLockUnavailableError } from "../../../utils/appointmentlock";
 import {
   rollingRefundPaise,
   staffRefundRoomPaise,
@@ -409,12 +410,20 @@ describe("expert absent on a consultation, refunded at once", () => {
       code: "SESSION_MOVED",
       auditAfter: { reservedPaise: 0 },
     });
+    expect(
+      await decide(new BookingLockUnavailableError("outcome")),
+    ).toMatchObject({
+      code: "BOOKING_LOCK_UNAVAILABLE",
+      httpStatus: 503,
+      auditAfter: { reservedPaise: 0 },
+    });
     const lost = new Error("connection lost");
     expect(await decide(lost)).toBe(lost);
     expect(await decide(lost)).toMatchObject({
       code: "STAFF_REFUND_IN_PROGRESS",
     });
     expect(intents).toEqual([
+      { reservedPaise: 400_000 },
       { reservedPaise: 400_000 },
       { reservedPaise: 400_000 },
     ]);

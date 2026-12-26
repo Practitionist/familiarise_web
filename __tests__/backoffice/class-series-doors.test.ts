@@ -45,6 +45,9 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     $transaction: async (fn: (t: unknown) => unknown) =>
       fn({ opsActionLog: { create: (a: unknown) => create(a) } }),
+    appointmentOccurrence: {
+      findUnique: async () => ({ appointmentId: "appt_1" }),
+    },
     opsActionLog: {
       create: (a: unknown) => create(a),
       // A staff cancel reads the member's rolling total, reserves its refund and settles that row.

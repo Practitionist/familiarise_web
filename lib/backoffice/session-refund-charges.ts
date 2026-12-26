@@ -1,15 +1,15 @@
 /**
- * What a back-office decision on one session can refund, per payment, for the staff refund limits: the refund it sends
- * at once, or the one a later job sends when no make-up comes or the plan ends. Each figure is the settling job's own
- * price (`settle-cancelled-sessions.ts`, the no-show claim, the released-seat share). What the job leaves for a person
- * is not a refund here, and a session whose refund an earlier decision already started adds nothing. Read only.
+ * What session decisions commit on a booking's payments, for the staff refund limits. `sessionRefundCharges` prices one
+ * decision: the refund it sends at once, or the one a later job sends when no make-up comes or the plan ends.
+ * `readCommittedRefunds` is every staff door's one reading of what a payment already gave back or still owes.
+ * Each figure is the settling job's own price (`settle-cancelled-sessions.ts`, the no-show claim, the released-seat
+ * share). What a job leaves for a person is not a refund here. Read only.
  */
 import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import {
   isCompletedOccurrence,
-  sessionShareOf,
   sessionsTotalOf,
 } from "@/lib/booking/entitlement";
 import {
@@ -21,7 +21,6 @@ import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,
-  PAID_SEAT_PAYMENT_WHERE,
   seatsOfPayments,
   sessionRefundSpent,
 } from "@/lib/booking/seat-session";
@@ -41,6 +40,7 @@ import {
   committedSupportPaiseByPayment,
   type RefundCharge,
 } from "@/lib/support/money-policy";
+import { planEndMarker } from "@/scripts/appointments/settle-cancelled-sessions";
 import { canRefundSession, type SessionDecision } from "./void-word";
 
 const SESSION_SELECT = {
@@ -54,28 +54,12 @@ const SESSION_SELECT = {
   voidedAt: true,
   hostCancelledAt: true,
   seatsSettledAt: true,
+  deletedAt: true,
+  isTentative: true,
 } satisfies Prisma.AppointmentOccurrenceSelect;
 type SessionRow = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof SESSION_SELECT;
 }>;
-
-const BOOKING_SELECT = {
-  classId: true,
-  webinarId: true,
-  consultationId: true,
-  mentorshipId: true,
-  class: { select: { status: true } },
-  webinar: { select: { status: true } },
-  consultation: { select: { status: true } },
-  mentorship: {
-    select: {
-      status: true,
-      sessionsTotal: true,
-      mentorshipPlan: { select: { totalSessions: true } },
-    },
-  },
-} satisfies Prisma.AppointmentSelect;
-type Booking = Prisma.AppointmentGetPayload<{ select: typeof BOOKING_SELECT }>;
 
 const PAYMENT_SELECT = {
   id: true,
@@ -83,6 +67,7 @@ const PAYMENT_SELECT = {
   createdAt: true,
   amountPaise: true,
   paymentIntent: true,
+  goodwillCoveredPaise: true,
   refundOwedKey: true,
   refundOwedPaise: true,
   refunds: {
@@ -92,54 +77,71 @@ const PAYMENT_SELECT = {
       amountPaise: true,
       metadata: true,
       status: true,
+      purpose: true,
     },
   },
   disputes: REFUNDABLE_BALANCE_SELECT.disputes,
 } satisfies Prisma.PaymentSelect;
 
-const readPayments = (
-  db: Tx,
-  appointmentId: string,
-  where: Prisma.PaymentWhereInput,
-) =>
-  db.payment.findMany({
+/** One booking as the settling jobs price it. */
+async function readBookingMoney(db: Tx, appointmentId: string) {
+  const booking = await db.appointment.findUniqueOrThrow({
+    where: { id: appointmentId },
     relationLoadStrategy: "join",
-    where: {
-      ...where,
-      appointmentId,
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
+    select: {
+      classId: true,
+      class: { select: { status: true } },
+      webinar: { select: { status: true } },
+      consultation: { select: { status: true } },
+      mentorship: {
+        select: {
+          id: true,
+          status: true,
+          sessionsTotal: true,
+          mentorshipPlan: { select: { totalSessions: true } },
+        },
+      },
     },
+  });
+  const payments = await db.payment.findMany({
+    relationLoadStrategy: "join",
+    where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
     select: PAYMENT_SELECT,
   });
-
-type PricedPayment = Awaited<ReturnType<typeof readPayments>>[number];
-
-/** One payment's part of the decision, with what other sessions of the booking are already due back on it. */
-interface Share {
-  paymentId: string;
-  /** What was paid: the charge and all that is unsent never send back more. */
-  paidPaise: number;
-  newPaise: number;
-  /** Committed by earlier decisions and not sent yet. */
-  unsentPaise: number;
+  const sessions = await db.appointmentOccurrence.findMany({
+    where: { appointmentId },
+    select: SESSION_SELECT,
+  });
+  const isClass = booking.classId !== null;
+  return {
+    ...booking,
+    /** The class, webinar or consultation; none for a plan, or a trial, whose refund is a person's to decide. */
+    parent: booking.class ?? booking.webinar ?? booking.consultation,
+    isClass,
+    payments,
+    sessions,
+    seats: await seatsOfPayments(db, appointmentId, payments),
+    returnedByEnd: isClass
+      ? await readReturnedByEarlyEnd(db, appointmentId, payments, sessions)
+      : () => false,
+  };
 }
-
-const paidOn = (payment: PricedPayment) => ({
-  paymentId: payment.id,
-  paidPaise: payment.amountPaise,
-});
+type BookingMoney = Awaited<ReturnType<typeof readBookingMoney>>;
+type PricedPayment = BookingMoney["payments"][number];
 
 /** An earlier decision already started this session's refund: a void that waits for no confirmation. */
 const refundStarted = (session: SessionRow) =>
   session.completionStatus === "VOIDED" && isSettleableVoidVerdict(session);
 
-/** The refund another door owes on the payment and has not sent; the decided session's own is priced as itself. */
-function unsentMarkerPaise(payment: PricedPayment, sessionId: string): number {
+const isCredit = (payment: PricedPayment) =>
+  fundingRailForIntent(payment.paymentIntent) === "CREDITS";
+
+/** The payment's owed refund that no door has sent; one under `exceptKey` is the asking decision's own. */
+function unsentMarkerPaise(payment: PricedPayment, exceptKey?: string): number {
   const key = payment.refundOwedKey;
   if (
     !key ||
-    keyBase(key) === occurrenceRefundKey(sessionId, payment.id) ||
+    keyBase(key) === exceptKey ||
     payment.refunds.some(
       (r) => r.dedupeKey && keyBase(r.dedupeKey) === keyBase(key),
     )
@@ -150,91 +152,238 @@ function unsentMarkerPaise(payment: PricedPayment, sessionId: string): number {
   return Math.min(Number(payment.refundOwedPaise ?? balance), balance);
 }
 
-/** Every live seat that held the session, at what the missed-session job would send it: a class session's share, else the balance. */
-async function seatShares(
-  db: Tx,
-  session: SessionRow,
-  isClass: boolean,
-): Promise<Share[]> {
-  const { appointmentId } = session;
-  const sessions = await db.appointmentOccurrence.findMany({
-    where: { appointmentId },
-    select: { ...SESSION_SELECT, deletedAt: true },
-  });
-  const runs = (ordinal: number) =>
-    sessions.some(
-      (s) =>
-        s.id !== session.id &&
-        s.ordinal === ordinal &&
-        !s.deletedAt &&
-        isLiveSession(s),
-    );
-  if (runs(session.ordinal)) return [];
-  const payments = await readPayments(
-    db,
-    appointmentId,
-    PAID_SEAT_PAYMENT_WHERE,
+/** Whether another occurrence runs, or ran, this session's number: then nobody is refunded for it. */
+const isMadeUp = (money: BookingMoney, session: SessionRow) =>
+  money.sessions.some(
+    (s) =>
+      s.id !== session.id &&
+      s.ordinal === session.ordinal &&
+      !s.deletedAt &&
+      isLiveSession(s),
   );
-  const seats = await seatsOfPayments(db, appointmentId, payments);
-  const returnedByEnd = isClass
-    ? await readReturnedByEarlyEnd(db, appointmentId, payments, sessions)
-    : () => false;
+
+/** What the missed-session job would send this payment's live seat for `missed`: a class session's share, else the balance. */
+function missedSessionPaise(
+  money: BookingMoney,
+  payment: PricedPayment,
+  missed: SessionRow,
+  exceptKey?: string,
+): number {
+  const { isClass } = money;
+  const seat = money.seats.get(payment.id);
+  if (
+    !seat ||
+    isMadeUp(money, missed) ||
+    missedSessionClaim({ ...missed, isClass }, seat, payment) !== "refund" ||
+    sessionRefundSpent(
+      payment.refunds,
+      occurrenceRefundKey(missed.id, payment.id),
+    ) ||
+    money.returnedByEnd(payment.id, missed.ordinal)
+  ) {
+    return 0;
+  }
+  const balance = owedBalancePaise(payment.amountPaise, payment);
+  if (!isClass) return balance;
+  const outstanding = sessionOutstandingPaise({
+    payment,
+    sessionsSold: seat.sessionsSold,
+    ordinal: missed.ordinal,
+    carriers: money.sessions,
+    exceptKey,
+  });
+  return Math.min(balance, outstanding);
+}
+
+/** The plan's voids whose sessions were never placed again, and how many others stand, both leaving out `except`. */
+function planCounts(money: BookingMoney, total: number, except?: SessionRow) {
+  const others = money.sessions.filter(
+    (s) => s.id !== except?.id && !s.isTentative && !s.deletedAt,
+  );
+  const standing = others.filter(
+    (s) => isLiveSession(s) || isCompletedOccurrence(s),
+  ).length;
+  const voids = others.filter(
+    (s) => !s.seatsSettledAt && refundStarted(s),
+  ).length;
+  const unplaced = Math.max(0, total - standing - (except ? 1 : 0));
+  return { standing, voids: Math.min(voids, unplaced) };
+}
+
+/** The money the plan's end sends for `voids` lost sessions, by the job's own netting; 0 on a plan paid in credit. */
+function planEndPaise(
+  planId: string,
+  payment: PricedPayment,
+  voids: number,
+  total: number,
+): number {
+  return planEndMarker(planId, payment, voids, total)?.amountPaise ?? 0;
+}
+
+/** What earlier decisions committed on one payment and no job has sent, leaving out the session being decided. */
+async function unsentOn(
+  db: Tx,
+  money: BookingMoney,
+  payment: PricedPayment,
+  except?: SessionRow,
+): Promise<{ missedPaise: number; owedPaise: number }> {
+  const markerPaise = unsentMarkerPaise(
+    payment,
+    except && occurrenceRefundKey(except.id, payment.id),
+  );
+  const { mentorship, parent } = money;
+  if (mentorship) {
+    const runs =
+      mentorship.status === "APPROVED" || mentorship.status === "COMPLETED";
+    const total = sessionsTotalOf(mentorship);
+    const { standing, voids } = planCounts(money, total, except);
+    if (!runs || voids === 0) return { missedPaise: 0, owedPaise: markerPaise };
+    const creditPaise =
+      isCredit(payment) && standing === 0 && !except
+        ? await wholeReturnPaise(db, payment)
+        : 0;
+    return {
+      missedPaise: 0,
+      owedPaise:
+        markerPaise +
+        creditPaise +
+        planEndPaise(mentorship.id, payment, voids, total),
+    };
+  }
+  if (!parent || parent.status === "CANCELLED") {
+    return { missedPaise: 0, owedPaise: markerPaise };
+  }
   // One refund per session number, whichever of its occurrences was missed.
-  const otherMisses = new Map(
-    sessions
+  const misses = new Map(
+    money.sessions
       .filter(
         (s) =>
-          s.ordinal !== session.ordinal &&
+          s.ordinal !== except?.ordinal &&
           !s.deletedAt &&
           !s.seatsSettledAt &&
-          !!missedAt(s) &&
-          (s.completionStatus === "CANCELLED" || refundStarted(s)) &&
-          !runs(s.ordinal),
+          missedAt(s) !== null &&
+          (s.completionStatus === "CANCELLED" || refundStarted(s)),
       )
       .map((s) => [s.ordinal, s]),
   );
-  return payments.flatMap((payment) => {
-    const seat = seats.get(payment.id);
-    if (!seat) return [];
-    const balance = owedBalancePaise(payment.amountPaise, payment);
-    const shareOf = (missed: SessionRow, exceptKey?: string) => {
-      if (
-        missedSessionClaim({ ...missed, isClass }, seat, payment) !==
-          "refund" ||
-        sessionRefundSpent(
-          payment.refunds,
-          occurrenceRefundKey(missed.id, payment.id),
-        ) ||
-        returnedByEnd(payment.id, missed.ordinal)
-      ) {
-        return 0;
-      }
-      if (!isClass) return balance;
-      const { ordinal } = missed;
-      const outstanding = sessionOutstandingPaise({
-        payment,
-        sessionsSold: seat.sessionsSold,
-        ordinal,
-        carriers: sessions,
-        exceptKey,
-      });
-      return Math.min(balance, outstanding);
-    };
-    return [
-      {
-        ...paidOn(payment),
-        newPaise: shareOf(session, occurrenceRefundKey(session.id, payment.id)),
-        unsentPaise:
-          unsentMarkerPaise(payment, session.id) +
-          [...otherMisses.values()].reduce((sum, s) => sum + shareOf(s), 0),
-      },
-    ];
-  });
+  return {
+    missedPaise: [...misses.values()].reduce(
+      (sum, s) => sum + missedSessionPaise(money, payment, s),
+      0,
+    ),
+    owedPaise: markerPaise,
+  };
 }
 
-/** An expert absent from a consultation refunds the whole booking at once, unless its cancel already settled it. */
+/** What one payment already gave back or still owes, whoever decided it. */
+export interface CommittedRefund {
+  paidPaise: number;
+  /** Live refunds and approved support remedies. */
+  returnedPaise: number;
+  /** Shares of missed sessions the 14-day job still sends. */
+  missedPaise: number;
+  /** An owed refund or a plan's end share, which a later refund towards the booking pays first. */
+  owedPaise: number;
+}
+
+/** Unsent money is read first, so a refund a job sends meanwhile is counted twice for a moment, never missed. */
+async function committedOn(
+  db: Tx,
+  money: BookingMoney,
+  opts: { except?: SessionRow; excludeRecommendationId?: string } = {},
+): Promise<Map<string, CommittedRefund>> {
+  const { payments } = money;
+  const unsent: Awaited<ReturnType<typeof unsentOn>>[] = [];
+  for (const payment of payments) {
+    unsent.push(await unsentOn(db, money, payment, opts.except));
+  }
+  const returned = await committedSupportPaiseByPayment(
+    db,
+    payments.map((p) => p.id),
+    opts,
+  );
+  return new Map(
+    payments.map((payment, i) => [
+      payment.id,
+      {
+        ...unsent[i],
+        paidPaise: payment.amountPaise,
+        returnedPaise: returned.get(payment.id) ?? 0,
+      },
+    ]),
+  );
+}
+
+/**
+ * The one reading of what is committed on a payment, for every door a STAFF limit judges. A payment on no booking has
+ * only its refunds and remedies.
+ */
+export async function readCommittedRefunds(
+  db: Tx,
+  paymentId: string,
+  opts: { excludeRecommendationId?: string } = {},
+): Promise<CommittedRefund> {
+  const payment = await db.payment.findUnique({
+    where: { id: paymentId },
+    select: { appointmentId: true, amountPaise: true },
+  });
+  const onBooking = payment?.appointmentId
+    ? (
+        await committedOn(
+          db,
+          await readBookingMoney(db, payment.appointmentId),
+          opts,
+        )
+      ).get(paymentId)
+    : undefined;
+  if (onBooking) return onBooking;
+  const returned = await committedSupportPaiseByPayment(db, [paymentId], opts);
+  return {
+    paidPaise: payment?.amountPaise ?? 0,
+    returnedPaise: returned.get(paymentId) ?? 0,
+    missedPaise: 0,
+    owedPaise: 0,
+  };
+}
+
+/** {@link readCommittedRefunds} for every payment of one booking. */
+export const readBookingCommittedRefunds = async (
+  db: Tx,
+  appointmentId: string,
+) => committedOn(db, await readBookingMoney(db, appointmentId));
+
+/**
+ * A refund of `newPaise` as the per-payment limit judges it. `pays` is what of the unsent money the refund itself pays:
+ * none, the owed part (a hand refund that is not goodwill), or all (an end of the booking or seat). Together they never
+ * send back more than was paid.
+ */
+export function chargeOn(
+  paymentId: string,
+  committed: CommittedRefund,
+  newPaise: number,
+  pays: "none" | "owed" | "all",
+): RefundCharge {
+  const { paidPaise, returnedPaise, missedPaise, owedPaise } = committed;
+  const left = (paise: number) => Math.max(0, paise - newPaise);
+  const unsent = {
+    none: missedPaise + owedPaise,
+    owed: missedPaise + left(owedPaise),
+    all: left(missedPaise + owedPaise),
+  }[pays];
+  const room = Math.max(0, paidPaise - returnedPaise - newPaise);
+  return {
+    paymentId,
+    newPaise,
+    priorPaise: returnedPaise + Math.min(unsent, room),
+  };
+}
+
+type Share = { paymentId: string; newPaise: number };
+
+/** An expert absent from a consultation refunds the whole booking at once, unless an earlier ruling already did. */
 async function absentExpertShares(
   db: Tx,
+  money: BookingMoney,
   session: SessionRow,
 ): Promise<Share[]> {
   const alreadyRuled =
@@ -246,114 +395,86 @@ async function absentExpertShares(
     return [];
   }
   const shares: Share[] = [];
-  for (const payment of await readPayments(db, session.appointmentId, {})) {
+  for (const payment of money.payments) {
     shares.push({
-      ...paidOn(payment),
+      paymentId: payment.id,
       newPaise: await wholeReturnPaise(db, payment),
-      unsentPaise: unsentMarkerPaise(payment, session.id),
     });
   }
   return shares;
 }
 
-/** Whether voiding this session of a plan can lead to its share going back: at the plan's end, or at once on a closed plan. */
-function planOwesSession(
-  session: SessionRow,
-  decision: SessionDecision,
-  status: string,
-): boolean {
-  if (session.completionStatus !== "VOIDED") return true;
-  // A cancelled, expired or rejected plan's own refund paid its voids; a late outage still tops one up.
-  if (status !== "APPROVED" && status !== "COMPLETED") {
-    return decision === "PLATFORM_OUTAGE";
-  }
-  return !session.seatsSettledAt && !refundStarted(session);
-}
-
-/** One session's share of each payment of the plan. */
+/** What voiding one session of a plan sends: at its end while it runs, or at once on a plan that closed counting it as held. */
 async function planShares(
   db: Tx,
-  session: SessionRow,
-  total: number,
-): Promise<Share[]> {
-  const others = await db.appointmentOccurrence.findMany({
-    where: {
-      appointmentId: session.appointmentId,
-      id: { not: session.id },
-      isTentative: false,
-      deletedAt: null,
-    },
-    select: SESSION_SELECT,
-  });
-  const unsettled = others.filter((s) => !s.seatsSettledAt && refundStarted(s));
-  const placed = others.filter(
-    (s) => isLiveSession(s) || isCompletedOccurrence(s),
-  );
-  // A void whose session was placed again is owed nothing.
-  const alsoOwed = Math.min(
-    unsettled.length,
-    Math.max(0, total - placed.length - 1),
-  );
-  const shares: Share[] = [];
-  for (const payment of await readPayments(db, session.appointmentId, {})) {
-    const credit = fundingRailForIntent(payment.paymentIntent) === "CREDITS";
-    const worth = credit
-      ? await wholeReturnPaise(db, payment)
-      : payment.amountPaise;
-    shares.push({
-      ...paidOn(payment),
-      newPaise: credit
-        ? sessionShareOf(worth, 1, total)
-        : lateNoShowRefundPaise(payment, session.id, total),
-      unsentPaise:
-        unsentMarkerPaise(payment, session.id) +
-        sessionShareOf(worth, alsoOwed, total),
-    });
-  }
-  return shares;
-}
-
-/** A class outage also owes each seat released after the session its share. */
-async function releasedShares(
-  db: Tx,
+  money: BookingMoney,
+  plan: NonNullable<BookingMoney["mentorship"]>,
   session: SessionRow,
   decision: SessionDecision,
 ): Promise<Share[]> {
-  if (decision !== "PLATFORM_OUTAGE") return [];
-  const owed = await releasedSeatsOwed(db, session, { write: false });
-  // The share is already net of what else is owed on the payment.
-  return owed.map(({ paymentId, amountPaise }) => ({
-    paymentId,
-    paidPaise: amountPaise,
-    newPaise: amountPaise,
-    unsentPaise: 0,
-  }));
+  const total = sessionsTotalOf(plan);
+  const wasVoid = session.completionStatus === "VOIDED";
+  const settlesAtEnd =
+    plan.status === "APPROVED" || (plan.status === "COMPLETED" && wasVoid);
+  if (settlesAtEnd && (session.seatsSettledAt || refundStarted(session))) {
+    return [];
+  }
+  // A cancelled, expired or rejected plan's own refund paid its voids; a late outage still tops one up.
+  if (!settlesAtEnd && wasVoid && decision !== "PLATFORM_OUTAGE") return [];
+  const { standing, voids } = planCounts(money, total, session);
+  const shares: Share[] = [];
+  for (const payment of money.payments) {
+    const priced = async () => {
+      if (isCredit(payment)) {
+        // Credit comes back whole when nothing of the plan stands; any part of it is a person's to return.
+        const whole = settlesAtEnd ? standing === 0 : total === 1;
+        return whole ? wholeReturnPaise(db, payment) : 0;
+      }
+      return settlesAtEnd
+        ? planEndPaise(plan.id, payment, voids + 1, total) -
+            planEndPaise(plan.id, payment, voids, total)
+        : lateNoShowRefundPaise(payment, session.id, total);
+    };
+    shares.push({ paymentId: payment.id, newPaise: await priced() });
+  }
+  return shares;
 }
 
 async function sharesOf(
   db: Tx,
+  money: BookingMoney,
   session: SessionRow,
-  booking: Booking,
   decision: SessionDecision,
 ): Promise<Share[]> {
-  const { mentorship } = booking;
-  if (mentorship) {
-    return planOwesSession(session, decision, mentorship.status)
-      ? planShares(db, session, sessionsTotalOf(mentorship))
-      : [];
-  }
-  const isClass = booking.classId !== null;
-  const parent = booking.class ?? booking.webinar ?? booking.consultation;
-  // A trial's refund is a person's to decide.
+  const { mentorship, parent, isClass } = money;
+  if (mentorship) return planShares(db, money, mentorship, session, decision);
   if (!parent) return [];
-  const released = isClass ? await releasedShares(db, session, decision) : [];
+  // A class outage also owes each seat released after the session its share.
+  const released =
+    isClass && decision === "PLATFORM_OUTAGE"
+      ? (await releasedSeatsOwed(db, session, { write: false })).map(
+          ({ paymentId, amountPaise }) => ({
+            paymentId,
+            newPaise: amountPaise,
+          }),
+        )
+      : [];
   // A cancelled booking's cancel settled its live seats.
   if (parent.status === "CANCELLED") return released;
-  if (booking.consultation && decision === "HOST_ABSENT") {
-    return absentExpertShares(db, session);
+  if (money.consultation && decision === "HOST_ABSENT") {
+    return absentExpertShares(db, money, session);
   }
   if (session.seatsSettledAt || refundStarted(session)) return released;
-  return [...(await seatShares(db, session, isClass)), ...released];
+  const live = money.payments.map((payment) => ({
+    paymentId: payment.id,
+    newPaise: missedSessionPaise(
+      money,
+      payment,
+      session,
+      occurrenceRefundKey(session.id, payment.id),
+    ),
+  }));
+  return [...live, ...released];
 }
 
 /** The charges the staff limits judge for `decision` on the session; none for a session that does not exist. */
@@ -363,27 +484,19 @@ export async function sessionRefundCharges(
   decision: SessionDecision,
 ): Promise<RefundCharge[]> {
   if (!canRefundSession(decision)) return [];
-  const row = await db.appointmentOccurrence.findUnique({
+  const session = await db.appointmentOccurrence.findUnique({
     where: { id: occurrenceId },
-    relationLoadStrategy: "join",
-    select: { ...SESSION_SELECT, appointment: { select: BOOKING_SELECT } },
+    select: SESSION_SELECT,
   });
-  if (!row) return [];
-  const { appointment, ...session } = row;
-  const shares = (await sharesOf(db, session, appointment, decision)).filter(
-    (share) => share.newPaise > 0,
-  );
-  const committed = await committedSupportPaiseByPayment(
-    db,
-    shares.map((share) => share.paymentId),
-  );
-  return shares.map(({ paymentId, paidPaise, newPaise, unsentPaise }) => {
-    const returned = committed.get(paymentId) ?? 0;
-    const room = Math.max(0, paidPaise - returned - newPaise);
-    return {
-      paymentId,
-      newPaise,
-      priorPaise: returned + Math.min(unsentPaise, room),
-    };
+  if (!session) return [];
+  const money = await readBookingMoney(db, session.appointmentId);
+  const shares = await sharesOf(db, money, session, decision);
+  if (!shares.some((share) => share.newPaise > 0)) return [];
+  const committed = await committedOn(db, money, { except: session });
+  return shares.flatMap(({ paymentId, newPaise }) => {
+    const on = committed.get(paymentId);
+    return on && newPaise > 0
+      ? [chargeOn(paymentId, on, newPaise, "none")]
+      : [];
   });
 }

@@ -696,7 +696,13 @@ export async function handleGroupParticipantDelete(
         authorizeRefund,
       });
     const left = await (
-      isSelfLeave ? leave() : removeWithinStaffLimit(opsActorOf(session), leave)
+      isSelfLeave
+        ? leave()
+        : removeWithinStaffLimit(
+            opsActorOf(session),
+            kind === "webinar" ? { webinarId: eventId } : { classId: eventId },
+            leave,
+          )
     ).catch((error: unknown) => {
       if (
         error instanceof BookingRuleError ||

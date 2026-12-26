@@ -18,20 +18,18 @@ export const POST = withOpsAction(
   { outcome: z.enum(NEGATIVE_MONEY_OUTCOMES), ...typedConfirmShape },
   {
     mode: "tx",
-    run: async (tx, { params, body, actor }) => {
+    run: async (tx, { params, body, actor }, onRollback) => {
       const occurrenceId = params.occurrenceId;
       const { outcome } = body;
-      const { reservedPaise, release } = await holdSessionDecision(tx, actor, {
-        occurrenceId,
-        decision: outcome,
-      });
+      const { reservedPaise, release } = await holdSessionDecision(
+        tx,
+        { actor, onRollback },
+        { occurrenceId, decision: outcome },
+      );
       const result = await confirmSessionOutcome(tx, {
         occurrenceId,
         outcome,
         actorUserId: actor.userId,
-      }).catch(async (error: unknown) => {
-        await release();
-        throw error;
       });
       return {
         target: { kind: "AppointmentOccurrence", id: occurrenceId },

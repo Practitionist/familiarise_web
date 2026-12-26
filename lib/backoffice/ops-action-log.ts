@@ -135,6 +135,9 @@ export interface OpsDoorContext<B> {
   priced?: PricedRequest;
 }
 
+/** Gives a tx door a cleanup that runs only when its transaction, the audit row included, does not commit. */
+export type OnRollback = (cleanup: () => Promise<void>) => void;
+
 /** What a request moves, priced before the run; a replay of a request already carried out moves nothing. */
 export type PricedRequest = { amountPaise: number; replay: boolean };
 
@@ -154,7 +157,11 @@ export interface OpsDoorResult {
 
 type TxDoor<B> = {
   mode: "tx";
-  run: (tx: Tx, ctx: OpsDoorContext<B>) => Promise<OpsDoorResult>;
+  run: (
+    tx: Tx,
+    ctx: OpsDoorContext<B>,
+    onRollback: OnRollback,
+  ) => Promise<OpsDoorResult>;
 };
 /** Writes the door's row as REQUESTED with `detail`; a door calls it before an irreversible step, which a failed write stops. */
 export type RecordOpsIntent = (detail: Prisma.InputJsonObject) => Promise<void>;
@@ -266,8 +273,9 @@ export function withOpsAction<S extends z.ZodRawShape>(
     });
     let result: OpsDoorResult;
     if (door.mode === "tx") {
+      const cleanups: (() => Promise<void>)[] = [];
       const work = async (tx: Tx) => {
-        const r = await door.run(tx, ctx);
+        const r = await door.run(tx, ctx, (cleanup) => cleanups.push(cleanup));
         await recordOpsAction(tx, row(r));
         return r;
       };
@@ -279,9 +287,14 @@ export function withOpsAction<S extends z.ZodRawShape>(
             })
           : renew().then(() => prisma.$transaction(work));
       const lockId = options.eventSeatLock?.(ctx.params);
-      result = lockId
-        ? await withEventSeatLock(lockId, commit)
-        : await commit(async () => undefined);
+      result = await (
+        lockId
+          ? withEventSeatLock(lockId, commit)
+          : commit(async () => undefined)
+      ).catch(async (error: unknown) => {
+        for (const cleanup of cleanups) await cleanup();
+        throw error;
+      });
     } else {
       result = await runGatewayDoor(door, ctx, row);
     }

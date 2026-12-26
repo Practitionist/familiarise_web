@@ -19,13 +19,15 @@ import { sessionDecisionQuerySchema } from "../../schemas/backoffice/door-impact
 const REFUSAL = "This can refund more than ₹5,000. An admin can decide it.";
 const answer = { refundPaise: 600_000, refusal: null as string | null };
 const asked: URL[] = [];
+let failing = false;
 
 beforeEach(() => {
   asked.length = 0;
   answer.refusal = null;
+  failing = false;
   vi.stubGlobal("fetch", async (url: string) => {
     asked.push(new URL(url, "https://x.test"));
-    return Response.json(answer);
+    return Response.json(answer, { status: failing ? 500 : 200 });
   });
 });
 
@@ -78,6 +80,25 @@ describe("Set outcome", () => {
 
     expect(await screen.findByText("₹6,000.00")).toBeInTheDocument();
     expect(priced()).toEqual(["HOST_ABSENT"]);
+    expect(confirmButton("Set outcome")).toBeEnabled();
+  });
+
+  it("waits for the amount, and offers another try when it cannot be worked out", async () => {
+    failing = true;
+    show(setOutcome);
+    giveReason();
+    fireEvent.change(screen.getByLabelText("Outcome"), {
+      target: { value: "HOST_ABSENT" },
+    });
+    expect(screen.getByText("Working out the refund…")).toBeInTheDocument();
+    expect(confirmButton("Set outcome")).toBeDisabled();
+
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(confirmButton("Set outcome")).toBeDisabled();
+    failing = false;
+    fireEvent.click(again);
+
+    expect(await screen.findByText("₹6,000.00")).toBeInTheDocument();
     expect(confirmButton("Set outcome")).toBeEnabled();
   });
 

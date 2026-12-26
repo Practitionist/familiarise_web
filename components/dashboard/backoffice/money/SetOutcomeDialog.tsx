@@ -65,7 +65,7 @@ export function SetOutcomeDialog({
       description={`A voided outcome owes the learner a make-up or a refund; a held or forfeit one does not. On a 1:1 consultation, "${SESSION_OUTCOME_LABEL.HOST_ABSENT}" records a strike for the expert and refunds the booking in full now. A booking still running, whose every live session is expert absent, is cancelled with that refund. A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now. An unpaid booking has nothing to refund, and a cancelled one keeps what its cancellation paid. Where none of these fits, the change is refused and the reason is shown.`}
       confirmLabel="Set outcome"
       pending={door.isPending}
-      canConfirm={!refund?.refusal}
+      canConfirm={refund.canConfirm}
       requireTyped={word}
       confirmFor={outcome}
       warning={warning}

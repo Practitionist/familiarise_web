@@ -1,7 +1,7 @@
 /**
- * Holds a STAFF refund to the limits before anything changes: under the member's own refund lock it is priced, refused
- * above a limit, and reserved on the door's audit row. The door frees the lock once that row is final, and an outcome
- * nobody knows keeps both, so no parallel or later refund slips past. ADMIN is not held.
+ * Holds a STAFF refund to the limits before anything changes: under the member's and the booking's refund locks it is priced, refused
+ * above a limit, and reserved on the door's audit row. The door frees both once that row is final, and an outcome
+ * nobody knows keeps them and the reservation, so no parallel or later refund slips past. ADMIN is not held.
  */
 import prisma from "@/lib/prisma";
 import {
@@ -27,12 +27,16 @@ export const moneyActorOf = (actor: OpsActor): MoneyActor => ({
   role: UserRoleEnum.parse(actor.role),
 });
 
-/** Prices a gateway door's refund under the lock and writes a STAFF reservation on its REQUESTED row; `release` frees the lock. */
+/** Prices a gateway door's refund under the locks and writes a STAFF reservation on its REQUESTED row; `release` frees them. */
 export async function reserveStaffRefund(
-  door: { actor: MoneyActor; recordIntent: RecordOpsIntent },
+  door: {
+    actor: MoneyActor;
+    bookingRef: string;
+    recordIntent: RecordOpsIntent;
+  },
   price: () => Promise<RefundCharge[]>,
 ): Promise<{ charges: RefundCharge[]; release: () => Promise<void> }> {
-  const release = await lockStaffRefunds(door.actor);
+  const release = await lockStaffRefunds(door.actor, door.bookingRef);
   try {
     const charges = await price();
     await assertBoundedRefund(prisma, door.actor, charges);

@@ -76,7 +76,7 @@ export function DoorDialog({
       confirmLabel={door.confirm}
       pending={mutation.isPending}
       canConfirm={
-        canConfirm && !refund?.refusal && (!isMakeUp || startsAt !== "")
+        canConfirm && refund.canConfirm && (!isMakeUp || startsAt !== "")
       }
       requireTyped={door.typed}
       warning={door.warning}

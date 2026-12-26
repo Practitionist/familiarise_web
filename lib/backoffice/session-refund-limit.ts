@@ -10,8 +10,11 @@ import {
   assertBoundedRefund,
   lockStaffRefunds,
 } from "@/lib/support/money-policy";
-import { AppointmentBusyError } from "@/utils/appointmentlock";
-import type { OpsActor, RecordOpsIntent } from "./ops-action-log";
+import {
+  AppointmentBusyError,
+  BookingLockUnavailableError,
+} from "@/utils/appointmentlock";
+import type { OnRollback, OpsActor, RecordOpsIntent } from "./ops-action-log";
 import { refusalResponse } from "./ops-refusal";
 import { OpsRefusal } from "./ops-refusal-error";
 import { sessionRefundCharges } from "./session-refund-charges";
@@ -36,12 +39,27 @@ const decidingActor = (actor: OpsActor, session: DecidedSession) => ({
   decidedSessionId: session.occurrenceId,
 });
 
+/** The booking the refund lock names; a session that does not exist is the door's own refusal. */
+const bookingRefOf = async (
+  db: Pick<Tx, "appointmentOccurrence">,
+  id: string,
+) =>
+  (
+    await db.appointmentOccurrence.findUnique({
+      where: { id },
+      select: { appointmentId: true },
+    })
+  )?.appointmentId ?? id;
+
 const RefusalBody = z.looseObject({ error: z.string(), code: z.string() });
 
 /** The error as a refusal that frees the reservation, when it was decided before the decision committed; null when it may have committed. */
 async function releasingRefusal(error: unknown): Promise<OpsRefusal | null> {
   const freed = { reservedPaise: 0 };
-  if (error instanceof AppointmentBusyError) {
+  if (
+    error instanceof AppointmentBusyError ||
+    error instanceof BookingLockUnavailableError
+  ) {
     return new OpsRefusal(
       error.code,
       error.message,
@@ -72,6 +90,7 @@ export async function decideWithinStaffLimit<T>(
   const { release } = await reserveStaffRefund(
     {
       actor: decidingActor(door.actor, session),
+      bookingRef: await bookingRefOf(prisma, session.occurrenceId),
       recordIntent: door.recordIntent,
     },
     () =>
@@ -93,28 +112,29 @@ export async function decideWithinStaffLimit<T>(
 
 /**
  * The same for a door whose audit row commits with its decision: priced and refused on that transaction, which also
- * writes `reservedPaise` on the row. `release` runs after the commit, or at once when the decision throws.
+ * writes `reservedPaise` on the row. `release` runs after the commit; a transaction that fails runs it itself.
  */
 export async function holdSessionDecision(
   tx: Tx,
-  actor: OpsActor,
+  door: { actor: OpsActor; onRollback: OnRollback },
   session: DecidedSession,
 ): Promise<{ reservedPaise?: number; release: () => Promise<void> }> {
-  if (!isHeld(actor, session)) return { release: () => Promise.resolve() };
-  const staff = decidingActor(actor, session);
-  const release = await lockStaffRefunds(staff);
-  try {
-    const charges = await sessionRefundCharges(
-      tx,
-      session.occurrenceId,
-      session.decision,
-    );
-    await assertBoundedRefund(tx, staff, charges);
-    return { reservedPaise: refundTotalPaise(charges), release };
-  } catch (error) {
-    await release();
+  if (!isHeld(door.actor, session)) return { release: () => Promise.resolve() };
+  const staff = decidingActor(door.actor, session);
+  const release = await lockStaffRefunds(
+    staff,
+    await bookingRefOf(tx, session.occurrenceId),
+  );
+  door.onRollback(release);
+  const charges = await sessionRefundCharges(
+    tx,
+    session.occurrenceId,
+    session.decision,
+  );
+  await assertBoundedRefund(tx, staff, charges).catch((error: unknown) => {
     throw inDecisionWords(error);
-  }
+  });
+  return { reservedPaise: refundTotalPaise(charges), release };
 }
 
 /** What a decision can refund, and why this operator may not take it; for the dialogs, which change nothing. */

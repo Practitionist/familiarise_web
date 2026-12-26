@@ -146,8 +146,8 @@ export async function liveNonRemedyRefundPaiseByPayment(
 }
 
 /**
- * Approved, unvoided support remedies plus other live refunds per payment: the
- * `priorPaise` the per-payment staff limit counts. A remedy's own refund counts once, as the remedy.
+ * Approved, unvoided support remedies plus other live refunds per payment: the sent
+ * part of what the per-payment limit counts (`readCommittedRefunds` adds the unsent). A remedy's own refund counts once, as the remedy.
  * `excludeRecommendationId` leaves out the remedy being priced.
  */
 export async function committedSupportPaiseByPayment(
@@ -180,7 +180,7 @@ export interface RefundCharge {
   paymentId: string;
   /** New money this action sends back; 0 for a decline or a keyed replay. */
   newPaise: number;
-  /** Money already refunded or committed on the payment by other refunds and remedies. */
+  /** Money already refunded or committed on the payment, sent or not (`readCommittedRefunds`). */
   priorPaise: number;
 }
 
@@ -239,21 +239,47 @@ export async function assertBoundedRefund(
   }
 }
 
+async function takeRefundLock(
+  key: string,
+  refusal: OpsRefusal,
+): Promise<() => Promise<void>> {
+  const token = await acquireLock(key, STAFF_REFUND_LOCK_TTL_MS);
+  if (!token) throw refusal;
+  return () => releaseLock(key, token);
+}
+
 /**
- * Serializes one staff member's bounded refunds, so parallel requests cannot
- * each pass the rolling limit before the others' ops-log rows land. The door
- * releases it after its ops-log row is written; the TTL covers a lost release.
+ * Serializes STAFF refunds from the limit check until the decision is stored: one at a time per member, for the rolling
+ * limit, and per booking whoever decides, for the per-payment one. `bookingRef` is the payment's appointment, or the
+ * payment itself on no booking. Both are refused when taken, never waited for, and are taken before any appointment or
+ * row lock. The door releases them after its ops-log row is written; the TTL covers a lost release.
  */
 export async function lockStaffRefunds(
   actor: MoneyActor,
+  bookingRef: string,
 ): Promise<() => Promise<void>> {
   if (actor.role !== "STAFF") return () => Promise.resolve();
-  const key = `staff-refund:${actor.userId}`;
-  const token = await acquireLock(key, STAFF_REFUND_LOCK_TTL_MS);
-  if (!token)
-    throw new OpsRefusal(
+  const releaseMember = await takeRefundLock(
+    `staff-refund:${actor.userId}`,
+    new OpsRefusal(
       "STAFF_REFUND_IN_PROGRESS",
       "Another refund of yours is still being sent. Try again in a moment.",
+    ),
+  );
+  try {
+    const releaseBooking = await takeRefundLock(
+      `staff-refund-booking:${bookingRef}`,
+      new OpsRefusal(
+        "BOOKING_REFUND_IN_PROGRESS",
+        "Another staff member's refund on this booking is still being decided. Try again in a moment.",
+      ),
     );
-  return () => releaseLock(key, token);
+    return async () => {
+      await releaseBooking();
+      await releaseMember();
+    };
+  } catch (error) {
+    await releaseMember();
+    throw error;
+  }
 }

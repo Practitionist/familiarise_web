@@ -88,7 +88,7 @@ export function ConfirmOutcomeDialog({
       description={`${confirmEffect(outcome, session)} To change the outcome, use Set outcome instead.`}
       confirmLabel="Confirm outcome"
       pending={door.isPending}
-      canConfirm={!refund?.refusal}
+      canConfirm={refund.canConfirm}
       requireTyped={word}
       warning={warning}
       onConfirm={(reason, typed) =>

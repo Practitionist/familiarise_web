@@ -1,7 +1,7 @@
+import prisma from "@/lib/prisma";
 import type { leaveEventSeat } from "@/lib/booking/seat-leave";
 import {
   assertBoundedRefund,
-  committedSupportPaiseByPayment,
   lockStaffRefunds,
 } from "@/lib/support/money-policy";
 import { SEAT_REMOVAL_ACTION } from "@/lib/support/staff-refund-limits";
@@ -10,6 +10,7 @@ import {
   recordOpsAction,
   type OpsActor,
 } from "./ops-action-log";
+import { chargeOn, readCommittedRefunds } from "./session-refund-charges";
 import { inDecisionWords, moneyActorOf } from "./staff-refund-reservation";
 
 type AuthorizeRefund = NonNullable<
@@ -22,21 +23,24 @@ type AuthorizeRefund = NonNullable<
  */
 export async function removeWithinStaffLimit<T>(
   actor: OpsActor,
+  event: { webinarId: string } | { classId: string },
   remove: (authorizeRefund?: AuthorizeRefund) => Promise<T>,
 ): Promise<T> {
   if (actor.role !== "STAFF") return remove();
+  const booking = await prisma.appointment.findFirst({
+    where: event,
+    select: { id: true },
+  });
+  // No booking, no seat to refund.
+  if (!booking) return remove();
   const staff = moneyActorOf(actor);
-  const release = await lockStaffRefunds(staff);
+  const release = await lockStaffRefunds(staff, booking.id);
   try {
     return await remove(async (tx, refund) => {
       const { paymentId, participantId, amountPaise } = refund;
-      const committed = await committedSupportPaiseByPayment(tx, [paymentId]);
+      const committed = await readCommittedRefunds(tx, paymentId);
       await assertBoundedRefund(tx, staff, [
-        {
-          paymentId,
-          newPaise: amountPaise,
-          priorPaise: committed.get(paymentId) ?? 0,
-        },
+        chargeOn(paymentId, committed, amountPaise, "all"),
       ]).catch((error: unknown) => {
         throw inDecisionWords(error);
       });

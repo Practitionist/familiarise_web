@@ -59,7 +59,11 @@ export async function runPlatformCancel(
   await assertMoneyOpsBudget(door.actor.userId);
   await assertMoneyDoorsOpen();
   const { charges, release } = await reserveStaffRefund(
-    { actor: moneyActorOf(door.actor), recordIntent: door.recordIntent },
+    {
+      actor: moneyActorOf(door.actor),
+      bookingRef: appointmentId,
+      recordIntent: door.recordIntent,
+    },
     () => platformCancelCharges(appointmentId, body.expectedRefundPaise),
   );
   // Once the cancel route ran, money may have moved: an unknown outcome
