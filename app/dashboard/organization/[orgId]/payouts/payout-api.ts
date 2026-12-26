@@ -1,4 +1,5 @@
 /** What the Payouts pages read and send, parsed. */
+import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
@@ -111,6 +112,19 @@ export type Earning = EarningsPage["data"][number];
 
 /** Every Payouts read sits under one key, so a change refreshes them together. */
 export const payoutsKey = (orgId: string) => ["org-payouts", orgId] as const;
+
+/**
+ * After a change: reads again what is on screen, and forgets the rest, which
+ * would otherwise be shown as it was when its page is opened next.
+ */
+export function refreshPayouts(
+  queryClient: QueryClient,
+  orgId: string,
+): Promise<void> {
+  const queryKey = payoutsKey(orgId);
+  queryClient.removeQueries({ queryKey, type: "inactive" });
+  return queryClient.invalidateQueries({ queryKey });
+}
 
 const PAGE_SIZE = 20;
 

@@ -16,12 +16,13 @@ import { KeyValueList } from "@/components/dashboard/Section";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
+import { useRerenderAfter } from "@/hooks/useRerenderAfter";
 import { getJson, orgApi } from "@/lib/dashboard/org-commerce/request";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "@/lib/payments/payouts/payout-requirements";
 import type { Tone } from "@/lib/ui/tone";
 import { ZonedDay } from "../billing/ZonedDay";
 import { FormDialog } from "../settings/parts";
-import { payoutsKey, sendPayoutChange } from "./payout-api";
+import { payoutsKey, refreshPayouts, sendPayoutChange } from "./payout-api";
 
 const account = z.object({
   accountHolderName: z.string(),
@@ -94,7 +95,7 @@ function AccountDialog({
         }),
       ),
     onSuccess: async ({ payoutAccount }) => {
-      await queryClient.invalidateQueries({ queryKey: payoutsKey(orgId) });
+      await refreshPayouts(queryClient, orgId);
       toast(
         payoutAccount?.status === "VERIFIED"
           ? { title: "Bank account saved and checked" }
@@ -173,6 +174,8 @@ function AccountDialog({
 
 /** What keeps payouts from this account right now. */
 function Held({ held }: Readonly<{ held: Account }>) {
+  const from = held.payoutsAllowedFromAt ?? null;
+  useRerenderAfter(from);
   if (held.payoutsFrozenAt) {
     return (
       <Note
@@ -198,7 +201,6 @@ function Held({ held }: Readonly<{ held: Account }>) {
       </Note>
     );
   }
-  const from = held.payoutsAllowedFromAt;
   return from && Date.parse(from) > Date.now() ? (
     <Note>
       For safety, payouts to this account start on{" "}

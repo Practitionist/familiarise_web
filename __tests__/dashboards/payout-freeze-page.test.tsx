@@ -41,12 +41,17 @@ beforeEach(() => {
   global.fetch = mockFetch as unknown as typeof fetch;
 });
 
-function renderPage(search: string) {
+function renderPage(search: string, freshCache = true) {
   mockSearch = search;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
+  if (freshCache) {
+    // The app's own provider reads nothing again on entry.
+    client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000, refetchOnMount: false },
+      },
+    });
+  }
+  return render(
     <QueryClientProvider client={client}>
       <FreezePayoutsPage />
     </QueryClientProvider>,
@@ -58,6 +63,8 @@ const freezePosts = () =>
     .filter(([, init]) => init?.method === "POST")
     .map(([input]) => String(input));
 
+let client: QueryClient;
+
 const CHANGE = {
   organizationName: "Acme Learning",
   account: {
@@ -67,7 +74,8 @@ const CHANGE = {
     stopped: false,
   },
   waitingPaise: 9_684_000,
-  sentPaise: 0,
+  withBankPaise: 0,
+  maybeSentPaise: 0,
 };
 const answer = (body: object, status = 200) => {
   replies[`GET ${ORG_FREEZE}`] = { status, body };
@@ -111,12 +119,45 @@ it("a valid ?org= says who changed what, and stops only that organisation", asyn
   );
 });
 
-it("says what stopping can't bring back", async () => {
-  answer({ ...CHANGE, sentPaise: 3_120_000 });
+it("says money is with the bank only when it is known to be", async () => {
+  answer({ ...CHANGE, withBankPaise: 3_120_000, maybeSentPaise: 1_500_000 });
   renderPage("?org=org_1");
   expect(
     await screen.findByText(/₹31,200 is already with the bank/),
   ).toBeInTheDocument();
+  expect(
+    screen.getByText(/₹15,000 may already have been sent/),
+  ).toBeInTheDocument();
+});
+
+it("says who made the change isn’t known, and names nobody", async () => {
+  answer({
+    ...CHANGE,
+    account: { ...CHANGE.account, changedAt: null, changedBy: null },
+  });
+  renderPage("?org=org_1");
+  expect(
+    await screen.findByText("We don’t know who, so check with your team"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Stop payouts" })).toBeEnabled();
+});
+
+it("after stopping, says what had gone from a read taken since, never the earlier one", async () => {
+  answer({ ...CHANGE, withBankPaise: 3_120_000 });
+  replies[`POST ${ORG_FREEZE}`] = { status: 200, body: { frozen: true } };
+  renderPage("?org=org_1");
+  const button = await screen.findByRole("button", { name: "Stop payouts" });
+  answer({
+    ...CHANGE,
+    account: { ...CHANGE.account, stopped: true },
+    withBankPaise: 4_000_000,
+  });
+  fireEvent.click(button);
+  expect(await screen.findByText("Payouts are stopped")).toBeInTheDocument();
+  expect(
+    await screen.findByText(/₹40,000 is already with the bank/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/₹31,200/)).toBeNull();
 });
 
 it("payouts stopped earlier read as stopped", async () => {
@@ -126,16 +167,54 @@ it("payouts stopped earlier read as stopped", async () => {
   expect(screen.queryByRole("button", { name: "Stop payouts" })).toBeNull();
 });
 
-it.each([
-  [403, "Only an owner can stop payouts"],
-  [500, "We couldn’t load this"],
-])("a %i offers no Stop button and says so", async (status, title) => {
-  answer({ error: "no" }, status);
+it("reads the state again on entry, so an old stop never hides the button", async () => {
+  answer({ ...CHANGE, account: { ...CHANGE.account, stopped: true } });
+  const page = renderPage("?org=org_1");
+  await screen.findByText("Payouts are stopped");
+  page.unmount();
+  answer(CHANGE);
+  renderPage("?org=org_1", false);
+  expect(screen.queryByText("Payouts are stopped")).toBeNull();
+  expect(
+    await screen.findByRole("button", { name: "Stop payouts" }),
+  ).toBeEnabled();
+});
+
+it("a 403 offers no Stop button and says so", async () => {
+  answer({ error: "no" }, 403);
   renderPage("?org=org_1");
-  expect(await screen.findByText(title)).toBeInTheDocument();
+  expect(
+    await screen.findByText("Only an owner can stop payouts"),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Stop payouts" })).toBeNull();
   expect(screen.getByRole("link", { name: "Get help" })).toBeInTheDocument();
   expect(freezePosts()).toEqual([]);
+});
+
+it.each([
+  ["the report fails", { error: "no" }, 500],
+  ["the server has no report yet", {}, 405],
+  ["the report can’t be read", { organizationName: "Acme Learning" }, 200],
+])("still stops payouts when %s", async (_, body, status) => {
+  answer(body, status);
+  replies[`POST ${ORG_FREEZE}`] = { status: 200, body: { frozen: true } };
+  renderPage("?org=org_1");
+  const button = await screen.findByRole("button", { name: "Stop payouts" });
+  expect(freezePosts()).toEqual([]);
+  fireEvent.click(button);
+  expect(await screen.findByText("Payouts are stopped")).toBeInTheDocument();
+  expect(freezePosts()).toEqual([ORG_FREEZE]);
+});
+
+it("a stop that is refused without the report keeps the button and says so", async () => {
+  answer({}, 500);
+  replies[`POST ${ORG_FREEZE}`] = { status: 500, body: {} };
+  renderPage("?org=org_1");
+  fireEvent.click(await screen.findByRole("button", { name: "Stop payouts" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Payouts weren’t stopped.",
+  );
+  expect(screen.getByRole("button", { name: "Stop payouts" })).toBeEnabled();
 });
 
 it("a stop that fails keeps the button and says nothing was stopped", async () => {

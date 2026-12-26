@@ -2,9 +2,16 @@
  * The organisation's Payouts pages: who is offered what, what each decision
  * sends, and that nothing promises money is moving when it isn't.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 
 let mockSearch = vi.hoisted(() => "");
@@ -64,9 +71,23 @@ const READY = {
   paused: false,
 };
 
+const SHARE = {
+  id: "rc_1",
+  planType: "WEBINAR",
+  planId: null,
+  platformBps: 1000,
+  orgBps: 3000,
+  expertBps: 6000,
+  effectiveFrom: AT,
+  effectiveTo: null,
+};
+
 let role = "OWNER";
 let ready: object = READY;
 let one: object = ONE;
+let earningsStatus = 200;
+let status = "PENDING";
+let shares: object[] = [];
 const sent: { url: string; method: string; body: unknown }[] = [];
 
 beforeEach(() => {
@@ -79,6 +100,9 @@ beforeEach(() => {
   role = "OWNER";
   ready = READY;
   one = ONE;
+  earningsStatus = 200;
+  status = "PENDING";
+  shares = [SHARE];
   mockSearch = "";
   sent.length = 0;
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -111,7 +135,7 @@ beforeEach(() => {
         return Response.json({ payout: one });
       case "/payouts":
         return Response.json({
-          data: [{ ...ROW, _count: { earnings: 41 } }],
+          data: [{ ...ROW, status, _count: { earnings: 41 } }],
           pagination: { total: 1, limit: 20 },
           stats: {
             totalPaidPaise: 0,
@@ -126,42 +150,30 @@ beforeEach(() => {
         return Response.json({ data: [] });
       case "/rate-cards":
         return Response.json({
-          data: [
-            {
-              id: "rc_1",
-              planType: "WEBINAR",
-              planId: null,
-              platformBps: 1000,
-              orgBps: 3000,
-              expertBps: 6000,
-              effectiveFrom: AT,
-              effectiveTo: null,
-            },
-          ],
+          data: shares,
           standard: { platformBps: 1000, orgBps: 1000, expertBps: 8000 },
           scopedInUse: false,
         });
       case "/earnings":
-        return Response.json({
-          data: [],
-          pagination: { total: 0, limit: 20 },
-        });
+        return Response.json(
+          { data: [], pagination: { total: 0, limit: 20 } },
+          { status: earningsStatus },
+        );
       default:
         return Response.json({}, { status: 404 });
     }
   }) as unknown as typeof fetch;
 });
 
-const show = (ui: ReactNode) =>
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {ui}
-    </QueryClientProvider>,
-  );
+/** As the app's own: an answer is kept, and not read again on return. */
+const appClient = () =>
+  new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: 60_000, refetchOnMount: false },
+    },
+  });
+const show = (ui: ReactNode, client = appClient()) =>
+  render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 const list = (live = true) =>
   show(<PayoutsPageClient orgId="o1" livePayoutsEnabled={live} />);
 const payout = (live = true) =>
@@ -197,7 +209,7 @@ describe("preparing a payout", () => {
       /checking your bank account/,
     ],
     [
-      { account: { ...READY.account, waitsUntil: AT } },
+      { account: { ...READY.account, waitsUntil: "2099-01-01T06:00:00.000Z" } },
       /payouts to them start on/,
     ],
     [{ paused: true }, /paused payouts/],
@@ -296,6 +308,68 @@ describe("deciding on a payout", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel it" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+  });
+
+  it("says we’re checking a held one, and never to cancel what can’t be cancelled", async () => {
+    one = {
+      ...ONE,
+      bank: null,
+      accountChanged: true,
+      platformHeldAt: AT,
+      canCancel: false,
+    };
+    payout();
+    expect(
+      await screen.findByText("We’re checking this payout."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/prepare another/)).toBeNull();
+  });
+
+  it.each([404, 500])(
+    "says when the bookings can’t be loaded (%i), on the page and before approving, and tries again",
+    async (status) => {
+      earningsStatus = status;
+      payout();
+      expect(
+        await screen.findByText("We couldn’t load the bookings in this payout"),
+      ).toBeInTheDocument();
+      await press("Approve ₹96,840");
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent(
+        "We couldn’t load the bookings in this payout, so you haven’t been able to check them.",
+      );
+      // Who may approve is the server's to say, so this only tells.
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+      earningsStatus = 200;
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Try again" }),
+      );
+      await waitFor(() =>
+        expect(dialog).not.toHaveTextContent("couldn’t load the bookings"),
+      );
+    },
+  );
+
+  it("leaves nothing old for the list it goes back to", async () => {
+    const client = appClient();
+    const first = show(
+      <PayoutsPageClient orgId="o1" livePayoutsEnabled />,
+      client,
+    );
+    expect(await screen.findByText("41 bookings", { exact: false }));
+    first.unmount();
+    const second = show(
+      <PayoutPage orgId="o1" payoutId="op_1" livePayoutsEnabled />,
+      client,
+    );
+    await press("Approve ₹96,840");
+    await press("Approve");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    second.unmount();
+    status = "APPROVED";
+    show(<PayoutsPageClient orgId="o1" livePayoutsEnabled />, client);
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
   });
 
   it("offers nothing to someone who may only read", async () => {
@@ -398,6 +472,58 @@ describe("the shares", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/one kind of session/)).toBeNull();
     expect(screen.queryByText("Webinars")).toBeNull();
+  });
+});
+
+describe("when a moment passes while the page is open", () => {
+  afterEach(() => vi.useRealTimers());
+  const start = new Date("2027-01-12T10:00:00Z");
+  const inAMinute = new Date(start.getTime() + 60_000).toISOString();
+  const passes = () => act(() => vi.advanceTimersByTimeAsync(61_000));
+
+  it("offers a payout once the wait after a bank change is over", async () => {
+    vi.useFakeTimers({ now: start, shouldAdvanceTime: true });
+    ready = {
+      ...READY,
+      account: { ...READY.account, waitsUntil: inAMinute },
+    };
+    list();
+    expect(
+      await screen.findByText("Your bank details were just added or changed."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Prepare a payout" }),
+    ).toBeNull();
+    await passes();
+    expect(
+      screen.getByRole("button", { name: "Prepare a payout" }),
+    ).toBeEnabled();
+    expect(screen.queryByText(/just added or changed/)).toBeNull();
+  });
+
+  it("puts planned shares in use when they start", async () => {
+    vi.useFakeTimers({ now: start, shouldAdvanceTime: true });
+    shares = [
+      { ...SHARE, id: "rc_2", planType: null, effectiveTo: inAMinute },
+      {
+        ...SHARE,
+        id: "rc_3",
+        planType: null,
+        orgBps: 2000,
+        expertBps: 7000,
+        effectiveFrom: inAMinute,
+      },
+    ];
+    mockSearch = "tab=shares";
+    list();
+    expect(
+      await screen.findByRole("img", { name: /Academy 30%, the expert 60%/ }),
+    ).toBeInTheDocument();
+    await passes();
+    expect(
+      screen.getByRole("img", { name: /Academy 20%, the expert 70%/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Earlier shares")).toBeInTheDocument();
   });
 });
 

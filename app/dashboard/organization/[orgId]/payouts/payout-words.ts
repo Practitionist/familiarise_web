@@ -114,12 +114,13 @@ export type NotReady =
   | "waiting";
 
 /** The first thing that keeps a payout from being prepared; null when nothing does. */
-export function notReady(r: Readiness): NotReady | null {
+export function notReady(r: Readiness, now = Date.now()): NotReady | null {
   if (r.bookings === 0) return "nothing";
   if (r.amountPaise <= 0) return "refunds";
   if (r.paused) return "paused";
   if (!r.account) return "no-account";
   if (r.account.stopped) return "stopped";
   if (r.account.status !== "VERIFIED") return "checking-account";
-  return r.account.waitsUntil ? "waiting" : null;
+  const { waitsUntil } = r.account;
+  return waitsUntil && Date.parse(waitsUntil) > now ? "waiting" : null;
 }

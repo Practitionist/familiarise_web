@@ -14,7 +14,9 @@ export const KIND_WORDS: Record<OfferingKind, { one: string; many: string }> = {
 export const STATE_WORDS: Record<OfferingState, { label: string; tone: Tone }> =
   {
     "on-sale": { label: "On sale", tone: "success" },
+    untimed: { label: "Needs times", tone: "caution" },
     draft: { label: "Draft", tone: "caution" },
+    closed: { label: "Sales closed", tone: "neutral" },
     over: { label: "Finished", tone: "neutral" },
     "off-sale": { label: "Off sale", tone: "neutral" },
     "taken-down": { label: "Taken down by us", tone: "critical" },
@@ -23,8 +25,10 @@ export const STATE_WORDS: Record<OfferingState, { label: string; tone: Tone }> =
 /** On sale first, then what needs work, then what is over. */
 const ORDER: OfferingState[] = [
   "on-sale",
+  "untimed",
   "draft",
   "taken-down",
+  "closed",
   "over",
   "off-sale",
 ];
@@ -55,9 +59,8 @@ export function whenItRuns(
 /** The small line under the price: places taken, or buyers. */
 export function howFull(o: Offering): string | null {
   if (o.product) return counted(o.product.buyers, "buyer");
-  if (!o.facts?.nextAt || o.state !== "on-sale" || o.facts.seats === null) {
-    return null;
-  }
+  const runs = o.state === "on-sale" || o.state === "closed";
+  if (!o.facts?.nextAt || !runs || o.facts.seats === null) return null;
   return `${o.facts.seatsTaken} of ${o.facts.seats} places`;
 }
 
