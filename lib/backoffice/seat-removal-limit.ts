@@ -1,0 +1,58 @@
+import type { leaveEventSeat } from "@/lib/booking/seat-leave";
+import {
+  assertBoundedRefund,
+  committedSupportPaiseByPayment,
+  lockStaffRefunds,
+} from "@/lib/support/money-policy";
+import { SEAT_REMOVAL_ACTION } from "@/lib/support/staff-refund-limits";
+import {
+  NO_REASON_GIVEN,
+  recordOpsAction,
+  type OpsActor,
+} from "./ops-action-log";
+import { inDecisionWords, moneyActorOf } from "./staff-refund-reservation";
+
+type AuthorizeRefund = NonNullable<
+  Parameters<typeof leaveEventSeat>[0]["authorizeRefund"]
+>;
+
+/**
+ * Removes an attendee inside a STAFF member's refund limits: the refund the release owes is judged, and its reserving
+ * audit row written, in the release's own transaction, so a refusal releases nothing. Any other remover is not held.
+ */
+export async function removeWithinStaffLimit<T>(
+  actor: OpsActor,
+  remove: (authorizeRefund?: AuthorizeRefund) => Promise<T>,
+): Promise<T> {
+  if (actor.role !== "STAFF") return remove();
+  const staff = moneyActorOf(actor);
+  const release = await lockStaffRefunds(staff);
+  try {
+    return await remove(async (tx, refund) => {
+      const { paymentId, participantId, amountPaise } = refund;
+      const committed = await committedSupportPaiseByPayment(tx, [paymentId]);
+      await assertBoundedRefund(tx, staff, [
+        {
+          paymentId,
+          newPaise: amountPaise,
+          priorPaise: committed.get(paymentId) ?? 0,
+        },
+      ]).catch((error: unknown) => {
+        throw inDecisionWords(error);
+      });
+      await recordOpsAction(tx, {
+        actorUserId: actor.userId,
+        actorRole: actor.role,
+        surface: "appointments.cancelForPlatform",
+        action: SEAT_REMOVAL_ACTION,
+        targetKind: "AppointmentParticipant",
+        targetId: participantId,
+        reason: NO_REASON_GIVEN,
+        after: { paymentId, reservedPaise: amountPaise },
+      });
+    });
+  } finally {
+    // The row commits with the release, so nothing is left uncounted.
+    await release();
+  }
+}

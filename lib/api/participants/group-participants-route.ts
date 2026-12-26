@@ -34,6 +34,9 @@ import {
 import { ConductRemovalBodySchema } from "@/schemas/conduct-removal";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { bookingRuleResponse } from "@/lib/booking/booking-rule-response";
+import { opsActorOf } from "@/lib/backoffice/ops-action-log";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { removeWithinStaffLimit } from "@/lib/backoffice/seat-removal-limit";
 import { isRefusal } from "@/lib/errors/refusal";
 import { recordRefundNeedsSupport } from "@/lib/payments/operations/refund-owed";
 import {
@@ -425,6 +428,7 @@ async function executeGroupSeatLeave(opts: {
   isSelfLeave: boolean;
   exitMode: boolean;
   expected?: SeatLeaveClick;
+  authorizeRefund?: Parameters<typeof leaveEventSeat>[0]["authorizeRefund"];
 }) {
   if (opts.kind === "webinar") {
     return leaveEventSeat({
@@ -434,6 +438,7 @@ async function executeGroupSeatLeave(opts: {
       actorUserId: opts.actorUserId,
       isSelfLeave: opts.isSelfLeave,
       expected: opts.expected,
+      authorizeRefund: opts.authorizeRefund,
     });
   }
   return leaveEventSeat({
@@ -444,6 +449,7 @@ async function executeGroupSeatLeave(opts: {
     isSelfLeave: opts.isSelfLeave,
     exit: opts.isSelfLeave && opts.exitMode,
     expected: opts.expected,
+    authorizeRefund: opts.authorizeRefund,
   });
 }
 
@@ -676,24 +682,39 @@ export async function handleGroupParticipantDelete(
       expected = read.click;
     }
 
-    const left = await executeGroupSeatLeave({
-      kind,
-      eventId,
-      userId,
-      actorUserId: session.user.id,
-      isSelfLeave,
-      exitMode: searchParams.get("mode") === "exit",
-      expected,
-    }).catch((error: unknown) => {
+    const leave = (
+      authorizeRefund?: Parameters<typeof leaveEventSeat>[0]["authorizeRefund"],
+    ) =>
+      executeGroupSeatLeave({
+        kind,
+        eventId,
+        userId,
+        actorUserId: session.user.id,
+        isSelfLeave,
+        exitMode: searchParams.get("mode") === "exit",
+        expected,
+        authorizeRefund,
+      });
+    const left = await (
+      isSelfLeave ? leave() : removeWithinStaffLimit(opsActorOf(session), leave)
+    ).catch((error: unknown) => {
       if (
         error instanceof BookingRuleError ||
         error instanceof SeatRefundQuoteError ||
+        error instanceof OpsRefusal ||
         isRefusal(error)
       )
         return error;
       throw error;
     });
     if (left instanceof BookingRuleError) return bookingRuleResponse(left);
+    // Above a staff member's refund limit: nothing was released.
+    if (left instanceof OpsRefusal) {
+      return NextResponse.json(
+        { error: left.message, code: left.code },
+        { status: left.httpStatus },
+      );
+    }
     // The terms changed, or none were confirmed: nothing was released.
     if (left instanceof SeatRefundQuoteError) {
       return NextResponse.json(left.toBody(), { status: left.httpStatus });

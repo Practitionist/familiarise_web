@@ -216,11 +216,12 @@ export async function classCancellation(
 /**
  * The released seats still owed for `occ`, just named an outage or, on a cancelled class, a session the expert missed; a credit seat's share is queued for an operator
  * here, and so is a seat with no recorded release time. The caller holds the class's payments
- * (`lockBookingPayments`).
+ * (`lockBookingPayments`), except for a price asked with `write: false`, which queues nothing.
  */
 export async function releasedSeatsOwed(
   tx: Tx,
   occ: RuinedClassSession,
+  { write = true }: { write?: boolean } = {},
 ): Promise<ReleasedSeatShare[]> {
   const cancelled = await classCancellation(tx, occ.appointmentId);
   const seats = await tx.appointmentParticipant.findMany({
@@ -292,7 +293,7 @@ export async function releasedSeatsOwed(
       amountPaise,
     });
     if (!releasedAt) {
-      if (sold.includes(occ.ordinal)) {
+      if (write && sold.includes(occ.ordinal)) {
         await reportUndatedSeat(tx, occ, payment, sold);
       }
       continue;
@@ -316,7 +317,7 @@ export async function releasedSeatsOwed(
     if (amountPaise <= 0) continue;
     if (!credit) {
       owed.push(share(amountPaise));
-    } else if ((await creditStillUsedPaise(tx, payment.id)) > 0) {
+    } else if (write && (await creditStillUsedPaise(tx, payment.id)) > 0) {
       // Referral credit cannot be split.
       await queuePartialCreditReturn(tx, {
         paymentId: payment.id,

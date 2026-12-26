@@ -125,7 +125,7 @@ A cancel counts an ended session as delivered while its verdict is pending. If a
 
 **Decided** 25 September 2026. **Enforced by** the class-series routes under `app/api/admin/class-series/`, each writing one `OpsActionLog` row with a reason.
 
-A lock that never clears, a gateway outage or a learner who telephones must not need a hand-written `UPDATE`. Doors that move no money (cancel a session for the host, grant a make-up, flag or clear reliability, note) are staff's (`classSeries.support`); doors that move money (skip, cancel the series, settle one session, credit and cash refunds) are admin's (`classSeries.money`).
+A lock that never clears, a gateway outage or a learner who telephones must not need a hand-written `UPDATE`. Doors that send no money themselves (cancel a session for the host, grant a make-up, flag or clear reliability, note) are staff's (`classSeries.support`); the refund a cancelled session leads to counts toward [the staff limits](../70-operations/08-staff-refund-limits.md); doors that move money (skip, cancel the series, settle one session, credit and cash refunds) are admin's (`classSeries.money`).
 
 ## 3. A released seat's share
 

@@ -4,7 +4,11 @@ import type { OccurrenceOutcome } from "@prisma/client";
 import { useState } from "react";
 
 import { Label } from "@/components/ui/label";
-import { useVoidWarning } from "@/components/dashboard/backoffice/door-impact";
+import {
+  SessionRefundNote,
+  useSessionRefund,
+  useVoidWarning,
+} from "@/components/dashboard/backoffice/door-impact";
 import { voidWord } from "@/lib/backoffice/void-word";
 import { SESSION_OUTCOME_LABEL } from "@/lib/labels/session-labels";
 import { ReasonDialog } from "./ReasonDialog";
@@ -47,6 +51,7 @@ export function SetOutcomeDialog({
   const [outcome, setOutcome] = useState<OccurrenceOutcome>(initial);
   const word = voidWord(isGroupSession, outcome);
   const warning = useVoidWarning(occurrenceId, word !== undefined);
+  const refund = useSessionRefund(occurrenceId, outcome);
   const door = useOpsDoor({
     success: () => OUTCOME_SET_TOAST[outcome],
     invalidate,
@@ -60,6 +65,7 @@ export function SetOutcomeDialog({
       description={`A voided outcome owes the learner a make-up or a refund; a held or forfeit one does not. On a 1:1 consultation, "${SESSION_OUTCOME_LABEL.HOST_ABSENT}" records a strike for the expert and refunds the booking in full now. A booking still running, whose every live session is expert absent, is cancelled with that refund. A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now. An unpaid booking has nothing to refund, and a cancelled one keeps what its cancellation paid. Where none of these fits, the change is refused and the reason is shown.`}
       confirmLabel="Set outcome"
       pending={door.isPending}
+      canConfirm={!refund?.refusal}
       requireTyped={word}
       confirmFor={outcome}
       warning={warning}
@@ -85,6 +91,7 @@ export function SetOutcomeDialog({
           ))}
         </select>
       </div>
+      <SessionRefundNote refund={refund} />
     </ReasonDialog>
   );
 }
