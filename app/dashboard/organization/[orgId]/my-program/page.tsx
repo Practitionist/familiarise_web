@@ -67,7 +67,7 @@ export default async function MyProgramPage({
   if (!access.org.canSponsor) {
     return (
       <>
-        <DashboardHeader title="My Program" />
+        <DashboardHeader title="My program" />
         <DashboardContent>
           <EmptyBlock
             variant="page"
@@ -128,7 +128,7 @@ export default async function MyProgramPage({
   return (
     <>
       <DashboardHeader
-        title="My Program"
+        title="My program"
         description={`${access.org.name} sponsors your bookings through the programs below.`}
         actions={
           <Button asChild size="sm">
