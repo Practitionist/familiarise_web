@@ -3,7 +3,7 @@ title: Dashboard pages
 band: 30-programs-and-lifecycle
 audience: sde1
 status: live
-last-reviewed: 2026-11-06
+last-reviewed: 2026-12-26
 ---
 
 # Dashboard pages
@@ -60,8 +60,10 @@ experts, Records and Help & support; Settings opens from the header avatar menu.
                          catalog.manage is forwarded to /catalog/cohosts.
 /library                 Session documents | Session recordings, each Mine | Everyone.
 /members                 Tabs Members (roster, or the names-only directory) | Invitations.
-/programs                Programs: seats, assignments, amendments.
-/contracts               Contracts and the programs attached to them.
+/programs                The list (in use and paused, ended). /programs/new creates one;
+                         /programs/[id] is one program, with /change and /add beneath it.
+/contracts               The list. /contracts/new creates one; /contracts/[id] is one
+                         contract, with /renew beneath it.
 /billing                 Tabs Invoices & usage | Wallet & licence | Purchase orders |
                          Payment disputes | Member spend.
 /catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one: a
@@ -366,25 +368,29 @@ The shell's banner owns pending verification and suspension. While
 `ENABLE_LIVE_PAYOUTS=false`, `PROCESSING` payouts read as held, never failed
 ([feature flags](06-feature-flags-and-rollout.md)).
 
-## Program / contract safe-field edit UI (config-lock)
+## Programs and contracts pages
 
-The program and contract edit surfaces are **lock-aware** so an operator can't
-even attempt a money-field edit that the server would 409. Both GET routes
-return a derived `locked` boolean alongside the row (no second round-trip):
+One screen is one address. A list row opens the record, and every decision is its own page or one dialog. Buttons follow the permission matrix, and none that writes is offered while the organisation is not `ACTIVE`, because the routes refuse it.
 
-- **Programs** (`programs/page.tsx`): the edit dialog reads `program.locked`
-  (`?? true` — fail-safe: lock until known). When locked it disables every money
-  input, shows a `LockedHint` ("money config is locked — only the name can be
-  changed"), and sends `name` alone. The server re-checks via
-  `getProgramLockState` and 409s `PROGRAM_CONFIG_LOCKED` on any money field that
-  slips through. Locking is triggered by the first assignment
-  (`Program.configLockedAt`) — see [programs](02-programs.md).
-- **Contracts** (`contracts/page.tsx`): the term-edit drawer disables the locked
-  term fields (`effectiveFrom`, `effectiveTo`, `paymentTermsDays`) when the
-  contract is in use; `autoRenew` stays editable (forward-looking). The server
-  enforces `CONTRACT_TERMS_LOCKED` — see [contract lifecycle](07-contract-lifecycle.md).
+| Page            | What it offers                                                                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One program     | Use, rules, people and what changed. Add people and take off (`programs.assign`); change, rename, pause, end (`programs.manage`); a person's dates (`programs.seat.period`) |
+| New and change  | One form with "How it will read" or "What changes" beside it. Overlapping coverage is created only through "Create it anyway", which sends `forceOverlap`                   |
+| Add people      | Server search and pages over members who learn, up to 100 per request                                                                                                       |
+| One contract    | Terms, renew by itself, its programs, its invoices (`billing.read`) and the contracts before it. Changes are `contracts.manage` only                                        |
+| A draft         | Editable terms, start, delete                                                                                                                                               |
+| Renew or change | A supersede, with what happens to each side, and a purchase order that may differ from the old one                                                                          |
 
-The UI is convenience; the server is authoritative in both cases.
+"Delete" replaces "End" while nobody was ever on a program, and a contract that cannot be ended or started lists what blocks it and offers only Close. A refusal is shown in plain words by its `code` (`lib/dashboard/org-commerce/request.ts`).
+
+**What changed** on a program reads `GET .../audit?programId=`, which includes the row where this program replaced another, within the rows the viewer's role may read.
+
+### The config lock
+
+Both record reads return a derived `locked` flag, and the server stays authoritative (`PROGRAM_CONFIG_LOCKED`, `CONTRACT_TERMS_LOCKED`).
+
+- A **locked program** (someone was added, see [programs](02-programs.md)) keeps only its name. "Change what it gives" then supersedes it, moving people over unless the box is cleared; an unlocked one is edited in place. The kind (sessions or money) never changes.
+- A **locked contract** is read-only apart from renewing by itself; anything else is a [supersede](07-contract-lifecycle.md).
 
 ## DPDP data-export & consent surfaces
 
@@ -478,7 +484,7 @@ updated without a full reload.
 - `roles-and-permissions` — role gates at the API layer.
 - `api-reference` — the route each page calls.
 - [`feature-flags-and-rollout`](06-feature-flags-and-rollout.md) — the capability/flag gates that drive page visibility.
-- [`contract-lifecycle`](07-contract-lifecycle.md) — the contract term-lock the edit drawer reflects.
+- [`contract-lifecycle`](07-contract-lifecycle.md) — the contract term lock the contract page reflects.
 
 ## Deprecated & Superseded Approaches
 

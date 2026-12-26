@@ -33,24 +33,24 @@ Every move is a conditional update on the current status (`transitionContract()`
 
 ## Creating and signing
 
-`POST /api/organizations/[orgId]/contracts` needs `contracts.manage` (`OWNER`) on an `ACTIVE` sponsor. The dashboard dialog and the API do not share defaults.
+`POST /api/organizations/[orgId]/contracts` needs `contracts.manage` (`OWNER`) on an `ACTIVE` sponsor. The dashboard form and the API do not share defaults.
 
-| Field              | API default | Contracts dialog                                                    |
-| ------------------ | ----------- | ------------------------------------------------------------------- |
-| `status`           | `DRAFT`     | `ACTIVE`                                                            |
-| `effectiveFrom`    | now         | today, at 00:00 IST                                                 |
-| `paymentTermsDays` | 30          | 60 on an `INVOICE` account; hidden on `WALLET` and `LICENSE`, so 30 |
-| `autoRenew`        | on          | off                                                                 |
+| Field              | API default | New contract form                                       |
+| ------------------ | ----------- | ------------------------------------------------------- |
+| `status`           | `DRAFT`     | `ACTIVE`, or `DRAFT` while another contract is in force |
+| `effectiveFrom`    | now         | today, at 00:00 IST                                     |
+| `paymentTermsDays` | 30          | 30; hidden on `WALLET` and `LICENSE`                    |
+| `autoRenew`        | on          | off                                                     |
 
 `autoRenew` decides more than renewal: with it off, [every seat closes at its own period end](08-cycle-engine-and-rollover.md#when-a-period-ends).
 
-| Refusal                          | When                                                                                                                                              |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400 `LICENSE_ECONOMICS_REQUIRED` | A `LICENSE` account with no subscription, and no fee and cycle in the request                                                                     |
-| 400                              | Fee fields on another funding source, or a billing account or purchase order of another organisation                                              |
-| 409                              | Fee fields when the billing account already has a subscription                                                                                    |
-| 409 `PO_REQUIRED`                | Signing without a purchase order when the organisation requires one. The dialog has no field for it, so such a contract is signed through the API |
-| 500                              | A second `ACTIVE` contract on the account. The create and sign routes do not translate the index violation                                        |
+| Refusal                          | When                                                                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400 `LICENSE_ECONOMICS_REQUIRED` | A `LICENSE` account with no subscription, and no fee and cycle in the request                                                               |
+| 400                              | Fee fields on another funding source, or a billing account or purchase order of another organisation                                        |
+| 409                              | Fee fields when the billing account already has a subscription                                                                              |
+| 409 `PO_REQUIRED`                | Signing without a purchase order when the organisation requires one. The new, draft and renew forms choose one                              |
+| 500                              | A second `ACTIVE` contract on the account. The create and sign routes do not translate the index violation, so the dashboard offers neither |
 
 A `LICENSE` contract creates its `BillingSubscription` in the same transaction. Signing a draft restarts that subscription's billing clock at `effectiveFrom`.
 
@@ -87,9 +87,9 @@ sequenceDiagram
 | `AMENDMENT` | now                   | the old `effectiveTo`             | `TERMINATED` | Accrued bookings are invoiced at once |
 | `RENEWAL`   | the old `effectiveTo` | the new start plus the old length | `EXPIRED`    |                                       |
 
-**Moves:** every programme (with its seats), and the licence subscription, re-priced if the request says so. **Stays:** invoices, rate cards owned by the old contract, and the free-form `terms`. The old row records `supersededByContractId`, which is unique, with `supersededAt` and the reason.
+**Moves:** every programme (with its seats), and the licence subscription, re-priced if the request says so. **Stays:** invoices, rate cards owned by the old contract, and the free-form `terms`. **A renewal made early** ends the old contract at once while the successor starts at the old end, so sponsored bookings pause until then; the renew page says so, and renewing by itself has no gap. The old row records `supersededByContractId`, which is unique, with `supersededAt` and the reason.
 
-It refuses a contract that is not `ACTIVE` (409 `CONTRACT_NOT_ACTIVE`) or already superseded (409 `CONTRACT_ALREADY_SUPERSEDED`), and an organisation that requires a purchase order whose old one is no longer active and unexpired (409 `PO_REQUIRED`; attach a new one to the old contract first). It runs **no terminate guard**: an amendment ends the old contract even with live seats or unpaid invoices, and the invoices keep their `contractId`.
+It refuses a contract that is not `ACTIVE` (409 `CONTRACT_NOT_ACTIVE`) or already superseded (409 `CONTRACT_ALREADY_SUPERSEDED`), and an organisation that requires a purchase order when the successor would have no active, unexpired one (409 `PO_REQUIRED`). `purchaseOrderId` may name another of the organisation's orders, which must be active and unexpired (409 `PO_NOT_ACTIVE`; 400 for another organisation's); omitted, the old one carries over. It runs **no terminate guard**: an amendment ends the old contract even with live seats or unpaid invoices, and the invoices keep their `contractId`.
 
 ### Why terms are superseded and not edited
 
@@ -173,7 +173,7 @@ The guards cost an operator some steps. Without them a member would hold an allo
 | Renewal and expiry        | `jobs/contracts/auto-renew-contracts.ts`, `jobs/contracts/expire-contracts.ts` |
 | Closing seats             | `closeContractSeats()` in `lib/api/organizations/seat-count.ts`                |
 | Licence billing           | `jobs/billing/generate-subscription-invoices.ts`                               |
-| Dashboard                 | `app/dashboard/organization/[orgId]/contracts/page.tsx`                        |
+| Dashboard                 | `app/dashboard/organization/[orgId]/contracts/`                                |
 
 ## Deprecated & Superseded Approaches
 
