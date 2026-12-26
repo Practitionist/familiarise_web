@@ -22,7 +22,10 @@ import {
   confirmClassVoice,
   dropClassVoice,
 } from "../../../lib/meetings/class-voice";
-import { addStageHolder } from "../../../lib/meetings/stage-holders";
+import {
+  addStageHolder,
+  removeStageHolder,
+} from "../../../lib/meetings/stage-holders";
 import {
   roomLockAnswerSchema,
   roomLockChangedEventSchema,
@@ -369,6 +372,22 @@ describe("an open class room", () => {
     expect((await room.speak(learner)).status).toBe(429);
     await room.age();
     expect(await room.outcome(learner)).toBe("granted");
+    expect(await room.owed()).toEqual([]);
+  });
+
+  it("gives no voice in a call that replaced the one found live", async () => {
+    const {
+      room,
+      host,
+      buyers: [learner],
+    } = await classRoom();
+    fakeRooms.during("get", async () => {
+      await room.reopen();
+      await room.enter(host.userId, learner);
+    });
+    expect((await room.speak(learner)).status).toBe(429);
+    expect(room.call().backstage).toBe(true);
+    expect(room.heard(learner)).toBe(false);
     expect(await room.owed()).toEqual([]);
   });
 
@@ -800,6 +819,27 @@ describe("a voice Stream did not confirm as taken", () => {
     expect(room.heard(host.userId)).toBe(true);
   });
 
+  it("a stage list that can't be written takes the learner off again, so a lock never counts them as brought on", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    expect(await room.outcome(learner)).toBe("granted");
+    const down = vi.spyOn(redis, "eval").mockRejectedValue(new Error("down"));
+    try {
+      expect(await room.stage(learner, "grant")).toBe(500);
+    } finally {
+      down.mockRestore();
+    }
+    expect(room.heard(learner)).toBe(false);
+    expect(await room.owed()).toEqual([]);
+    const { speakingUserIds } = await prisma.meeting.findUniqueOrThrow({
+      where: { id: room.meetingId },
+      select: { speakingUserIds: true },
+    });
+    expect(speakingUserIds).toEqual([]);
+  });
+
   it("a stage list that can't be read holds up no lock", async () => {
     const {
       room,
@@ -980,6 +1020,27 @@ describe("a class that may be recorded", () => {
       "recording_consent_needed",
     );
     expect(room.heard(learner)).toBe(false);
+  });
+
+  it("a learner the stage list has lost is silenced by their no, and before a recording starts", async () => {
+    const {
+      room,
+      classId,
+      buyers: [decides, silent],
+    } = await classRoom({ learners: 2 });
+    for (const id of [decides, silent]) {
+      expect(await room.outcome(id)).toBe("granted");
+      await removeStageHolder(room.callId, id);
+    }
+    await setRecording(classId, true);
+
+    expect(await room.decide(decides, "DECLINED")).toBe(200);
+    expect(room.heard(decides)).toBe(false);
+    expect(room.heard(silent)).toBe(true);
+
+    expect(await room.record()).toBe(200);
+    expect(room.call().heardAtStart).not.toContain(decides);
+    expect(room.call().heardAtStart).not.toContain(silent);
   });
 
   it("a recording made possible later waits for a learner who is already speaking", async () => {

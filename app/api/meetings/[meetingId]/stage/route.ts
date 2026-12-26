@@ -352,8 +352,19 @@ export async function POST(
       if (voice) await dropClassVoice(voice);
     };
     // Listed before the grant, so a recording's start never meets a voice it does not know of.
-    if (action === "grant") await addStageHolder(resolvedCallId, targetUserId);
-    if (voice && !maySendGrant(voice)) {
+    if (action === "grant") {
+      try {
+        await addStageHolder(resolvedCallId, targetUserId);
+      } catch (error) {
+        await dropVoice();
+        throw error;
+      }
+    }
+    // Held up too long, or the room was reopened as another call meanwhile.
+    if (
+      voice &&
+      (!maySendGrant(voice) || toCallId(voice.streamCallId) !== resolvedCallId)
+    ) {
       await dropVoice();
       return roomChanged();
     }
