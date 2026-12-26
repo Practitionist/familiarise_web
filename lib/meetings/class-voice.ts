@@ -378,7 +378,8 @@ async function listedOnStage(streamCallId: string): Promise<string[]> {
 
 /**
  * Locks the room and silences every learner who may be heard in it; `exempt` are heard by their role.
- * A room that is locked already keeps whoever a host has brought on since, and tries again whoever is still owed.
+ * A room that is locked already keeps whoever a host has brought on since, who is always on the list, and
+ * tries again whoever is still owed or only on the stage list.
  */
 export async function lockClassRoom({
   meetingId,
@@ -413,11 +414,14 @@ export async function lockClassRoom({
             data: { isRoomLocked: true },
           });
         }
+        const silence = [...new Set([...owed, ...onStage])].filter(
+          (id) => !speaking.has(id) && !exempt.has(id),
+        );
         return {
           changed: false,
           streamCallId,
-          silence: owed.filter((id) => !speaking.has(id) && !exempt.has(id)),
-          generation: null,
+          silence,
+          generation: await orderVoiceChecksInTx(tx, meetingId, silence),
         };
       }
       const silence = [...new Set([...speaking, ...owed, ...onStage])].filter(
@@ -443,13 +447,11 @@ export async function lockClassRoom({
   const failures = createRunFailureReporter("stream");
   const unconfirmed = await takeVoices(streamCallId, silence, { failures });
   failures.flush();
-  if (generation) {
-    await settleVoiceChecks(
-      meetingId,
-      silence.filter((id) => !unconfirmed.has(id)),
-      generation,
-    );
-  }
+  await settleVoiceChecks(
+    meetingId,
+    silence.filter((id) => !unconfirmed.has(id)),
+    generation,
+  );
   return { changed, stillHeard: [...unconfirmed] };
 }
 

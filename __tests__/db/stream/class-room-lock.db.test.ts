@@ -680,6 +680,33 @@ describe("a voice Stream did not confirm as taken", () => {
     }
     expect(room.heard(learner)).toBe(false);
   });
+
+  it("a second lock finds whoever a lost stage list hid from the first, and keeps whom a host brought on since", async () => {
+    const {
+      room,
+      buyers: [hidden, invited],
+    } = await classRoom({ learners: 2 });
+    await addStageHolder(room.callId, hidden);
+    room.land(hidden);
+    const unreadable = vi
+      .spyOn(redis, "smembers")
+      .mockRejectedValue(new Error("redis is down"));
+    try {
+      await room.lock();
+    } finally {
+      unreadable.mockRestore();
+    }
+    expect(room.heard(hidden)).toBe(true);
+    expect(await room.stage(invited, "grant")).toBe(200);
+
+    room.call().permissionsDown = true;
+    expect((await room.lock()).stillHeard).toEqual([hidden]);
+    expect((await room.owed()).map((o) => o.userId)).toEqual([hidden]);
+    room.call().permissionsDown = false;
+    expect((await room.lock()).stillHeard).toEqual([]);
+    expect(room.heard(hidden)).toBe(false);
+    expect(room.heard(invited)).toBe(true);
+  });
 });
 
 describe("the sweep and a late cleanup", () => {
