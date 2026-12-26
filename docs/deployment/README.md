@@ -112,7 +112,7 @@ Before sending traffic to a new host, make a few anonymous requests to a rate-li
 
 ### Cached answers that depend on the cookie
 
-`GET /api/user/experts/[id]` answers the owner or an admin with `Cache-Control: private, no-store` and `Vary: Cookie`. Its public answer may be cached and is keyed on the session cookie with `Netlify-Vary`. Other CDNs ignore that header, so the rule for such a route is to send `Vary: Cookie` beside it; adding it to this public answer is part of a host move **(planned)**.
+`GET /api/user/experts/[id]` answers the owner or an admin with `Cache-Control: private, no-store` and `Vary: Cookie`. Its public answer may be cached and is keyed on the session cookie with `Netlify-Vary`. Other CDNs ignore that header, so a route like this also sends `Vary: Cookie` when another CDN serves it.
 
 ### Files
 
@@ -125,6 +125,7 @@ The repository holds `Dockerfile.prod` and `docker-compose.prod.yml`. No deploym
 - a scheduler adapter that reads the fleet switch, with its own value in `FLEET_SWITCH_VALUES` **(planned)**;
 - a replacement for the two background functions **(planned)**;
 - a standalone build, `output: "standalone"` turned on by `NEXT_STANDALONE` **(planned)**;
+- `Vary: Cookie` on cached answers that depend on the cookie **(planned)**;
 - authoritative DNS outside Netlify, [below](#moving-dns-before-a-host-move-planned) **(planned)**;
 - a drill. The target is to bring traffic back to the standby in under 90 seconds, and only a drill can measure it.
 
