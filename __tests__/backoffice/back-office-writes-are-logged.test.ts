@@ -173,15 +173,15 @@ function moduleOf(file: string): Module {
     ts.ScriptTarget.Latest,
     true,
   );
-  const module: Module = {
+  const parsed: Module = {
     declarations: new Map(),
     imports: new Map(),
     exports: new Map(),
     isServerActions: /^\s*["']use server["']/.test(source.text),
   };
   const declare = (name: string, node: ts.Node, exported: boolean) => {
-    module.declarations.set(name, node);
-    if (exported) module.exports.set(name, name);
+    parsed.declarations.set(name, node);
+    if (exported) parsed.exports.set(name, name);
   };
   for (const statement of source.statements) {
     if (
@@ -204,7 +204,7 @@ function moduleOf(file: string): Module {
       const named = statement.importClause?.namedBindings;
       if (from && named && ts.isNamedImports(named)) {
         for (const { name, propertyName } of named.elements) {
-          module.imports.set(name.text, {
+          parsed.imports.set(name.text, {
             file: from,
             name: (propertyName ?? name).text,
           });
@@ -222,13 +222,13 @@ function moduleOf(file: string): Module {
           : null;
       for (const { name, propertyName } of statement.exportClause.elements) {
         const local = (propertyName ?? name).text;
-        module.exports.set(name.text, local);
-        if (from) module.imports.set(local, { file: from, name: local });
+        parsed.exports.set(name.text, local);
+        if (from) parsed.imports.set(local, { file: from, name: local });
       }
     }
   }
-  modules.set(file, module);
-  return module;
+  modules.set(file, parsed);
+  return parsed;
 }
 
 /** A role in a query names who is told; a role in a comparison decides who may act. */
@@ -247,10 +247,10 @@ function namesReachedFrom(file: string, entry: string): Set<string> {
     const key = `${inFile}#${name}`;
     if ((seen.get(key) ?? -1) >= hopsLeft) return;
     seen.set(key, hopsLeft);
-    const module = moduleOf(inFile);
-    const local = module.exports.get(name) ?? name;
-    const declaration = module.declarations.get(local);
-    const imported = module.imports.get(local);
+    const parsed = moduleOf(inFile);
+    const local = parsed.exports.get(name) ?? name;
+    const declaration = parsed.declarations.get(local);
+    const imported = parsed.imports.get(local);
     if (declaration) visit(inFile, declaration, hopsLeft);
     else if (imported && hopsLeft > 0) {
       // How a session is checked says nothing about who the route is for.
