@@ -1,18 +1,16 @@
 "use client";
 
-import { formatDistanceToNow } from "date-fns";
 
-import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
+import {
+  ListPanel,
+  ListRow,
+  Waited,
+} from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import type { StaffBlogSubmissionRow } from "@/lib/blog-submissions/contract";
 import {
   BLOG_SUBMISSION_STATUS,
   blogTopicTitle,
@@ -33,44 +31,6 @@ const STATUS_OPTIONS = [
     .map(([value, { label }]) => ({ value, label })),
 ];
 
-const COLUMNS: ResponsiveColumn<StaffBlogSubmissionRow>[] = [
-  {
-    key: "article",
-    header: "Article",
-    primary: true,
-    cell: (row) => (
-      <span className="break-words">
-        {row.title}
-        <span className="block text-xs text-muted-foreground">
-          {row.author.name}
-        </span>
-      </span>
-    ),
-  },
-  {
-    key: "topic",
-    header: "Topic",
-    cell: blogTopicTitle,
-  },
-  {
-    key: "advice",
-    header: "Approval",
-    cell: (row) => (row.isSensitive ? "Admin only" : "Staff or admin"),
-  },
-  { key: "version", header: "Version", cell: (row) => row.round },
-  {
-    key: "sent",
-    header: "Sent",
-    className: "whitespace-nowrap",
-    cell: (row) => `${formatDistanceToNow(new Date(row.submittedAt))} ago`,
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (row) => <StatusBadge {...BLOG_SUBMISSION_STATUS[row.status]} />,
-  },
-];
-
 /** The blog submission queue, longest waiting first, each row opening its own page. */
 export function BlogSubmissionsList() {
   const { list, status, submissions, submissionHref } = useBlogSubmissionList();
@@ -86,11 +46,15 @@ export function BlogSubmissionsList() {
   const selected = status && status !== "SUBMITTED" ? status : WAITING;
   const filtered = selected !== WAITING;
 
+  const rows = data?.submissions ?? [];
   return (
-    <div className="space-y-4">
-      <PageHeader title="Blog articles" />
-      <ResponsiveTable<StaffBlogSubmissionRow>
-        toolbar={
+    <div>
+      <PageHeader
+        title="Blog articles"
+        description="Articles experts sent us, longest wait first."
+      />
+      <ListPanel
+        filters={
           <FilterBar
             selects={[
               {
@@ -106,23 +70,51 @@ export function BlogSubmissionsList() {
             onClear={list.clear}
           />
         }
-        columns={COLUMNS}
-        rows={data?.submissions ?? []}
-        getRowId={(row) => row.id}
-        getRowHref={(row) => submissionHref(row.id)}
-        isLoading={isPending && !data}
-        error={isError && !data}
+        loading={isPending && !data}
+        failed={isError && !data}
         onRetry={() => void refetch()}
-        empty={filtered ? <NoResults onClear={list.clear} /> : <AllCaughtUp />}
-      />
-      {data && data.pagination.total > 0 && (
-        <TablePagination
-          page={data.pagination.page}
-          pageSize={data.pagination.limit}
-          total={data.pagination.total}
-          onPageChange={list.setPage}
-        />
-      )}
+        errorTitle="Submissions could not load"
+        stale={isPlaceholderData}
+        isEmpty={rows.length === 0}
+        empty={
+          filtered ? (
+            <NoResults onClear={list.clear} />
+          ) : (
+            <EmptyState
+              title="Nothing to read"
+              description="Articles experts send show here."
+            />
+          )
+        }
+        pagination={
+          data && {
+            page: data.pagination.page,
+            pageSize: data.pagination.limit,
+            total: data.pagination.total,
+            onPageChange: list.setPage,
+          }
+        }
+      >
+        {rows.map((row) => (
+          <ListRow
+            key={row.id}
+            href={submissionHref(row.id)}
+            title={row.title}
+            detail={`${row.author.name} · ${blogTopicTitle(row)} · version ${row.round}`}
+            meta={
+              <>
+                {row.isSensitive && (
+                  <StatusBadge label="Advice: admin only" tone="caution" />
+                )}
+                {row.status !== "SUBMITTED" && (
+                  <StatusBadge {...BLOG_SUBMISSION_STATUS[row.status]} />
+                )}
+                <Waited since={row.submittedAt} />
+              </>
+            }
+          />
+        ))}
+      </ListPanel>
     </div>
   );
 }

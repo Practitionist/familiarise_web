@@ -1,30 +1,28 @@
 "use client";
 
-import { formatDistanceToNow } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import {
   ShortcutsSheet,
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
-import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
+import {
+  Initials,
+  ListPanel,
+  ListRow,
+  Waited,
+} from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
 import {
   VERIFICATION_STATUS,
   verificationStatus,
 } from "@/lib/labels/backoffice-labels";
-import { OperatorTime } from "@/lib/time/operator-time";
 
 import {
   VERIFICATION_PAGE_SIZE,
@@ -45,64 +43,20 @@ const SHORTCUTS: readonly Shortcut[] = [
   { keys: "?", does: "Show this list" },
 ];
 
-const COLUMNS: ResponsiveColumn<VerificationItem>[] = [
-  {
-    key: "applicant",
-    header: "Applicant",
-    primary: true,
-    cell: (application) => (
-      <PersonCell
-        person={{
-          name: application.expert.name,
-          email: application.expert.email,
-        }}
-      />
-    ),
-  },
-  {
-    key: "appliedAs",
-    header: "Applied as",
-    cell: (application) => (
-      <>
-        {application.expert.domain || "No field chosen"}
-        {application.expert.headline && (
-          <span className="line-clamp-1 block text-xs text-muted-foreground">
-            {application.expert.headline}
-          </span>
-        )}
-      </>
-    ),
-  },
-  {
-    key: "submitted",
-    header: "Submitted",
-    className: "whitespace-nowrap",
-    cell: (application) => (
-      <>
-        {formatDistanceToNow(new Date(application.submittedAt))} ago
-        <OperatorTime
-          value={application.submittedAt}
-          className="block text-xs text-muted-foreground"
-        />
-      </>
-    ),
-  },
-  {
-    key: "documents",
-    header: "Documents",
-    className: "tabular-nums",
-    cell: (application) => application.documents.length,
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (application) => (
-      <StatusBadge {...verificationStatus(application.status)} />
-    ),
-  },
-];
+/** The applicant in a line: the field they applied in and what they sent. */
+function appliedAs(application: VerificationItem) {
+  const { domain, headline } = application.expert;
+  const count = application.documents.length;
+  return [
+    domain || "No field chosen",
+    headline,
+    `${count} ${count === 1 ? "document" : "documents"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
-/** Expert applications, longest waiting first, each row opening the application's own page. */
+/** Expert applications, longest waiting first, each row opening its own page. */
 export function ExpertsTab() {
   const router = useRouter();
   const { list, status, applications, rows, filtered, applicationHref } =
@@ -136,13 +90,13 @@ export function ExpertsTab() {
   const cursorRow = index >= 0 ? rows[index] : undefined;
 
   return (
-    <div className="space-y-4">
-      <ResponsiveTable<VerificationItem>
-        toolbar={
+    <>
+      <ListPanel
+        filters={
           <FilterBar
             search={{
               label: "Search applicants",
-              placeholder: "Search by name or email",
+              placeholder: "Name or email",
               value: list.q,
               onChange: list.setQ,
             }}
@@ -163,30 +117,65 @@ export function ExpertsTab() {
             onClear={clear}
           />
         }
-        columns={COLUMNS}
-        rows={rows}
-        getRowId={(application) => application.id}
-        getRowHref={(application) => applicationHref(application.id)}
-        currentRowId={cursorRow?.id ?? null}
-        isLoading={isPending && !data}
-        error={isError && !data}
+        loading={isPending && !data}
+        failed={isError && !data}
         onRetry={() => void refetch()}
-        empty={filtered ? <NoResults onClear={clear} /> : <AllCaughtUp />}
-      />
-      {/* Kept mounted on an empty page, so the queue can always page back. */}
-      {data && data.pagination.total > 0 && (
-        <TablePagination
-          page={data.pagination.page}
-          pageSize={data.pagination.limit}
-          total={data.pagination.total}
-          onPageChange={list.setPage}
-        />
-      )}
+        errorTitle="Applications could not load"
+        stale={isPlaceholderData}
+        isEmpty={rows.length === 0}
+        empty={
+          filtered ? (
+            <NoResults onClear={clear} />
+          ) : (
+            <EmptyState
+              title="Nobody is waiting"
+              description="New applications show here."
+            />
+          )
+        }
+        pagination={
+          data && {
+            page: data.pagination.page,
+            pageSize: data.pagination.limit,
+            total: data.pagination.total,
+            onPageChange: list.setPage,
+          }
+        }
+      >
+        {rows.map((application, at) => {
+          const name = application.expert.name || application.expert.email;
+          return (
+            <ListRow
+              key={application.id}
+              href={applicationHref(application.id)}
+              current={at === index}
+              lead={<Initials name={name} />}
+              title={name}
+              detail={
+                <>
+                  <span className="block">{application.expert.email}</span>
+                  <span className="block">{appliedAs(application)}</span>
+                </>
+              }
+              meta={
+                <>
+                  {application.status !== DEFAULT_STATUS && (
+                    <StatusBadge
+                      {...verificationStatus(application.status)}
+                    />
+                  )}
+                  <Waited since={application.submittedAt} />
+                </>
+              }
+            />
+          );
+        })}
+      </ListPanel>
       <ShortcutsSheet
         open={helpOpen}
         onOpenChange={setHelpOpen}
         shortcuts={SHORTCUTS}
       />
-    </div>
+    </>
   );
 }

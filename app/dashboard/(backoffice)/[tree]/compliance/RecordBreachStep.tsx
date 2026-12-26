@@ -88,7 +88,7 @@ export function RecordBreachStep({
   return (
     <ConfirmDialog
       trigger={
-        <Button variant="outline" size="sm">
+        <Button variant="outline" className="min-h-10">
           {copy.button}
         </Button>
       }

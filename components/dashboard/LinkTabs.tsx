@@ -5,6 +5,8 @@ import { cn } from "@/utils/tailwind";
 export interface LinkTab {
   label: string;
   href: string;
+  /** How many wait behind the tab. */
+  count?: number;
 }
 
 /**
@@ -32,6 +34,11 @@ export function LinkTabs({
               )}
             >
               {tab.label}
+              {tab.count !== undefined && (
+                <span className="ml-1.5 tabular-nums text-muted-foreground">
+                  {tab.count}
+                </span>
+              )}
             </Link>
           </li>
         ))}

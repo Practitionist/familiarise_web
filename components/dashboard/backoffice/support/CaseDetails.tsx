@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
+import { Lines, type Line } from "@/components/dashboard/backoffice/record-parts";
 import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { caseStatus } from "@/lib/labels/backoffice-labels";
@@ -21,25 +22,6 @@ const day = (iso: string | null) =>
 
 const linkClass = "font-medium underline underline-offset-4";
 
-/** Label and value on one ruled line each. */
-function Lines({ items }: Readonly<{ items: [string, ReactNode][] }>) {
-  return (
-    <dl className="divide-y divide-border px-4 sm:px-5">
-      {items.map(([label, value]) => (
-        <div
-          key={label}
-          className="flex min-w-0 items-baseline justify-between gap-4 py-2.5"
-        >
-          <dt className="shrink-0 text-[13px] text-muted-foreground">
-            {label}
-          </dt>
-          <dd className="min-w-0 break-words text-right text-sm">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 function BookingFacts({
   booking,
   href,
@@ -47,7 +29,7 @@ function BookingFacts({
   booking: NonNullable<CaseWorkspace["booking"]>;
   href?: string;
 }>) {
-  const items: [string, ReactNode][] = [
+  const items: Line[] = [
     ["What", `${booking.title} · ${humanizeEnum(booking.kind)}`],
     [
       "When",
@@ -79,7 +61,7 @@ function PaymentFacts({
   const { basePath } = useBackofficeCapability();
   const { payment, booking } = data;
   const badge = paymentStatusBadge(payment.status);
-  const items: [string, ReactNode][] = [
+  const items: Line[] = [
     ["Paid", formatCurrencyAmount(payment.amountPaise, payment.currency)],
     ["On", day(payment.createdAt)],
     ["Status", badge.label],
@@ -110,7 +92,7 @@ function PersonFacts({ data }: Readonly<{ data: CaseWorkspace }>) {
   const telHref = person.phone
     ? `tel:${person.phone.replace(/[^\d+]/g, "")}`
     : null;
-  const items: [string, ReactNode][] = [
+  const items: Line[] = [
     ["Role", humanizeEnum(person.role) || "—"],
   ];
   if (person.email)

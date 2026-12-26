@@ -2,25 +2,22 @@
 
 import { DigitalProductCategory, DigitalProductStatus } from "@prisma/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { formatDistanceToNow } from "date-fns";
 import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { OrganizationOwner } from "@/components/dashboard/backoffice/OrganizationOwner";
-import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import {
   PRODUCT_STATUS,
   TAKEN_DOWN,
 } from "@/components/dashboard/backoffice/products/product-labels";
-import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
+import {
+  ListPanel,
+  ListRow,
+  Waited,
+} from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 import { useListParams } from "@/hooks/useListParams";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
@@ -35,6 +32,7 @@ import {
   formatRunningTime,
 } from "@/lib/digital-products/constants";
 import { formatFileSize } from "@/lib/documents/document-utils";
+import { formatPerson } from "@/lib/backoffice/person";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 export const PRODUCTS_QUERY_KEY = ["backoffice-products"] as const;
@@ -74,86 +72,52 @@ const CATEGORY_OPTIONS = [
   })),
 ];
 
-const COLUMNS: ResponsiveColumn<BackofficeProductRow>[] = [
-  {
-    key: "product",
-    header: "Product",
-    primary: true,
-    cell: (row) => (
-      <span className="block min-w-0">
-        <span className="block font-medium [overflow-wrap:anywhere]">
-          {row.title}
-        </span>
-        <span className="block text-xs font-normal text-muted-foreground">
-          {DIGITAL_PRODUCT_CATEGORY_LABEL[row.category]}
-        </span>
-      </span>
-    ),
-  },
-  {
-    key: "owner",
-    header: "Owner",
-    cell: (row) =>
-      row.owner ? (
-        <PersonCell person={row.owner} />
-      ) : (
-        <OrganizationOwner name={row.organizationName} />
-      ),
-  },
-  {
-    key: "openReports",
-    header: "Open reports",
-    className: "tabular-nums",
-    cell: (row) => row.openReports,
-  },
-  {
-    key: "oldestReport",
-    header: "Oldest report",
-    className: "whitespace-nowrap",
-    cell: (row) =>
-      row.oldestOpenReportAt
-        ? formatDistanceToNow(new Date(row.oldestOpenReportAt))
-        : "—",
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (row) => (
-      <StatusBadge
-        {...(row.takenDownAt ? TAKEN_DOWN : PRODUCT_STATUS[row.status])}
-      />
-    ),
-  },
-  {
-    key: "price",
-    header: "Price",
-    className: "whitespace-nowrap tabular-nums",
-    cell: (row) =>
-      row.pricePaise === 0
-        ? "Free"
-        : formatCurrencyAmount(row.pricePaise, "INR"),
-  },
-  {
-    key: "files",
-    header: "Files",
-    cell: (row) => (
-      <>
-        {row.fileCount} · {formatFileSize(row.totalBytes)}
-        {row.videoSeconds !== null && (
-          <span className="block text-xs text-muted-foreground">
-            {formatRunningTime(row.videoSeconds) ?? "Length unknown"}
-          </span>
-        )}
-      </>
-    ),
-  },
-  {
-    key: "purchases",
-    header: "Purchases",
-    className: "tabular-nums",
-    cell: (row) => row.purchases,
-  },
-];
+/** One product as a row: whose it is, what it sells for and what is open on it. */
+function ProductRow({
+  row,
+  href,
+}: Readonly<{ row: BackofficeProductRow; href: string }>) {
+  const owner = row.owner
+    ? formatPerson(row.owner).primary
+    : (row.organizationName ?? "No owner");
+  const facts = [
+    `Sold by ${owner}`,
+    DIGITAL_PRODUCT_CATEGORY_LABEL[row.category],
+    row.pricePaise === 0
+      ? "Free"
+      : formatCurrencyAmount(row.pricePaise, "INR"),
+    `${row.purchases} ${row.purchases === 1 ? "buyer" : "buyers"}`,
+  ];
+  const files = [
+    `${row.fileCount} ${row.fileCount === 1 ? "file" : "files"}, ${formatFileSize(row.totalBytes)}`,
+    row.videoSeconds === null
+      ? null
+      : (formatRunningTime(row.videoSeconds) ?? "Length unknown"),
+    `${row.openReports} open ${row.openReports === 1 ? "report" : "reports"}`,
+  ].filter(Boolean);
+  return (
+    <ListRow
+      href={href}
+      title={row.title}
+      detail={
+        <>
+          <span className="block">{facts.join(" · ")}</span>
+          <span className="block">{files.join(" · ")}</span>
+        </>
+      }
+      meta={
+        <>
+          <StatusBadge
+            {...(row.takenDownAt ? TAKEN_DOWN : PRODUCT_STATUS[row.status])}
+          />
+          {row.oldestOpenReportAt && (
+            <Waited since={row.oldestOpenReportAt} />
+          )}
+        </>
+      }
+    />
+  );
+}
 
 /**
  * Moderation's Products tab: by default the products with an open report, the
@@ -197,70 +161,82 @@ export function ProductsTab() {
   const narrowed = Boolean(list.q) || status !== null || category !== null;
   const changed = narrowed || view !== DEFAULT_PRODUCT_VIEW;
 
+  const rows = data?.rows ?? [];
   return (
-    <div className="space-y-4">
-      <ResponsiveTable<BackofficeProductRow>
-        toolbar={
-          <FilterBar
-            search={{
-              label: "Search products",
-              placeholder: "Title, owner or product ID",
-              value: list.q,
-              onChange: list.setQ,
-            }}
-            selects={[
-              {
-                key: "view",
-                label: "Show",
-                value: view,
-                options: VIEW_OPTIONS,
-                onChange: (value) =>
-                  list.setFilter(
-                    "view",
-                    value === DEFAULT_PRODUCT_VIEW ? null : value,
-                  ),
-              },
-              {
-                key: "status",
-                label: "Status",
-                value: status ?? ANY,
-                options: STATUS_OPTIONS,
-                onChange: (value) =>
-                  list.setFilter("status", value === ANY ? null : value),
-              },
-              {
-                key: "category",
-                label: "Category",
-                value: category ?? ANY,
-                options: CATEGORY_OPTIONS,
-                onChange: (value) =>
-                  list.setFilter("category", value === ANY ? null : value),
-              },
-            ]}
-            canClear={changed}
-            onClear={list.clear}
-          />
-        }
-        columns={COLUMNS}
-        rows={data?.rows ?? []}
-        getRowId={(row) => row.id}
-        getRowHref={(row) =>
-          `${basePath}/products/${encodeURIComponent(row.id)}`
-        }
-        isLoading={isPending && !data}
-        error={isError && !data}
-        onRetry={() => void refetch()}
-        empty={changed ? <NoResults onClear={list.clear} /> : <AllCaughtUp />}
-      />
-      {/* Kept mounted on an empty page, so the list can always page back. */}
-      {data && data.total > 0 && (
-        <TablePagination
-          page={data.page}
-          pageSize={data.pageSize}
-          total={data.total}
-          onPageChange={list.setPage}
+    <ListPanel
+      filters={
+        <FilterBar
+          search={{
+            label: "Search products",
+            placeholder: "Title, owner or product ID",
+            value: list.q,
+            onChange: list.setQ,
+          }}
+          selects={[
+            {
+              key: "view",
+              label: "Show",
+              value: view,
+              options: VIEW_OPTIONS,
+              onChange: (value) =>
+                list.setFilter(
+                  "view",
+                  value === DEFAULT_PRODUCT_VIEW ? null : value,
+                ),
+            },
+            {
+              key: "status",
+              label: "Status",
+              value: status ?? ANY,
+              options: STATUS_OPTIONS,
+              onChange: (value) =>
+                list.setFilter("status", value === ANY ? null : value),
+            },
+            {
+              key: "category",
+              label: "Category",
+              value: category ?? ANY,
+              options: CATEGORY_OPTIONS,
+              onChange: (value) =>
+                list.setFilter("category", value === ANY ? null : value),
+            },
+          ]}
+          canClear={changed}
+          onClear={list.clear}
         />
-      )}
-    </div>
+      }
+      loading={isPending && !data}
+      failed={isError && !data}
+      onRetry={() => void refetch()}
+      errorTitle="Products could not load"
+      stale={isPlaceholderData}
+      isEmpty={rows.length === 0}
+      empty={
+        changed ? (
+          <NoResults onClear={list.clear} />
+        ) : (
+          <EmptyState
+            title="No product is reported"
+            description="When someone reports a product, it shows here."
+          />
+        )
+      }
+      pagination={
+        data && {
+          page: data.page,
+          pageSize: data.pageSize,
+          total: data.total,
+          onPageChange: list.setPage,
+        }
+      }
+    >
+      {rows.map((row) => (
+        <ProductRow
+          key={row.id}
+          row={row}
+          href={`${basePath}/products/${encodeURIComponent(row.id)}`}
+        />
+      ))}
+    </ListPanel>
   );
 }

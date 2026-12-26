@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import {
   AccountActionDialog,
@@ -11,11 +11,16 @@ import {
 } from "@/components/dashboard/backoffice/AccountActionDialog";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
-import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import {
+  Lines,
+  RecordLayout,
+} from "@/components/dashboard/backoffice/record-parts";
+import { Choice as Picker } from "@/components/dashboard/form/fields";
+import { Note } from "@/components/dashboard/form/parts";
+import { Panel } from "@/components/dashboard/Panel";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
 import {
   OpenReportCaseDialog,
   ReportCaseLink,
@@ -23,7 +28,6 @@ import {
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
@@ -64,6 +68,7 @@ import {
   reportTitle,
 } from "./report-display";
 import { REPORTS_QUERY_KEY, useReportsList } from "./useReportsList";
+import { formatPerson } from "@/lib/backoffice/person";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 const MIN_REASON_LENGTH = 5;
@@ -87,25 +92,24 @@ type Choice =
 
 const CHOICE_COPY: Record<Choice, { label: string; effect: string }> = {
   DISMISS: {
-    label: "Dismiss",
-    effect: "The report closes with no action against the account.",
+    label: "Nothing wrong",
+    effect: "The report closes. No action is taken against the account.",
   },
   WARN: {
-    label: "Warn",
-    effect: "The account gets a warning notice; nothing else changes.",
+    label: "Warn the author",
+    effect: "They get a warning notice. Nothing else changes.",
   },
   REMOVE_CONTENT: {
-    label: "Remove content",
-    effect: "The message or review is taken down and the author is told.",
+    label: "Take it down",
+    effect: "The message or review is removed and the author is told.",
   },
   EXCLUDE_REVIEW_AGGREGATE: {
-    label: "Exclude from rating",
-    effect:
-      "The review stays visible but no longer counts in the expert's score.",
+    label: "Leave it up, but don’t count it",
+    effect: "The review stays visible. The rating is worked out without it.",
   },
   ACCOUNT: {
-    label: "Suspend or ban",
-    effect: "The account loses access; you choose which, and for how long.",
+    label: "Suspend or ban the author",
+    effect: "They lose access. You choose which, and for how long, next.",
   },
 };
 
@@ -275,39 +279,32 @@ function DecisionForm({
           submit(true);
         }}
       >
-        <RadioGroup
-          aria-label="Decision"
+        <Picker<Choice | "">
+          legend="Decision"
+          hideLegend
           value={choice ?? ""}
-          onValueChange={(value) =>
+          onChange={(value) =>
             setChoice(choices.find((c) => c === value) ?? null)
           }
-          disabled={decide.isPending}
-        >
-          {choices.map((option) => (
-            <Label key={option} className="flex items-start gap-3 font-normal">
-              <RadioGroupItem value={option} className="mt-0.5" />
-              <span>
-                <span className="block font-medium">
-                  {CHOICE_COPY[option].label}
-                </span>
-                <span className="block text-sm text-muted-foreground">
-                  {CHOICE_COPY[option].effect}
-                </span>
-              </span>
-            </Label>
-          ))}
-        </RadioGroup>
-
-        {choice === "EXCLUDE_REVIEW_AGGREGATE" &&
-          report.exclusionDropsBelowGate && (
-            <p role="note" className="rounded-lg border bg-muted p-3 text-sm">
-              Excluding this review would take this expert below the minimum
-              needed to publish a score, so their rating would stop showing.
-            </p>
-          )}
+          options={choices.map((option) => ({
+            value: option,
+            title: CHOICE_COPY[option].label,
+            detail: CHOICE_COPY[option].effect,
+            disabled: decide.isPending,
+            extra:
+              option === "EXCLUDE_REVIEW_AGGREGATE" &&
+              report.exclusionDropsBelowGate ? (
+                <Note tone="plain">
+                  Leaving this review out would take this expert below the
+                  minimum needed to publish a score, so their rating would stop
+                  showing.
+                </Note>
+              ) : undefined,
+          }))}
+        />
 
         <div className="space-y-1.5">
-          <Label htmlFor={reasonId}>Reason</Label>
+          <Label htmlFor={reasonId}>Why</Label>
           <Textarea
             id={reasonId}
             value={reason}
@@ -321,9 +318,8 @@ function DecisionForm({
               <Button
                 key={preset}
                 type="button"
-                size="sm"
                 variant="outline"
-                className="h-auto whitespace-normal py-1 text-left text-xs"
+                className="h-auto min-h-10 whitespace-normal py-1 text-left text-xs"
                 onClick={() => setReason(preset)}
                 disabled={decide.isPending}
               >
@@ -332,21 +328,31 @@ function DecisionForm({
             ))}
           </div>
           <p id={`${reasonId}-hint`} className="text-xs text-muted-foreground">
-            Kept on the report and in the audit log. Optional when dismissing.
+            Kept on the report and in the activity log. You can leave it empty
+            if nothing is wrong.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!ready}>
-            Decide and next
-          </Button>
+        {!canModerateUsers && (
+          <p className="text-[13px] text-muted-foreground">
+            Suspending or banning someone
+            {report.type === "REVIEW" && ", or taking a review down,"} needs an
+            admin.
+          </p>
+        )}
+
+        <div className="flex flex-wrap justify-end gap-2">
           <Button
             type="button"
             variant="outline"
+            className="min-h-10"
             disabled={!ready}
             onClick={() => submit(false)}
           >
             Decide
+          </Button>
+          <Button type="submit" className="min-h-10" disabled={!ready}>
+            Decide and open the next
           </Button>
         </div>
       </form>
@@ -396,14 +402,13 @@ function ReportedReviewSection({
   };
 
   return (
-    <Section
-      variant="card"
-      title="Reported review"
-      actions={
+    <Panel
+      title="What was reported"
+      action={
         canRemove && !removedByModeration ? (
           <ConfirmDialog
             trigger={
-              <Button variant="outline" size="sm">
+              <Button variant="outline" className="min-h-10">
                 Remove review
               </Button>
             }
@@ -417,24 +422,21 @@ function ReportedReviewSection({
         ) : null
       }
     >
-      <div className="space-y-3 text-sm">
-        <PersonCell
-          // Staff see who wrote an anonymous review; the public does not.
-          person={{ name: review.learnerProfile.user.name }}
-          anonymousLabel={
-            review.isAnonymous ? "Anonymous to the public" : undefined
-          }
-        />
+      <div className="space-y-3 p-4 text-sm sm:p-5">
+        {review.reviewDescription && (
+          <blockquote className="whitespace-pre-wrap break-words border-l-2 border-foreground/30 pl-4">
+            {review.reviewDescription}
+          </blockquote>
+        )}
         <p className="text-muted-foreground">
           {review.rating} out of 5 stars for {expertName}, written{" "}
           {formatDate(review.createdAt)}
-          {review.editedAt ? `, edited ${formatDate(review.editedAt)}` : ""}
+          {review.editedAt ? `, edited ${formatDate(review.editedAt)}` : ""}.
+          Written by {review.learnerProfile.user.name ?? "a removed user"}
+          {review.isAnonymous && (
+            <span className="block">Anonymous to the public</span>
+          )}
         </p>
-        {review.reviewDescription && (
-          <p className="whitespace-pre-wrap break-words">
-            {review.reviewDescription}
-          </p>
-        )}
         {review.deletedAt && (
           <p className="text-destructive">
             {removedByModeration
@@ -469,7 +471,7 @@ function ReportedReviewSection({
           </div>
         )}
       </div>
-    </Section>
+    </Panel>
   );
 }
 
@@ -479,36 +481,30 @@ function BookingContext({
   context: NonNullable<ModerationReportDetail["bookingContext"]>;
 }>) {
   return (
-    <Section variant="card" title="Booking context">
-      <KeyValueList
+    <Panel title="The booking">
+      <Lines
         items={[
-          { label: "Session", value: humanizeEnum(context.appointmentStatus) },
-          {
-            label: "Refunds",
-            value: `${context.refundCount}${
+          ["Session", humanizeEnum(context.appointmentStatus)],
+          [
+            "Refunds",
+            `${context.refundCount}${
               context.latestRefundStatus
                 ? ` (${humanizeEnum(context.latestRefundStatus)})`
                 : ""
             }`,
-          },
-          {
-            label: "Open support cases",
-            value: String(context.openSupportCount),
-          },
-          {
-            label: "Dispute",
-            value: context.hasDispute ? "Recorded" : "None",
-          },
+          ],
+          ["Open support cases", String(context.openSupportCount)],
+          ["Dispute", context.hasDispute ? "Recorded" : "None"],
         ]}
       />
       {context.signals.length > 0 && (
-        <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
+        <ul className="list-disc space-y-0.5 border-t border-border py-3 pl-9 pr-4 text-sm text-muted-foreground">
           {context.signals.map((signal) => (
             <li key={signal}>{signal}</li>
           ))}
         </ul>
       )}
-    </Section>
+    </Panel>
   );
 }
 
@@ -561,23 +557,36 @@ function ReportedAccount({
     onChanged();
   };
 
+  const who = formatPerson(report.targetUser);
+  const state = describeEnforcementState(report.targetUser);
   return (
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <PersonCell person={report.targetUser} />
-      <span className="flex flex-wrap items-center gap-2">
-        {can("users.read") && (
-          <Button variant="outline" size="sm" asChild>
-            <Link
-              href={`${basePath}/users/${encodeURIComponent(report.targetUser.id)}`}
-            >
-              Open account
-            </Link>
-          </Button>
-        )}
-        {canModerateUsers && report.targetUser.banned && (
+    <Panel title={report.review ? "Who wrote it" : "Who was reported"}>
+      <Lines
+        items={[
+          [
+            "Name",
+            can("users.read") ? (
+              <Link
+                key="name"
+                href={`${basePath}/users/${encodeURIComponent(report.targetUser.id)}`}
+                className="font-medium underline underline-offset-4"
+              >
+                {who.primary}
+              </Link>
+            ) : (
+              who.primary
+            ),
+          ],
+          who.secondary ? ["Email", who.secondary] : null,
+          ["Role", userRoleLabel(report.targetUser.role)],
+          ["Account", state ?? "Active"],
+        ]}
+      />
+      {canModerateUsers && report.targetUser.banned && (
+        <div className="border-t border-border px-4 py-3 sm:px-5">
           <ConfirmDialog
             trigger={
-              <Button variant="outline" size="sm">
+              <Button variant="outline" className="min-h-10">
                 Lift ban
               </Button>
             }
@@ -587,47 +596,9 @@ function ReportedAccount({
             requireReason={{ label: "Reason" }}
             onConfirm={({ reason = "" }) => liftBan(reason)}
           />
-        )}
-      </span>
-    </div>
-  );
-}
-
-/** The report's support case, or the button that opens one. */
-function SupportCaseSection({
-  supportCase,
-  basePath,
-  onOpenCase,
-}: Readonly<{
-  supportCase: ModerationReportDetail["supportCase"];
-  basePath: string;
-  onOpenCase: () => void;
-}>) {
-  return (
-    <Section
-      variant="card"
-      title="Support case"
-      actions={
-        supportCase ? (
-          <ReportCaseLink basePath={basePath} supportCase={supportCase} />
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onOpenCase}
-          >
-            Open support case
-          </Button>
-        )
-      }
-    >
-      <p className="text-sm text-muted-foreground">
-        {supportCase
-          ? "Chat access, if needed, is requested on this case."
-          : "No case yet. Open one to work this report with the reporter."}
-      </p>
-    </Section>
+        </div>
+      )}
+    </Panel>
   );
 }
 
@@ -644,13 +615,13 @@ function ResolvedDecision({
 }>) {
   const latestAction = report.actions.at(-1);
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 p-4 sm:p-5">
       <p className="text-sm text-muted-foreground">
         This report is resolved
         {report.resolvedAt ? `, ${formatDate(report.resolvedAt)}` : ""}.
       </p>
       {latestAction && <EnforcementSummary action={latestAction} />}
-      <Button variant="outline" size="sm" asChild>
+      <Button variant="outline" className="min-h-10" asChild>
         <Link href={nextHref}>
           {hasNext ? "Next open report" : "Back to reports"}
         </Link>
@@ -660,8 +631,8 @@ function ResolvedDecision({
 }
 
 /**
- * One report at its own URL: the reported content and its context on the left,
- * the decision on the right. A decision can move straight on to the next open
+ * One report at its own URL: what was reported and the decision, with who and
+ * which booking beside them. A decision can move straight on to the next open
  * report of the list the operator came from.
  */
 export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
@@ -708,7 +679,24 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
     can("users.moderate") && detail.data.capabilities.canModerateUsers;
   const open = isOpenReport(report);
   const title = reportTitle(report);
-  const targetState = describeEnforcementState(report.targetUser);
+  const canOpenCase = can("tickets.manage");
+  let caseAction: ReactNode;
+  if (report.supportCase) {
+    caseAction = (
+      <ReportCaseLink basePath={basePath} supportCase={report.supportCase} />
+    );
+  } else if (canOpenCase) {
+    caseAction = (
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-10"
+        onClick={() => setCaseDialogOpen(true)}
+      >
+        Open a case
+      </Button>
+    );
+  }
 
   // The next open row after this one; else any other open row; else the list.
   const nextRow = nextOpenReport(list.rows, reportId);
@@ -720,7 +708,7 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
   };
 
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
         title={title.primary}
         breadcrumbs={recordCrumbs(
@@ -729,121 +717,96 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
           formatReportReference(report.id),
           list.listHref,
         )}
+        actions={caseAction}
         meta={
-          <span className="flex flex-wrap items-center gap-2">
+          <>
             <StatusBadge {...moderationReportStatus(report.status)} />
-            <StatusBadge label={humanizeEnum(report.type)} tone="neutral" />
-            <span className="text-sm text-muted-foreground">
-              {formatReportReference(report.id)}
+            <span>{humanizeEnum(report.type)}</span>
+            <span>
+              {report.reportCount}{" "}
+              {report.reportCount === 1 ? "report" : "reports"}
             </span>
+            <span>{formatReportReference(report.id)}</span>
             <CopyId value={report.id} label="Report ID" />
-          </span>
+          </>
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="min-w-0 space-y-6 lg:col-span-2">
-          <Section variant="card" title="Reported content">
+      <RecordLayout
+        side={
+          <>
+            <ReportedAccount
+              report={report}
+              canModerateUsers={canModerateUsers}
+              onChanged={refresh}
+            />
+            {report.bookingContext && (
+              <BookingContext context={report.bookingContext} />
+            )}
+          </>
+        }
+      >
+        {report.review ? (
+          <ReportedReviewSection
+            review={report.review}
+            reportId={report.id}
+            canRemove={canModerateUsers && !open}
+            onRemoved={refresh}
+          />
+        ) : (
+          <Panel title="What was reported" padded>
             {report.contentText ? (
-              <p className="whitespace-pre-wrap break-words text-sm">
+              <blockquote className="whitespace-pre-wrap break-words border-l-2 border-foreground/30 pl-4 text-sm">
                 {report.contentText}
-              </p>
+              </blockquote>
             ) : (
               <p className="text-sm text-muted-foreground">
                 The reporter sent no excerpt with this report.
               </p>
             )}
             {report.streamChannelCid && (
-              <p className="mt-2 break-all text-xs text-muted-foreground">
+              <p className="mt-3 break-all text-xs text-muted-foreground">
                 Channel {report.streamChannelCid}
               </p>
             )}
-          </Section>
+          </Panel>
+        )}
 
-          {report.review && (
-            <ReportedReviewSection
-              review={report.review}
-              reportId={report.id}
-              canRemove={canModerateUsers && !open}
-              onRemoved={refresh}
-            />
-          )}
-
-          <Section variant="card" title="Report">
-            <KeyValueList
-              items={[
-                {
-                  label: "Reason",
-                  value: reportReasonLabel(report.reason),
-                  hint:
-                    report.reportCount > 1
-                      ? `${report.reportCount} reports`
-                      : undefined,
-                },
-                ...(report.description
-                  ? [
-                      {
-                        label: "Reporter's description",
-                        value: (
-                          <span className="whitespace-pre-wrap">
-                            {report.description}
-                          </span>
-                        ),
-                      },
-                    ]
-                  : []),
-                {
-                  label: "Reported by",
-                  value: <PersonCell person={report.reportedBy} />,
-                  hint: [
-                    userRoleLabel(report.reportedBy.role),
-                    report.reporterRelation &&
-                      REPORTER_RELATION_LABEL[report.reporterRelation],
+        <Panel title="The report">
+          <Lines
+            items={[
+              ["Reason", reportReasonLabel(report.reason)],
+              report.description
+                ? [
+                    "In their words",
+                    <span key="words" className="whitespace-pre-wrap">
+                      {report.description}
+                    </span>,
                   ]
-                    .filter(Boolean)
-                    .join(", "),
-                },
-                {
-                  label: "Reported account",
-                  value: (
-                    <ReportedAccount
-                      report={report}
-                      canModerateUsers={canModerateUsers}
-                      onChanged={refresh}
-                    />
-                  ),
-                  hint: [userRoleLabel(report.targetUser.role), targetState]
-                    .filter(Boolean)
-                    .join(", "),
-                },
-                {
-                  label: "Reported",
-                  value: formatDate(report.createdAt),
-                },
-              ]}
-            />
-          </Section>
+                : null,
+              report.review && report.contentText
+                ? ["Sent with it", report.contentText]
+                : null,
+              [
+                "Reported by",
+                formatPerson(report.reportedBy).primary,
+                [
+                  formatPerson(report.reportedBy).secondary,
+                  userRoleLabel(report.reportedBy.role),
+                  report.reporterRelation &&
+                    REPORTER_RELATION_LABEL[report.reporterRelation],
+                ]
+                  .filter(Boolean)
+                  .join(", "),
+              ],
+              ["Reported", formatDate(report.createdAt)],
+            ]}
+          />
+        </Panel>
 
-          {report.bookingContext && (
-            <BookingContext context={report.bookingContext} />
-          )}
-
-          {(report.supportCase || can("tickets.manage")) && (
-            <SupportCaseSection
-              supportCase={report.supportCase}
-              basePath={basePath}
-              onOpenCase={() => setCaseDialogOpen(true)}
-            />
-          )}
-
-          <Section variant="card" title="History">
-            <ActionHistory actions={report.actions} />
-          </Section>
-        </div>
-
-        <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">
-          <Section variant="card" title="Decision">
-            {open ? (
+        <Panel title="Your decision">
+          {open ? (
+            <div className="p-4 sm:p-5">
               <DecisionForm
                 // A fresh form per report: the last report's choice and reason never carry over.
                 key={report.id}
@@ -851,16 +814,20 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
                 canModerateUsers={canModerateUsers}
                 nextHref={nextHref}
               />
-            ) : (
-              <ResolvedDecision
-                report={report}
-                nextHref={nextHref}
-                hasNext={nextRow !== undefined}
-              />
-            )}
-          </Section>
-        </div>
-      </div>
+            </div>
+          ) : (
+            <ResolvedDecision
+              report={report}
+              nextHref={nextHref}
+              hasNext={nextRow !== undefined}
+            />
+          )}
+        </Panel>
+
+        <Panel title="History" padded>
+          <ActionHistory actions={report.actions} />
+        </Panel>
+      </RecordLayout>
 
       <OpenReportCaseDialog
         reportId={report.id}

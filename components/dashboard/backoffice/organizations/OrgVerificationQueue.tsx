@@ -3,53 +3,27 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { AllCaughtUp } from "@/components/dashboard/EmptyState";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+  Initials,
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { useListParams } from "@/hooks/useListParams";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   organizationListPageSchema,
   type OrganizationListItem as QueuedOrg,
 } from "@/lib/backoffice/people-list-schemas";
-import { OperatorTime } from "@/lib/time/operator-time";
-import { OrgLifecycleActions } from "./OrgLifecycleActions";
 
 const PAGE_SIZE = 25;
 
-const columns: ResponsiveColumn<QueuedOrg>[] = [
-  {
-    key: "name",
-    header: "Organization",
-    primary: true,
-    cell: (o) => (
-      <div>
-        <p className="font-medium">{o.name}</p>
-        <p className="text-xs text-muted-foreground">{o.billingEmail}</p>
-      </div>
-    ),
-  },
-  {
-    key: "members",
-    header: "Members",
-    cell: (o) => `${o._count.orgMemberships}`,
-  },
-  {
-    key: "created",
-    header: "Created",
-    className: "text-sm text-muted-foreground",
-    cell: (o) => <OperatorTime value={o.createdAt} kind="date" />,
-  },
-];
-
 /**
- * Organizations waiting on verification (the Verification page's Organizations
- * tab and its nav badge share `queue=verification`), with the page in the URL.
- * Verify and Reject run here; the detail page has the KYB and GST facts.
+ * Organisations waiting to be verified (the tab and its nav badge share
+ * `queue=verification`), with the page in the URL. A row opens the record,
+ * which has the GST and registration facts.
  */
 export function OrgVerificationQueue() {
   const { basePath } = useBackofficeCapability();
@@ -79,28 +53,49 @@ export function OrgVerificationQueue() {
     PAGE_SIZE,
   );
 
+  const orgs = data?.data ?? [];
   return (
-    <div className="space-y-4">
-      <ResponsiveTable<QueuedOrg>
-        columns={columns}
-        rows={data?.data ?? []}
-        getRowId={(o) => o.id}
-        getRowHref={(o) => `${basePath}/organizations/${o.id}`}
-        rowActions={(o) => <OrgLifecycleActions org={o} />}
-        isLoading={isLoading && !data}
-        error={error && !data ? error : undefined}
-        onRetry={() => void refetch()}
-        empty={<AllCaughtUp />}
-      />
-      {/* Kept mounted on an empty page, so the queue can always page back. */}
-      {data && data.pagination.total > 0 && (
-        <TablePagination
-          page={page}
-          pageSize={PAGE_SIZE}
-          total={data.pagination.total}
-          onPageChange={setPage}
+    <ListPanel
+      loading={isLoading && !data}
+      failed={Boolean(error) && !data}
+      onRetry={() => void refetch()}
+      errorTitle="Organisations could not load"
+      stale={isPlaceholderData}
+      isEmpty={orgs.length === 0}
+      empty={
+        <EmptyState
+          title="Nobody is waiting"
+          description="Organisations asking to be verified show here."
         />
-      )}
-    </div>
+      }
+      pagination={
+        data && {
+          page,
+          pageSize: PAGE_SIZE,
+          total: data.pagination.total,
+          onPageChange: setPage,
+        }
+      }
+    >
+      {orgs.map((org) => (
+        <ListRow
+          key={org.id}
+          href={`${basePath}/organizations/${org.id}`}
+          lead={<Initials name={org.name} />}
+          title={org.name}
+          detail={[
+            `${org._count.orgMemberships} ${org._count.orgMemberships === 1 ? "member" : "members"}`,
+            org.billingEmail,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          meta={
+            <span className="text-[13px] text-muted-foreground">
+              Created <OperatorTime value={org.createdAt} kind="date" />
+            </span>
+          }
+        />
+      ))}
+    </ListPanel>
   );
 }

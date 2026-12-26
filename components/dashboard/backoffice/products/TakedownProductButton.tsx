@@ -30,12 +30,14 @@ export function TakedownProductButton({
 
   return (
     <ConfirmDialog
-      trigger={<Button variant="destructive">Take down</Button>}
+      trigger={<Button variant="destructive" className="min-h-10">
+          Take down
+        </Button>}
       title="Take this product down?"
       description={`${product.title} comes off sale and its buyers can no longer download it. Its open reports are marked resolved. Buyers are not refunded automatically.`}
       confirmLabel="Take down"
       tone="destructive"
-      requireReason={{ label: "Reason (kept in the audit log)" }}
+      requireReason={{ label: "Reason (kept in the activity log)" }}
       onConfirm={({ reason }) => takeDown(reason ?? "")}
     />
   );
