@@ -3,13 +3,20 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { DestructiveNotice } from "@/components/dashboard/TypedConfirm";
+import {
+  canRefundSession,
+  type SessionDecision,
+} from "@/lib/backoffice/void-word";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   cancelImpactSchema,
+  sessionRefundPreviewSchema,
   voidImpactSchema,
   type CancelImpact,
+  type SessionRefundPreview,
   type VoidImpact,
 } from "@/schemas/backoffice/door-impact";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 const counted = (count: number, noun: string) =>
   `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -86,4 +93,51 @@ export function useVoidWarning(
     gcTime: 0,
   });
   return asks ? voidImpactText(data) : undefined;
+}
+
+/** What `decision` on the session can refund, and why this operator may not take it; asks nothing for a decision that refunds nobody. */
+export function useSessionRefund(
+  occurrenceId: string | undefined,
+  decision: SessionDecision,
+): SessionRefundPreview | undefined {
+  const asks = occurrenceId !== undefined && canRefundSession(decision);
+  const { data } = useQuery({
+    queryKey: ["session-refund", occurrenceId, decision],
+    queryFn: async () =>
+      readListBody(
+        await fetch(
+          `/api/admin/sessions/${encodeURIComponent(occurrenceId ?? "")}/refund?decision=${decision}`,
+        ),
+        sessionRefundPreviewSchema,
+        "The refund could not be worked out",
+      ),
+    enabled: asks,
+    gcTime: 0,
+  });
+  return asks ? data : undefined;
+}
+
+/** The refund a session decision can lead to, in words, with the reason only an admin may take it. */
+export function SessionRefundNote({
+  refund,
+}: Readonly<{ refund: SessionRefundPreview | undefined }>) {
+  if (!refund) return null;
+  return (
+    <>
+      {refund.refundPaise > 0 && (
+        <p className="text-sm">
+          This can refund up to{" "}
+          <span className="font-medium tabular-nums">
+            {formatCurrencyAmount(refund.refundPaise, "INR")}
+          </span>
+          , now or later.
+        </p>
+      )}
+      {refund.refusal && (
+        <p role="alert" className="text-sm text-destructive">
+          {refund.refusal}
+        </p>
+      )}
+    </>
+  );
 }

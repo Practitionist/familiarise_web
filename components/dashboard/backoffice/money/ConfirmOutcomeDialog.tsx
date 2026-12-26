@@ -1,6 +1,10 @@
 "use client";
 
-import { useVoidWarning } from "@/components/dashboard/backoffice/door-impact";
+import {
+  SessionRefundNote,
+  useSessionRefund,
+  useVoidWarning,
+} from "@/components/dashboard/backoffice/door-impact";
 import { voidWord } from "@/lib/backoffice/void-word";
 import type { NegativeMoneyOutcome } from "@/lib/booking/misses";
 import { SESSION_OUTCOME_LABEL } from "@/lib/labels/session-labels";
@@ -67,6 +71,7 @@ export function ConfirmOutcomeDialog({
 }>) {
   const word = voidWord(GROUP_TYPES.has(session.bookingType), outcome);
   const warning = useVoidWarning(occurrenceId, word !== undefined);
+  const refund = useSessionRefund(occurrenceId, outcome);
   const door = useOpsDoor({
     success: "Outcome confirmed",
     invalidate,
@@ -83,6 +88,7 @@ export function ConfirmOutcomeDialog({
       description={`${confirmEffect(outcome, session)} To change the outcome, use Set outcome instead.`}
       confirmLabel="Confirm outcome"
       pending={door.isPending}
+      canConfirm={!refund?.refusal}
       requireTyped={word}
       warning={warning}
       onConfirm={(reason, typed) =>
@@ -104,6 +110,7 @@ export function ConfirmOutcomeDialog({
           <OperatorTime value={session.startsAt} />
         </dd>
       </dl>
+      <SessionRefundNote refund={refund} />
     </ReasonDialog>
   );
 }

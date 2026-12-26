@@ -130,10 +130,30 @@ describe("until", () => {
 describe("the staff-refunds preset", () => {
   const PRESET = {
     actorRole: "STAFF",
-    action: { in: ["support.refund.review", "appointment.cancel.platform"] },
+    OR: [
+      {
+        action: {
+          in: [
+            "support.refund.review",
+            "appointment.cancel.platform",
+            "appointment.seat.remove",
+          ],
+        },
+      },
+      {
+        action: {
+          in: [
+            "session.set-outcome",
+            "session.confirm-outcome",
+            "class.cancel-session",
+          ],
+        },
+        after: { path: ["reservedPaise"], gt: 0 },
+      },
+    ],
   };
 
-  it("is every refund action taken by a staff member, for an admin", () => {
+  it("is every refund a staff member sent, and every session decision that reserved one, for an admin", () => {
     expect(opsLogWhere(ADMIN, { preset: "staff-refunds" })).toEqual({
       AND: [PRESET],
     });

@@ -45,8 +45,16 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     $transaction: async (fn: (t: unknown) => unknown) =>
       fn({ opsActionLog: { create: (a: unknown) => create(a) } }),
-    opsActionLog: { create: (a: unknown) => create(a) },
+    opsActionLog: {
+      create: (a: unknown) => create(a),
+      // A staff cancel reads the member's rolling total, reserves its refund and settles that row.
+      findMany: async () => [],
+      updateMany: async () => ({ count: 1 }),
+    },
   },
+}));
+vi.mock("../../lib/backoffice/session-refund-charges", () => ({
+  sessionRefundCharges: async () => [],
 }));
 const cancelAppointment = vi.hoisted(() => vi.fn());
 vi.mock("../../app/api/appointments/[appointmentId]/cancel/route", () => ({
@@ -54,6 +62,7 @@ vi.mock("../../app/api/appointments/[appointmentId]/cancel/route", () => ({
 }));
 vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: vi.fn(),
+  AppointmentBusyError: class extends Error {},
 }));
 vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
 vi.mock("../../lib/payments/operations/booking-refund", () => ({

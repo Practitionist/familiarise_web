@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
-import prisma from "@/lib/prisma";
 import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import type {
@@ -14,12 +13,11 @@ import {
   platformCancelCharges,
 } from "@/lib/booking/platform-cancel";
 import {
-  assertBoundedRefund,
-  lockStaffRefunds,
-  type RefundCharge,
-} from "@/lib/support/money-policy";
+  moneyActorOf,
+  reserveStaffRefund,
+} from "@/lib/backoffice/staff-refund-reservation";
+import type { RefundCharge } from "@/lib/support/money-policy";
 import type { CancellationReason } from "@prisma/client";
-import { UserRoleEnum } from "@/schemas/user";
 import { POST as cancelAppointment } from "@/app/api/appointments/[appointmentId]/cancel/route";
 
 const CancelRefusal = z.object({
@@ -60,35 +58,10 @@ export async function runPlatformCancel(
 ): Promise<PlatformCancelled> {
   await assertMoneyOpsBudget(door.actor.userId);
   await assertMoneyDoorsOpen();
-  const operator = {
-    userId: door.actor.userId,
-    role: UserRoleEnum.parse(door.actor.role),
-  };
-  const release = await lockStaffRefunds(operator);
-  const charges = await platformCancelCharges(
-    appointmentId,
-    body.expectedRefundPaise,
-  )
-    .then(async (priced) => {
-      await assertBoundedRefund(prisma, operator, priced);
-      return priced;
-    })
-    .catch(async (error: unknown) => {
-      await release();
-      throw error;
-    });
-  // Under the lock and before money can move, a STAFF cancel reserves the refunds it
-  // priced on its own audit row, so the rolling limit counts them whatever happens next.
-  if (operator.role === "STAFF") {
-    await door
-      .recordIntent({
-        reservedPaise: charges.reduce((sum, c) => sum + c.newPaise, 0),
-      })
-      .catch(async (error: unknown) => {
-        await release();
-        throw error;
-      });
-  }
+  const { charges, release } = await reserveStaffRefund(
+    { actor: moneyActorOf(door.actor), recordIntent: door.recordIntent },
+    () => platformCancelCharges(appointmentId, body.expectedRefundPaise),
+  );
   // Once the cancel route ran, money may have moved: an unknown outcome
   // keeps the lock to its TTL rather than let another refund pass uncounted.
   const payload = await cancelUnderGrant(

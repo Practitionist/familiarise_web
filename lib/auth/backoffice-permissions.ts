@@ -16,8 +16,10 @@ import type { PlatformRole } from "@prisma/client";
  *     appointments, and user verification. This is the job.
  *   - STAFF READ every money surface, because a support agent who can't see
  *     a payment can't resolve a billing ticket. Their only money writes are
- *     bounded: a support-case refund or platform cancel refund within
- *     `lib/support/money-policy.ts`'s limits, and a support-case payout hold.
+ *     a support-case payout hold and refunds within the limits of
+ *     `lib/support/money-policy.ts`, which bound every door that refunds: a
+ *     support-case refund, a platform cancel, a seat removal, and a session
+ *     outcome or class-session cancel whose refund a job may send later.
  *   - STAFF READ recording metadata and ADMIN alone can play a recording.
  *     The asymmetry is deliberate: the session content is the
  *     customer's, not the operator's, and nothing a support agent does with a
@@ -183,8 +185,9 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "referrals.manage": ADMIN_ONLY,
   "approvalPayments.manage": ADMIN_ONLY,
   "tds.read": ADMIN_ONLY,
-  // Staff cancel a session for a host, grant a make-up and flag
-  // reliability; anything that refunds (skip, series cancel, sweeps) is admin's.
+  // Staff decide a session's outcome and cancel one for a host within their refund
+  // limits, grant a make-up and flag reliability; a door that refunds outside those
+  // limits (skip, series cancel, sweeps) is admin's.
   "classSeries.support": OPERATORS,
   "classSeries.money": ADMIN_ONLY,
   "incidents.read": OPERATORS,

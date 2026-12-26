@@ -193,7 +193,7 @@ Only the platform extends credit and issues or voids invoices. A tenant owner ma
 
 Every back-office door that moves money runs through `withOpsAction()` (`lib/backoffice/ops-action-log.ts`): the caller holds the right surface, gives a reason of at least five characters, and writes one `OpsActionLog` row. Most money doors also need a sign-in from the last 15 minutes, and an amount of ₹10,000.00 or more needs a typed confirmation word. One admin's call is final and no door waits for a second admin ([one admin decides](../decisions/2026-12-15-one-admin-decides.md)). A daily digest emails the admins every money action of ₹10,000.00 or more and every refund above ₹5,000.00.
 
-Staff can execute only bounded support refunds: ₹5,000.00 per payment and ₹30,000.00 per operator over a rolling 24 hours, counting restored credit at its credit value. A wallet refund to card returns only the organisation's own top-up money. During `DEGRADED` maintenance the admin money writes are blocked at the edge. The door index is in [admin money doors](../finance/70-operations/02-admin-money-doors.md) and [the maintenance gate](../finance/70-operations/03-maintenance-gate-and-recovery.md).
+Staff can send or decide only bounded refunds, session outcomes included: ₹5,000.00 per payment and ₹30,000.00 per operator over a rolling 24 hours, counting restored credit at its credit value. A wallet refund to card returns only the organisation's own top-up money. During `DEGRADED` maintenance the admin money writes are blocked at the edge. The door index is in [admin money doors](../finance/70-operations/02-admin-money-doors.md) and [the maintenance gate](../finance/70-operations/03-maintenance-gate-and-recovery.md).
 
 ## 15. Glossary
 

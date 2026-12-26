@@ -1,0 +1,153 @@
+/**
+ * The staff refund limits on a decision about one session: refused before anything changes, and reserved on the door's
+ * audit row at what the decision can refund, whenever a job sends it. ADMIN is neither priced nor held.
+ */
+import { z } from "zod";
+
+import prisma, { type Tx } from "@/lib/prisma";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  assertBoundedRefund,
+  lockStaffRefunds,
+} from "@/lib/support/money-policy";
+import { AppointmentBusyError } from "@/utils/appointmentlock";
+import type { OpsActor, RecordOpsIntent } from "./ops-action-log";
+import { refusalResponse } from "./ops-refusal";
+import { OpsRefusal } from "./ops-refusal-error";
+import { sessionRefundCharges } from "./session-refund-charges";
+import {
+  inDecisionWords,
+  moneyActorOf,
+  refundTotalPaise,
+  reserveStaffRefund,
+} from "./staff-refund-reservation";
+import { canRefundSession, type SessionDecision } from "./void-word";
+
+export interface DecidedSession {
+  occurrenceId: string;
+  decision: SessionDecision;
+}
+
+const isHeld = (actor: OpsActor, { decision }: DecidedSession) =>
+  actor.role === "STAFF" && canRefundSession(decision);
+
+const decidingActor = (actor: OpsActor, session: DecidedSession) => ({
+  ...moneyActorOf(actor),
+  decidedSessionId: session.occurrenceId,
+});
+
+const RefusalBody = z.looseObject({ error: z.string(), code: z.string() });
+
+/** The error as a refusal that frees the reservation, when it was decided before the decision committed; null when it may have committed. */
+async function releasingRefusal(error: unknown): Promise<OpsRefusal | null> {
+  const freed = { reservedPaise: 0 };
+  if (error instanceof AppointmentBusyError) {
+    return new OpsRefusal(
+      error.code,
+      error.message,
+      error.httpStatus,
+      undefined,
+      freed,
+    );
+  }
+  const answer = refusalResponse(error);
+  if (!answer || (answer.status >= 500 && !(error instanceof OpsRefusal))) {
+    return null;
+  }
+  const {
+    error: message,
+    code,
+    ...detail
+  } = RefusalBody.parse(await answer.json());
+  return new OpsRefusal(code, message, answer.status, detail, freed);
+}
+
+/** Runs a gateway door's session decision inside the staff refund limits; `release` runs after its audit row is final. */
+export async function decideWithinStaffLimit<T>(
+  door: { actor: OpsActor; recordIntent: RecordOpsIntent },
+  session: DecidedSession,
+  decide: () => Promise<T>,
+): Promise<{ result: T; release?: () => Promise<void> }> {
+  if (!isHeld(door.actor, session)) return { result: await decide() };
+  const { release } = await reserveStaffRefund(
+    {
+      actor: decidingActor(door.actor, session),
+      recordIntent: door.recordIntent,
+    },
+    () =>
+      prisma.$transaction((tx) =>
+        sessionRefundCharges(tx, session.occurrenceId, session.decision),
+      ),
+  ).catch((error: unknown) => {
+    throw inDecisionWords(error);
+  });
+  try {
+    return { result: await decide(), release };
+  } catch (error) {
+    const refusal = await releasingRefusal(error);
+    if (!refusal) throw error;
+    await release();
+    throw refusal;
+  }
+}
+
+/**
+ * The same for a door whose audit row commits with its decision: priced and refused on that transaction, which also
+ * writes `reservedPaise` on the row. `release` runs after the commit, or at once when the decision throws.
+ */
+export async function holdSessionDecision(
+  tx: Tx,
+  actor: OpsActor,
+  session: DecidedSession,
+): Promise<{ reservedPaise?: number; release: () => Promise<void> }> {
+  if (!isHeld(actor, session)) return { release: () => Promise.resolve() };
+  const staff = decidingActor(actor, session);
+  const release = await lockStaffRefunds(staff);
+  try {
+    const charges = await sessionRefundCharges(
+      tx,
+      session.occurrenceId,
+      session.decision,
+    );
+    await assertBoundedRefund(tx, staff, charges);
+    return { reservedPaise: refundTotalPaise(charges), release };
+  } catch (error) {
+    await release();
+    throw inDecisionWords(error);
+  }
+}
+
+/** What a decision can refund, and why this operator may not take it; for the dialogs, which change nothing. */
+export async function previewSessionDecision(
+  actor: OpsActor,
+  session: DecidedSession,
+): Promise<{ refundPaise: number; refusal: string | null }> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const charges = await sessionRefundCharges(
+        tx,
+        session.occurrenceId,
+        session.decision,
+      );
+      const refusal = await assertBoundedRefund(
+        tx,
+        decidingActor(actor, session),
+        charges,
+      ).then(
+        () => null,
+        (error: unknown) => {
+          const refused = inDecisionWords(error);
+          if (refused instanceof OpsRefusal) return refused.message;
+          throw refused;
+        },
+      );
+      return { refundPaise: refundTotalPaise(charges), refusal };
+    });
+  } catch (error) {
+    // A seat with no record of what it bought: the door refuses the same way.
+    if (error instanceof BookingRuleError) {
+      return { refundPaise: 0, refusal: error.message };
+    }
+    throw error;
+  }
+}

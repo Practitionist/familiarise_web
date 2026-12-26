@@ -36,6 +36,7 @@ import {
   REFUNDABLE_BALANCE_SELECT,
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
+import { wholeReturnPaise } from "@/lib/payments/operations/credit-plan-return";
 import { refundRemovedAttendeeSeat } from "@/lib/payments/operations/event-refunds";
 import { isPriceFreePayment } from "@/lib/payments/funding-rail";
 import {
@@ -510,6 +511,13 @@ export async function quoteSeatLeave(
   return quote;
 }
 
+/** The refund a seat's release owes, as its door is asked to authorise it. */
+export interface SeatRefundAsk {
+  participantId: string;
+  paymentId: string;
+  amountPaise: number;
+}
+
 /**
  * Release one seat under the rule, stamp the refund it owes in the same commit,
  * then refund it. Returns null when there was no live seat to release (DELETE
@@ -527,6 +535,8 @@ export async function leaveEventSeat(args: {
   exit?: boolean;
   /** The terms the learner's dialog showed; a self-leave commits only these. */
   expected?: SeatLeaveClick;
+  /** Asked in the release's transaction about the refund it owes; a throw rolls the release back. */
+  authorizeRefund?: (tx: Tx, refund: SeatRefundAsk) => Promise<void>;
 }) {
   const filter = eventFilter(args.kind, args.eventId);
   const eventAppointment = await prisma.appointment.findFirst({
@@ -656,6 +666,14 @@ export async function leaveEventSeat(args: {
               { seatId: seat.id },
               "seat",
             );
+          }
+          if (payment && owed) {
+            await args.authorizeRefund?.(tx, {
+              participantId: seat.id,
+              paymentId: payment.id,
+              amountPaise:
+                owed.amountPaise ?? (await wholeReturnPaise(tx, payment)),
+            });
           }
           const seatOpened = await stageSeatOpenedNotices(
             tx,
