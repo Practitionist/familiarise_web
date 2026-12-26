@@ -154,7 +154,7 @@ If the only `ADMIN` loses both authenticator and backup codes and has no registe
 ## Where in code
 
 - Roles and permissions: `lib/auth/backoffice-permissions.ts`, `lib/backoffice/capability.ts`, `lib/auth-helpers.ts` (`requireBackofficeSurface`, `isPrivileged`), `lib/auth-guard.ts` (`requireBackofficePage`, `requireOperator`).
-- Home and badges: `app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx`, `app/api/backoffice/nav-counts/route.ts`, `lib/backoffice/queues.ts`, `lib/backoffice/queue-predicates.ts`.
+- Home and badges: `app/dashboard/(backoffice)/[tree]/home/HomePageClient.tsx`, `app/api/backoffice/nav-counts/route.ts`, `lib/backoffice/queues.ts`, `lib/backoffice/queue-predicates.ts`.
 - The Backlog tab of System health: `lib/backoffice/needs-attention.ts`, `components/dashboard/backoffice/system-health/SystemBacklog.tsx`.
 - Money tabs and their permissions: `lib/backoffice/money-tabs.ts`.
 - The organisation co-approval rule: `lib/payments/payouts/org-payout-service.ts`; the fee-schedule approve door: `app/api/admin/fee-schedules/[scheduleId]/approve/route.ts`; the large-action digest: `lib/backoffice/large-action-digest.ts`.
