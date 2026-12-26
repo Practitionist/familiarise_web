@@ -63,10 +63,10 @@ export function deriveCapabilityKind(
 }
 
 export const CAPABILITY_LABEL: Record<CapabilityKind, string> = {
-  SPONSOR: "Sponsor",
-  HOST: "Host",
-  HYBRID: "Hybrid",
-  INERT: "Inactive",
+  SPONSOR: "Pays for members",
+  HOST: "Hosts experts",
+  HYBRID: "Pays and hosts",
+  INERT: "Not set up",
 };
 
 export const CAPABILITY_BADGE_CLASS: Record<CapabilityKind, string> = {

@@ -78,14 +78,15 @@ async function readAllowances(
   });
 }
 
-/** Extra sessions the member has to pay for themselves (`/dashboard/overage`). */
-async function readOwedExtras(userId: string) {
+/** Extra sessions of this organisation's programs the member has to pay for themselves (`/dashboard/overage`). */
+async function readOwedExtras(orgId: string, userId: string) {
   const rows = await prisma.overageEvent.findMany({
     relationLoadStrategy: "join",
     where: {
       overageBehavior: "CHARGE_MEMBER",
       chargeStatus: { in: ["PENDING", "FAILED"] },
       payment: { is: { userId } },
+      programAssignment: { program: { contract: { organizationId: orgId } } },
     },
     select: {
       marginalPaise: true,
@@ -113,7 +114,7 @@ export async function getOrgMemberOverview(params: {
   const [upcoming, allowances, owed, split, requestCount] = await Promise.all([
     getOrgMemberUpcoming(orgId, userId, now),
     params.isLearner ? readAllowances(orgId, orgMembershipId, now) : [],
-    params.isLearner ? readOwedExtras(userId) : null,
+    params.isLearner ? readOwedExtras(orgId, userId) : null,
     params.isExpert
       ? resolveEffectiveRateCard(prisma, {
           orgId,
