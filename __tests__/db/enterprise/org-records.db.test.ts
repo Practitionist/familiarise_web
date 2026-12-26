@@ -100,10 +100,6 @@ it("names each consent and says when the member was asked to stop", async () => 
 
 it("owes what is left of an invoice after a credit note and a part payment", async () => {
   const org = await seedOrgWithExpert();
-  await prisma.organization.update({
-    where: { id: org.orgId },
-    data: { canSponsor: true },
-  });
   const account = await prisma.billingAccount.create({
     data: {
       ownerOrgId: org.orgId,
@@ -111,6 +107,10 @@ it("owes what is left of an invoice after a credit note and a part payment", asy
       fundingSource: "INVOICE",
     },
     select: { id: true },
+  });
+  await prisma.organization.update({
+    where: { id: org.orgId },
+    data: { canSponsor: true, billingAccountId: account.id },
   });
   const ref = () => randomUUID().slice(0, 8);
   const invoice = await prisma.organizationInvoice.create({
