@@ -1,4 +1,5 @@
 import "@stream-io/video-react-sdk/dist/css/styles.css";
+import "./room.css";
 import StreamProvider from "@/providers/StreamProvider";
 import { StreamVideoScope } from "@/components/stream/StreamVideoScope";
 import { StreamInitialTokensProvider } from "@/components/stream/StreamInitialTokens";

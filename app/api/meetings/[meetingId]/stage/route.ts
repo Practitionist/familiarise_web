@@ -151,27 +151,76 @@ async function stageTargetRefusal(
   return null;
 }
 
-/** Tells every host's room whose place on the stage changed. Best effort: the grant has already changed. */
+/** Tells the room whose place on the stage changed; false when the event did not go out. */
 async function announceStageChange(
   callId: string,
-  hostUserId: string,
+  senderUserId: string,
   targetUserId: string,
-) {
+  action: NonNullable<z.infer<typeof stageChangedEventSchema>["action"]>,
+): Promise<boolean> {
   try {
     await getStreamVideoClient()
       .video.call(STREAM_CALL_TYPE, callId)
       .sendCallEvent({
-        user_id: hostUserId,
+        user_id: senderUserId,
         custom: {
           type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
           targetUserId,
+          action,
         } satisfies z.infer<typeof stageChangedEventSchema>,
       });
+    return true;
   } catch (error) {
     streamLogger.warn("Could not announce a stage change", {
       callId,
       error: error instanceof Error ? error.message : String(error),
     });
+    return false;
+  }
+}
+
+/**
+ * An attendee takes back their own request to speak, so it leaves every host's list.
+ * It changes no right: a request holds none. A viewer may not send call events, so the server does.
+ */
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ meetingId: string }> },
+) {
+  try {
+    const guard = await guardMeetingRoute(
+      params,
+      "admit to",
+      meetingStageLimiter,
+    );
+    if (!guard.ok) return guard.response;
+    const { userId, meetingId, access } = guard;
+    const appointmentType = roomAppointmentType(access.appointment);
+    if (appointmentType && !isOneToManyAppointmentType(appointmentType)) {
+      return NextResponse.json(
+        { error: "Stage moderation is only used for webinar and class rooms." },
+        { status: 400 },
+      );
+    }
+    const sent = await announceStageChange(
+      toCallId(access.streamCallId ?? meetingId),
+      userId,
+      userId,
+      "lower",
+    );
+    if (!sent) {
+      return NextResponse.json(
+        { error: "We couldn't tell the host. Please try again." },
+        { status: 503 },
+      );
+    }
+    return NextResponse.json({ lowered: true });
+  } catch (error) {
+    reportSentryError(error, { subsystem: "stream", op: "meetings.stage" });
+    return NextResponse.json(
+      { error: "We couldn't tell the host. Please try again." },
+      { status: 500 },
+    );
   }
 }
 
@@ -317,7 +366,7 @@ export async function POST(
     ) {
       await removeStageHolder(resolvedCallId, targetUserId);
     }
-    await announceStageChange(resolvedCallId, userId, targetUserId);
+    await announceStageChange(resolvedCallId, userId, targetUserId, action);
 
     streamLogger.info("Updated attendee stage permissions", {
       hostUserId: userId,
