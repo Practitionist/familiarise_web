@@ -81,7 +81,11 @@ export function PayerRequestsView({
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                status={<StatusBadge {...bookingStatusBadge(status)} />}
+                status={
+                  ready ? undefined : (
+                    <StatusBadge {...bookingStatusBadge(status)} />
+                  )
+                }
                 actions={
                   ready && canAllocate && orgId ? (
                     <AllocateOrgBookingDialog

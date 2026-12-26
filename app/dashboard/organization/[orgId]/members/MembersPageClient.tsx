@@ -85,7 +85,7 @@ function Row({
         >
           {name}
         </button>
-        <p className="break-all text-[13px] leading-5 text-muted-foreground">
+        <p className="text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
           {detailLine(member)}
         </p>
       </div>

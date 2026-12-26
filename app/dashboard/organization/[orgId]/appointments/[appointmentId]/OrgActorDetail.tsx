@@ -462,7 +462,13 @@ export function OrgActorDetail({
                         .join(" · "),
               },
               { label: "Who", value: people || "Everyone with a place" },
-              { label: "Kind", value: humanizeEnum(meta.kind) },
+              {
+                label: "Kind",
+                value:
+                  meta.kind === "CONSULTATION"
+                    ? "One-to-one call"
+                    : humanizeEnum(meta.kind),
+              },
               ...(program ? [{ label: "Program", value: program }] : []),
             ]}
           />

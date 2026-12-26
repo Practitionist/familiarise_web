@@ -154,6 +154,56 @@ describe("org appointments filter row", () => {
     }
   });
 
+  it("shows a booking with its day, time and both people", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        items: [
+          {
+            id: "appt-1",
+            appointmentType: "CONSULTATION",
+            createdAt: "2026-11-01T00:00:00.000Z",
+            organizationId: "org-1",
+            occurrences: [
+              {
+                id: "o-1",
+                startsAt: "2026-11-10T09:30:00.000Z",
+                endsAt: "2026-11-10T10:00:00.000Z",
+                isTentative: false,
+                completionStatus: "SCHEDULED",
+              },
+            ],
+            consultation: {
+              status: "APPROVED",
+              consultationPlan: {
+                title: "Mock interview",
+                expertProfile: { user: { name: "Meera" } },
+              },
+              requestedBy: {
+                user: { id: "u-1", name: "Priya", email: "p@x.test" },
+              },
+            },
+            mentorship: null,
+            webinar: null,
+            class: null,
+          },
+        ],
+        total: 1,
+        page: 1,
+        perPage: 20,
+      }),
+    );
+    renderWithQuery(<AppointmentsPageClient orgId="org-1" />);
+
+    expect(
+      await screen.findByRole("link", { name: "Mock interview" }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/organization/org-1/appointments/appt-1",
+    );
+    expect(screen.getByText("10 Nov 2026")).toBeTruthy();
+    expect(screen.getByText("One-to-one call · Priya, with Meera")).toBeTruthy();
+  });
+
   it("clears a URL type filter and resets the page", () => {
     mockSearch = "appointmentType=WEBINAR&page=3";
     renderWithQuery(<AppointmentsPageClient orgId="org-1" />);

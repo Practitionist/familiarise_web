@@ -25,7 +25,7 @@ import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { errorMessageFromBody, parseJsonResponse } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { MemberRoleSchema, PersonaSchema } from "@/lib/labels/org-labels";
-import { formatDateLabel } from "@/lib/time/display";
+import { formatDateLabel, formatDateTimeLabel } from "@/lib/time/display";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import type { Tone } from "@/lib/ui/tone";
 import {
@@ -326,6 +326,9 @@ export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
     (i) => i.status === "PENDING" && UNSENT.has(i.emailDelivery),
   ).length;
   const { emailAllowance: allowance, sendingStop } = data;
+  const freesAt =
+    allowance.freesAt &&
+    ` The next can go after ${formatDateTimeLabel(new Date(allowance.freesAt), { zone })}.`;
   const used = `${allowance.used} of ${allowance.limit} invitation emails went out in the last 24 hours.`;
 
   const copy = async (inv: InvitationRow) => {
@@ -394,8 +397,7 @@ export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
               : `${unsent} invitations weren’t emailed.`}
           </strong>{" "}
           {used}
-          {allowance.freesAt &&
-            ` The next can go after ${when(allowance.freesAt)}.`}{" "}
+          {freesAt}{" "}
           You can also copy a link and share it yourself.
         </Note>
       )}
@@ -466,8 +468,7 @@ export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
       {!unsent && (
         <p className="text-sm text-muted-foreground">
           {used}
-          {allowance.freesAt &&
-            ` The next can go after ${when(allowance.freesAt)}.`}
+          {freesAt}
         </p>
       )}
       <ConfirmDialog

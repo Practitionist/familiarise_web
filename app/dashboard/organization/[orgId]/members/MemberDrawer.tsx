@@ -8,7 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
@@ -129,7 +129,7 @@ function Places({
                   />
                 </span>
                 <ChevronRight
-                  className="h-4 w-4 shrink-0 text-muted-foreground"
+                  className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block"
                   aria-hidden
                 />
               </Link>
@@ -147,12 +147,15 @@ function EditMember({
   member,
   own,
   onClose,
+  places,
 }: Readonly<{
   orgId: string;
   member: Member;
   /** The viewer's own row: nobody changes their own role or status. */
   own: boolean;
   onClose: () => void;
+  /** Their programs, shown between the fields and the buttons. */
+  places: ReactNode;
 }>) {
   const viewer = useOrgRole(orgId);
   const queryClient = useQueryClient();
@@ -322,7 +325,8 @@ function EditMember({
         )}
         <HostedSessionsList orgId={orgId} sessions={sessions} />
       </div>
-      <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3">
+      {places}
+      <div className="sticky bottom-0 mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-5 py-3">
         {!own && (
           <Button
             variant="outline"
@@ -395,6 +399,9 @@ export function MemberDrawer({
     }
     if (!member) return <PanelSkeleton />;
     const editable = manages && !ownersOnly;
+    const places = one.data?.programs && viewer.canSponsor && (
+      <Places orgId={orgId} programs={one.data.programs} />
+    );
     return (
       <>
         <div className="border-b border-border p-5">
@@ -441,11 +448,10 @@ export function MemberDrawer({
             member={member}
             own={own}
             onClose={onClose}
+            places={places}
           />
         )}
-        {one.data?.programs && viewer.canSponsor && (
-          <Places orgId={orgId} programs={one.data.programs} />
-        )}
+        {!editable && places}
       </>
     );
   };

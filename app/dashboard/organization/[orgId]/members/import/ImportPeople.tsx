@@ -389,7 +389,11 @@ export function ImportPeople({ orgId }: Readonly<{ orgId: string }>) {
                 entries.length > BULK_IMPORT_MAX_ENTRIES
               }
             >
-              {running ? "Importing…" : `Invite ${people(entries.length)}`}
+              {running && "Importing…"}
+              {!running &&
+                (entries.length > 0
+                  ? `Invite ${people(entries.length)}`
+                  : "Invite people")}
             </Button>
           )}
         </div>
