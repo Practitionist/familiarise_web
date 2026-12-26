@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { OrgLicenceDialog } from "@/components/dashboard/backoffice/organizations/OrgLicenceDialog";
 import { OrgLifecycleActions } from "@/components/dashboard/backoffice/organizations/OrgLifecycleActions";
 import { OrgSsoProviders } from "@/components/dashboard/backoffice/organizations/OrgSsoProviders";
 import { KeyValueList, Section } from "@/components/dashboard/Section";
@@ -49,6 +50,30 @@ function WalletBalance({ org }: Readonly<{ org: OrgDetail }>) {
   return formatCurrencyAmount(account.walletBalancePaise, account.currency);
 }
 
+const PER: Record<string, string> = {
+  MONTHLY: "a month",
+  QUARTERLY: "every three months",
+  ANNUAL: "a year",
+};
+
+type Licence = NonNullable<
+  NonNullable<OrgDetail["billingAccount"]>["subscription"]
+>;
+
+function licenceWords(licence: Licence | null | undefined, currency: string) {
+  if (!licence) return "None";
+  const paise =
+    licence.model === "FLAT_FEE"
+      ? licence.flatFeePaise
+      : licence.ratePerSeatPaise;
+  const each = licence.model === "PER_SEAT" ? " for each person" : "";
+  const fee =
+    paise === null
+      ? "No fee"
+      : `${formatCurrencyAmount(paise, currency)}${each} ${PER[licence.cycle]}`;
+  return licence.contract.status === "ACTIVE" ? fee : `${fee}, ended`;
+}
+
 /** How many invoices are overdue, linked to the Invoices tab when any is. */
 function OverdueInvoices({
   count,
@@ -78,7 +103,18 @@ export function OrgOverviewTab({
   invoicesHref: string;
 }>) {
   const [composerOpen, setComposerOpen] = useState(false);
+  const [licenceOpen, setLicenceOpen] = useState(false);
   const tax = org.taxInfo;
+  const licence = org.billingAccount?.subscription;
+  const changing =
+    org.billingAccount?.fundingSource === "LICENSE" &&
+    licence?.contract.status === "ACTIVE";
+  // One licence to an account: one that has ended isn't set up again here.
+  const canLicence =
+    org.billingAccount !== null &&
+    org.canSponsor &&
+    org.status === "ACTIVE" &&
+    (changing || !licence);
 
   return (
     <>
@@ -137,15 +173,29 @@ export function OrgOverviewTab({
         variant="card"
         actions={
           org.billingAccount ? (
-            <Button variant="outline" onClick={() => setComposerOpen(true)}>
-              Create invoice
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {canLicence && (
+                <Button variant="outline" onClick={() => setLicenceOpen(true)}>
+                  {changing ? "Change licence fee" : "Set up licence"}
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => setComposerOpen(true)}>
+                Create invoice
+              </Button>
+            </div>
           ) : undefined
         }
       >
         <KeyValueList
           items={[
             { label: "Funding", value: orgFundingLabel(org.billingAccount) },
+            {
+              label: "Licence",
+              value: licenceWords(
+                licence,
+                org.billingAccount?.currency ?? "INR",
+              ),
+            },
             { label: "Billing email", value: org.billingEmail ?? "Not set" },
             {
               label: "Terms",
@@ -178,6 +228,16 @@ export function OrgOverviewTab({
         providers={org.ssoProviders}
         enforced={org.ssoSettings?.enforceSSO ?? false}
       />
+
+      {licenceOpen && (
+        <OrgLicenceDialog
+          orgId={org.id}
+          changing={changing}
+          requiresPO={org.requiresPO}
+          purchaseOrders={org.purchaseOrders}
+          onClose={() => setLicenceOpen(false)}
+        />
+      )}
 
       {org.billingAccount && (
         <InvoiceComposer

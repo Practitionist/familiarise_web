@@ -45,8 +45,9 @@ import {
   termsOf,
   type Terms,
 } from "../../contract-form";
-import { licenceBillText, programCount } from "../../contract-words";
-import { LicenceFields, TermsFields } from "../../TermsFields";
+import { AskAboutLicence } from "../../AskAboutLicence";
+import { howYouPay, licenceBillText, programCount } from "../../contract-words";
+import { TermsFields } from "../../TermsFields";
 
 type Reason = "RENEWAL" | "AMENDMENT";
 
@@ -82,11 +83,11 @@ function WhatHappens({
   ];
   let licence: string | null = null;
   if (contract.subscription) {
-    if (!periodCarriesOn(contract, terms, reason)) {
+    if (!periodCarriesOn(contract, reason)) {
       licence = licenceBillText(licenceBill, "changing");
     } else if (reason === "RENEWAL") {
       licence =
-        "The licence period running now is billed once, when it ends, at the new fee.";
+        "The licence period running now is billed once, when it ends, at the same fee.";
     } else {
       licence =
         "The licence fee stays the same, so the period running now is billed once, when it ends.";
@@ -172,16 +173,6 @@ function RenewForm({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const was = termsOf(contract);
-    const amount = terms.model === "FLAT_FEE" ? terms.fee : terms.rate;
-    if (
-      funding === "LICENSE" &&
-      (terms.model !== was.model || terms.cycle !== was.cycle) &&
-      !amount.trim()
-    ) {
-      return setError(
-        "Enter the fee when you change how the licence is charged.",
-      );
-    }
     // It starts on the day it is saved, even on a page opened the day before.
     const { from } = startTerms(contract, reason, replacedEnd);
     const read = readTerms({ ...terms, from }, funding);
@@ -201,7 +192,7 @@ function RenewForm({
           ...(!keepsEnd && { effectiveTo }),
           ...(terms.po !== was.po && { purchaseOrderId: terms.po || null }),
           ...(licenceBill &&
-            !periodCarriesOn(contract, terms, reason) && {
+            !periodCarriesOn(contract, reason) && {
               licenceBillPaise: licenceBill.totalPaise,
             }),
         },
@@ -273,8 +264,11 @@ function RenewForm({
             requiresPO={requiresPO}
             startFixed
           />
-          {funding === "LICENSE" && (
-            <LicenceFields terms={terms} onChange={onChange} />
+          {contract.subscription && (
+            <AskAboutLicence
+              orgId={orgId}
+              text={`${howYouPay(contract)}. It stays the same here; ask us to change it.`}
+            />
           )}
           <Tick
             label="Renew by itself when it ends"

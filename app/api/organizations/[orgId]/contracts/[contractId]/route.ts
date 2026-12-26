@@ -20,7 +20,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { transitionContract } from "@/lib/enterprise/transitions";
 import { getContractLockState } from "@/lib/enterprise/config-lock";
-import { computeCycleEnd } from "@/lib/enterprise/cycle-engine";
+import { licenceSetByUs } from "@/lib/enterprise/licence-period";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { closeContractSeats } from "@/lib/api/organizations/seat-count";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -272,6 +272,22 @@ export async function PATCH(
         }
       }
 
+      // Starting a licence draft would put a fee in force that the platform
+      // never set.
+      if (body.status === "ACTIVE" && current.status === "DRAFT") {
+        const account = await tx.billingAccount.findUnique({
+          where: { id: current.billingAccountId },
+          select: { fundingSource: true },
+        });
+        const subscription = await tx.billingSubscription.findUnique({
+          where: { contractId },
+          select: { id: true },
+        });
+        if (account?.fundingSource === "LICENSE" || subscription) {
+          throw licenceSetByUs();
+        }
+      }
+
       const signs =
         (body.status === "ACTIVE" && current.status !== "ACTIVE") ||
         (body.signedAt !== undefined &&
@@ -431,32 +447,12 @@ export async function PATCH(
         const operatorUserIds = operatorRows.map((r) => r.userId);
 
         if (body.status === "ACTIVE" && current.status !== "ACTIVE") {
-          const existingSub = await tx.billingSubscription.findUnique({
-            where: { contractId },
-          });
           const effectiveFromVal =
             body.effectiveFrom ?? current.effectiveFrom ?? new Date();
           const effectiveToVal =
             body.effectiveTo !== undefined
               ? body.effectiveTo
               : current.effectiveTo;
-          if (existingSub) {
-            const cycleEnd = computeCycleEnd(
-              effectiveFromVal,
-              existingSub.cycle,
-            );
-            await tx.billingSubscription.update({
-              where: { id: existingSub.id },
-              data: {
-                currentCycleStart: effectiveFromVal,
-                currentCycleEnd: cycleEnd,
-                nextInvoiceAt: cycleEnd,
-                startsAt: effectiveFromVal,
-                endsAt: effectiveToVal ?? null,
-              },
-            });
-          }
-
           await dispatchWebhookEvent({
             prisma: tx,
             organizationId: orgId,

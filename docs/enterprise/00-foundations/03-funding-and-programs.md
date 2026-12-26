@@ -56,15 +56,15 @@ A licensed booking still posts a journal, because the expert has earned a share 
 
 ### Choosing and changing the source
 
-- A new organisation can choose `PERSONAL` (the default), `WALLET` or `LICENSE`. `INVOICE` is credit, so only the platform can grant it (`INVOICE_FUNDING_PLATFORM_ONLY`). For the same reason an organisation may lower its credit limit but not raise it. On an `ACTIVE` organisation an empty `creditLimitPaise` means no limit.
+- A new organisation can choose `PERSONAL` (the default) or `WALLET`. `INVOICE` is credit and `LICENSE` carries a fee we agree, so only the platform switches them on (`INVOICE_FUNDING_PLATFORM_ONLY`, `LICENCE_SET_BY_US`). For the same reason an organisation may lower its credit limit but not raise it. On an `ACTIVE` organisation an empty `creditLimitPaise` means no limit.
 - Changing the source needs the `billing.fundingSource.switch` permission (owner or billing admin) and an `ACTIVE` organisation. It is refused while anything is still open on the old way, so no money is left behind ([what blocks a change](#what-blocks-a-change)).
 - The same source can be changed later, so a sponsor may start on `PERSONAL` and move to a wallet.
 - A new wallet account starts with a low-balance floor of ₹2,000.00 (200,000 paise). The floor only sends an alert; nothing charges the organisation automatically ([wallet](../../finance/50-b2b/02-wallet-and-top-ups.md)).
-- A contract on a `LICENSE` account must record its fee as a `BillingSubscription`, or it is refused with `LICENSE_ECONOMICS_REQUIRED`. Without it the sessions would be free and never invoiced. A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does: `flatFeePaise` for `FLAT_FEE`, or active seats times its own `ratePerSeatPaise` for `PER_SEAT` ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
+- A licence records its fee as a `BillingSubscription`, and only the platform writes one ([who sets up a licence](../30-programs-and-lifecycle/07-contract-lifecycle.md#only-familiarise-sets-up-a-licence)). A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does: `flatFeePaise` for `FLAT_FEE`, or active seats times its own `ratePerSeatPaise` for `PER_SEAT` ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
 
 ### What blocks a change
 
-`assertFundingSwitchable` (`lib/enterprise/funding-switch.ts`) decides inside the transaction that writes, for the organisation's own route and the platform's. It locks the billing account first. A sponsored booking, a top-up and a new contract hold the same row while they commit, so either they finish and the change sees them, or the change wins and they are refused. The refusal is 409 with a list of `blockers`; `describeFundingBlocker` holds the words. `GET .../billing-account/funding-source` returns the same list before anyone chooses. The page offers only `WALLET` and `PERSONAL`: an owner writes their own licence fee and nothing checks the amount, so the page doesn't lead there, although the route still accepts it.
+`assertFundingSwitchable` (`lib/enterprise/funding-switch.ts`) decides inside the transaction that writes, for the organisation's own route and the platform's. It locks the billing account first. A sponsored booking, a top-up and a new contract hold the same row while they commit, so either they finish and the change sees them, or the change wins and they are refused. The refusal is 409 with a list of `blockers`; `describeFundingBlocker` holds the words. `GET .../billing-account/funding-source` returns the same list before anyone chooses. The page offers only `WALLET` and `PERSONAL`, the two an organisation may switch to itself.
 
 | Leaving   | Blocked by                                                                                                                                                           |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,7 +73,7 @@ A licensed booking still posts a journal, because the expert has earned a share 
 | `LICENSE` | A licence contract in draft or in force, a licence period not invoiced yet, and everything that blocks `INVOICE`                                                     |
 | Any       | Moving to `LICENSE` is also blocked by an open contract without a licence fee (its sessions would be free) and by an earlier licence, which only we can set up again |
 
-Ending a licence contract by hand [invoices the days used](../30-programs-and-lifecycle/07-contract-lifecycle.md#days-used-before-a-change), so the period stops blocking by itself and the unpaid invoice blocks instead. A term that ran out, or a per-person licence ended with nobody counted, still needs an invoice from us.
+Ending a licence contract by hand [invoices the days used](../30-programs-and-lifecycle/07-contract-lifecycle.md#days-used-before-a-change), so the period stops blocking by itself and the unpaid invoice blocks instead. A term that ran out is [invoiced by the jobs](../30-programs-and-lifecycle/07-contract-lifecycle.md#the-end-of-a-term). A per-person licence ended with nobody counted still needs an invoice from us.
 
 A wallet booking still ahead blocks because cancelling it returns money to a wallet nobody would look at. Moving to `INVOICE` stays the platform's.
 

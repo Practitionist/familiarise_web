@@ -19,6 +19,7 @@ import {
   PATCH as changeContract,
 } from "../../../app/api/organizations/[orgId]/contracts/[contractId]/route";
 import { POST as supersede } from "../../../app/api/organizations/[orgId]/contracts/[contractId]/supersede/route";
+import { PATCH as platformAccount } from "../../../app/api/admin/organizations/[orgId]/billing-account/route";
 import {
   REGISTERED_TEST_GSTIN,
   runAsRegisteredPlatform,
@@ -31,14 +32,22 @@ import {
   seedSponsorOrg,
   type SponsorOrg,
 } from "./harness-sponsor";
+import { seedUser } from "../seed";
 
 const access: { member: { id: string; role: "OWNER" }; org: object } =
   vi.hoisted(() => ({ member: { id: "", role: "OWNER" }, org: {} }));
+const operator = vi.hoisted(() => ({ id: "" }));
 vi.mock("../../../lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn(async () => ({
     error: null,
     session: { user: { id: "owner", timezone: "Asia/Kolkata" } },
     ...access,
+  })),
+  requireBackofficeSurface: vi.fn(async () => ({
+    session: {
+      user: { id: operator.id, role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
   })),
 }));
 vi.mock("../../../lib/novu/stage-then-attempt", async () => ({
@@ -85,6 +94,7 @@ async function licence(
   { effectiveTo = "2028-01-01", autoRenew = false } = {},
 ) {
   org = await seedSponsorOrg();
+  operator.id = (await seedUser()).userId;
   await prisma.billingAccount.update({
     where: { id: org.billingAccountId },
     data: { fundingSource: "LICENSE" },
@@ -272,7 +282,17 @@ describe("a term that runs out", () => {
   it("bills once after a run that failed partway", async () => {
     await licence();
     at("2028-01-02");
-    vi.mocked(dispatchInvoiceIssued).mockRejectedValueOnce(new Error("crash"));
+    const writes = vi.mocked(dispatchInvoiceIssued);
+    const real = writes.getMockImplementation()!;
+    let crash = true;
+    // The job reads every suite's subscriptions, so only this one's write fails.
+    writes.mockImplementation(async (tx, orgId, facts) => {
+      if (crash && orgId === org.orgId) {
+        crash = false;
+        throw new Error("crash");
+      }
+      return real(tx, orgId, facts);
+    });
     await runGenerateSubscriptionInvoices({});
     expect(await invoices()).toEqual([]);
     expect((await clock()).currentCycleStart).toEqual(day("2027-01-01"));
@@ -363,17 +383,19 @@ describe("a term that runs out", () => {
   it("bills the old fee to the change and the new fee to the end, once each", async () => {
     await licence(MONTHLY, { effectiveTo: "2027-02-01" });
     at("2027-01-21");
-    const change = {
-      reason: "AMENDMENT",
-      effectiveFrom: day("2027-01-21").toISOString(),
-      licenseModel: "FLAT_FEE",
-      licenseCycle: "MONTHLY",
-      licenseFeePaise: 2 * MONTH_FEE,
-      licenceBillPaise: 23_600_000,
-    };
-    expect(
-      (await supersede(jsonRequest("POST", change), params())).status,
-    ).toBe(201);
+    const res = await platformAccount(
+      jsonRequest("PATCH", {
+        licence: {
+          model: "FLAT_FEE",
+          cycle: "MONTHLY",
+          feePaise: 2 * MONTH_FEE,
+        },
+        licenceBillPaise: 23_600_000,
+        reason: "New fee agreed",
+      }),
+      { params: Promise.resolve({ orgId: org.orgId }) },
+    );
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
     at("2027-02-02");
     await everyJob();
     // 20 days at the old fee, then 11 of the 31 days from 21 January at the new.

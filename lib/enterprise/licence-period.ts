@@ -1,5 +1,7 @@
-/** Pure, so the contract form and the route that replaces a contract decide alike. */
+/** Pure, so the contract form and the routes that write a licence decide alike. */
 import type { BillingCycle, SubscriptionModel } from "@prisma/client";
+
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 
 export interface LicenceFeeTerms {
   model: SubscriptionModel;
@@ -7,6 +9,24 @@ export interface LicenceFeeTerms {
   flatFeePaise: number | null;
   ratePerSeatPaise: number | null;
 }
+
+/** Only the platform sets up a licence and its fee; an organisation asks. */
+export const licenceSetByUs = () =>
+  new OpsRefusal(
+    "LICENCE_SET_BY_US",
+    "Only Familiarise sets up a licence and its fee. Ask us and we’ll do it.",
+    403,
+  );
+
+export const sameLicenceFee = (
+  was: LicenceFeeTerms,
+  next: LicenceFeeTerms,
+): boolean =>
+  was.model === next.model &&
+  was.cycle === next.cycle &&
+  (next.model === "FLAT_FEE"
+    ? was.flatFeePaise === next.flatFeePaise
+    : was.ratePerSeatPaise === next.ratePerSeatPaise);
 
 /**
  * Whether the licence period running now carries on under the contract that
@@ -20,14 +40,6 @@ export function licencePeriodCarriesOn(args: {
   was: LicenceFeeTerms;
   next: LicenceFeeTerms;
 }): boolean {
-  const { was, next } = args;
   if (!args.inTerm) return false;
-  if (args.reason === "RENEWAL") return true;
-  return (
-    was.model === next.model &&
-    was.cycle === next.cycle &&
-    (next.model === "FLAT_FEE"
-      ? was.flatFeePaise === next.flatFeePaise
-      : was.ratePerSeatPaise === next.ratePerSeatPaise)
-  );
+  return args.reason === "RENEWAL" || sameLicenceFee(args.was, args.next);
 }

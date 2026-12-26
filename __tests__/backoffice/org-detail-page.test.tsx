@@ -107,6 +107,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
     },
     kybVerification: { kybVerifiedAt: LATE },
     ssoSettings: null,
+    purchaseOrders: [],
     owner: {
       id: "u-1",
       name: "Rhea Mehta",

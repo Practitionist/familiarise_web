@@ -39,6 +39,7 @@ import {
   contractIsEditable,
 } from "@/lib/labels/org-labels";
 import { useOrgRole, useRequireOrgAccess } from "../../useOrgRole";
+import { AskAboutLicence } from "../AskAboutLicence";
 import {
   contractKey,
   contractsKey,
@@ -181,6 +182,10 @@ export default function OrgContractPage({
   const fact = factLine(c);
   const { blockers, licenceBill } = page.data;
   const stuck = blockers.livePlaces > 0 || blockers.unpaidInvoices > 0;
+  // A draft that carries a licence fee is never started by the organisation.
+  const licenceDraft =
+    c.status === "DRAFT" &&
+    (c.billingAccount?.fundingSource === "LICENSE" || c.subscription !== null);
 
   let actions: React.ReactNode = null;
   if (manages && c.status === "ACTIVE") {
@@ -203,9 +208,14 @@ export default function OrgContractPage({
   } else if (manages && c.status === "DRAFT") {
     actions = (
       <div className="flex gap-2">
-        <Button className="min-h-10 flex-1" onClick={() => setDialog("start")}>
-          Start this contract
-        </Button>
+        {!licenceDraft && (
+          <Button
+            className="min-h-10 flex-1"
+            onClick={() => setDialog("start")}
+          >
+            Start this contract
+          </Button>
+        )}
         <More
           items={
             c.programs.length === 0
@@ -237,6 +247,14 @@ export default function OrgContractPage({
         actions={actions}
       />
       <DashboardContent>
+        {licenceDraft && manages && (
+          <Panel padded>
+            <AskAboutLicence
+              orgId={orgId}
+              text="Only Familiarise sets up a licence, so this draft can’t be started. Delete it and ask us."
+            />
+          </Panel>
+        )}
         {c.status === "DRAFT" && manages && !c.locked ? (
           <DraftTerms
             key={c.id}

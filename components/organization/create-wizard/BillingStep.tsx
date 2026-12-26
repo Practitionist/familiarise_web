@@ -40,11 +40,7 @@ import { cn } from "@/utils/tailwind";
 import { PAY_WORDS } from "./words";
 
 /** The recommended way first. */
-const PAY_CHOICES: SelfServiceFundingSource[] = [
-  "WALLET",
-  "LICENSE",
-  "PERSONAL",
-];
+const PAY_CHOICES: SelfServiceFundingSource[] = ["WALLET", "PERSONAL"];
 
 export function BillingStep({
   onNext,
@@ -165,7 +161,7 @@ export function BillingStep({
         )}
 
         <p className={cn("mt-4", MUTED)}>
-          Want one invoice a month instead?{" "}
+          Want one invoice a month, or a licence, instead?{" "}
           <Link href="/support" className={INLINE_LINK}>
             Ask our support team
           </Link>{" "}

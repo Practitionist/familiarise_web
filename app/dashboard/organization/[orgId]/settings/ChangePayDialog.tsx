@@ -123,7 +123,7 @@ export function ChangePayDialog({
 }: Readonly<{
   orgId: string;
   /** Opens a question to Familiarise in place of this dialog. */
-  onAskUs: (about: "invoice" | "blocked") => void;
+  onAskUs: (about: "invoice" | "licence" | "blocked") => void;
   onClose: () => void;
 }>) {
   const queryClient = useQueryClient();
@@ -243,6 +243,20 @@ export function ChangePayDialog({
                 onClick={() => onAskUs("invoice")}
               >
                 Ask us for monthly invoices
+              </button>
+              .
+            </>
+          )}
+          {now !== "LICENSE" && (
+            <>
+              {" "}
+              A licence is set up by us.{" "}
+              <button
+                type="button"
+                className="min-h-6 font-medium text-foreground underline underline-offset-4"
+                onClick={() => onAskUs("licence")}
+              >
+                Ask us about a licence
               </button>
               .
             </>

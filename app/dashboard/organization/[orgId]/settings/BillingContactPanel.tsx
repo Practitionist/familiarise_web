@@ -8,6 +8,7 @@ import { TextField } from "@/components/dashboard/form/fields";
 import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { AskUsDialog } from "@/components/dashboard/shared/support/AskUsDialog";
+import { AskAboutLicenceDialog } from "../contracts/AskAboutLicence";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
@@ -109,9 +110,9 @@ function HowYouPay({
   data,
 }: Readonly<{ orgId: string; data: OrgSettings }>) {
   const { can, orgName } = useOrgRole(orgId);
-  const [open, setOpen] = useState<"change" | "invoice" | "blocked" | null>(
-    null,
-  );
+  const [open, setOpen] = useState<
+    "change" | "invoice" | "licence" | "blocked" | null
+  >(null);
   const { billingAccount: account, status } = data.profile;
   if (!account) return null;
   const { fundingSource, creditLimitPaise } = account;
@@ -168,6 +169,9 @@ function HowYouPay({
       )}
       {open === "change" && (
         <ChangePayDialog orgId={orgId} onAskUs={setOpen} onClose={close} />
+      )}
+      {open === "licence" && (
+        <AskAboutLicenceDialog orgId={orgId} onClose={close} />
       )}
       {open === "invoice" && (
         <AskUsDialog

@@ -39,20 +39,31 @@ Every move is a conditional update on the current status (`transitionContract()`
 | ------------------ | ----------- | ------------------------------------------------------- |
 | `status`           | `DRAFT`     | `ACTIVE`, or `DRAFT` while another contract is in force |
 | `effectiveFrom`    | now         | today, at 00:00 IST                                     |
-| `paymentTermsDays` | 30          | 30; hidden on `WALLET` and `LICENSE`                    |
+| `paymentTermsDays` | 30          | 30; hidden on `WALLET`                                  |
 | `autoRenew`        | on          | off                                                     |
 
 `autoRenew` decides more than renewal: with it off, [every seat closes at its own period end](08-cycle-engine-and-rollover.md#when-a-period-ends).
 
-| Refusal                          | When                                                                                                                                        |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400 `LICENSE_ECONOMICS_REQUIRED` | A `LICENSE` account with no subscription, and no fee and cycle in the request                                                               |
-| 400                              | Fee fields on another funding source, or a billing account or purchase order of another organisation                                        |
-| 409                              | Fee fields when the billing account already has a subscription                                                                              |
-| 409 `PO_REQUIRED`                | Signing without a purchase order when the organisation requires one. The new, draft and renew forms choose one                              |
-| 500                              | A second `ACTIVE` contract on the account. The create and sign routes do not translate the index violation, so the dashboard offers neither |
+| Refusal                 | When                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 403 `LICENCE_SET_BY_US` | A licence fee, model or cycle in the request, or a `LICENSE` account ([who sets up a licence](#only-familiarise-sets-up-a-licence))         |
+| 400                     | A billing account or purchase order of another organisation                                                                                 |
+| 409 `PO_REQUIRED`       | Signing without a purchase order when the organisation requires one. The new, draft and renew forms choose one                              |
+| 500                     | A second `ACTIVE` contract on the account. The create and sign routes do not translate the index violation, so the dashboard offers neither |
 
-A `LICENSE` contract creates its `BillingSubscription` in the same transaction. Signing a draft restarts that subscription's billing clock at `effectiveFrom`.
+## Only Familiarise sets up a licence
+
+We pay the experts whatever the licence costs, so the fee is ours to agree. An owner or finance can't choose a licence when creating an organisation or changing how it pays, can't write a fee, model or cycle, can't add a contract on a `LICENSE` account and can't start a draft on one. Each is refused with 403 `LICENCE_SET_BY_US`, and the pages say "Ask us". Contracts without a licence, and renewing or changing one on the same fee, model and cycle, stay theirs.
+
+A platform admin does it on the organisation page, through `PATCH /api/admin/organizations/[orgId]/billing-account` with `licence` (`model`, `cycle`, `feePaise`) and a `reason` (`invoices.manage`, step-up, one ops-log row and the organisation's activity log):
+
+| The organisation         | What happens                                                                                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Has had no licence       | It moves to `LICENSE` once [nothing is open](../00-foundations/03-funding-and-programs.md#what-blocks-a-change), and gets a signed contract and its `BillingSubscription`               |
+| Has a licence in force   | An amendment from today with the new fee. The [days used](#days-used-before-a-change) are invoiced first, on the figure sent as `licenceBillPaise`. The same fee is `LICENCE_UNCHANGED` |
+| Had a licence that ended | 409 `LICENCE_ALREADY_SET_UP`: a billing account holds one subscription                                                                                                                  |
+
+A draft licence contract written before this rule can only be deleted; then the admin sets the licence up.
 
 ## Changing terms
 
@@ -92,7 +103,7 @@ sequenceDiagram
 
 The old contract closes in the same transaction, so **a successor may not start in the future** (400 `FUTURE_START`); bookings carry on without a break. A contract renewed early spans more than one term, so the next renewal, by hand or by itself, measures the term from the replaced contract's end (`lib/enterprise/contract-term.ts`).
 
-**Moves:** every programme (with its seats), and the licence subscription, re-priced if the request says so. **Stays:** invoices, rate cards owned by the old contract, and the free-form `terms`. The old row records `supersededByContractId`, which is unique, with `supersededAt` and the reason.
+**Moves:** every programme (with its seats), and the licence subscription, which only the platform's door re-prices. **Stays:** invoices, rate cards owned by the old contract, and the free-form `terms`. The old row records `supersededByContractId`, which is unique, with `supersededAt` and the reason.
 
 It refuses a contract that is not `ACTIVE` (409 `CONTRACT_NOT_ACTIVE`) or already superseded (409 `CONTRACT_ALREADY_SUPERSEDED`), and an organisation that requires a purchase order when the successor would have no active, unexpired one (409 `PO_REQUIRED`). `purchaseOrderId` may name another of the organisation's orders, which must be active and unexpired (409 `PO_NOT_ACTIVE`; 400 for another organisation's); omitted, the old one carries over. It runs **no terminate guard**: an amendment ends the old contract even with live seats or unpaid invoices, and the invoices keep their `contractId`.
 
@@ -133,7 +144,7 @@ The fee on a `BillingSubscription` is billed **after** each period, and only whi
 - The last period ends with the term, and [is invoiced then](#the-end-of-a-term).
 - An early renewal leaves the billing clock as it is: the running period is invoiced once, at its own end, under the successor and at the successor's fee. An amendment that keeps the fee, the model and the cycle does the same (`licencePeriodCarriesOn()`), so it raises no extra invoice.
 - Any other amendment, a renewal of a term that has already ended, and a manual end [invoice the days used](#days-used-before-a-change) first.
-- **Supersede a licence contract while it is `ACTIVE`.** A billing account has one subscription, and an expired contract keeps it. A new contract cannot then take fee fields (409), and one created without them is accepted and never billed.
+- **Renew a licence contract while it is `ACTIVE`.** A billing account has one subscription, and an expired contract keeps it. No organisation can add a contract on the account, and the platform can't set up a second licence on it.
 
 A manual `TERMINATED` or `EXPIRED` edit ends the subscription and zeroes its seat count. The expiry job leaves it.
 
@@ -230,6 +241,7 @@ The guards cost an operator some steps. Without them a member would hold an allo
 | Renewal and expiry        | `jobs/contracts/auto-renew-contracts.ts`, `jobs/contracts/expire-contracts.ts`                                                      |
 | Closing seats             | `closeContractSeats()` in `lib/api/organizations/seat-count.ts`                                                                     |
 | Licence billing           | `jobs/billing/generate-subscription-invoices.ts`, `lib/payments/billing/licence-invoice.ts`, `lib/payments/billing/used-licence.ts` |
+| Writers                   | `lib/enterprise/create-contract.ts`, `lib/enterprise/replace-contract.ts`, `lib/enterprise/set-up-licence.ts`                       |
 | Dashboard                 | `app/dashboard/organization/[orgId]/contracts/`                                                                                     |
 
 ## Deprecated & Superseded Approaches

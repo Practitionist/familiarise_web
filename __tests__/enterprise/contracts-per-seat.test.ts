@@ -107,25 +107,12 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
   });
 
   describe("POST /api/organizations/[orgId]/contracts", () => {
-    it("creates a PER_SEAT BillingSubscription when licenseModel=PER_SEAT and licenseRatePerSeatPaise are provided", async () => {
+    it("refuses an organisation that writes its own licence fee", async () => {
       mockBillingAccountFindUnique.mockResolvedValue({
         id: "ba_1",
         ownerOrgId: "org_1",
         fundingSource: "LICENSE",
       });
-      mockContractCreate.mockResolvedValue({
-        id: "con_per_seat",
-        organizationId: "org_1",
-        billingAccountId: "ba_1",
-        status: "ACTIVE",
-        effectiveFrom: new Date("2026-04-01T00:00:00.000Z"),
-        effectiveTo: new Date("2027-04-01T00:00:00.000Z"),
-        paymentTermsDays: 60,
-        autoRenew: true,
-      });
-      mockBillingSubscriptionCreate.mockResolvedValue({ id: "sub_per_seat" });
-      mockOrgAuditLogCreate.mockResolvedValue({ id: "aud_1" });
-
       const req = new NextRequest(
         "http://localhost/api/organizations/org_1/contracts",
         {
@@ -147,22 +134,10 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
       const res = await createContract(req, {
         params: Promise.resolve({ orgId: "org_1" }),
       });
-      expect(res.status).toBe(201);
-
-      expect(mockBillingSubscriptionCreate).toHaveBeenCalledTimes(1);
-      expect(mockBillingSubscriptionCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            billingAccountId: "ba_1",
-            contractId: "con_per_seat",
-            model: "PER_SEAT",
-            cycle: "MONTHLY",
-            ratePerSeatPaise: BigInt(150000),
-            flatFeePaise: null,
-            activeSeatCount: 0,
-          }),
-        }),
-      );
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("LICENCE_SET_BY_US");
+      expect(mockContractCreate).not.toHaveBeenCalled();
+      expect(mockBillingSubscriptionCreate).not.toHaveBeenCalled();
     });
 
     it("rejects PER_SEAT when licenseRatePerSeatPaise is missing or when licenseFeePaise is also passed", async () => {
@@ -278,7 +253,7 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
   });
 
   describe("POST /api/organizations/[orgId]/contracts/[contractId]/supersede", () => {
-    it("updates mentorship to PER_SEAT with ratePerSeatPaise and clears flatFeePaise on supersession", async () => {
+    it("refuses an organisation that changes its licence fee on supersession", async () => {
       mockContractFindFirst.mockResolvedValue({
         id: "con_old",
         organizationId: "org_1",
@@ -339,19 +314,10 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
       const res = await supersedeContract(req, {
         params: Promise.resolve({ orgId: "org_1", contractId: "con_old" }),
       });
-      expect(res.status).toBe(201);
-      expect(mockBillingSubscriptionUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "sub_1" },
-          data: expect.objectContaining({
-            contractId: "con_new",
-            model: "PER_SEAT",
-            ratePerSeatPaise: 200000,
-            flatFeePaise: null,
-            cycle: "MONTHLY",
-          }),
-        }),
-      );
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("LICENCE_SET_BY_US");
+      expect(mockContractCreate).not.toHaveBeenCalled();
+      expect(mockBillingSubscriptionUpdate).not.toHaveBeenCalled();
     });
 
     it("rejects licenseRatePerSeatPaise < 1 on supersession with 400", async () => {

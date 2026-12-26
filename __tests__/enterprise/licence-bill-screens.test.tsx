@@ -1,7 +1,7 @@
 /**
- * Before a licence fee is changed or the contract is ended, the page says what
- * the days already used will be invoiced and sends that figure back, so the
- * server can refuse one that is no longer right.
+ * Before a lapsed licence is renewed or the contract is ended, the page says
+ * what the days already used will be invoiced and sends that figure back, so
+ * the server can refuse one that is no longer right.
  */
 import type { ComponentType } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -65,11 +65,15 @@ const bill = {
 
 let shown = bill;
 let refuse = false;
+let status = contract.status;
+let term = { from: contract.effectiveFrom, to: contract.effectiveTo };
 const sent: Record<string, unknown>[] = [];
 
 beforeEach(() => {
   shown = bill;
   refuse = false;
+  status = contract.status;
+  term = { from: contract.effectiveFrom, to: contract.effectiveTo };
   sent.length = 0;
   // Radix measures its controls; jsdom has no observer and no viewport.
   global.ResizeObserver = class {
@@ -103,12 +107,22 @@ beforeEach(() => {
     }
     if (url.endsWith("/contracts/c-1")) {
       return json({
-        contract: { ...contract, locked: true },
+        contract: {
+          ...contract,
+          status,
+          effectiveFrom: term.from,
+          effectiveTo: term.to,
+          locked: true,
+        },
         licenceBill: shown,
         blockers: { livePlaces: 0, unpaidInvoices: 0 },
       });
     }
-    if (url.endsWith("/contracts")) return json({ data: [contract] });
+    if (url.endsWith("/contracts")) {
+      return json({
+        data: [{ ...contract, effectiveFrom: term.from, effectiveTo: term.to }],
+      });
+    }
     return json({ data: [] });
   }) as unknown as typeof fetch;
 });
@@ -128,22 +142,26 @@ const FIRST =
 const press = async (name: string) =>
   fireEvent.click(await screen.findByRole("button", { name }));
 
-async function changeTerms(fee?: string) {
+async function changeTerms() {
   await show(RenewContractPage as ComponentType<{ params: Promise<never> }>);
   fireEvent.click(
     await screen.findByRole("radio", { name: /Change the terms now/ }),
   );
-  if (fee) {
-    fireEvent.change(screen.getByLabelText("Fee"), { target: { value: fee } });
-  }
 }
 
-it("says what a new fee will invoice, sends it, and shows the new amount when it is refused", async () => {
-  await changeTerms("620000");
+it("says what renewing a lapsed licence invoices, sends it, and shows the new amount when it is refused", async () => {
+  // Ran out on 12 January and not yet marked ended.
+  term = {
+    from: "2024-12-31T18:30:00.000Z",
+    to: "2025-01-12T18:30:00.000Z",
+  };
+  await show(RenewContractPage as ComponentType<{ params: Promise<never> }>);
   expect(await screen.findByText(FIRST)).toBeTruthy();
+  // The fee is shown, not typed.
+  expect(screen.queryByLabelText("Fee")).toBeNull();
 
   refuse = true;
-  await press("Change terms now");
+  await press("Renew contract");
   expect(
     await screen.findByText(
       "You’ll be invoiced ₹1,53,400, GST included, for 1 to 13 January 2027 on the old terms.",
@@ -151,14 +169,15 @@ it("says what a new fee will invoice, sends it, and shows the new amount when it
   ).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toMatch(/has just changed/);
 
-  await press("Change terms now");
+  await press("Renew contract");
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(
     sent.map((body) => SupersedeContractBodySchema.parse(body)),
   ).toMatchObject([
-    { reason: "AMENDMENT", licenceBillPaise: 14_160_000 },
-    { reason: "AMENDMENT", licenceBillPaise: 15_340_000 },
+    { reason: "RENEWAL", licenceBillPaise: 14_160_000 },
+    { reason: "RENEWAL", licenceBillPaise: 15_340_000 },
   ]);
+  expect(sent[0]).not.toHaveProperty("licenseFeePaise");
 });
 
 it("promises and sends no invoice while the fee stays the same", async () => {
@@ -190,6 +209,15 @@ it("says what ending the contract will invoice, and sends it", async () => {
   expect(LicenceBillPaiseSchema.parse(sent[0].licenceBillPaise)).toBe(
     14_160_000,
   );
+});
+
+it("offers no start for a licence draft, only a way to ask", async () => {
+  status = "DRAFT";
+  await show(ContractPage as ComponentType<{ params: Promise<never> }>);
+  expect(await screen.findByRole("button", { name: "Ask us" })).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Start this contract" }),
+  ).toBeNull();
 });
 
 it.each([

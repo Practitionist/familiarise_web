@@ -57,6 +57,12 @@ export async function readOrgDetail(orgId: string) {
           },
         },
       },
+      // What the licence form can put on a contract.
+      purchaseOrders: {
+        where: { status: "ACTIVE" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, poNumber: true },
+      },
       ssoSettings: { select: { enforceSSO: true } },
       // The longest-standing active owner, as the list names it.
       orgMemberships: {

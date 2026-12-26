@@ -6,6 +6,7 @@ import { Panel, PanelLink } from "@/components/dashboard/Panel";
 import { KeyValueList } from "@/components/dashboard/Section";
 import { longDay, rupees } from "@/lib/dashboard/org-commerce/days";
 import { useParams } from "next/navigation";
+import { AskAboutLicence } from "../contracts/AskAboutLicence";
 import { useOrgRole } from "../useOrgRole";
 import type { BillingSummary } from "./billing-api";
 
@@ -51,6 +52,12 @@ export function LicensePanel({
             )
           }
         />
+        <div className="px-5 pb-4">
+          <AskAboutLicence
+            orgId={orgId}
+            text="Only Familiarise sets up a licence and its fee."
+          />
+        </div>
       </Panel>
     );
   }
@@ -84,6 +91,12 @@ export function LicensePanel({
         It covers the sessions on your programs, so bookings aren’t charged one
         by one.
       </p>
+      <div className="mt-4">
+        <AskAboutLicence
+          orgId={orgId}
+          text="Only Familiarise changes the fee."
+        />
+      </div>
     </Panel>
   );
 }

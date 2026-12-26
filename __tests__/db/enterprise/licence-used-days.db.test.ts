@@ -14,6 +14,7 @@ import {
   PATCH as changeContract,
 } from "../../../app/api/organizations/[orgId]/contracts/[contractId]/route";
 import { POST as supersede } from "../../../app/api/organizations/[orgId]/contracts/[contractId]/supersede/route";
+import { PATCH as platformAccount } from "../../../app/api/admin/organizations/[orgId]/billing-account/route";
 import {
   runAsRegisteredPlatform,
   runAsUnregisteredPlatform,
@@ -23,14 +24,22 @@ import {
   seedSponsorOrg,
   type SponsorOrg,
 } from "./harness-sponsor";
+import { seedUser } from "../seed";
 
 const access: { member: { id: string; role: "OWNER" }; org: object } =
   vi.hoisted(() => ({ member: { id: "", role: "OWNER" }, org: {} }));
+const operator = vi.hoisted(() => ({ id: "" }));
 vi.mock("../../../lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn(async () => ({
     error: null,
     session: { user: { id: "owner", timezone: "Asia/Kolkata" } },
     ...access,
+  })),
+  requireBackofficeSurface: vi.fn(async () => ({
+    session: {
+      user: { id: operator.id, role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
   })),
 }));
 vi.mock("../../../lib/novu/stage-then-attempt", async () => ({
@@ -62,6 +71,7 @@ async function licence(
   { from = "2027-01-01", to = "2027-02-01", effectiveTo = "2027-12-31" } = {},
 ) {
   org = await seedSponsorOrg();
+  operator.id = (await seedUser()).userId;
   await prisma.billingAccount.update({
     where: { id: org.billingAccountId },
     data: { fundingSource: "LICENSE" },
@@ -112,6 +122,34 @@ const params = (id = contractId) => ({
 });
 const change = (body: object, id = contractId) =>
   supersede(jsonRequest("POST", { reason: "AMENDMENT", ...body }), params(id));
+/** A new fee, which only the back office's door may set, answering like the other. */
+async function reprice(body: {
+  licenseModel?: string;
+  licenseCycle?: string;
+  licenseFeePaise?: number;
+  licenseRatePerSeatPaise?: number;
+  effectiveFrom?: string;
+  licenceBillPaise?: number;
+}) {
+  const res = await platformAccount(
+    jsonRequest("PATCH", {
+      licence: {
+        model: body.licenseModel,
+        cycle: body.licenseCycle,
+        feePaise: body.licenseFeePaise ?? body.licenseRatePerSeatPaise,
+        effectiveFrom: body.effectiveFrom,
+      },
+      licenceBillPaise: body.licenceBillPaise,
+      reason: "Fee agreed with the organisation",
+    }),
+    { params: Promise.resolve({ orgId: org.orgId }) },
+  );
+  const answer = await res.json();
+  return Response.json(
+    res.ok ? { ...answer, contract: { id: answer.contractId } } : answer,
+    { status: res.ok ? 201 : res.status },
+  );
+}
 const end = (body: object = {}) =>
   changeContract(
     jsonRequest("PATCH", { status: "TERMINATED", ...body }),
@@ -153,7 +191,7 @@ describe("changing the fee", () => {
       totalPaise: 14_160_000,
     });
 
-    const res = await change({
+    const res = await reprice({
       ...NEW_FEE,
       ...today("2027-01-13"),
       licenceBillPaise: bill.totalPaise,
@@ -198,7 +236,7 @@ describe("changing the fee", () => {
     ).toEqual([
       {
         action: "INVOICE_GENERATED",
-        actorOrgMembershipId: org.owner.membershipId,
+        actorOrgMembershipId: `__admin_stub_${operator.id}`,
       },
     ]);
 
@@ -228,7 +266,7 @@ describe("changing the fee", () => {
     const bill = await shown();
     expect(bill).toMatchObject({ people: 7, subtotalPaise: 90_322 });
 
-    const res = await change({
+    const res = await reprice({
       ...today("2027-01-13"),
       licenseModel: "PER_SEAT",
       licenseCycle: "MONTHLY",
@@ -258,7 +296,7 @@ describe("changing the fee", () => {
     await licence();
     at(on);
     const bill = await shown();
-    const res = await change({
+    const res = await reprice({
       ...NEW_FEE,
       ...today(on),
       ...(bill && { licenceBillPaise: bill.totalPaise }),
@@ -278,7 +316,7 @@ describe("changing the fee", () => {
     at("2027-01-14");
 
     for (const licenceBillPaise of [totalPaise, undefined]) {
-      const res = await change({
+      const res = await reprice({
         ...NEW_FEE,
         ...today("2027-01-14"),
         licenceBillPaise,
@@ -310,9 +348,9 @@ describe("changing the fee", () => {
       ...today("2027-01-13"),
       licenceBillPaise: totalPaise,
     };
-    const both = await Promise.all([change(body), change(body)]);
+    const both = await Promise.all([reprice(body), reprice(body)]);
     expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
-    expect((await change(body)).status).toBe(409);
+    expect((await reprice(body)).status).toBe(409);
     expect(await invoices()).toMatchObject([{ subtotalPaise: 12_000_000 }]);
   });
 
@@ -320,14 +358,14 @@ describe("changing the fee", () => {
     await licence();
     at("2027-02-03");
     const send = async () =>
-      change({
+      reprice({
         ...NEW_FEE,
         ...today("2027-02-03"),
         licenceBillPaise: (await shown()).totalPaise,
       });
     const { totalPaise } = await shown();
     const [first] = await Promise.all([
-      change({
+      reprice({
         ...NEW_FEE,
         ...today("2027-02-03"),
         licenceBillPaise: totalPaise,
@@ -353,7 +391,7 @@ describe("changing the fee", () => {
     await licence();
     at("2027-02-03");
     const { totalPaise } = await shown();
-    let sent: ReturnType<typeof change> | undefined;
+    let sent: ReturnType<typeof reprice> | undefined;
     // The job's claim, held open while the change reads the old clock and waits for the row.
     await prisma.$transaction(async (tx) => {
       await tx.billingSubscription.update({
@@ -364,7 +402,7 @@ describe("changing the fee", () => {
           nextInvoiceAt: day("2027-03-01"),
         },
       });
-      sent = change({
+      sent = reprice({
         ...NEW_FEE,
         ...today("2027-02-03"),
         licenceBillPaise: totalPaise,
@@ -400,7 +438,7 @@ describe("changing the fee", () => {
     });
     expect(await shown()).toBeNull();
 
-    const res = await change({ ...NEW_FEE, ...today("2027-01-13") });
+    const res = await reprice({ ...NEW_FEE, ...today("2027-01-13") });
     expect(res.status).toBe(201);
     expect(await invoices()).toHaveLength(1);
     expect((await clock()).currentCycleStart).toEqual(day("2027-02-01"));
@@ -423,7 +461,7 @@ describe("changing the fee", () => {
         billingCycleEnd: day("2027-02-01"),
       },
     });
-    const res = await change({ ...NEW_FEE, ...today("2027-01-20") });
+    const res = await reprice({ ...NEW_FEE, ...today("2027-01-20") });
     expect(res.status).toBe(201);
     expect(await invoices()).toHaveLength(1);
     expect((await clock()).currentCycleStart).toEqual(day("2027-02-01"));
@@ -455,15 +493,11 @@ describe("changing the fee", () => {
 
   it("leaves an early renewal as it is, with nothing to invoice today", async () => {
     await licence();
-    const res = await change({
-      ...NEW_FEE,
-      ...today("2027-01-13"),
-      reason: "RENEWAL",
-    });
+    const res = await change({ ...today("2027-01-13"), reason: "RENEWAL" });
     expect(res.status).toBe(201);
     expect(await invoices()).toEqual([]);
     expect(await clock()).toMatchObject({
-      flatFeePaise: 62_000_000,
+      flatFeePaise: 31_000_000,
       currentCycleStart: day("2027-01-01"),
       currentCycleEnd: day("2027-02-01"),
     });
@@ -501,8 +535,13 @@ describe("changing the fee", () => {
         remainingAmountPaise: 15_000_000,
       },
     });
+    // A signed contract of such an organisation carries its order.
+    await prisma.contract.update({
+      where: { id: contractId },
+      data: { purchaseOrderId: order.id },
+    });
     const { totalPaise } = await shown();
-    const first = await change({
+    const first = await reprice({
       ...NEW_FEE,
       ...today("2027-01-13"),
       licenceBillPaise: totalPaise,
@@ -516,15 +555,12 @@ describe("changing the fee", () => {
     const second = (await first.json()).contract.id;
     at("2027-01-20");
     const again = await shown(second);
-    const res = await change(
-      {
-        ...NEW_FEE,
-        licenseFeePaise: 1_000_000,
-        ...today("2027-01-20"),
-        licenceBillPaise: again.totalPaise,
-      },
-      second,
-    );
+    const res = await reprice({
+      ...NEW_FEE,
+      licenseFeePaise: 1_000_000,
+      ...today("2027-01-20"),
+      licenceBillPaise: again.totalPaise,
+    });
     expect(res.status).toBe(201);
     expect(await invoices()).toMatchObject([
       { status: "ISSUED", purchaseOrderId: order.id },
@@ -586,7 +622,7 @@ describe("while no GST invoice can be issued", () => {
   it("refuses a new fee, which would drop the used days, and lets the contract end with them open", async () => {
     await licence();
     expect(await shown()).toBeNull();
-    const res = await change({ ...NEW_FEE, ...today("2027-01-13") });
+    const res = await reprice({ ...NEW_FEE, ...today("2027-01-13") });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
       code: "GST_REGISTRATION_REQUIRED",

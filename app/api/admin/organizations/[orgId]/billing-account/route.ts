@@ -1,8 +1,9 @@
 /**
  * PATCH /api/admin/organizations/[orgId]/billing-account
  *
- * The platform's credit door: sets an org's credit limit (null = unlimited)
- * and switches it to INVOICE funding, which a tenant may not do itself.
+ * The platform's door for what a tenant may not do itself: set an org's credit
+ * limit (null = unlimited), switch it to INVOICE funding, set up its licence or
+ * change the licence fee (`licence`, lib/enterprise/set-up-licence.ts).
  * ADMIN only (`invoices.manage`) on a freshly re-authenticated session, a
  * reason is required, and `withOpsAction` writes the OpsActionLog row in the
  * same transaction as the account change.
@@ -13,6 +14,7 @@ import { z } from "zod";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
+import { setUpLicenceInTx } from "@/lib/enterprise/set-up-licence";
 import {
   assertFundingSwitchable,
   lockBillingAccount,
@@ -20,6 +22,10 @@ import {
 } from "@/lib/enterprise/funding-switch";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { assertVerifiedDomainOrThrow } from "@/lib/enterprise/governance";
+import {
+  AdminLicenceSchema,
+  LicenceBillPaiseSchema,
+} from "@/schemas/contracts";
 import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
 export const PATCH = withOpsAction(
@@ -29,10 +35,43 @@ export const PATCH = withOpsAction(
     creditLimitPaise: z.number().int().min(0).nullable().optional(),
     creditLimit: RetiredCreditLimitKeySchema,
     fundingSource: z.literal("INVOICE").optional(),
+    licence: AdminLicenceSchema.optional(),
+    licenceBillPaise: LicenceBillPaiseSchema,
   },
   {
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
+      // The org's audit page renders this prefix as "Platform admin".
+      const actorOrgMembershipId = `__admin_stub_${actor.userId}`;
+      if (body.licence) {
+        if (
+          body.creditLimitPaise !== undefined ||
+          body.fundingSource !== undefined
+        ) {
+          throw new OpsRefusal(
+            "ONE_CHANGE_AT_A_TIME",
+            "Send the licence on its own.",
+            400,
+          );
+        }
+        const done = await setUpLicenceInTx(tx, {
+          orgId: params.orgId,
+          actorOrgMembershipId,
+          licence: body.licence,
+          licenceBillPaise: body.licenceBillPaise,
+        });
+        return {
+          target: { kind: "BillingAccount", id: done.billingAccountId },
+          after: {
+            contractId: done.contractId,
+            licenceModel: body.licence.model,
+            licenceCycle: body.licence.cycle,
+            feePaise: body.licence.feePaise,
+          },
+          response: { contractId: done.contractId },
+          afterCommit: done.announce,
+        };
+      }
       if (
         body.creditLimitPaise === undefined &&
         body.fundingSource === undefined
@@ -94,8 +133,7 @@ export const PATCH = withOpsAction(
       });
       await recordBillingAccountUpdate(tx, {
         organizationId: params.orgId,
-        // The org's audit page renders this prefix as "Platform admin".
-        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId,
         before: ba,
         after: next,
       });
