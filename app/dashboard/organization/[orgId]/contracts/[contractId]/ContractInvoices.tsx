@@ -48,7 +48,7 @@ export function ContractInvoices({
           {invoices.map((i) => (
             <LinkRow
               key={i.id}
-              href={`${billing}?invoice=${i.id}`}
+              href={`${billing}/invoices/${i.id}`}
               title={i.invoiceNumber}
               detail={
                 i.issuedAt

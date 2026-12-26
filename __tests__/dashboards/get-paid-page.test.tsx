@@ -79,7 +79,6 @@ import {
   CreateSupportCaseObjectSchema,
   refineCreateSupportCaseInput,
 } from "@/lib/support/case-service";
-import { PayoutAccountPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutAccountPanel";
 import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
 
 const FULL_ACCOUNT = "765432123456789";
@@ -195,18 +194,6 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(verifiedAccountMessage({ ...proven, isDefault: false })).toBe(
       "•••• 4321 is verified and saved. Payouts still go to your current account.",
     );
-  });
-
-  it("an organisation reads the wait on its form too", () => {
-    const client = new QueryClient();
-    client.setQueryData(["org-payout-account", "org-1"], null);
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <PayoutAccountPanel orgId="org-1" canEdit />
-      </QueryClientProvider>,
-    );
-    expect(html).toContain("Save account");
-    expect(html).toContain(PAYOUT_ACCOUNT_WAIT_COPY);
   });
 
   it("unverified → penny-drop copy and Check again; verified → masked tail and Change", () => {

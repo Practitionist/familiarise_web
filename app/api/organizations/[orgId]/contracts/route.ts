@@ -16,6 +16,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatAuditDate } from "@/lib/labels/org-labels";
 import { computeCycleEnd } from "@/lib/enterprise/cycle-engine";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import { holdFundingSource } from "@/lib/enterprise/funding-switch";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import {
   ContractStatusSchema,
@@ -200,6 +201,16 @@ export async function POST(
   }
 
   const contract = await prisma.$transaction(async (tx) => {
+    // The licence checks above hold only while the organisation still pays that way.
+    if (
+      !(await holdFundingSource(
+        tx,
+        body.billingAccountId,
+        billingAccount.fundingSource,
+      ))
+    ) {
+      return null;
+    }
     const signedAt = body.status === "ACTIVE" ? new Date() : undefined;
     const created = await tx.contract.create({
       data: {
@@ -292,5 +303,15 @@ export async function POST(
     return created;
   });
 
+  if (!contract) {
+    return NextResponse.json(
+      {
+        error:
+          "How the organisation pays has just changed. Reload the page and check the contract’s terms.",
+        code: "FUNDING_SOURCE_CHANGED",
+      },
+      { status: 409 },
+    );
+  }
   return NextResponse.json({ contract }, { status: 201 });
 }

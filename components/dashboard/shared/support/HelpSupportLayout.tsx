@@ -11,10 +11,11 @@ import {
   Users,
 } from "lucide-react";
 import { cn } from "@/utils/tailwind";
-import { goHref } from "@/lib/dashboard/go";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { CreateTicketDialog } from "@/components/dashboard/shared/support/CreateTicketDialog";
 import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
+import { Button } from "@/components/ui/button";
 import { LinkPendingLabel } from "@/components/ui/NavLink";
 
 /** Secondary page navigation stays out of request details so forms retain their full width. */
@@ -22,11 +23,17 @@ export function HelpSupportLayout({
   basePath,
   organization = false,
   canTriage = false,
+  ask,
   children,
 }: Readonly<{
   basePath: string;
   organization?: boolean;
   canTriage?: boolean;
+  /** Set for someone who may open a case for the organisation. */
+  ask?: {
+    organizationId: string;
+    ownershipScope: "ORG_OPERATIONS" | "ORG_BILLING";
+  };
   children: ReactNode;
 }>) {
   const pathname = usePathname();
@@ -38,8 +45,16 @@ export function HelpSupportLayout({
   )
     return children;
   const items = [
-    { label: "Support cases", href: root, icon: MessagesSquare },
-    { label: "Evidence requests", href: `${root}/evidence`, icon: FileCheck },
+    {
+      label: organization ? "Cases" : "Support cases",
+      href: root,
+      icon: MessagesSquare,
+    },
+    {
+      label: organization ? "Your answer needed" : "Evidence requests",
+      href: `${root}/evidence`,
+      icon: FileCheck,
+    },
     ...(!organization
       ? [
           {
@@ -57,7 +72,7 @@ export function HelpSupportLayout({
     ...(organization && canTriage
       ? [
           {
-            label: "Member support activity",
+            label: "Members’ sessions",
             href: `${root}/activity`,
             icon: Users,
           },
@@ -70,8 +85,16 @@ export function HelpSupportLayout({
         title="Help & support"
         description={
           organization
-            ? "Get help and follow support activity for this organization."
+            ? "Ask Familiarise, and see how members are being helped."
             : "Get help, follow support cases, and share product feedback."
+        }
+        actions={
+          ask && (
+            <CreateTicketDialog
+              defaults={ask}
+              trigger={<Button className="min-h-10">Ask for help</Button>}
+            />
+          )
         }
         className="mb-0"
       />
@@ -100,25 +123,6 @@ export function HelpSupportLayout({
             ))}
           </ul>
         </div>
-        {organization && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-            <p className="text-xs font-medium text-muted-foreground">
-              Your personal workspace
-            </p>
-            <Link
-              className="underline underline-offset-4"
-              href={goHref("auto", "support/reports")}
-            >
-              Personal reports & appeals
-            </Link>
-            <Link
-              className="underline underline-offset-4"
-              href={goHref("auto", "support/feedback")}
-            >
-              Your product feedback
-            </Link>
-          </div>
-        )}
       </nav>
       <div className="min-w-0">
         <PendingSwap isPending={isPending} fallback={<PanelSkeleton />}>

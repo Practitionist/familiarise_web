@@ -66,16 +66,13 @@ it("launches a host organisation and sends its invitations", async () => {
         canSponsor: false,
         canHost: true,
         directoryType: "CONSULTING_AGENCY",
-        platformBps: 1000,
-        orgBps: 500,
-        expertBps: 8500,
         inviteEmails: ["expert@host.test"],
         inviteRole: "MEMBER",
       }}
     />,
   );
   expect(
-    screen.getByText(/once a platform admin approves your organisation/),
+    screen.getByText(/10% to Familiarise, 10% to you and 80% to the expert/),
   ).toBeInTheDocument();
   expect(screen.getByText("Coaching academy")).toBeInTheDocument();
 

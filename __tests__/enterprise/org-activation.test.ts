@@ -243,6 +243,7 @@ describe("needs per role", () => {
       amountPaise: 9_684_000,
       periodStart: "2026-12-01T06:00:00Z",
       periodEnd: "2026-12-31T06:00:00Z",
+      payoutId: "op_1",
     },
   };
   const needs = (v: OrgViewer, s: OrgActivationSnapshot = busy) =>
@@ -267,6 +268,22 @@ describe("needs per role", () => {
       title: "Invoice NA/26-27/014 is 6 days late",
       body: "₹1,84,600, due 6 January.",
     });
+  });
+
+  it("opens the one payout that waits, or the list of them", () => {
+    const href = (payoutId: string | null) =>
+      needs(OWNER, {
+        ...busy,
+        payoutsAwaitingApproval: {
+          count: payoutId ? 1 : 2,
+          amountPaise: 1,
+          periodStart: "2026-12-01T06:00:00Z",
+          periodEnd: "2026-12-31T06:00:00Z",
+          payoutId,
+        },
+      }).find((a) => a.key === "payout-approval")?.ctaHref;
+    expect(href("op_1")).toMatch(/\/payouts\/op_1$/);
+    expect(href(null)).toMatch(/\/payouts\?state=waiting$/);
   });
 
   it("a maintainer sees who pays and who renews", () => {

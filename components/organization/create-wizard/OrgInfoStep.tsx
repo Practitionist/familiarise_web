@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { orgInfoSchema, type OrgInfoFormData } from "./schemas";
 import { StepButtons } from "./StepButtons";
+import { SHARES } from "./words";
 import type { StepProps } from "./types";
 import {
   ACTION_LINK,
@@ -99,7 +100,7 @@ export function OrgInfoStep({
     // Belt-and-braces: the zod schema doesn't enforce "at least one
     // capability" because both fields are individually valid booleans.
     // Catch the misconfiguration here before advancing — otherwise the
-    // wizard would skip both billing and revenue-rates steps and land
+    // wizard would skip the billing step and land
     // on a useless inert org.
     if (!data.canSponsor && !data.canHost) {
       setCapabilityError(
@@ -293,18 +294,18 @@ export function OrgInfoStep({
             "canHost",
             canHost,
             "Host experts",
-            "Its experts give sessions. This adds a payout account and lets you set how earnings are split. Our team verifies the organisation before the first booking.",
+            `Its experts give sessions and it gets a share. ${SHARES}`,
           )}
         {canHost && (
           <OnboardingNotice tone="info" className="mt-4">
             <p>
-              You’ll set how each booking is split. After creating the
-              organisation, verify your payout bank account and your business
-              (KYB/GSTIN), so that you can receive your share.
+              After creating the organisation, add your payout bank account and
+              your business details, so you can receive your share. Our team
+              checks the organisation before the first booking.
             </p>
             <p className="mt-2">
               {canSponsor
-                ? "When your members book your own experts, your split applies. Bookings with other organisations are recorded for the paying and the hosting side separately."
+                ? "When your members book your own experts, your shares apply. Bookings with other organisations are recorded for the paying and the hosting side separately."
                 : "Invite experts, and choose whether each one’s earnings go to the organisation or to them."}
             </p>
           </OnboardingNotice>
