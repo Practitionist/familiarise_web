@@ -7,6 +7,37 @@ import type { Tx } from "@/lib/prisma";
 export const BACKOFFICE_ROLES = ["STAFF", "ADMIN"] as const;
 export type BackofficeRole = (typeof BACKOFFICE_ROLES)[number];
 
+/** Locks every admin who can sign in, by id so that two callers never deadlock, and returns their ids. */
+async function lockAdmins(tx: Pick<Tx, "$queryRaw">): Promise<string[]> {
+  const admins = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "User"
+    WHERE "role" = 'ADMIN' AND "banned" IS NOT TRUE AND "erasedAt" IS NULL
+    ORDER BY "id" FOR NO KEY UPDATE`;
+  return admins.map((admin) => admin.id);
+}
+
+/** The account that would leave is the only admin who can sign in. */
+export class LastAdminError extends Error {
+  constructor() {
+    super("The only admin who can sign in can't leave");
+    this.name = "LastAdminError";
+  }
+}
+
+/**
+ * Refuses to let the only admin who can sign in go. It takes the lock an acting admin takes, so admins leaving, or
+ * acting on each other, at the same moment take turns. Run it first in the transaction that erases an admin.
+ */
+export async function assertAnotherAdminStays(
+  tx: Pick<Tx, "$queryRaw">,
+  leavingUserId: string,
+): Promise<void> {
+  const admins = await lockAdmins(tx);
+  if (!admins.some((id) => id !== leavingUserId)) {
+    throw new LastAdminError();
+  }
+}
+
 /**
  * Locks every admin who can sign in and refuses an actor who is no longer one, so admins acting on each other take
  * turns. The actor stays an admin and never acts on themselves, so one always remains.
@@ -15,10 +46,7 @@ export async function lockActingAdmin(
   tx: Pick<Tx, "$queryRaw">,
   actorUserId: string,
 ): Promise<void> {
-  const admins = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "User" WHERE "role" = 'ADMIN' AND "banned" IS NOT TRUE
-    ORDER BY "id" FOR NO KEY UPDATE`;
-  if (!admins.some((admin) => admin.id === actorUserId)) {
+  if (!(await lockAdmins(tx)).includes(actorUserId)) {
     throw new OpsRefusal(
       "NO_LONGER_ADMIN",
       "You are no longer an admin, so nothing was changed.",

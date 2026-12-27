@@ -87,6 +87,7 @@ import {
   purgeReviewSurfaces,
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { assertAnotherAdminStays } from "@/lib/auth/operator-role";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import {
   detachSessionAccessLogs,
@@ -1355,6 +1356,7 @@ export async function scrubUser(
     select: {
       id: true,
       email: true,
+      role: true,
       erasedAt: true,
       pseudonymousId: true,
       razorpayCustomerId: true,
@@ -1434,7 +1436,10 @@ export async function scrubUser(
   let erasureRequestId: string | null = null;
   let endedSessions: EndedSessions[] = [];
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({
+    // Before the person's own row is written, because the lock takes the admins' rows in order.
+    const wasAdmin = existing.role === "ADMIN";
+    if (wasAdmin) await assertAnotherAdminStays(tx, userId);
+    const { role } = await tx.user.update({
       where: { id: userId },
       data: {
         name: `Erased User ${shortHash}`,
@@ -1456,6 +1461,10 @@ export async function scrubUser(
         pseudonymousId,
       },
     });
+    // Made an admin since the read above.
+    if (role === "ADMIN" && !wasAdmin) {
+      await assertAnotherAdminStays(tx, userId);
+    }
     // With `erasedAt`, so a chat reconcile that read the person before this commit runs their chats again.
     await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
     memberships = await lockErasableMemberships(tx, userId);
