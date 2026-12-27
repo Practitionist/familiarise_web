@@ -3,25 +3,36 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import {
+  Facts,
+  plural,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import { TextField } from "@/components/dashboard/form/fields";
+import { DestructiveNotice } from "@/components/dashboard/TypedConfirm";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { rupeesToPaise } from "@/lib/backoffice/rupees";
+import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
 
 /** Razorpay's evidence lists, in its own field names (razorpay-disputes.ts). */
 const CATEGORIES = [
-  { key: "proof_of_service", label: "Proof of service" },
-  { key: "customer_communication", label: "Customer communication" },
-  {
-    key: "refund_cancellation_policy",
-    label: "Refund and cancellation policy",
-  },
-  { key: "term_and_conditions", label: "Terms and conditions" },
-  { key: "explanation_letter", label: "Explanation letter" },
-  { key: "others", label: "Other" },
+  { key: "proof_of_service", label: "Proof the session was given" },
+  { key: "customer_communication", label: "Messages with them" },
+  { key: "refund_cancellation_policy", label: "Our refund policy" },
+  { key: "term_and_conditions", label: "Our terms" },
+  { key: "explanation_letter", label: "A letter that explains it" },
+  { key: "others", label: "Anything else" },
 ] as const;
 type CategoryKey = (typeof CATEGORIES)[number]["key"];
 type Doc = { id: string; name: string };
@@ -47,10 +58,10 @@ function useCountdown(dueAt: string | null): string | null {
   }, []);
   if (!dueAt) return null;
   const ms = new Date(dueAt).getTime() - now;
-  if (ms <= 0) return "The evidence deadline has passed.";
+  if (ms <= 0) return "The deadline has passed.";
   const days = Math.floor(ms / 86_400_000);
   const hours = Math.floor((ms % 86_400_000) / 3_600_000);
-  return `${days} days and ${hours} hours left to respond.`;
+  return `${plural(days, "day")} and ${plural(hours, "hour")} left.`;
 }
 
 async function readError(res: Response, fallback: string): Promise<string> {
@@ -59,19 +70,25 @@ async function readError(res: Response, fallback: string): Promise<string> {
 }
 
 /**
- * #1771 K-7 — Razorpay dispute evidence: files upload one by one to
- * Razorpay's document store as they are picked, then the summary and the
- * document ids are saved as a draft or submitted. Submitting needs at least
- * one document and moves the dispute to under review.
+ * Evidence for one dispute, in two steps: write it and add files, each uploaded
+ * to Razorpay as it is picked, then read what goes and send it. Sending is
+ * final and needs at least one file; a draft can be saved and changed.
  */
 export function RazorpayEvidenceForm({
   disputeId,
+  payer,
+  amountPaise: disputedPaise,
   dueAt,
   queryKey,
+  onClose,
 }: Readonly<{
   disputeId: string;
+  payer: string;
+  /** The whole amount in dispute. */
+  amountPaise: number;
   dueAt: string | null;
   queryKey: readonly unknown[];
+  onClose: () => void;
 }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -82,10 +99,14 @@ export function RazorpayEvidenceForm({
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [uploading, setUploading] = useState<CategoryKey | null>(null);
+  // The last step: what goes to the bank, read once more before it is sent.
+  const [checking, setChecking] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const docCount = Object.values(docs).reduce((n, d) => n + d.length, 0);
 
   const upload = async (key: CategoryKey, file: File) => {
     setUploading(key);
+    setFailure(null);
     try {
       const form = new FormData();
       form.append("disputeId", disputeId);
@@ -101,11 +122,9 @@ export function RazorpayEvidenceForm({
         [key]: [...d[key], { id: doc.documentId, name: doc.name }],
       }));
     } catch (err) {
-      toast({
-        title: "Upload failed",
-        description: err instanceof Error ? err.message : String(err),
-        variant: "destructive",
-      });
+      setFailure(
+        `That file wasn’t added. ${err instanceof Error ? err.message : String(err)}`,
+      );
     } finally {
       setUploading(null);
     }
@@ -149,25 +168,21 @@ export function RazorpayEvidenceForm({
     onSuccess: ({ action, localStampFailed }) => {
       toast({
         title:
-          action === "submit"
-            ? "Evidence submitted"
-            : "Draft saved on Razorpay",
-        // Razorpay has it; only our copy lags. Retrying would be refused.
+          action === "submit" ? "Evidence sent to the bank" : "Draft saved",
+        // Razorpay has it; only our copy lags. Sending again would be refused.
         description: localStampFailed
-          ? "Razorpay accepted it, but this page could not record it yet — do not resubmit; engineering has been alerted."
+          ? "Razorpay has it, but this page couldn’t note it yet. Don’t send it again: engineering has been told."
           : undefined,
       });
-      void queryClient.invalidateQueries({ queryKey: [...queryKey] });
+      onClose();
     },
     onError: (err: Error, action) =>
-      toast({
-        title:
-          action === "submit"
-            ? "Couldn't submit the evidence"
-            : "Couldn't save the draft on Razorpay",
-        description: err.message,
-        variant: "destructive",
-      }),
+      setFailure(
+        `${action === "submit" ? "The evidence wasn’t sent." : "The draft wasn’t saved."} ${err.message}`,
+      ),
+    // A refusal can mean the dispute moved on, so it is read again either way.
+    onSettled: () =>
+      void queryClient.invalidateQueries({ queryKey: [...queryKey] }),
   });
 
   const removeDoc = (key: CategoryKey, id: string) =>
@@ -178,118 +193,215 @@ export function RazorpayEvidenceForm({
   const ready =
     summary.trim().length > 0 && reason.trim().length >= 5 && amountOk;
 
+  const contested =
+    amountPaise ?? (amount.trim() === "" ? disputedPaise : null);
+  const busy = contest.isPending;
+  const files = CATEGORIES.flatMap((cat) =>
+    docs[cat.key].map((doc) => ({ ...doc, kind: cat.label })),
+  );
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Respond on Razorpay</CardTitle>
-        {countdown && (
-          <output className="block text-sm text-muted-foreground">
-            {countdown}
-          </output>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="space-y-1.5">
-          <Label htmlFor="rzp-summary">Summary for the bank</Label>
-          <Textarea
-            id="rzp-summary"
-            value={summary}
-            maxLength={SUMMARY_MAX}
-            onChange={(e) => setSummary(e.target.value)}
-            rows={4}
-          />
-          <p className="text-xs text-muted-foreground">
-            {summary.length} of {SUMMARY_MAX} characters
-          </p>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="rzp-amount">
-            Amount to contest in rupees (empty = all)
-          </Label>
-          <Input
-            id="rzp-amount"
-            inputMode="decimal"
-            value={amount}
-            aria-invalid={!amountOk}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-          {!amountOk && (
-            <p className="text-xs text-destructive">
-              Enter rupees with at most two decimals, like 1500 or 1500.50.
-            </p>
-          )}
-        </div>
-        {CATEGORIES.map((cat) => (
-          <div key={cat.key} className="space-y-1.5">
-            <Label htmlFor={`rzp-${cat.key}`}>{cat.label}</Label>
-            {cat.key === "others" && (
-              <Input
-                aria-label="What the other documents are"
-                placeholder="What these documents are"
-                value={otherType}
-                onChange={(e) => setOtherType(e.target.value)}
-              />
-            )}
-            <Input
-              id={`rzp-${cat.key}`}
-              type="file"
-              accept=".jpg,.jpeg,.png,.pdf"
-              disabled={uploading !== null}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void upload(cat.key, file);
-                e.target.value = "";
-              }}
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader className="text-left">
+          <DialogTitle>
+            {checking ? "Send this to the bank?" : "Evidence for the bank"}
+          </DialogTitle>
+          <DialogDescription>
+            {payer}, {rupees(disputedPaise)}. The bank decides.
+            {countdown && ` ${countdown}`}
+          </DialogDescription>
+        </DialogHeader>
+        {checking ? (
+          <div className="space-y-4">
+            <DestructiveNotice>
+              You can send it once. After that, nothing can be added, changed or
+              taken back.
+            </DestructiveNotice>
+            <Facts
+              items={[
+                [
+                  "Amount we contest",
+                  contested === null ? "" : rupees(contested),
+                ],
+                [
+                  "Files",
+                  <ul key="files" className="space-y-1">
+                    {files.map((file) => (
+                      <li key={file.id} className="[overflow-wrap:anywhere]">
+                        {file.name}
+                        <span className="block text-xs text-muted-foreground">
+                          {file.kind}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>,
+                ],
+              ]}
             />
-            {docs[cat.key].length > 0 && (
-              <ul className="space-y-1 text-sm">
-                {docs[cat.key].map((d) => (
-                  <li
-                    key={d.id}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate">{d.name}</span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => removeDoc(cat.key, d.id)}
-                    >
-                      Remove
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="space-y-1">
+              <p className="text-sm font-medium">What happened</p>
+              <p className="whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                {summary.trim()}
+              </p>
+            </div>
           </div>
-        ))}
-        <p className="text-xs text-muted-foreground">
-          JPG, PNG or PDF, up to 4 MB each.
-        </p>
-        <div className="space-y-1.5">
-          <Label htmlFor="rzp-reason">Reason (kept in the activity log)</Label>
-          <Textarea
-            id="rzp-reason"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={2}
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            disabled={!ready || contest.isPending}
-            onClick={() => contest.mutate("draft")}
-          >
-            Save draft
-          </Button>
-          <Button
-            disabled={!ready || docCount === 0 || contest.isPending}
-            onClick={() => contest.mutate("submit")}
-          >
-            Submit to Razorpay
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+        ) : (
+          <div className="space-y-5">
+            <div className="space-y-1.5">
+              <Label htmlFor="rzp-summary">What happened</Label>
+              <Textarea
+                id="rzp-summary"
+                value={summary}
+                maxLength={SUMMARY_MAX}
+                onChange={(e) => setSummary(e.target.value)}
+                rows={4}
+                aria-describedby="rzp-summary-count"
+              />
+              <p
+                id="rzp-summary-count"
+                className="text-[13px] text-muted-foreground"
+              >
+                The bank reads this. {summary.length} of {SUMMARY_MAX}{" "}
+                characters.
+              </p>
+            </div>
+            <TextField
+              id="rzp-amount"
+              label="How much we contest (₹)"
+              inputMode="decimal"
+              value={amount}
+              onChange={setAmount}
+              placeholder={paiseToRupees(disputedPaise)}
+              hint="Leave it empty to contest all of it."
+              problem={amountOk ? null : "Enter rupees, like 1500 or 1500.50."}
+            />
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium">Files</legend>
+              <p className="text-[13px] text-muted-foreground">
+                JPG, PNG or PDF, up to 4 MB each. At least one is needed to
+                send.
+              </p>
+              <div className="divide-y divide-border rounded-lg border border-border">
+                {CATEGORIES.map((cat) => (
+                  <div key={cat.key} className="space-y-2 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label htmlFor={`rzp-${cat.key}`}>{cat.label}</Label>
+                      <Input
+                        id={`rzp-${cat.key}`}
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf"
+                        className="min-h-10 w-full sm:w-64"
+                        disabled={uploading !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void upload(cat.key, file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </div>
+                    {cat.key === "others" && docs.others.length > 0 && (
+                      <Input
+                        aria-label="What the other files are"
+                        placeholder="What these files are"
+                        className="min-h-10"
+                        value={otherType}
+                        onChange={(e) => setOtherType(e.target.value)}
+                      />
+                    )}
+                    {uploading === cat.key && (
+                      <output className="block text-[13px] text-muted-foreground">
+                        Adding the file…
+                      </output>
+                    )}
+                    {docs[cat.key].map((d) => (
+                      <div
+                        key={d.id}
+                        className="flex items-center justify-between gap-2 text-sm"
+                      >
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {d.name}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          onClick={() => removeDoc(cat.key, d.id)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+            <div className="space-y-1.5">
+              <Label htmlFor="rzp-reason">Why, for the team</Label>
+              <Textarea
+                id="rzp-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                rows={2}
+                aria-describedby="rzp-reason-hint"
+              />
+              <p
+                id="rzp-reason-hint"
+                className="text-[13px] text-muted-foreground"
+              >
+                At least 5 characters. Kept in the activity log; the bank
+                doesn’t see it.
+              </p>
+            </div>
+          </div>
+        )}
+        {failure && (
+          <p role="alert" className="text-sm text-rose-700">
+            {failure}
+          </p>
+        )}
+        <DialogFooter className="gap-2 sm:gap-0">
+          {checking ? (
+            <>
+              <Button
+                variant="outline"
+                className="min-h-10"
+                disabled={busy}
+                onClick={() => setChecking(false)}
+              >
+                Go back
+              </Button>
+              <Button
+                variant="destructive"
+                className="min-h-10"
+                disabled={busy}
+                onClick={() => contest.mutate("submit")}
+              >
+                {busy ? "Sending…" : "Send to the bank"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                className="min-h-10"
+                disabled={!ready || busy}
+                onClick={() => contest.mutate("draft")}
+              >
+                Save a draft
+              </Button>
+              <Button
+                className="min-h-10"
+                disabled={!ready || docCount === 0 || busy}
+                onClick={() => {
+                  setFailure(null);
+                  setChecking(true);
+                }}
+              >
+                Check and send
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

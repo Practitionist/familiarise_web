@@ -94,6 +94,7 @@ export function ListRow({
   meta,
   actions,
   current = false,
+  roomy = false,
 }: Readonly<{
   href?: string;
   title: ReactNode;
@@ -104,12 +105,15 @@ export function ListRow({
   actions?: ReactNode;
   /** The row the keyboard is on. */
   current?: boolean;
+  /** For a row with columns of figures and buttons: it stays stacked until they fit beside the menu. */
+  roomy?: boolean;
 }>) {
   return (
     <li
       aria-current={current ? "true" : undefined}
       className={cn(
-        "relative flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5",
+        "relative flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5",
+        roomy ? "lg:flex-nowrap" : "sm:flex-nowrap",
         href && "hover:bg-muted/50",
         current && "bg-muted/60",
       )}
@@ -135,7 +139,14 @@ export function ListRow({
         )}
       </div>
       {meta && (
-        <div className="order-last flex w-full flex-wrap items-center gap-x-4 gap-y-1 sm:order-none sm:w-auto sm:shrink-0 sm:justify-end">
+        <div
+          className={cn(
+            "order-last flex w-full flex-wrap items-center gap-x-4 gap-y-1",
+            roomy
+              ? "lg:order-none lg:w-auto lg:shrink-0 lg:justify-end"
+              : "sm:order-none sm:w-auto sm:shrink-0 sm:justify-end",
+          )}
+        >
           {meta}
         </div>
       )}

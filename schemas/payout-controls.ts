@@ -38,3 +38,32 @@ export const heldPayoutsQuerySchema = z.object({
   cursor: idSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+
+/** GET /api/admin/payout-controls, shared by the route and the Limits and stop page. */
+export const payoutControlsViewSchema = z.object({
+  controls: z.object({
+    payoutsStopped: z.boolean(),
+    autoApproveLimitPaise: z.number(),
+    perPayoutCapPaise: z.number().nullable(),
+    platformDailyCapPaise: z.number().nullable(),
+    expertDailyCapPaise: z.number().nullable(),
+  }),
+  today: z.object({ sentPaise: z.number() }),
+  /** Requests to the bank that have started and not settled, on both rails. */
+  onTheirWay: z.object({
+    count: z.number().int().nonnegative(),
+    totalPaise: z.number(),
+  }),
+  pausedExperts: z.array(
+    z.object({
+      expertProfileId: z.string(),
+      userId: z.string(),
+      name: z.string().nullable(),
+      pausedAt: z.string().nullable(),
+      /** Who paused them and why, from the activity log; null for a viewer who does not decide payouts. */
+      pausedBy: z.string().nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export type PayoutControlsView = z.infer<typeof payoutControlsViewSchema>;

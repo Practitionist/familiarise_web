@@ -8,12 +8,17 @@
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
+import { rupees } from "@/components/dashboard/backoffice/money/money-parts";
+import {
+  callOpsDoor,
+  OpsDoorError,
+} from "@/components/dashboard/backoffice/money/ops-door";
 import {
   Choice,
   TextField,
   TwoFields,
 } from "@/components/dashboard/form/fields";
+import { DestructiveNotice } from "@/components/dashboard/TypedConfirm";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,31 +32,54 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import type { OrgInvoiceRow } from "@/lib/backoffice/org-detail-schemas";
-import { rupeesToPaise } from "@/lib/backoffice/rupees";
+import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
+import { istDateKey } from "@/lib/compliance/ist-period";
 import { orgInvoiceStatus } from "@/lib/labels/backoffice-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
+/** The bank's reference as the door takes it. */
+const UTR = /^[A-Za-z0-9]{6,32}$/;
 const UNPAID = new Set<OrgInvoiceRow["status"]>(["ISSUED", "OVERDUE"]);
 
 type Action = "transfer" | "cancel";
+
+const refusalText = (error: unknown): string => {
+  if (
+    error instanceof OpsDoorError &&
+    error.code === "RECEIPT_EXCEEDS_OUTSTANDING"
+  )
+    return "That is more than the invoice still owes. Someone may have saved a payment meanwhile: close this and look at the invoice again.";
+  return error instanceof Error ? error.message : "That did not go through.";
+};
 
 export function OrgInvoiceDialog({
   orgId,
   orgName,
   invoice,
+  outstandingPaise,
+  startWith = "",
   onClose,
   onDone,
 }: Readonly<{
   orgId: string;
   orgName: string;
-  invoice: OrgInvoiceRow;
+  invoice: Pick<
+    OrgInvoiceRow,
+    "id" | "invoiceNumber" | "status" | "totalPaise" | "currency"
+  >;
+  /** What it still owes, on a page that holds it: a transfer starts there and never goes past it. */
+  outstandingPaise?: number;
+  startWith?: Action | "";
   onClose: () => void;
+  /** Runs after any answer, since a refusal can mean the invoice moved on. */
   onDone: () => void;
 }>) {
   const { can } = useBackofficeCapability();
   const { toast } = useToast();
-  const [action, setAction] = useState<Action | "">("");
-  const [amount, setAmount] = useState("");
+  const [action, setAction] = useState<Action | "">(startWith);
+  const [amount, setAmount] = useState(() =>
+    outstandingPaise === undefined ? "" : paiseToRupees(outstandingPaise),
+  );
   const [receivedOn, setReceivedOn] = useState("");
   const [utr, setUtr] = useState("");
   const [mode, setMode] = useState<"REBILL" | "FORGIVE" | "">("");
@@ -64,17 +92,22 @@ export function OrgInvoiceDialog({
   const draft = manage && invoice.status === "DRAFT";
   const total = formatCurrencyAmount(invoice.totalPaise, invoice.currency);
   const paise = rupeesToPaise(amount);
+  const amountOk =
+    paise !== null && paise > 0 && paise <= (outstandingPaise ?? paise);
+  const left =
+    amountOk && outstandingPaise !== undefined
+      ? outstandingPaise - paise
+      : null;
+  const today = istDateKey(new Date());
+  const dayOk = receivedOn !== "" && receivedOn <= today;
+  const utrOk = UTR.test(utr.trim());
   const reasonOk = reason.trim().length >= 5;
 
   const ready =
     reasonOk &&
     (draft ||
       (action === "cancel" && mode !== "") ||
-      (action === "transfer" &&
-        paise !== null &&
-        paise > 0 &&
-        receivedOn !== "" &&
-        /^[A-Za-z0-9]{6,32}$/.test(utr.trim())));
+      (action === "transfer" && amountOk && dayOk && utrOk));
 
   let submitLabel = "Choose what to do";
   let done = "Saved";
@@ -101,20 +134,23 @@ export function OrgInvoiceDialog({
       } else if (action === "cancel") {
         await callOpsDoor(`${base}/void`, { mode, reason: why });
       } else {
-        await callOpsDoor(`${base}/payments`, {
+        const answer = await callOpsDoor(`${base}/payments`, {
           utr: utr.trim(),
           amountPaise: paise,
           receivedOn,
           reason: why,
         });
+        done =
+          answer.invoicePaid === true
+            ? `Saved. Invoice ${invoice.invoiceNumber} is paid`
+            : "Saved. The rest of the invoice is still owed";
       }
       toast({ title: done });
       onDone();
       onClose();
     } catch (error_) {
-      setError(
-        error_ instanceof Error ? error_.message : "That did not go through.",
-      );
+      onDone();
+      setError(refusalText(error_));
       setPending(false);
     }
   };
@@ -132,18 +168,31 @@ export function OrgInvoiceDialog({
           <DialogHeader className="text-left">
             <DialogTitle>Invoice {invoice.invoiceNumber}</DialogTitle>
             <DialogDescription>
-              {total} for {orgName}. {orgInvoiceStatus(invoice.status).label}.
+              {total} for {orgName}. {orgInvoiceStatus(invoice.status).label}
+              {unpaid &&
+                outstandingPaise !== undefined &&
+                `, ${rupees(outstandingPaise)} still owed`}
+              .
             </DialogDescription>
           </DialogHeader>
-          <Button asChild variant="outline" className="min-h-10">
-            <a
-              href={`/api/organizations/${orgId}/billing-account/invoices/${invoice.id}/pdf`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Download the invoice
-            </a>
-          </Button>
+          {/* A draft has no document until it is sent. */}
+          {invoice.status !== "DRAFT" && (
+            <Button asChild variant="outline" className="min-h-10">
+              <a
+                href={`/api/organizations/${orgId}/billing-account/invoices/${invoice.id}/pdf`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download the invoice
+              </a>
+            </Button>
+          )}
+          {draft && (
+            <DestructiveNotice>
+              {orgName} is told, and owes {total}. Once it is sent, it can only
+              be cancelled, with a credit note.
+            </DestructiveNotice>
+          )}
           {unpaid && (
             <Choice
               legend="What to do"
@@ -163,20 +212,48 @@ export function OrgInvoiceDialog({
                           type="number"
                           value={amount}
                           onChange={setAmount}
+                          problem={
+                            amount !== "" && !amountOk
+                              ? `Enter rupees${outstandingPaise === undefined ? "" : `, at most ${rupees(outstandingPaise)}`}.`
+                              : null
+                          }
                         />
                         <TextField
                           label="Date it arrived"
                           type="date"
+                          max={today}
                           value={receivedOn}
                           onChange={setReceivedOn}
+                          problem={
+                            receivedOn !== "" && !dayOk
+                              ? "It can’t be in the future."
+                              : null
+                          }
                         />
                       </TwoFields>
                       <TextField
                         label="Bank reference (UTR)"
-                        hint="6 to 32 letters or digits."
+                        hint="The transfer’s own number, on the bank statement."
                         value={utr}
                         onChange={setUtr}
+                        problem={
+                          utr.trim() !== "" && !utrOk
+                            ? "It is 6 to 32 letters and digits, with no spaces."
+                            : null
+                        }
                       />
+                      {left !== null && (
+                        <p className="text-sm">
+                          {left === 0
+                            ? `The invoice is then paid, and ${orgName} gets a receipt.`
+                            : `${rupees(left)} is still owed after this.`}
+                        </p>
+                      )}
+                      <DestructiveNotice>
+                        Check that the money is in our bank first. No money
+                        moves: this tells our books it arrived, and it can’t be
+                        taken back from here.
+                      </DestructiveNotice>
                     </>
                   ),
                 },
