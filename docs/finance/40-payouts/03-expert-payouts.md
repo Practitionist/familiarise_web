@@ -173,7 +173,7 @@ The earlier rule approved by amount alone, and nothing asked whether the expert 
 
 **Look again when** the queue of held payouts costs more than the risk it removes.
 
-A payout over a daily cap stays `APPROVED`, is passed so the ones behind it still run, and is reported once per run (`payout.held-by-daily-cap`, with count, total and caps). An administrator can let one `APPROVED` payout go over both daily caps with a reason and a fresh sign-in (`dailyCapBypassedAt`). The bypass does not lift the stop, a pause or the live flag, and the amount still counts toward the day. An approved payout larger than a cap waits every day, and is reported every hour, until it is bypassed. There is no bypass of the gates beyond a person's approval.
+A payout over a daily cap stays `APPROVED`, is passed so the ones behind it still run, and is reported once per run (`payout.held-by-daily-cap`, with count, total and caps). An administrator can let one `APPROVED` payout go over both daily caps with a reason and a fresh sign-in (`dailyCapBypassedAt`). The payout's own page says which of the day's limits it would pass, what the day has sent toward each (`dailyCapsCrossed`, the claim gate's own check) and, to an admin, offers **Let it go over the limit** (`SkipDailyLimitDialog`); afterwards it names who did. The bypass does not lift the stop, a pause or the live flag, and the amount still counts toward the day. An approved payout larger than a cap waits every day, and is reported every hour, until it is bypassed. There is no bypass of the gates beyond a person's approval.
 
 ## Approval
 

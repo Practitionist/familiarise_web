@@ -11,6 +11,7 @@ import type {
   PayoutStatus,
 } from "@prisma/client";
 
+import type { PayoutDetail } from "@/lib/backoffice/payout-detail-schema";
 import type { Tone } from "@/lib/ui/tone";
 import {
   ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS,
@@ -90,6 +91,31 @@ export const HOLD_GATE_WORDS: Record<
     check: "One session in it is worth more than that limit by itself.",
   },
 };
+
+type WaitingPayout = Pick<PayoutDetail, "amountPaise" | "dailyCaps">;
+type DailyCap = WaitingPayout["dailyCaps"][number];
+
+const DAILY_CAP_WORDS: Record<DailyCap["cap"], { name: string; to: string }> = {
+  EXPERT_DAILY_CAP: { name: "The day’s limit for one expert", to: "to them" },
+  PLATFORM_DAILY_CAP: { name: "The day’s limit for all experts", to: "out" },
+};
+
+/** One of the day's limits an approved payout is over: its amount, what the day has sent, and when it could go by itself. */
+export function dailyCapWait(
+  payout: WaitingPayout,
+  { cap, limitPaise, sentTodayPaise }: DailyCap,
+): { name: string; limit: string; sent: string; until: string } {
+  const { name, to } = DAILY_CAP_WORDS[cap];
+  return {
+    name,
+    limit: rupees(limitPaise),
+    sent: `${sentTodayPaise === 0 ? "Nothing" : rupees(sentTodayPaise)} has gone ${to} today.`,
+    until:
+      payout.amountPaise > limitPaise
+        ? "This payout is more than a whole day’s limit, so it never goes by itself."
+        : "It waits for a day with enough room.",
+  };
+}
 
 const NO_REASON = "No reason was recorded for this one";
 

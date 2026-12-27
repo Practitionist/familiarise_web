@@ -2106,7 +2106,9 @@ async function runExpertPayoutClaimGate(
       controls,
       now: admittedAt,
     });
-    if (caps.length > 0) return { kind: "cap_held", caps };
+    if (caps.length > 0) {
+      return { kind: "cap_held", caps: caps.map(({ cap }) => cap) };
+    }
   }
 
   // Only a payout with nothing staged is ever APPROVED, so the claim finds no TDS stamp to clear.

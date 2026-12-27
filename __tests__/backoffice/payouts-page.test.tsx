@@ -36,6 +36,7 @@ import { POST as releaseOrg } from "@/app/api/admin/org-payouts/[id]/release/rou
 import { POST as resolveOrg } from "@/app/api/admin/org-payouts/[id]/resolve/route";
 import { POST as nameCheck } from "@/app/api/admin/payout-accounts/name-checks/route";
 import { POST as unfreeze } from "@/app/api/admin/payout-accounts/unfreeze/route";
+import { POST as skipLimit } from "@/app/api/admin/payout-controls/payouts/[payoutId]/bypass-daily-caps/route";
 import { POST as decide } from "@/app/api/admin/payouts/[id]/route";
 
 const LIST = "/api/admin/payouts";
@@ -239,6 +240,9 @@ const detail = (over: object = {}) => ({
   autoApproveLimitPaise: 0,
   perPayoutCapPaise: null,
   payoutsStopped: false,
+  dailyCaps: [],
+  dailyCapBypassedAt: null,
+  dailyCapBypassedBy: null,
   mustPayByAt: null,
   createdAt: "2026-12-01T04:30:00.000Z",
   approvedAt: null,
@@ -400,6 +404,75 @@ describe("one payout", () => {
     expect(bodyOf(decide).parse(sent()[0].body)).toMatchObject({
       action: "reject",
       reason: "wrong account",
+    });
+  });
+
+  describe("held by the day's limit", () => {
+    const held = {
+      status: "APPROVED",
+      approvedAt: "2026-12-02T04:30:00.000Z",
+      dailyCaps: [
+        {
+          cap: "EXPERT_DAILY_CAP",
+          limitPaise: 1_000_000,
+          sentTodayPaise: 0,
+        },
+        {
+          cap: "PLATFORM_DAILY_CAP",
+          limitPaise: 2_500_000,
+          sentTodayPaise: 1_200_000,
+        },
+      ],
+    };
+    const DOOR = `${CONTROLS}/payouts/${ID}/bypass-daily-caps`;
+
+    it("says each limit, what went out today and if it could ever go by itself; an admin lets it go with a reason", async () => {
+      await openPayout(held, { [`POST ${DOOR}`]: {} });
+      expect(
+        screen.getByText(/The limit is ₹10,000\..*never goes by itself/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "The limit is ₹25,000. ₹12,000 has gone out today. It waits for a day with enough room.",
+        ),
+      ).toBeInTheDocument();
+      press("Let it go over the limit");
+      const shown = await dialog();
+      expect(shown.getByText("₹25,000")).toBeInTheDocument();
+      expect(shown.getByText("With an hourly payout run")).toBeInTheDocument();
+      expect(shown.getByRole("button", { name: "Let it go" })).toBeDisabled();
+      type("Why", "one large session, checked");
+      await confirm("Let it go");
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]).toMatchObject({ method: "POST", url: DOOR });
+      expect(bodyOf(skipLimit).safeParse(sent()[0].body).success).toBe(true);
+    });
+
+    it("never says it goes while payouts are stopped", async () => {
+      await openPayout({ ...held, payoutsStopped: true });
+      press("Let it go over the limit");
+      expect(
+        (await dialog()).getByText(/after payouts start again/),
+      ).toBeInTheDocument();
+    });
+
+    it("is offered to no staff member, nor once an admin let it go", async () => {
+      await openPayout(held, {}, { role: "STAFF" });
+      expect(screen.getByText(/Only an admin can let a payout/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Let it go/ })).toBeNull();
+    });
+
+    it("says who let it go", async () => {
+      await openPayout({
+        ...held,
+        dailyCaps: [],
+        dailyCapBypassedAt: "2026-12-03T04:30:00.000Z",
+        dailyCapBypassedBy: "Ira Sen",
+      });
+      expect(
+        screen.getByText("Ira Sen let it go over the day’s limit"),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Let it go/ })).toBeNull();
     });
   });
 
