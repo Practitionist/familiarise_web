@@ -283,7 +283,7 @@ describe("export", () => {
     renderPage("?preset=staff-refunds&until=2026-12-09&page=3");
     await screen.findAllByText("Session not delivered");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Export CSV/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Download CSV/ }));
     });
     const exported = requests.find((r) => r.includes("format=csv"));
     expect(paramsOf(exported ?? "")).toEqual({

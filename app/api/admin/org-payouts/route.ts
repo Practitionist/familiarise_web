@@ -1,7 +1,8 @@
 /**
  * GET /api/admin/org-payouts — organisation payouts for the money console,
  * newest first, filtered by status and org; staff read it too (`payouts.read`).
- * Who created and approved each row is one batched user read per page.
+ * Who created and approved each row is one batched user read per page, and a
+ * payout waiting for us says why (`orgPayoutPlatformReview`).
  */
 
 import type { Prisma } from "@prisma/client";
@@ -11,10 +12,18 @@ import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseRequestBody } from "@/lib/api/parse";
 import { reportSentryError } from "@/lib/observability/report";
+import { recentOrgPayoutPaise } from "@/lib/payments/payouts/org-payout-approvals";
+import { orgPayoutPlatformReview } from "@/lib/payments/payouts/payout-requirements";
 import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import { isId, searchId } from "@/schemas/common/id";
 import { adminOrgPayoutsQuerySchema } from "@/schemas/payouts";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+
+/** The payouts `approveOrgPayout` takes. */
+const WAITING_FOR_US_WHERE = {
+  status: "PENDING",
+  platformApprovalRequiredAt: { not: null },
+} satisfies Prisma.OrganizationPayoutWhereInput;
 
 export async function GET(req: NextRequest) {
   try {
@@ -27,6 +36,7 @@ export async function GET(req: NextRequest) {
       {
         status: searchParams.get("status"),
         orgId: searchParams.get("orgId"),
+        waitingFor: searchParams.get("waitingFor"),
         needsReconciliation: searchParams.get("needsReconciliation"),
         limit: searchParams.get("limit") ?? undefined,
         offset: searchParams.get("offset") ?? undefined,
@@ -41,6 +51,7 @@ export async function GET(req: NextRequest) {
       ...(query.status ? { status: query.status } : {}),
       ...(orgId ? { organizationId: orgId } : {}),
       ...(orgId === null ? { id: { in: [] } } : {}),
+      ...(query.waitingFor ? WAITING_FOR_US_WHERE : {}),
       ...(query.needsReconciliation ? PARKED_PAYOUT_WHERE : {}),
     };
     const [rows, total, organization] = await Promise.all([
@@ -50,7 +61,15 @@ export async function GET(req: NextRequest) {
         select: {
           id: true,
           organizationId: true,
-          organization: { select: { name: true, slug: true } },
+          organization: {
+            select: {
+              name: true,
+              slug: true,
+              payoutAccount: {
+                select: { payoutsAllowedFromAt: true, payoutsFrozenAt: true },
+              },
+            },
+          },
           amountPaise: true,
           netPayoutPaise: true,
           tdsAmountPaise: true,
@@ -65,6 +84,10 @@ export async function GET(req: NextRequest) {
           platformApprovalRequiredAt: true,
           platformHeldAt: true,
           failureReason: true,
+          mustPayByAt: true,
+          needsReconciliationAt: true,
+          sendStartedAt: true,
+          gatewayStatus: true,
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: query.limit,
@@ -96,8 +119,28 @@ export async function GET(req: NextRequest) {
     // A removed user keeps their id, so the row still says who it was.
     const person = (id: string | null) =>
       id ? (byId.get(id) ?? { id, name: null, email: null }) : null;
+    // Why ours is needed too, for the payouts the organisation has already approved.
+    const review = new Map(
+      await Promise.all(
+        rows
+          .filter((r) => r.status === "PENDING" && r.platformApprovalRequiredAt)
+          .map(
+            async (r) =>
+              [
+                r.id,
+                orgPayoutPlatformReview(
+                  r,
+                  r.organization.payoutAccount,
+                  await recentOrgPayoutPaise(prisma, r),
+                ),
+              ] as const,
+          ),
+      ),
+    );
     const payouts = rows.map((r) => ({
       ...withSettlementCurrency(r),
+      organization: { name: r.organization.name, slug: r.organization.slug },
+      platformReview: review.get(r.id) ?? null,
       createdByUser: person(r.createdBy),
       orgApprovedByUser: person(r.orgApprovedBy),
       approvedByUser: person(r.approvedBy),

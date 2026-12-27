@@ -510,14 +510,19 @@ describe("staff", () => {
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   });
 
-  it.each(["ISSUED", "OVERDUE", "DRAFT"] as const)(
-    "can only download a %s invoice",
-    (status) => {
+  it.each([
+    ["ISSUED", 1],
+    ["OVERDUE", 1],
+    // It has no document until it is sent.
+    ["DRAFT", 0],
+  ] as const)(
+    "can only download a %s invoice (documents: %s)",
+    (status, documents) => {
       serve();
       show(invoiceDialog(status), "STAFF");
       expect(
-        dialog().getByRole("link", { name: "Download the invoice" }),
-      ).toBeInTheDocument();
+        dialog().queryAllByRole("link", { name: "Download the invoice" }),
+      ).toHaveLength(documents);
       expect(dialog().queryByRole("radio")).toBeNull();
       expect(dialog().queryByLabelText("Why")).toBeNull();
       // The corner cross and the footer button, both only closing.

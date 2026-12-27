@@ -9,9 +9,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 
+import { UnfreezeDialog } from "@/components/dashboard/backoffice/payouts/UnfreezeDialog";
 import { ListRow } from "@/components/dashboard/backoffice/record-parts";
 import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
-import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Choice, TextField } from "@/components/dashboard/form/fields";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 const INR = "INR";
 const BANK_REFERENCE = /^[A-Za-z0-9]{6,35}$/;
 
+/** Shown while an expert's payouts are frozen; their record does not hold which of the two reasons it was. */
 export function FrozenPayouts({
   expertProfileId,
   name,
@@ -43,38 +44,39 @@ export function FrozenPayouts({
   canLift: boolean;
   onDone: () => void;
 }>) {
+  const [open, setOpen] = useState(false);
   return (
-    <ListRow
-      title="Payouts to them are frozen"
-      detail="Someone pressed “This wasn’t me” in the email about a new bank account."
-      actions={
-        canLift ? (
-          <ConfirmDialog
-            trigger={
-              <Button variant="outline" className="min-h-10">
-                Unfreeze
-              </Button>
-            }
-            title={`Unfreeze ${name}’s payouts?`}
-            description="Do this only after you have talked to them and they confirm the bank account is theirs."
-            confirmLabel="Unfreeze"
-            requireReason={{ label: "How you checked it was them" }}
-            onConfirm={async ({ reason }) => {
-              await callOpsDoor("/api/admin/payout-accounts/unfreeze", {
-                payee: "EXPERT",
-                payeeId: expertProfileId,
-                reason,
-              });
-              onDone();
-            }}
-          />
-        ) : (
-          <span className="text-[13px] text-muted-foreground">
-            An admin unfreezes
-          </span>
-        )
-      }
-    />
+    <>
+      <ListRow
+        title="Payouts to them are frozen"
+        detail="They told us a change to their bank account wasn’t them, or the bank sent a payout back."
+        actions={
+          canLift ? (
+            <Button
+              variant="outline"
+              className="min-h-10"
+              onClick={() => setOpen(true)}
+            >
+              Unfreeze
+            </Button>
+          ) : (
+            <span className="text-[13px] text-muted-foreground">
+              An admin unfreezes
+            </span>
+          )
+        }
+      />
+      {open && (
+        <UnfreezeDialog
+          payee="EXPERT"
+          payeeId={expertProfileId}
+          name={name}
+          account={null}
+          onSettled={onDone}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }
 

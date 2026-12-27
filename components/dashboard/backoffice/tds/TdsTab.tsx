@@ -2,24 +2,37 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
+import {
+  Figures,
+  ListTools,
+  plural,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
 import {
   MONEY_PAGE_SIZE,
   useMoneyList,
   type MoneyListParams,
 } from "@/components/dashboard/backoffice/money/useMoneyList";
+import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
-import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import { TablePagination } from "@/components/dashboard/TablePagination";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { ResponsiveTable } from "@/components/ui/responsive-table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import {
+  DEDUCTEE_KIND_LABEL,
+  maskedPan,
+  tdsFilingLabel,
+} from "@/lib/backoffice/tds-display";
 import {
   financialYearSchema,
   getCurrentFY,
@@ -35,7 +48,6 @@ import {
   type TdsQuarterRow,
   type TdsQuarterSummary,
 } from "@/lib/backoffice/tds-schemas";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
   RecordFilingDialog,
@@ -43,7 +55,6 @@ import {
   TDS_QUERY_KEY,
   type FilingPeriod,
 } from "./RecordFilingDialog";
-import { tdsQuarterColumns } from "./tds-columns";
 import { periodLabel, TdsDueQuarters } from "./TdsDueQuarters";
 import { downloadYearSummary } from "./year-summary-export";
 
@@ -68,9 +79,9 @@ function periodOf(
   };
 }
 
-/** Said under the table when the quarter holds more deductees than one read takes. */
+/** Said under the list when the quarter holds more payees than one read takes. */
 const cappedNotice = (deductees: number) =>
-  `Showing the first ${deductees.toLocaleString("en-IN")} deductees of this quarter. Search covers only these.`;
+  `This shows the first ${deductees.toLocaleString("en-IN")} people and organisations of the quarter, and search covers only these.`;
 
 /** The quarter view's filters for what the URL holds; the CSV export sends the same. */
 function tdsRequest(list: MoneyListParams): URLSearchParams {
@@ -105,9 +116,6 @@ function yearOptions(selected: string) {
     .map((fy) => ({ value: fy, label: `FY ${fy}` }));
 }
 
-const plural = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
-
 /** The picked quarter's totals from the year's summary, and the action that records its filing. */
 function QuarterTotals({
   summary,
@@ -124,36 +132,87 @@ function QuarterTotals({
   onRecord?: () => void;
 }>) {
   if (isLoading) return <Skeleton className="h-5 w-72" />;
-  if (isError) {
+  if (isError)
     return (
-      <ErrorState
-        title="Couldn't load the quarter's totals"
-        onRetry={onRetry}
-      />
+      <p role="alert" className="text-sm text-rose-700">
+        The quarter’s totals could not be loaded.{" "}
+        <button type="button" className="underline" onClick={onRetry}>
+          Try again
+        </button>
+      </p>
     );
-  }
   if (!summary || summary.totalRecords === 0) return null;
   const unfiled = summary.unfiledRecords;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-muted-foreground">
-        {plural(summary.totalExperts, "deductee", "deductees")} ·{" "}
-        {formatCurrencyAmount(summary.totalAmountCredited, "INR")} credited ·{" "}
-        {formatCurrencyAmount(summary.totalTDSDeducted, "INR")} withheld ·{" "}
-        {unfiled > 0
-          ? `${plural(unfiled, "record", "records")} not filed`
-          : "Filed"}
+        {plural(
+          summary.totalExperts,
+          "person or organisation",
+          "people and organisations",
+        )}{" "}
+        · {rupees(summary.totalAmountCredited)} earned ·{" "}
+        {rupees(summary.totalTDSDeducted)} held back ·{" "}
+        {unfiled > 0 ? `${plural(unfiled, "record")} not filed` : "all filed"}
       </p>
       {onRecord && (
-        <Button
-          size="sm"
-          variant={unfiled > 0 ? "default" : "outline"}
-          onClick={onRecord}
-        >
-          {unfiled > 0 ? "Record filing" : "Update filing"}
+        <Button variant="outline" onClick={onRecord}>
+          {unfiled > 0 ? "Say it’s filed" : "Change the filing"}
         </Button>
       )}
     </div>
+  );
+}
+
+/** The masked PAN and, for an expert, whether it was checked. */
+function panWords(row: TdsQuarterRow): string {
+  const pan = maskedPan(row.panLast4);
+  if (!pan) return "no PAN on file";
+  if (row.isPanVerified === null) return `PAN ${pan}`;
+  return `PAN ${pan}, ${row.isPanVerified ? "checked" : "not checked"}`;
+}
+
+/** One payee's quarter: what they earned, what was held back and the papers for it. */
+function DeducteeRow({
+  row,
+  href,
+}: Readonly<{ row: TdsQuarterRow; href: string | undefined }>) {
+  const papers = [
+    row.challans.length > 0 && `Challan ${row.challans.join(", ")}`,
+    row.certificates.length > 0 && `Certificate ${row.certificates.join(", ")}`,
+  ].filter(Boolean);
+  return (
+    <ListRow
+      roomy
+      href={href}
+      title={
+        row.name ??
+        (row.kind === "EXPERT" ? "Removed user" : "Unnamed organisation")
+      }
+      detail={
+        <>
+          <span className="block">
+            {DEDUCTEE_KIND_LABEL[row.kind]}
+            {row.email && ` · ${row.email}`} · {panWords(row)}
+            {row.sections.length > 0 && ` · section ${row.sections.join(", ")}`}
+          </span>
+          {papers.length > 0 && (
+            <span className="block">{papers.join(" · ")}</span>
+          )}
+        </>
+      }
+      meta={
+        <Figures
+          amount={rupees(row.tdsPaise)}
+          hint={`of ${rupees(row.creditedPaise)}`}
+        >
+          <StatusBadge
+            label={tdsFilingLabel(row)}
+            tone={row.unfiledCount === 0 ? "success" : "warning"}
+          />
+        </Figures>
+      }
+    />
   );
 }
 
@@ -171,8 +230,8 @@ function YearSummaryButton({
       await downloadYearSummary(financialYear, q);
     } catch {
       toast({
-        title: "The export did not finish",
-        description: "A page of the year summary could not load. Try again.",
+        title: "The download didn’t finish",
+        description: "Part of the year could not be loaded. Try again.",
         variant: "destructive",
       });
     } finally {
@@ -191,7 +250,7 @@ function YearSummaryButton({
       ) : (
         <Download className="mr-2 h-4 w-4" aria-hidden />
       )}
-      Export year summary
+      Download the year
     </Button>
   );
 }
@@ -244,10 +303,15 @@ export function TdsTab() {
       ),
   });
 
-  const columns = useMemo(
-    () => tdsQuarterColumns({ basePath, canOpenUsers, canOpenOrganizations }),
-    [basePath, canOpenUsers, canOpenOrganizations],
-  );
+  const hrefOf = (row: TdsQuarterRow): string | undefined => {
+    if (row.kind === "EXPERT")
+      return canOpenUsers && row.userId
+        ? `${basePath}/users/${encodeURIComponent(row.userId)}`
+        : undefined;
+    return canOpenOrganizations && row.organizationId
+      ? `${basePath}/organizations/${encodeURIComponent(row.organizationId)}`
+      : undefined;
+  };
   // Another quarter's rows kept while this one loads would sit under this quarter's name.
   const answered = deductees.page;
   const otherQuarter =
@@ -263,7 +327,7 @@ export function TdsTab() {
     });
 
   return (
-    <div className="space-y-6">
+    <>
       <TdsDueQuarters
         quarters={due.data?.quarters}
         isLoading={due.isPending}
@@ -272,49 +336,54 @@ export function TdsTab() {
         onView={viewQuarter}
         onRecord={canManage ? setFiling : undefined}
       />
-      <section className="space-y-4" aria-label={periodLabel(period)}>
-        <ResponsiveTable<TdsQuarterRow>
-          toolbar={
+      <div>
+        <ListPanel
+          title={periodLabel(period)}
+          filters={
             <div className="space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <FilterBar
-                  search={{
-                    label: "Search deductees",
-                    placeholder: "Name, email or last 4 of the PAN",
-                    value: list.q,
-                    onChange: list.setQ,
-                  }}
-                  selects={[
-                    {
-                      key: "fy",
-                      label: "Financial year",
-                      value: financialYear,
-                      options: yearOptions(financialYear),
-                      onChange: (value) => list.setFilter("fy", value),
-                    },
-                    {
-                      key: "quarter",
-                      label: "Quarter",
-                      value: String(quarter),
-                      options: QUARTER_OPTIONS,
-                      onChange: (value) => list.setFilter("quarter", value),
-                    },
-                  ]}
-                  canClear={Boolean(list.q)}
-                  onClear={clearSearch}
-                />
-                <div className="flex flex-wrap gap-2">
-                  <ExportCsvButton
-                    endpoint={TDS_ENDPOINT}
-                    filters={deductees.filterParams}
+              <ListTools
+                filters={
+                  <FilterBar
+                    search={{
+                      label: "Search people and organisations",
+                      placeholder: "Name, email or last 4 of the PAN",
+                      value: list.q,
+                      onChange: list.setQ,
+                    }}
+                    selects={[
+                      {
+                        key: "fy",
+                        label: "Financial year",
+                        value: financialYear,
+                        options: yearOptions(financialYear),
+                        onChange: (value) => list.setFilter("fy", value),
+                      },
+                      {
+                        key: "quarter",
+                        label: "Quarter",
+                        value: String(quarter),
+                        options: QUARTER_OPTIONS,
+                        onChange: (value) => list.setFilter("quarter", value),
+                      },
+                    ]}
+                    canClear={Boolean(list.q)}
+                    onClear={clearSearch}
                   />
-                  <YearSummaryButton
-                    financialYear={financialYear}
-                    q={list.q}
-                    disabled={!yearHasRecords}
-                  />
-                </div>
-              </div>
+                }
+                download={
+                  <div className="flex flex-wrap gap-2">
+                    <ExportCsvButton
+                      endpoint={TDS_ENDPOINT}
+                      filters={deductees.filterParams}
+                    />
+                    <YearSummaryButton
+                      financialYear={financialYear}
+                      q={list.q}
+                      disabled={!yearHasRecords}
+                    />
+                  </div>
+                }
+              />
               <QuarterTotals
                 summary={quarters.find((q) => q.quarter === quarter)}
                 isLoading={summary.isPending}
@@ -324,38 +393,44 @@ export function TdsTab() {
               />
             </div>
           }
-          columns={columns}
-          rows={otherQuarter ? [] : deductees.rows}
-          getRowId={(row) => row.id}
-          currentRowId={deductees.currentRowId}
-          isLoading={deductees.isLoading || otherQuarter}
-          error={deductees.isError}
+          loading={deductees.isLoading || otherQuarter}
+          failed={deductees.isError}
           onRetry={() => void deductees.refetch()}
-          breakpoint="lg"
+          errorTitle="The quarter could not be loaded"
+          isEmpty={deductees.rows.length === 0}
           empty={
             list.q ? (
               <NoResults onClear={clearSearch} />
             ) : (
-              <EmptyState title="No TDS was withheld in this quarter" />
+              <EmptyState
+                title="No tax was held back in this quarter"
+                description="It shows here once a payout in the quarter has tax taken off."
+              />
             )
           }
-        />
-        {!otherQuarter && deductees.total > 0 && (
-          <TablePagination
-            page={list.page}
-            pageSize={MONEY_PAGE_SIZE}
-            total={deductees.total}
-            onPageChange={list.setPage}
-          />
-        )}
+          pagination={
+            otherQuarter
+              ? undefined
+              : {
+                  page: list.page,
+                  pageSize: MONEY_PAGE_SIZE,
+                  total: deductees.total,
+                  onPageChange: list.setPage,
+                }
+          }
+        >
+          {deductees.rows.map((row) => (
+            <DeducteeRow key={row.id} row={row} href={hrefOf(row)} />
+          ))}
+        </ListPanel>
         {!otherQuarter &&
           answered !== undefined &&
           answered.cappedDeductees !== null && (
-            <p className="text-xs text-muted-foreground">
+            <p className="mt-3 px-1 text-[13px] text-muted-foreground">
               {cappedNotice(answered.cappedDeductees)}
             </p>
           )}
-      </section>
+      </div>
       {filing && (
         <RecordFilingDialog
           key={`${filing.financialYear}-${filing.quarter}`}
@@ -363,6 +438,6 @@ export function TdsTab() {
           onClose={() => setFiling(null)}
         />
       )}
-    </div>
+    </>
   );
 }
