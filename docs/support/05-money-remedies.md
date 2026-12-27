@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Money remedies
@@ -133,7 +133,7 @@ A void is refused with 409 `NOT_VOIDABLE` while a refund under the key is live, 
 
 ### The seat
 
-By default the buyer keeps the seat. With "Also release the customer's seat" it becomes `REFUNDED` when the refund settles: they lose the sessions, recordings and documents, and a class or webinar place opens to others. It does **not** cancel the booking; staff use **Cancel booking** on the Ops panel for that. A credit refund always ends the seat.
+By default the buyer keeps the seat. With "Also take away their place" it becomes `REFUNDED` when the refund settles: they lose the sessions, recordings and documents, and a class or webinar place opens to others. It does **not** cancel the booking; staff use **Cancel booking** on the Ops panel for that. A credit refund always ends the seat.
 
 ### What the customer sees
 
@@ -150,7 +150,7 @@ The case page lists each approved refund that exists (`readOwnSupportCase()`): o
 
 The second limit covers every staff action that refunds: support refunds, platform cancels, removing an attendee, and decisions on a session. A credit refund counts at the credit it restores, not at ₹0.
 
-Two Redis locks keep parallel refunds from passing a limit together: `staff-refund:<userId>` and `staff-refund-booking:<appointmentId>`, each for 120 seconds. A taken lock refuses at once (409 `STAFF_REFUND_IN_PROGRESS` or `BOOKING_REFUND_IN_PROGRESS`). When the outcome of a send is unknown, the locks and the reserved amount stay, so it still counts. How each door is priced and what "committed" holds is on [staff refund limits](../finance/70-operations/08-staff-refund-limits.md). An admin lists these refunds with the Audit log's "Refunds by staff" preset.
+Two Redis locks keep parallel refunds from passing a limit together: `staff-refund:<userId>` and `staff-refund-booking:<appointmentId>`, each for 120 seconds. A taken lock refuses at once (409 `STAFF_REFUND_IN_PROGRESS` or `BOOKING_REFUND_IN_PROGRESS`). When the outcome of a send is unknown, the locks and the reserved amount stay, so it still counts. How each door is priced and what "committed" holds is on [staff refund limits](../finance/70-operations/08-staff-refund-limits.md). An admin lists these refunds with the Activity log's "Refunds by staff" preset.
 
 **Example.** An admin's cancel already returned ₹590.00 of Priya Anderson's ₹1,180.00 payment. Maria Brown (staff) approves ₹400.00 of goodwill: the payment stands at ₹990.00, under ₹5,000.00. But Maria has refunded ₹29,800.00 since yesterday, and ₹30,200.00 is over the daily limit, so she gets 403 `STAFF_DAILY_LIMIT` and Olivia Brown (admin) sends it.
 

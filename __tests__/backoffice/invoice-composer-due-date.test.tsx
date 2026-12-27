@@ -25,6 +25,7 @@ vi.mock("../../lib/novu/org-workflows", () => ({}));
 vi.mock("../../lib/email/senders/money", () => ({}));
 vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({}));
 
+import { registerReauthHandler } from "../../lib/auth/reauth-client";
 import { InvoiceComposer } from "../../components/organization/billing/InvoiceComposer";
 import { CreateOrgInvoiceSchema } from "../../lib/payments/billing/create-org-invoice";
 import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
@@ -60,12 +61,13 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function compose() {
+function compose(licenceContractId?: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <InvoiceComposer
         orgId="org_1"
         paymentTermsDays={30}
+        licenceContractId={licenceContractId}
         open
         onOpenChange={() => {}}
       />
@@ -145,4 +147,37 @@ describe("InvoiceComposer due date", () => {
     const body = await sentBody();
     expect(body.dueDate.toISOString()).toBe("2026-12-05T00:00:00.000Z");
   });
+});
+
+it("names the licence contract and its days, the last one included", async () => {
+  compose("contract-1");
+  for (const [label, value] of [
+    ["First licence day", "2027-12-01"],
+    ["Last licence day", "2027-12-31"],
+  ]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+  const sent = vi.mocked(global.fetch).mock.calls[0][1];
+  expect(RouteBody.parse(JSON.parse(String(sent?.body)))).toMatchObject({
+    contractId: "contract-1",
+    billingCycleStart: new Date("2027-11-30T18:30:00.000Z"),
+    billingCycleEnd: new Date("2027-12-31T18:30:00.000Z"),
+  });
+});
+
+it("asks to sign in again, then issues", async () => {
+  vi.mocked(global.fetch).mockResolvedValueOnce(
+    Response.json({ code: "REAUTH_REQUIRED" }, { status: 403 }),
+  );
+  const reauth = vi.fn(async () => true);
+  registerReauthHandler(reauth);
+  compose();
+  fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+  expect(reauth).toHaveBeenCalledTimes(1);
+  registerReauthHandler(null);
 });

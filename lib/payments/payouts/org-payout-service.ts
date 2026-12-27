@@ -133,6 +133,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export class PayoutLockError extends Error {
   readonly code = "PAYOUT_LOCK_CONFLICT" as const;
+  readonly httpStatus = 409;
   constructor(message?: string) {
     super(
       message ??

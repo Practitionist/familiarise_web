@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,7 +17,6 @@ import { RegisteredAddressFields } from "@/components/organization/RegisteredAdd
 import {
   BLANK_INDIAN_ADDRESS,
   RegisteredAddressFormSchema,
-  registeredAddressBody,
 } from "@/schemas/registered-address";
 import { billingSchema, type BillingFormData } from "./schemas";
 import { StepButtons } from "./StepButtons";
@@ -42,11 +40,7 @@ import { cn } from "@/utils/tailwind";
 import { PAY_WORDS } from "./words";
 
 /** The recommended way first. */
-const PAY_CHOICES: SelfServiceFundingSource[] = [
-  "WALLET",
-  "LICENSE",
-  "PERSONAL",
-];
+const PAY_CHOICES: SelfServiceFundingSource[] = ["WALLET", "PERSONAL"];
 
 export function BillingStep({
   onNext,
@@ -97,7 +91,6 @@ export function BillingStep({
     onDraftChange?.({ personalAcknowledged });
   }, [personalAcknowledged, onDraftChange]);
   const onSubmit = (data: BillingFormData) => onNext(data);
-  const addressStarted = !!registeredAddressBody(registeredAddress);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -168,7 +161,7 @@ export function BillingStep({
         )}
 
         <p className={cn("mt-4", MUTED)}>
-          Want one invoice a month instead?{" "}
+          Want one invoice a month, or a licence, instead?{" "}
           <Link href="/support" className={INLINE_LINK}>
             Ask our support team
           </Link>{" "}
@@ -206,22 +199,11 @@ export function BillingStep({
             <FieldError message={errors.gstStateCode?.message} />
           </div>
 
-          <details
-            open={addressStarted || errors.registeredAddress ? true : undefined}
-            className="group border-t border-zinc-200"
-          >
-            <summary className="flex min-h-[3.25rem] cursor-pointer list-none items-center justify-between gap-3 py-2 font-bold focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-zinc-950 [&::-webkit-details-marker]:hidden">
-              Registered address
-              <span
-                className={cn("flex items-center gap-2 font-normal", MUTED)}
-              >
-                Optional
-                <ChevronDown
-                  aria-hidden="true"
-                  className="h-5 w-5 group-open:rotate-180"
-                />
-              </span>
-            </summary>
+          <div className="border-t border-zinc-200 pt-4">
+            <h3 className="font-bold">
+              Registered address{" "}
+              <span className={cn("font-normal", MUTED)}>(optional)</span>
+            </h3>
             <p className={cn("mb-4", MUTED)}>
               We print it on your invoices. You can add it later in billing
               settings, but we can’t send an invoice without it.
@@ -241,7 +223,7 @@ export function BillingStep({
                 {errors.registeredAddress.message}
               </p>
             )}
-          </details>
+          </div>
         </div>
       </Panel>
 

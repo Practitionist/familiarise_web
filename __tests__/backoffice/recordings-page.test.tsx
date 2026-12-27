@@ -150,7 +150,7 @@ it("opens on Needs attention, with All as the second tab, each read from the lis
 
   fireEvent.mouseDown(screen.getByRole("tab", { name: "All" }));
   await waitFor(() => expect(reads().at(-1)).toMatchObject({ tab: "all" }));
-  expect(window.location.search).toBe("?tab=all");
+  expect(window.location.search).toBe("?show=all");
 });
 
 it("lists recordings and uploads as one table: session, host, recorded and state in words", async () => {
@@ -193,14 +193,14 @@ it("lists recordings and uploads as one table: session, host, recorded and state
 
 it("searches after the pause and keeps the search and page in the URL", async () => {
   vi.useFakeTimers();
-  renderPage("/dashboard/admin/recordings?tab=all&page=3");
+  renderPage("/dashboard/admin/recordings?show=all&page=3");
   fireEvent.change(screen.getByLabelText("Search recordings"), {
     target: { value: "appt-1" },
   });
   await act(async () => {
     vi.advanceTimersByTime(300);
   });
-  expect(window.location.search).toBe("?tab=all&q=appt-1");
+  expect(window.location.search).toBe("?show=all&q=appt-1");
   await waitFor(() =>
     expect(reads().at(-1)).toEqual({ tab: "all", page: "1", q: "appt-1" }),
   );

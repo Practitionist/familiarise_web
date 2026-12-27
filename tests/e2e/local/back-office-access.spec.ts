@@ -69,7 +69,7 @@ test("a staff member signs in with a code and opens the back office", async ({
   expect(await sessions()).toBe(before);
 
   await signIn.enterCode(totpCode(STAFF.totpSecret));
-  await expect(page).toHaveURL(/\/dashboard\/staff\/support/);
+  await expect(page).toHaveURL(/\/dashboard\/staff\/home/);
   await expect.poll(sessions).toBe(before + 1);
 
   // The directory, searched for one account, shows that account's row.

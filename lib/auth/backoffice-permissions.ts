@@ -20,6 +20,8 @@ import type { PlatformRole } from "@prisma/client";
  *     `lib/support/money-policy.ts`, which bound every door that refunds: a
  *     support-case refund, a platform cancel, a seat removal, and a session
  *     outcome or class-session cancel whose refund a job may send later.
+ *   - STAFF READ lists on screen and ADMIN alone takes one away as a file: a
+ *     download holds thousands of people's details and leaves our control.
  *   - STAFF READ recording metadata and ADMIN alone can play a recording.
  *     The asymmetry is deliberate: the session content is the
  *     customer's, not the operator's, and nothing a support agent does with a
@@ -91,6 +93,8 @@ export type BackofficeSurface =
   | "incidents.declare"
   // The console's audit log; staff read only their own rows.
   | "opsLog.read"
+  // Any list or register as a CSV or bulk file, on top of the list's own surface.
+  | "lists.export"
   // Platform: org lifecycle, comms, and system control.
   | "organizations.manage"
   | "announcements.manage"
@@ -193,6 +197,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "incidents.read": OPERATORS,
   "incidents.declare": ADMIN_ONLY,
   "opsLog.read": OPERATORS,
+  // One document for one case, such as an invoice PDF, is not a list and needs only its own surface.
+  "lists.export": ADMIN_ONLY,
 
   // Platform — org lifecycle and system control are admin's remit.
   // Announcements are platform-wide outbound comms, so admin-only too.

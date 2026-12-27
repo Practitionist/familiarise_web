@@ -3,7 +3,7 @@ title: Video rooms and calls
 type: explanation
 audience: engineers who change how a video room is made, who owns it or what a person may do in it
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
 
 # Video rooms and calls
@@ -166,7 +166,7 @@ There is no guest or magic-link entry and no per-call token. Every person signs 
 
 ### A viewer on stage
 
-A `viewer` publishes only with a per-user grant on top of the role, given by a host through [the stage route](04-in-the-room.md#going-on-stage). The grant survives a rejoin, so a dropped connection does not cost the stage, and it ends when a host takes the person off or the call ends. The plan owner, the session host and a presenter can never be taken off.
+A `viewer` publishes only with a per-user grant on top of the role, given by a host through [the stage route](04-in-the-room.md#going-on-stage), or by the server itself in an [open class room](04-in-the-room.md#open-and-locked-class-rooms). The grant survives a rejoin, so a dropped connection does not cost the stage, and it ends when a host takes the person off or the call ends. The plan owner, the session host and a presenter can never be taken off.
 
 ### When a role changes
 

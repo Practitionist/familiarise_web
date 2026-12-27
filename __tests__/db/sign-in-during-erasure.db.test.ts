@@ -49,8 +49,10 @@ beforeAll(async () => {
     alg: "RS256",
     kid: "db-tier",
   });
-  await idp.start(0, "localhost");
-  issuer = idp.issuer.url ?? "";
+  await idp.start(0, "127.0.0.1");
+  // One exact address: "localhost" can be two, and a busy process then gives up on the one that listens.
+  issuer = `http://127.0.0.1:${idp.address().port}`;
+  idp.issuer.url = issuer;
   idp.service.on(
     "beforeTokenSigning",
     (token: { payload: Record<string, unknown> }) => {

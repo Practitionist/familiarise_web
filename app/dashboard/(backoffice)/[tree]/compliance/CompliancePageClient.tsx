@@ -1,28 +1,52 @@
 "use client";
 
+import { usePathname, useSearchParams } from "next/navigation";
+
+import { useBackofficeNavCounts } from "@/components/dashboard/backoffice/useBackofficeNavCounts";
+import { LinkTabs } from "@/components/dashboard/LinkTabs";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { UrlTabs, type UrlTab } from "@/components/dashboard/UrlTabs";
 
 import { BreachesTab } from "./BreachesTab";
 import { ErasureTab } from "./ErasureTab";
 import { GrievanceSummary } from "./GrievanceSummary";
 
-const TABS: UrlTab[] = [
-  { value: "erasure", label: "Erasure requests", content: <ErasureTab /> },
-  { value: "breaches", label: "Data breaches", content: <BreachesTab /> },
-  {
-    value: "grievances",
-    label: "Grievance summary",
-    content: <GrievanceSummary />,
-  },
-];
-
-/** Personal-data obligations: erasure requests, data breaches and the monthly grievance summary. */
+/** Personal-data obligations: erasure requests, data breaches and the monthly complaints report. */
 export function CompliancePageClient() {
+  const pathname = usePathname() ?? "";
+  const requested = useSearchParams()?.get("tab");
+  const tab =
+    requested === "breaches" || requested === "grievances"
+      ? requested
+      : "erasure";
+  const queues = useBackofficeNavCounts({ detail: true }).data?.queues;
+  const href = (value: string) =>
+    value === "erasure" ? pathname : `${pathname}?tab=${value}`;
+
   return (
-    <div className="space-y-6">
-      <PageHeader title="Compliance" />
-      <UrlTabs tabs={TABS} />
+    <div>
+      <PageHeader
+        title="Data and privacy"
+        description="What the privacy law asks of us, longest wait first."
+      />
+      <LinkTabs
+        current={href(tab)}
+        tabs={[
+          {
+            label: "Erase requests",
+            href: href("erasure"),
+            count: queues?.erasures?.count,
+          },
+          {
+            label: "Breaches",
+            href: href("breaches"),
+            count: queues?.breaches?.count,
+          },
+          { label: "Complaints report", href: href("grievances") },
+        ]}
+      />
+      {tab === "erasure" && <ErasureTab />}
+      {tab === "breaches" && <BreachesTab />}
+      {tab === "grievances" && <GrievanceSummary />}
     </div>
   );
 }

@@ -36,6 +36,7 @@ import type {
   StreamRevocationKind,
 } from "@prisma/client";
 import type { AccessRevocationRow } from "@/lib/stream/access-revocation";
+import type { SweepRun } from "@/lib/stream/live-voices";
 import type { PlanRef } from "@/lib/collaborators/team";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -662,7 +663,8 @@ function canStartRevocationRow(
     kind === "CONDUCT_CALL_BLOCK" ||
     kind === "COLLAB_REVOKE" ||
     kind === "RECORDING_STOP" ||
-    kind === "RECORDING_START_CHECK";
+    kind === "RECORDING_START_CHECK" ||
+    kind === "CLASS_VOICE_CHECK";
   return !isSeatKind || remainingMs >= MIN_SEAT_REVOCATION_SLICE_MS;
 }
 
@@ -672,13 +674,14 @@ type RevocationDrainRow = {
   planId: string;
   userId: string | null;
   createdAt: Date;
+  nextRetryAt: Date | null;
   erasureRequest: { userId: string | null } | null;
 };
 
 type RevocationDrainDeps = Parameters<typeof executeErasureRevocationRow>[1] & {
   redriveAccessRevocation: (
     row: AccessRevocationRow,
-    opts: { deadlineMs?: number },
+    opts: SweepRun,
   ) => Promise<string | null>;
 };
 
@@ -700,7 +703,7 @@ async function redriveRevocationRow(
   return deps
     .redriveAccessRevocation(
       { ...row, kind, userId: row.userId },
-      { deadlineMs: runDeadlineMs },
+      { deadlineMs: runDeadlineMs, failures: runFailures },
     )
     .catch((error_: unknown) => errMsg(error_));
 }

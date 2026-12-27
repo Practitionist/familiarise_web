@@ -6,12 +6,9 @@
 import { z } from "zod";
 
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
-import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
 // Random v4, not newId(): an idempotency key.
 export const newIdempotencyKey = () => crypto.randomUUID();
-
-export const MIN_AUDIT_REASON_LENGTH = 5;
 
 export const CREDIT_SOURCES = [
   "REFERRAL_BONUS",
@@ -22,6 +19,15 @@ export const CREDIT_SOURCES = [
 ] as const;
 
 type CreditSourceType = (typeof CREDIT_SOURCES)[number];
+
+/** Why someone holds a credit, in words. */
+export const CREDIT_SOURCE_LABEL: Record<CreditSourceType, string> = {
+  REFERRAL_BONUS: "For bringing a friend",
+  REFEREE_BONUS: "Welcome from a friend",
+  PROMOTION: "Promotion",
+  COMPENSATION: "To make up for a problem",
+  MANUAL: "Given by us",
+};
 type ReferralCreditStateType = "PENDING" | "VESTED" | "EXPIRED" | "VOID";
 
 interface CreditUsageItem {
@@ -100,8 +106,8 @@ export interface ReferralListPage<T> {
 
 export const REFERRAL_PAGE_SIZE = 25;
 
-export const fmtDate = (d: string | null): string =>
-  d ? formatOperatorInstant(d, "date") : "—";
+export const CREDITS_QUERY_KEY = ["admin-referral-credits"] as const;
+export const WAIVERS_QUERY_KEY = ["admin-fee-waivers"] as const;
 
 /** A typed rupee amount above zero, in paise; null when it is not one. */
 export function parseInrInputToPaise(raw: string): number | null {
@@ -109,12 +115,19 @@ export function parseInrInputToPaise(raw: string): number | null {
   return paise !== null && paise >= 1 ? paise : null;
 }
 
+/** Why an expert holds free sessions, in words. */
+export const WAIVER_KIND_LABEL: Record<FeeWaiverItem["reason"], string> = {
+  REFERRED_EXPERT: "Joined through someone",
+  REFERRING_EXPERT: "Brought another expert",
+  FOUNDING_EXPERT: "One of the first experts",
+};
+
 /** A credit's state in words, for its badge. */
 const CREDIT_STATE_LABEL = {
-  PENDING: "Pending",
-  VESTED: "Available",
+  PENDING: "Not ready yet",
+  VESTED: "Ready to spend",
   EXPIRED: "Expired",
-  VOID: "Void",
+  VOID: "Taken back",
   EXHAUSTED: "Used up",
 } as const;
 
@@ -166,7 +179,7 @@ export function deriveWaiverState(w: FeeWaiverItem): {
   if (new Date(w.expiresAt) <= new Date()) {
     return { label: "Expired", tone: "warning" };
   }
-  return { label: "Active", tone: "success" };
+  return { label: "Running", tone: "success" };
 }
 
 const refusalBody = z.object({ error: z.string() });
@@ -190,21 +203,4 @@ export async function fetchReferralList<T>(
     );
   }
   return res.json();
-}
-
-/** POSTs or PATCHes one referral action; a refusal throws with the route's own message. */
-export async function sendReferralAction(
-  url: string,
-  method: "POST" | "PATCH",
-  body: Record<string, unknown>,
-  failure: string,
-): Promise<unknown> {
-  const res = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json: unknown = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(refusalMessage(json, failure));
-  return json;
 }

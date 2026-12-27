@@ -4,7 +4,7 @@ type: reference
 band: index
 audience: sde2
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Support system
@@ -47,9 +47,11 @@ A subsystem that must hear two sides before it acts can reuse these:
 
 ## Back-office inbox layout
 
-The inbox responds to the width it has, including what the dashboard sidebar leaves. Below 60rem, operators see the case list or the selected case, with an **All cases** link that keeps the URL filters. Search stays visible in the list, and **Filters** expands the other controls and shows how many are active. At 60rem an 18rem case list sits beside the reader and the filters stay visible.
+From 1280px wide the list sits beside the chosen case (**Split**; **List** gives the list the full width). The chosen case is in the address (`?case=c_…`) with the view and filters, so Back and reload return to it. The split side reads and replies, takes or gives the case, and offers **Open case**. Narrower screens always open the case page, `support/<caseKey>`.
 
-**Details** opens over the conversation until the case workspace itself reaches 44rem. From then it is an 18rem column that is always shown. While it is a panel, its close button and Escape from inside it return focus to the Details button. Resizing keeps the same conversation and draft.
+The case page reads top to bottom: the conversation and reply box, then **Put it right**, one line per action (decision, refund, payout hold, proof, legal hold, booking chat), each saying what is true now and opening one dialog. Facts sit at the side. **Decide and solve** opens the decision, with solving by a note alone as a choice inside it.
+
+A reply being typed is saved on the device per case (`useReplyDraft` in `CaseConversation.tsx`), as private notes are, so moving to another case, going back or reloading keeps it.
 
 ## The public help centre
 
@@ -59,3 +61,4 @@ The inbox responds to the width it has, including what the dashboard sidebar lea
 
 - Separate tickets, appointment threads and their short schema page were replaced by one `SupportCase` and this set.
 - The inbox once held the admin support reports. The monthly grievance summary now sits on the back-office Compliance page.
+- The inbox once split by its own width, with a Details column beside the conversation. It now splits from 1280px, and the facts sit on the case page.

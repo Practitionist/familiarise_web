@@ -4,7 +4,7 @@ type: how-to
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Support runbooks
@@ -25,7 +25,7 @@ The SQL only reads. Never change production's database by hand: each fix goes th
 
 ## Stuck or failed support refund
 
-**Symptom.** The Refunds tab lists "Support case FAM-…: an approved refund of ₹… failed" or "was never sent", or the case shows an approval and the customer has no refund. The list shows it 15 minutes after the approval.
+**Symptom.** The **Needs you** list on the Refunds page shows "Support case FAM-…: an approved refund of ₹… failed" or "was never sent", or the case shows an approval and the customer has no refund. The row appears 15 minutes after the approval.
 
 **Confirm.**
 
@@ -77,7 +77,7 @@ flowchart TD
 
 ## A refund held by another refund
 
-**Symptom.** The Refunds tab lists "Payment … (…): Another refund is still owed on this payment; refund the remaining ₹X by hand, then release the hold." The expert's earnings on it may be `HELD`. "The top-up is settled; release its hold" means that only the hold is left.
+**Symptom.** The **Needs you** list on the Refunds page shows "Payment … (…): Another refund is still owed on this payment; refund the remaining ₹X by hand, then release the hold." The expert's earnings on it may be `HELD`. "The top-up is settled; release its hold" means that only the hold is left.
 
 **What it is.** A door ended a booking while an older refund was already owed on the same payment, so its own ₹X was recorded as a **held top-up** and not sent. Which doors do that, and how later refunds are counted against it, is on [released seats and owed refunds](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#when-another-refund-is-already-owed).
 
@@ -96,7 +96,7 @@ FROM "EarningsHold"
 WHERE reason = 'OPERATOR' AND "sourceRef" = '<correlationId>';
 ```
 
-The tab lists a top-up for 180 days, longer while its hold is active. The query also returns older ones, and any without an amount: compare the payment's refunds with what the event's message says was owed.
+The list shows a top-up for 180 days, longer while its hold is active. The query also returns older ones, and any without an amount: compare the payment's refunds with what the event's message says was owed.
 
 **Impact.** The buyer is short ₹X until someone refunds it, and the payment's unpaid earnings stay held.
 
@@ -104,10 +104,10 @@ The tab lists a top-up for 180 days, longer while its hold is active. The query 
 
 1. If the row says the refund goes out automatically, or waits for the amount a bank took on a dispute, refund nothing by hand and keep the hold.
 2. If later refunds already cover what is owed, go to step 4.
-3. Press **Issue refund** on the row. The preset is ₹X, or the older refund plus ₹X while that one is still owed, because a hand refund settles the older one first. If the older one is being sent, the refund is refused (409 `OWED_REFUND_IN_FLIGHT`): wait for it.
-4. Press **Release hold** on the row, with a reason. It releases only this top-up's hold, and is refused while another top-up on the payment is unpaid or a refund or dispute is open. Releasing the earning from the Earnings tab leaves this hold in place.
+3. Press **Refund it** on the row. The preset is ₹X, or the older refund plus ₹X while that one is still owed, because a hand refund settles the older one first. If the older one is being sent, the refund is refused (409 `OWED_REFUND_IN_FLIGHT`): wait for it.
+4. Press **Lift the hold** on the row, with a reason. It releases only this top-up's hold, and is refused while another top-up on the payment is unpaid or a refund or dispute is open. Releasing the earning from the Earnings tab of Payouts leaves this hold in place.
 
-**Verify.** The row leaves the tab, and the earnings return to the status they had.
+**Verify.** The row leaves the list, and the earnings return to the status they had.
 
 ## A class or webinar will not cancel
 
@@ -124,8 +124,8 @@ A moderation ban lists the class under `failures`, with the same line ending "th
 
 **Fix.**
 
-1. `REFUND_NEEDS_SUPPORT`: the older refund spent its retries, or a dispute holds it. Press **Issue refund** on its row in the Refunds tab, or resolve the dispute first.
-2. `REFUND_IN_PROGRESS`: the older refund is being sent or retried, for [about five hours](../finance/30-refunds-disputes/01-refunds.md#5-when-a-refund-does-not-finish) at most. Wait. If it fails for good it appears in the Refunds tab: settle it there.
+1. `REFUND_NEEDS_SUPPORT`: the older refund spent its retries, or a dispute holds it. Press **Refund it** on its row in the **Needs you** list of the Refunds page (the message calls it "Needs human"), or resolve the dispute first.
+2. `REFUND_IN_PROGRESS`: the older refund is being sent or retried, for [about five hours](../finance/30-refunds-disputes/01-refunds.md#5-when-a-refund-does-not-finish) at most. Wait. If it fails for good it appears in the same list: settle it there.
 3. Cancel again from the same door. For a ban, run its bulk cancel again from the moderation console. A refused class is not retried by itself, and every step is safe to repeat.
 
 **Verify.** The cancel answers 200, and each seat's refund carries the event's own key (`event-cancel:<eventId>:pay:<paymentId>`, or `admin-event-refund:<eventId>:pay:<paymentId>` from the admin whole-event refund).
@@ -237,7 +237,7 @@ Only if it returns no row, remove `familiarise-support` from that channel in the
 
 **When.** Counsel or the grievance officer asks to preserve a case's files beyond 1 year, or its text beyond 3, for a dispute, a complaint to an authority or litigation. A live chargeback and an open or recent appeal already block the purge and need no hold.
 
-1. An **admin** opens the case, sets the legal hold and names the request in the note, which survives the purge. By API: `PATCH /api/support/cases/[caseId]` with `legalHold: true`, a `note` and the case's `expectedUpdatedAt`. Staff get 403 `FORBIDDEN`. A closed case takes it without being reopened.
+1. An **admin** opens the case and presses **Keep** beside "Keep everything for a legal reason", then **Place legal hold**. That dialog takes no note. To name the request in a note that survives the purge, place the hold by API: `PATCH /api/support/cases/[caseId]` with `legalHold: true`, a `note` and the case's `expectedUpdatedAt`. Staff get 403 `FORBIDDEN`. A closed case takes it without being reopened.
 2. To lift it, send `legalHold: false` with a note. If a stage is already past its period, the next sweep run purges it: check that first.
 
 **Verify.** `legalHoldAt` is set, or empty after lifting.
@@ -286,4 +286,4 @@ ORDER BY "startedAt" DESC LIMIT 50;
 ## Deprecated & Superseded Approaches
 
 - A checklist here once applied the support schema by hand. A schema change is a migration now ([Prisma](../prisma/README.md)).
-- Events recorded before held top-ups carried an amount never reach the Refunds tab; the query above finds them.
+- Events recorded before held top-ups carried an amount never reach the Refunds page; the query above finds them.

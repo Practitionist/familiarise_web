@@ -37,7 +37,17 @@ const PayoutStatusSchema = z.enum([
   "COMPLETED",
   "FAILED",
   "CANCELLED",
+  "REVERSED",
 ]);
+
+/** The list's own filter: what a payout means to the organisation, not its raw status. */
+const STATES = {
+  waiting: ["PENDING"],
+  moving: ["APPROVED", "PROCESSING"],
+  paid: ["COMPLETED"],
+  failed: ["FAILED", "REVERSED"],
+  cancelled: ["CANCELLED"],
+} as const satisfies Record<string, PayoutStatus[]>;
 
 // #1584 P1-GW01c — only RazorpayX can disburse an org payout. The service
 // claims PENDING→PROCESSING before it checks the gateway and the re-drive
@@ -59,6 +69,9 @@ const CreatePayoutBodySchema = z
 
 const QuerySchema = z.object({
   status: PayoutStatusSchema.optional(),
+  state: z
+    .enum(["waiting", "moving", "paid", "failed", "cancelled"])
+    .optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -105,6 +118,7 @@ export async function GET(
 
   const where = {
     organizationId: orgId,
+    ...(q.state && { status: { in: [...STATES[q.state]] } }),
     ...(q.status && { status: q.status }),
     ...(q.from || q.to
       ? {
@@ -277,12 +291,14 @@ export async function POST(
       { status: 201 },
     );
   } catch (err) {
-    // PayoutValidationError carries `httpStatus` (409 for an unverified
-    // payout account, no READY earnings, etc.), so the existing branch
-    // already maps it correctly.
+    // Every refusal the service makes carries `httpStatus` and a code.
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;
-      return NextResponse.json({ error: err.message }, { status });
+      const code = "code" in err && typeof err.code === "string" && err.code;
+      return NextResponse.json(
+        { error: err.message, ...(code && { code }) },
+        { status },
+      );
     }
     Sentry.captureException(
       err instanceof Error ? err : new Error(String(err)),

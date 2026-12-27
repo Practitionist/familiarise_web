@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Case lifecycle and the transition table
@@ -113,7 +113,7 @@ sequenceDiagram
 - **Priority.** Raising it tightens targets that are not yet met and never extends one.
 - **Audit rows** are written in a fixed order: status (`REOPENED` when a settled case goes back to work, else `STATUS_CHANGED`), legal hold, priority, assignee, problem link.
 - **Closing message.** On a move to `RESOLVED` it is stored as the last public staff message and as the note on the status row, which the problem cascade copies to linked incidents. Its notices are staged in the same transaction: an outside complainant gets the note by email (once their address is confirmed), and an account holder gets the bell "Resolved, with a reply from our team" and a short email without the note. Other status changes send their notice after the commit (`patchCaseAndNotify()`).
-- **The resolve controls** ("Resolve and next", the Details panel's "Resolve" and a saved reply marked "Send + Resolve") send the note with the move in one request.
+- **The resolve controls** ("Solve with a note only" under **Decide and solve**, and a saved reply marked "Send + Resolve") send the note with the move in one request.
 - **A colliding reopen.** Reopening a closed case can collide with a newer open case on the same scope. The unique index `support_case_open_scope_key` refuses it, and the service answers `409 OPEN_CASE_EXISTS` with that case's id, reference and key.
 
 ## Resolve, reopen and close
@@ -151,7 +151,7 @@ flowchart TD
 
 The 14 days are `REOPEN_WINDOW_MS` in `lib/support/deadline-policy.ts`. A reopened case does not get back the chat grants that ended at resolution.
 
-**What keeps a follow-up in view.** While a human case's `lastMessageAt` is later than `resolvedAt` and no customer wait is open, it stays in Needs reply, Mine and Unassigned (`followUpPendingWhere()` in `lib/support/inbox-query.ts`) and the auto-close skips it. A staff reply opens a customer wait and ends that. An approved refund that has not settled keeps the case under the "Refund waiting or in flight" chip, resolved or not.
+**What keeps a follow-up in view.** While a human case's `lastMessageAt` is later than `resolvedAt` and no customer wait is open, it stays in the views "Needs a reply", "Yours" and "Nobody has it" (`followUpPendingWhere()` in `lib/support/inbox-query.ts`) and the auto-close skips it. A staff reply opens a customer wait and ends that. An approved refund that has not settled keeps the case under the "Refund waiting or in flight" chip, resolved or not.
 
 **A matching intake on a resolved case** adds its description as a follow-up (`dedupeReason: "resolved_case"`, and a repeat of the same text becomes a one-line note). If it asks for a person, and the case is undecided and still self-serve, it hands the case over and moves it to `OPEN` or `IN_PROGRESS`, with no 14-day limit.
 

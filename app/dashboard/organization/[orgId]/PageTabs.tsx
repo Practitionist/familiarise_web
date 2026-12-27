@@ -4,17 +4,18 @@ import { LinkTabs } from "@/components/dashboard/LinkTabs";
 
 import { useOrgRole } from "./useOrgRole";
 
-/** Offerings holds what the organisation sells and who co-hosts it. */
+/** Offerings holds what the organisation sells, its files and who co-hosts it. */
 export function OfferingsTabs({
   orgId,
   current,
-}: Readonly<{ orgId: string; current: "offers" | "cohosts" }>) {
+}: Readonly<{ orgId: string; current: "offers" | "files" | "cohosts" }>) {
   const base = `/dashboard/organization/${orgId}/catalog`;
   return (
     <LinkTabs
-      current={current === "offers" ? base : `${base}/cohosts`}
+      current={current === "offers" ? base : `${base}/${current}`}
       tabs={[
         { label: "What you offer", href: base },
+        { label: "Files", href: `${base}/files` },
         { label: "Co-hosts", href: `${base}/cohosts` },
       ]}
     />

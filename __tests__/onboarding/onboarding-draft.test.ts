@@ -47,6 +47,8 @@ import {
   reviveDraftPayload,
   sanitizeDraftValue,
 } from "../../utils/onboarding-draft";
+import { OrganisationDraftSchema } from "../../utils/onboarding-draft";
+import { narrowFundingSource } from "../../lib/labels/org-labels";
 import {
   EducationSchema,
   LONG_FORM_TEXT_MAX,
@@ -888,6 +890,18 @@ describe("the organisation steps in the payload", () => {
     })!.payload;
     expect(stored.name).toBe("Riya");
     expect(stored.organisation).toEqual({ answers: {} });
+  });
+
+  it("opens a draft that chose a licence with members paying", () => {
+    const stored = {
+      name: "Riya",
+      organisation: { answers: { fundingSource: "LICENSE" } },
+      [ONBOARDING_DRAFT_VERSION_KEY]: ONBOARDING_DRAFT_PAYLOAD_VERSION,
+    };
+    const read = readStoredDraftPayload(stored);
+    expect(read.reason).toBeNull();
+    const kept = OrganisationDraftSchema.parse(read.payload.organisation);
+    expect(narrowFundingSource(kept.answers?.fundingSource)).toBe("PERSONAL");
   });
 
   it("reads a draft saved without them", () => {

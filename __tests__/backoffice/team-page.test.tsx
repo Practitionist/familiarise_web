@@ -183,7 +183,7 @@ it("suspends a member only after CANCEL is typed, says what it cancels, and send
     await dialog.findByText(/cancels 1 upcoming booking: 0 they booked and 1/),
   ).toBeInTheDocument();
   fireEvent.change(
-    dialog.getByLabelText("Reason (recorded in the audit log)"),
+    dialog.getByLabelText("Reason (recorded in the activity log)"),
     {
       target: { value: "Left the company" },
     },

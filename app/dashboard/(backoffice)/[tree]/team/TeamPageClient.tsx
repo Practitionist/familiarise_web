@@ -359,7 +359,7 @@ function ReasonField(props: {
 }) {
   return (
     <div className="grid gap-2">
-      <Label htmlFor={props.id}>Reason (recorded in the audit log)</Label>
+      <Label htmlFor={props.id}>Reason (recorded in the activity log)</Label>
       <Textarea
         id={props.id}
         value={props.value}

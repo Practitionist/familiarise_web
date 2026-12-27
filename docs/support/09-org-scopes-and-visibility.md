@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Organization scopes and visibility
@@ -72,13 +72,13 @@ When staff file a personal case for a customer, the customer is the submitter.
 
 ## What each surface shows
 
-| Surface                                          | Gate                  | Shows                                                                                                                                                                  |
-| ------------------------------------------------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Requests" on a learner, expert or org-workspace | Signed in             | The viewer's personal cases and cases filed about them (`ownership=personal` on `GET /api/support/requests`). Operators see only their own                             |
-| Organisation "Support cases"                     | `supportRequests.org` | Organisation-scope cases the viewer may work on, with subject and metadata (`.../support-tickets`)                                                                     |
-| Organisation "Member support activity"           | `operations.read`     | Booking-linked cases as metadata only, including the member's name, never a message. A row links to the case only if the viewer may correspond (`.../support-threads`) |
-| Organisation "Evidence requests"                 | The named recipient   | Requests addressed to the viewer for bookings the organisation sponsors or hosts                                                                                       |
-| Back-office inbox                                | `tickets.manage`      | Every case                                                                                                                                                             |
+| Surface                                               | Gate                  | Shows                                                                                                                                                                                                                                               |
+| ----------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Support cases" on a learner, expert or org-workspace | Signed in             | The viewer's personal cases and cases filed about them (`ownership=personal` on `GET /api/support/requests`). Operators see only their own                                                                                                          |
+| Organisation "Cases"                                  | `supportRequests.org` | Organisation-scope cases the viewer may work on, with subject and metadata (`.../support-tickets`)                                                                                                                                                  |
+| Organisation "Members’ sessions"                      | `operations.read`     | Booking-linked cases as metadata only, including the member's name, never a message. A row opens the case only if the viewer may correspond; otherwise **Raise it** opens the organisation's own request about that booking (`.../support-threads`) |
+| Organisation "Your answer needed"                     | The named recipient   | Requests addressed to the viewer for bookings the organisation sponsors or hosts                                                                                                                                                                    |
+| Back-office inbox                                     | `tickets.manage`      | Every case                                                                                                                                                                                                                                          |
 
 The activity feed lists a personal case only if its category is not in `ORG_SENSITIVE_PERSONAL_CATEGORIES` (`lib/support/case-access.ts`). A case in that list is added to a single count, `withheld.sensitivePersonal`, without the member's name. Feeds return an explicit column list with no message text. Organisation admins never read booking chats: chat routes need the operator permission `supportChat.read`. What an organisation sees across the product is in [what organisations see](../enterprise/20-iam-and-security/05-what-organisations-see.md).
 

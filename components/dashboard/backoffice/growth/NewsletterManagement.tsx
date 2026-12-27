@@ -1,16 +1,15 @@
 "use client";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { UrlTabs, type UrlTab } from "@/components/dashboard/UrlTabs";
 
 import { NewsletterCompose } from "./NewsletterCompose";
 import { NewsletterSubscribers } from "./NewsletterSubscribers";
 
 /**
- * The newsletter: one tab writes and sends a message, the other lists who is
- * on the mailing list. The tab lives in the URL; only a viewer who may send
- * sees Compose.
+ * The newsletter tab of Announcements: one view writes and sends a message, the
+ * other lists who is on the mailing list. The view lives in the URL; only a
+ * viewer who may send sees Compose.
  */
 export function NewsletterManagement() {
   const canSend = useBackofficeCapability().can("newsletter.send");
@@ -29,8 +28,8 @@ export function NewsletterManagement() {
   ];
   return (
     <div className="space-y-6">
-      <PageHeader title="Newsletter" />
-      <UrlTabs tabs={tabs} />
+      {/* Its own URL key: the page around it already uses `tab`. */}
+      <UrlTabs tabs={tabs} paramName="show" />
     </div>
   );
 }

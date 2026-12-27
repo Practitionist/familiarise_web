@@ -1,28 +1,35 @@
 /**
- * Server-side ownership guard for the personal dashboard trees.
+ * Server-side guard for the personal dashboard trees. `middleware.ts` only
+ * checks that a session cookie is present, so every server page under
+ * `/dashboard/learner/[id]` or `/dashboard/expert/[id]` that reads by the URL
+ * id calls this first, and so do their layouts: the owner passes, an ADMIN or
+ * STAFF passes for an hour after giving a recorded reason, anyone else is
+ * redirected before any read runs.
  *
- * The learner and expert layouts decide ownership in a client effect,
- * after the server has rendered, and `middleware.ts` only checks that a
- * session cookie is present. So every server page under
- * `/dashboard/learner/[id]` or `/dashboard/expert/[id]` that reads by the
- * URL id calls this first: the owner, or an ADMIN / STAFF inspecting someone
- * else's profile, passes; anyone else is redirected before any read runs.
- *
- * It is a page guard, not a route guard: it `redirect()`s rather than returning
- * a `NextResponse`, which is why it lives here and not in `lib/auth-helpers.ts`.
+ * A page guard, not a route guard: it `redirect()`s and never returns a
+ * `NextResponse`.
  */
 
-import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
+import { readOperatorView } from "@/lib/auth/operator-view-read";
 import { getSession } from "@/lib/auth-server";
+import {
+  DASHBOARD_VIEW_WINDOW_MS,
+  dashboardReasonHref,
+  type DashboardKind,
+} from "@/lib/dashboard/dashboard-view";
 
-export type PersonalProfileKind = "learner" | "expert";
+export type PersonalProfileKind = DashboardKind;
 
 export interface PersonalProfileAccess {
   userId: string;
   /** True when an ADMIN or STAFF is inspecting a profile they do not own. */
   isInspecting: boolean;
+  /** When an operator's recorded view ends; absent for the owner. */
+  viewEndsAt?: Date;
 }
 
 /**
@@ -43,14 +50,31 @@ export async function requirePersonalProfileAccess(
   // role, ban state and profile ids need no second read.
   if (session.user.banned === true) redirect("/auth/signin");
 
-  const { role, learnerProfileId, expertProfileId } = session.user;
+  const { id: userId, role, learnerProfileId, expertProfileId } = session.user;
   const owned = kind === "learner" ? learnerProfileId : expertProfileId;
 
   if (owned === profileId) {
-    return { userId: session.user.id, isInspecting: false };
+    return { userId, isInspecting: false };
   }
   if (isBackofficeRole(role)) {
-    return { userId: session.user.id, isInspecting: true };
+    const view = await readOperatorView(kind, profileId, userId);
+    if (!view) notFound();
+    const viewEndsAt = view.viewedAt
+      ? new Date(view.viewedAt.getTime() + DASHBOARD_VIEW_WINDOW_MS)
+      : null;
+    if (viewEndsAt && viewEndsAt.getTime() > Date.now()) {
+      return { userId, isInspecting: true, viewEndsAt };
+    }
+    redirect(
+      dashboardReasonHref({
+        role,
+        ownerUserId: view.ownerUserId,
+        kind,
+        profileId,
+        // Stamped by the middleware, never taken from the client.
+        askedFor: (await headers()).get("x-pathname"),
+      }),
+    );
   }
 
   // Back to the capability router rather than guessing which dashboard they

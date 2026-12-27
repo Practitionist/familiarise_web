@@ -27,6 +27,15 @@ const AWAITING_DECISION = ["NEEDS_REVIEW", "REFUSED"] as const;
 const NAME_CHECK_CHANGED_COPY =
   "This account's name check changed while you were reviewing it. Reload and check again.";
 
+/** The ₹1 the expert sent from the account, with a name at or above the review line. */
+const isProvenClose = (account: {
+  fundAccountValidationId: string | null;
+  nameMatchScore: number | null;
+}): boolean =>
+  account.fundAccountValidationId !== null &&
+  account.nameMatchScore !== null &&
+  account.nameMatchScore >= NAME_MATCH_REVIEW_MIN;
+
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("payouts.manage");
   if (auth.error) return auth.error;
@@ -53,12 +62,21 @@ export async function GET(req: NextRequest) {
         nameCheck: true,
         nameDecidedAt: true,
         nameEvidenceCaseId: true,
+        nameDecisionReason: true,
+        fundAccountValidationId: true,
         isDefault: true,
         updatedAt: true,
         expertProfile: {
           select: {
             userId: true,
-            taxInfo: { select: { panHolderName: true, panLast4: true } },
+            user: { select: { name: true } },
+            taxInfo: {
+              select: {
+                panHolderName: true,
+                panLast4: true,
+                isPanVerified: true,
+              },
+            },
           },
         },
         nameDocument: {
@@ -69,17 +87,47 @@ export async function GET(req: NextRequest) {
             mimeType: true,
           },
         },
+        // The files an approval may name: this account's own case, finished and still on file.
+        nameEvidenceCase: {
+          select: {
+            attachments: {
+              where: { completedAt: { not: null }, deletedAt: null },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              select: { id: true, originalName: true, uploadedById: true },
+            },
+          },
+        },
       },
     });
     const total = await prisma.payoutAccount.count({ where });
+    const waiting = await prisma.payoutAccount.count({
+      where: { nameCheck: "NEEDS_REVIEW" },
+    });
     return NextResponse.json({
       total,
-      accounts: rows.map(({ expertProfile, ...row }) => {
+      /** The ones nobody has answered; a refused account stays listed so it can be looked at again. */
+      waiting,
+      accounts: rows.map((account) => {
+        const {
+          expertProfile,
+          nameEvidenceCase,
+          fundAccountValidationId,
+          ...row
+        } = account;
         const panHolderName = expertProfile.taxInfo?.panHolderName ?? null;
         return {
           ...row,
           userId: expertProfile.userId,
+          expertName: expertProfile.user.name,
           panHolderName,
+          panConfirmed: expertProfile.taxInfo?.isPanVerified ?? false,
+          /** False when only a document from the expert can support an approval. */
+          provenClose: isProvenClose(account),
+          /** Whether the ₹1 the expert sent from it proved they hold it. */
+          rupeeProven: fundAccountValidationId !== null,
+          documents: (nameEvidenceCase?.attachments ?? [])
+            .filter((file) => file.uploadedById === expertProfile.userId)
+            .map(({ id, originalName }) => ({ id, originalName })),
           panLast4: expertProfile.taxInfo?.panLast4 ?? null,
           // Sent back with the decision, so evidence changed since this list loaded is refused.
           evidenceVersion: accountNameEvidenceVersion({
@@ -199,10 +247,7 @@ export const POST = withOpsAction(
       const approve = body.decision === "APPROVE";
       // Without a document, only the ₹1 the expert sent from the account, with a name at or above
       // the review line, shows whose account it is; a document is recorded whenever one is named.
-      const provenClose =
-        account.fundAccountValidationId !== null &&
-        account.nameMatchScore !== null &&
-        account.nameMatchScore >= NAME_MATCH_REVIEW_MIN;
+      const provenClose = isProvenClose(account);
       const nameDocumentId =
         approve && (!provenClose || body.documentId)
           ? await requireExpertDocument(

@@ -128,7 +128,8 @@ class ErrorBoundary extends React.Component<
                 </Button>
                 <Button
                   onClick={() => window.location.reload()}
-                  className="w-full bg-red-600 hover:bg-red-700"
+                  variant="destructive"
+                  className="w-full"
                 >
                   Reload page
                 </Button>

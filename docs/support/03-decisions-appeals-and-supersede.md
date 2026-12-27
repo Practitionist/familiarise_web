@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Decisions, appeals and supersede
@@ -136,7 +136,7 @@ The appeal is a new `SupportCase`: category `SERVICE_APPEAL` or `MODERATION_APPE
 
 An undecided appeal cannot be resolved or closed by a status move (409 `APPEAL_DECISION_REQUIRED`). It ends with its decision, which an admin may still correct inside its own seven days.
 
-**Self-review.** Whoever made the appealed decision, or took the appealed moderation action, may work the appeal like anyone else. To decide it they must give a `selfReviewReason` of 20 to 2,000 characters. It is stored as an ops-log row `support.appeal.self-review` on the decision, in the same transaction, and the staff panel shows it. The appellant's notice says the same officer reviewed it and names routes outside the platform (`SELF_REVIEW_APPEAL_NOTICE`).
+**Self-review.** Whoever made the appealed decision, or took the appealed moderation action, may work the appeal like anyone else. To decide it they must give a `selfReviewReason` of 20 to 2,000 characters. It is stored as an ops-log row `support.appeal.self-review` on the decision, in the same transaction, and staff see it with the decision under **Decide and solve**. The appellant's notice says the same officer reviewed it and names routes outside the platform (`SELF_REVIEW_APPEAL_NOTICE`).
 
 ### Overturning a moderation action
 

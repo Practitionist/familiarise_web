@@ -30,12 +30,12 @@ const STEP_COPY: Record<
   "board-notice": {
     button: "Record first notice",
     title: "Record the first notice to the Data Protection Board",
-    reasonLabel: "Note for the audit log",
+    reasonLabel: "Note for the activity log",
   },
   "board-report": {
     button: "Record detailed report",
     title: "Record the detailed report to the Data Protection Board",
-    reasonLabel: "Note for the audit log",
+    reasonLabel: "Note for the activity log",
   },
   people: {
     button: "Record notice to people",
@@ -88,7 +88,7 @@ export function RecordBreachStep({
   return (
     <ConfirmDialog
       trigger={
-        <Button variant="outline" size="sm">
+        <Button variant="outline" className="min-h-10">
           {copy.button}
         </Button>
       }
