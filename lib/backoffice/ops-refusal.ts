@@ -70,12 +70,3 @@ export function refusalResponse(err: unknown): NextResponse | null {
     );
   return null;
 }
-
-/** The code a refusal carries, for the audit row of a door that failed. */
-export function refusalCode(err: unknown): string {
-  if (err && typeof err === "object" && "code" in err) {
-    const code = (err as { code: unknown }).code;
-    if (typeof code === "string") return code;
-  }
-  return "FAILED";
-}
