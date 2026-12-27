@@ -19,8 +19,13 @@ import {
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
-import { isOnIt, type Assignment, type ProgramDetail } from "../program-api";
-import { usedOutOf } from "../program-words";
+import {
+  isDeletable,
+  isOnIt,
+  type Assignment,
+  type ProgramDetail,
+} from "../program-api";
+import { endPlaceLabel, endPlaceWords, usedOutOf } from "../program-words";
 import { PlaceSheet } from "./PlaceSheet";
 
 const PAGE = 20;
@@ -161,7 +166,7 @@ export function ProgramPeople({
               }
               if (on && canTakeOff && a.status === "ACTIVE") {
                 items.push({
-                  label: "Take off this program",
+                  label: endPlaceLabel(a),
                   destructive: true,
                   onSelect: () => setLeaving(a),
                 });
@@ -226,13 +231,16 @@ export function ProgramPeople({
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setLeaving(null)}
-          title={`Take ${nameOf(leaving)} off this program?`}
-          description={`They can’t book on ${program.name} any more. Sessions already booked and what they have used stay as they are.`}
-          confirmLabel="Take off"
+          title={`${isDeletable(leaving) ? "Delete" : "Cancel"} ${nameOf(leaving)}’s place?`}
+          description={endPlaceWords(leaving, program)}
+          confirmLabel={endPlaceLabel(leaving)}
+          cancelLabel="Keep it"
           tone="destructive"
           onConfirm={async () => {
             try {
-              await sendJson(url(leaving), "PATCH", { cancel: true });
+              await (isDeletable(leaving)
+                ? sendJson(url(leaving), "DELETE")
+                : sendJson(url(leaving), "PATCH", { cancel: true }));
             } catch (error) {
               throw new Error(refusalText(error));
             }

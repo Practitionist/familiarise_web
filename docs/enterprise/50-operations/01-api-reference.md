@@ -4,7 +4,7 @@ type: reference
 band: 50-operations
 audience: engineers adding or calling an organisation route
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Organisation API reference
@@ -96,6 +96,8 @@ A 404 can mean "not yours". A 409 means the state moved or a rule blocks: read a
 | `LICENCE_CHANGED`                                                                             | 409        | Back office: the licence in force is not the one `expectedContractId` names                                                                                                                   |
 | `LICENCE_BILL_CHANGED`                                                                        | 409        | The amount for the licence days used is not `licenceBillPaise`. `licenceBill` holds the right one                                                                                             |
 | `LICENCE_DAYS_ALREADY_INVOICED`                                                               | 409        | A platform invoice names licence days that are [already invoiced](../30-programs-and-lifecycle/07-contract-lifecycle.md#an-invoice-raised-by-hand)                                            |
+| `LICENCE_DAYS_NOT_BILLED`, `LICENCE_INVOICE_DRAFT`                                            | 409        | Back office: the organisation can't close while [licence days aren't billed](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes)                      |
+| `PLACE_STARTED`, `PLACE_USED`                                                                 | 409        | A started place on a per-person licence, or one with bookings, is [cancelled, not deleted](../30-programs-and-lifecycle/09-ended-places-and-closing.md#a-place-that-ends-partway)             |
 | `SEAT_PERIOD_REQUIRES_MAINTAINER`                                                             | 403        | Only an owner or maintainer changes a seat's period                                                                                                                                           |
 | `CREDIT_LIMIT_PLATFORM_ONLY`, `INVOICE_FUNDING_PLATFORM_ONLY`, `INVOICE_CHANGE_PLATFORM_ONLY` | 403        | Only the back office may do this                                                                                                                                                              |
 | `INVOICE_STATE_CHANGED`, `ORDER_UNCONFIRMED`                                                  | 409 or 502 | Reload the invoice before paying again                                                                                                                                                        |

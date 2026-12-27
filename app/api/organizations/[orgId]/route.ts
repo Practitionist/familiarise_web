@@ -28,6 +28,7 @@ import {
   suspendedOrgDetails,
 } from "@/lib/data/org-details-include";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { readUnbilledLicence } from "@/lib/enterprise/licence-closing";
 import { CLOSING_BLOCKER_KEYS } from "@/lib/enterprise/closing-blockers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -824,6 +825,8 @@ async function assertNoLiveOrgObligations(
     }),
   ]);
 
+  const licence = await readUnbilledLicence(tx, orgId, new Date());
+
   const open = {
     contracts: current._count.contracts,
     invoices: current._count.invoices,
@@ -834,6 +837,8 @@ async function assertNoLiveOrgObligations(
       (current.billingAccount?.walletBalancePaise ?? 0) === 0 ? 0 : 1,
     unbilledAccruals,
     openOverages,
+    licenceDays: licence.days ? 1 : 0,
+    licenceDrafts: licence.drafts,
   };
   const words: Record<keyof typeof open, string> = {
     contracts: `${open.contracts} draft/active contract(s)`,
@@ -844,6 +849,8 @@ async function assertNoLiveOrgObligations(
     walletBalance: "a non-zero wallet balance",
     unbilledAccruals: `${open.unbilledAccruals} unbilled invoice accrual(s)`,
     openOverages: `${open.openOverages} unsettled overage charge(s)`,
+    licenceDays: "licence days that aren't billed",
+    licenceDrafts: `${open.licenceDrafts} licence invoice draft(s) not sent`,
   };
   const live = CLOSING_BLOCKER_KEYS.filter((key) => open[key] > 0);
 

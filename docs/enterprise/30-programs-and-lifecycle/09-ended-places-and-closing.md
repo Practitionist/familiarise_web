@@ -1,0 +1,65 @@
+---
+title: Ended places and closing on a licence
+type: reference
+band: 30-programs-and-lifecycle
+audience: engineers changing seat cancellation, licence billing or how an organisation closes
+status: live
+last-reviewed: 2026-12-27
+---
+
+# Ended places and closing on a licence
+
+What is billed when a person's place ends in the middle of a licence period, and what has to be billed before the organisation closes? The licence clock, its fee and its invoices are on [contract lifecycle](07-contract-lifecycle.md#licence-fee-and-the-term), and a seat's states are on [cycle engine and rollover](08-cycle-engine-and-rollover.md). A **place** is one seat, a `ProgramAssignment` row.
+
+## A place that ends partway
+
+On a per-person licence the days a place was held are billed once, on the invoice for the period it ended in. Nothing is invoiced on the day it ends, so there is no second bill to keep in step: an ended place keeps its row (`ProgramAssignment`), and the invoice reads the days from it (`lib/payments/billing/licence-places.ts`) under the same claim on the licence clock that bills everyone else.
+
+| How a place ends                                                                  | What its row keeps                             | What is billed                                           |
+| --------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- |
+| Cancelled; its member is removed, leaves or is erased; its programme is cancelled | Ends now, or on its own end if that has passed | The days before that day                                 |
+| Its last day passes and it is not renewed                                         | Its own end                                    | The days before that day                                 |
+| Its contract ends                                                                 | Ends now                                       | The last invoice still counts it as a person             |
+| It rolls over, or its programme is replaced                                       | Its days pass to the next row                  | Nothing apart: the next row is counted, or bills its own |
+| Deleted, which is allowed only before it starts                                   | No row                                         | Nothing                                                  |
+
+- **The amount** is `rate × days held ÷ days in the period`, added up over the people who left, rounded once, on a line of its own. Days are India days, and the day a place ends is not charged.
+- **A person never pays twice for a day.** Someone who still has a place, or got a new one, is already charged the whole period for it, so only days they held more places than that are added.
+- **A started place can't lose its days.** Deleting it, moving its first day, or ending it before today answers 409 `PLACE_STARTED`. Cancel it instead.
+
+**Example.** Two people are on a licence of ₹3,100.00 a month. One leaves on 13 January. The January invoice has ₹3,100.00 for the other and ₹1,200.00 for 12 of 31 days, before GST. February has ₹3,100.00.
+
+### Why the days wait for the period's invoice
+
+**Enforced by** the compare-and-set on the billing clock, which one invoice per period can win.
+
+| Considered                              | Why not                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| An invoice on the day the place ends    | A second way to bill the same days, one small invoice per leaver, and leaving or erasure would fail whenever no invoice can be raised |
+| A stored count of days owed per licence | A counter to keep in step with rows that already say it                                                                               |
+
+## Before the organisation closes
+
+Nothing is billed once an organisation is closed. So both closing doors, the owner's `DELETE /api/organizations/[orgId]` and the platform's `DEACTIVATE`, refuse while licence days with a price have no invoice, or a licence invoice is still a draft (`lib/enterprise/licence-closing.ts`). This holds for flat and per-person fees; a per-person licence nobody used owes nothing. No job closes an organisation.
+
+| Who closes it | The answer                                                                              | How to get to zero                                                                                                                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The owner     | 409 `ORG_WIND_DOWN_REQUIRED`, `licenceDays` or `licenceDrafts`                          | End the contract, which [invoices the days used](07-contract-lifecycle.md#days-used-before-a-change), then pay. If it had already ended, ask us                                                                                  |
+| The platform  | 409 `LICENCE_DAYS_NOT_BILLED` with the dates and the amount, or `LICENCE_INVOICE_DRAFT` | [Raise an invoice](07-contract-lifecycle.md#an-invoice-raised-by-hand) for the contract and those days, or issue the draft, then close the same day. A suspended organisation is reactivated first, because it can't be invoiced |
+
+Today is never one of those days, as when a contract is ended.
+
+## Where in code
+
+| What                             | Where                                                                                               |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Days of ended places             | `lib/payments/billing/licence-places.ts`, `usedLicence()` in `lib/payments/billing/used-licence.ts` |
+| Cancel, delete, change the dates | `app/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]/route.ts`            |
+| Removal, leaving, erasure        | `endMemberPlaces()` in `lib/api/organizations/seat-count.ts`                                        |
+| The closing check                | `lib/enterprise/licence-closing.ts`, `lib/enterprise/closing-blockers.ts`                           |
+| Tests                            | `__tests__/db/enterprise/licence-endings.db.test.ts`                                                |
+
+## Deprecated & Superseded Approaches
+
+- Dropping an ended place from a per-person bill. Only the people still on the licence were charged, so the days a leaver had used were never billed.
+- Deleting a place at any time while it had no booking. On a per-person licence that erased days already used.

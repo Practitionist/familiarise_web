@@ -26,9 +26,11 @@ import {
 import { refusalText, sendJson } from "@/lib/dashboard/org-commerce/request";
 import {
   fetchCountedSessions,
+  hasStarted,
   type Assignment,
   type ProgramDetail,
 } from "../program-api";
+import { endPlaceLabel } from "../program-words";
 import { meterOf, nameOf } from "./ProgramPeople";
 
 export function PlaceSheet({
@@ -61,6 +63,9 @@ export function PlaceSheet({
     queryKey: ["org-programs", orgId, program.id, "place", assignment.id],
     queryFn: () => fetchCountedSessions(orgId, program.id, assignment.id),
   });
+
+  // A per-person licence bills the days a place was held, so they can't be dropped.
+  const startFixed = program.billedPerPerson && hasStarted(assignment);
 
   const save = async () => {
     // Only a day that was changed is sent; an untouched one keeps its stored time.
@@ -110,6 +115,8 @@ export function PlaceSheet({
                   type="date"
                   value={from}
                   onChange={setFrom}
+                  disabled={startFixed}
+                  hint={startFixed && "It has started, so this day stays."}
                 />
                 <TextField
                   label="Until"
@@ -187,7 +194,7 @@ export function PlaceSheet({
         {canTakeOff && (
           <div className="mt-auto border-t border-border px-5 py-3">
             <Button variant="outline" className="min-h-10" onClick={onTakeOff}>
-              Take off this program
+              {endPlaceLabel(assignment)}
             </Button>
           </div>
         )}

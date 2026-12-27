@@ -393,7 +393,11 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
         },
       ]),
       orgMembership: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-      programAssignment: { ...zeroCount(), ...emptyFind() },
+      programAssignment: {
+        ...zeroCount(),
+        ...emptyFind(),
+        updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      },
       payoutAccount: zeroCount(),
       // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
       expertProfile: {

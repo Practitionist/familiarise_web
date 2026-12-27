@@ -3,9 +3,9 @@
  * PATCH  /api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]
  * DELETE /api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]
  *
- * DELETE is narrow: an assignment with recorded BookingUtilizations
- * cannot be deleted — the usage ledger would lose its anchor. Instead,
- * PATCH engagementsUsed / overageCount or let the periodEnd pass naturally.
+ * DELETE is narrow: a place with recorded BookingUtilizations keeps the usage
+ * ledger's anchor, and one that has started on a per-person licence keeps the
+ * days it is billed for. Both are cancelled with PATCH instead.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -16,6 +16,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { ProgramAssignmentOverlapError } from "@/lib/api/organizations/program-helpers";
 import { adjustActiveSeatCount } from "@/lib/api/organizations/seat-count";
+import { istDayStart } from "@/lib/compliance/ist-period";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -105,6 +106,22 @@ export async function GET(
   });
 }
 
+/** Whether the programme's places are billed per person, so a place's days are money. */
+async function billsPerPerson(tx: Tx, programId: string): Promise<boolean> {
+  return (
+    (await tx.program.count({
+      where: {
+        id: programId,
+        type: "LICENSED_SEAT",
+        contract: { subscription: { model: "PER_SEAT" } },
+      },
+    })) > 0
+  );
+}
+
+const placeStarted = (message: string) =>
+  Object.assign(new Error(message), { httpStatus: 409, code: "PLACE_STARTED" });
+
 async function stageSeatRevokedNotices(
   tx: Tx,
   args: {
@@ -169,11 +186,15 @@ async function cancelAssignment(
     assignmentId: string;
     actorOrgMembershipId: string;
   },
-  current: { orgMembershipId: string; periodStart: Date },
+  current: { orgMembershipId: string; periodStart: Date; periodEnd: Date },
 ) {
   const { orgId, orgName, programId, assignmentId, actorOrgMembershipId } = ctx;
+  // Never later than its own end, which would add days it was not held.
   const cancelEnd = new Date(
-    Math.max(Date.now(), current.periodStart.getTime()),
+    Math.max(
+      Math.min(Date.now(), current.periodEnd.getTime()),
+      current.periodStart.getTime(),
+    ),
   );
   const claimed = await tx.programAssignment.updateMany({
     where: { id: assignmentId, status: "ACTIVE" },
@@ -255,6 +276,28 @@ async function applyAssignmentPatch(
   };
 }
 
+/** Refuses dates that would drop days a started place on a per-person licence was already held. */
+async function assertKeepsBilledDays(
+  tx: Tx,
+  programId: string,
+  current: { periodStart: Date; periodEnd: Date },
+  nextStart: Date,
+  nextEnd: Date,
+): Promise<void> {
+  const now = new Date();
+  if (current.periodStart > now) return;
+  const movesStart = nextStart.getTime() !== current.periodStart.getTime();
+  const endsBeforeToday =
+    nextEnd < current.periodEnd && nextEnd < istDayStart(now);
+  if (!movesStart && !endsBeforeToday) return;
+  if (!(await billsPerPerson(tx, programId))) return;
+  throw placeStarted(
+    movesStart
+      ? "This place has already started, so its first day can’t change."
+      : "This place has already started, so it can’t end before today. Choose today or later, or cancel it.",
+  );
+}
+
 /**
  * S3776 — guarded period-edit branch of the patch, extracted. Claims only
  * live rows (see the resurrection note inside) and writes the update audit.
@@ -278,6 +321,7 @@ async function editAssignmentPeriod(
       httpStatus: 400,
     });
   }
+  await assertKeepsBilledDays(tx, programId, current, nextStart, nextEnd);
   // #1132 follow-up — period edits must not resurrect terminal rows. A
   // plain update() here let a MAINTAINER extend the period of a
   // ROLLED / CLOSED / CANCELLED assignment, silently re-arming the
@@ -485,14 +529,24 @@ export async function DELETE(
       if (current._count.utilizations > 0) {
         throw Object.assign(
           new Error(
-            "Cannot delete an assignment with recorded utilizations. Let the period expire or archive the program instead.",
+            "Sessions are booked on this place, so it can’t be deleted. Cancel it instead.",
           ),
-          { httpStatus: 409 },
+          { httpStatus: 409, code: "PLACE_USED" },
+        );
+      }
+      const now = new Date();
+      if (current.periodStart <= now && (await billsPerPerson(tx, programId))) {
+        throw placeStarted(
+          "This place has already started, so it can’t be deleted. Cancel it instead, and only the days used are billed.",
         );
       }
       // The status read above decides whether a billed seat is freed, so it must still hold.
       const deleted = await tx.programAssignment.deleteMany({
-        where: { id: assignmentId, status: current.status },
+        where: {
+          id: assignmentId,
+          status: current.status,
+          periodStart: current.periodStart,
+        },
       });
       if (deleted.count === 0) {
         throw Object.assign(

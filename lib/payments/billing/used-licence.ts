@@ -29,6 +29,11 @@ import {
   orgInvoiceGst,
 } from "@/lib/payments/billing/invoice-parties";
 import {
+  endedPlaceDays,
+  licencePlaces,
+  type LicencePlace,
+} from "@/lib/payments/billing/licence-places";
+import {
   licenceFeePaise,
   licenceTermsAsRead,
   mintLicenceInvoice,
@@ -57,7 +62,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface LicenceBill {
   from: string;
   lastDay: string;
-  /** People counted on a per-person licence; null on a flat fee. */
+  /** People billed on a per-person licence, those whose place ended included; null on a flat fee. */
   people: number | null;
   subtotalPaise: number;
   taxPaise: number;
@@ -74,6 +79,8 @@ interface UsedLicence {
   to: Date;
   lines: LicenceLine[];
   subtotalPaise: number;
+  /** Null on a flat fee. */
+  people: number | null;
 }
 
 /** The days a contract invoice already covers; the end day is not one of them. */
@@ -133,16 +140,20 @@ function resumeFrom(at: Date, invoiced: InvoicedDays[]): Date {
  * covers, up to but not including the India day of `to`: that day is the new
  * terms' first, or the one the licence or its term ended on. Each period is its
  * fee times the days billed over the days in it, rounded half up to a paisa
- * once, before tax. A period no job reached in time is billed whole.
+ * once, before tax. A period no job reached in time is billed whole. On a
+ * per-person licence a place that ended is billed for the days it was held, on a
+ * line of its own.
  */
 export function usedLicence(
   sub: LicenceTerms,
   to: Date,
   invoiced: InvoicedDays[] = [],
+  places: LicencePlace[] = [],
 ): UsedLicence | null {
   const fee = licenceFeePaise(sub);
   const lines: LicenceLine[] = [];
   const billed: { from: Date; to: Date }[] = [];
+  const left = new Set<string>();
   let start = sub.currentCycleStart;
   let end = sub.currentCycleEnd;
   while (indiaDays(start, to) > 0) {
@@ -152,19 +163,33 @@ export function usedLicence(
       0,
     );
     const daysInPeriod = indiaDays(start, end);
-    if (days === daysInPeriod) {
+    const dates = spans
+      .map(
+        (span) =>
+          `${formatInvoiceDate(span.from)} to ${formatInvoiceDate(lastDayBefore(span.to))}`,
+      )
+      .join(", ");
+    if (fee > 0 && days === daysInPeriod) {
       lines.push(wholePeriodLine(sub));
-    } else if (days > 0) {
-      const dates = spans
-        .map(
-          (span) =>
-            `${formatInvoiceDate(span.from)} to ${formatInvoiceDate(lastDayBefore(span.to))}`,
-        )
-        .join(", ");
+    } else if (fee > 0 && days > 0) {
       lines.push({
         description: `${wholePeriodLine(sub).description}, ${days} of ${daysInPeriod} days (${dates})`,
         quantity: 1,
         unitPricePaise: prorate(fee, days, daysInPeriod, "round"),
+      });
+    }
+    const ended = endedPlaceDays(places, spans);
+    if (ended.days > 0) {
+      for (const person of ended.people) left.add(person);
+      lines.push({
+        description: `Per-seat license, ${ended.people.length === 1 ? "1 seat" : `${ended.people.length} seats`} that ended, ${ended.days} seat-days of a ${daysInPeriod}-day period (${dates})`,
+        quantity: 1,
+        unitPricePaise: prorate(
+          sub.ratePerSeatPaise ?? 0,
+          ended.days,
+          daysInPeriod,
+          "round",
+        ),
       });
     }
     billed.push(...spans);
@@ -183,6 +208,7 @@ export function usedLicence(
       (sum, line) => sum + line.quantity * line.unitPricePaise,
       0,
     ),
+    people: sub.model === "PER_SEAT" ? sub.activeSeatCount + left.size : null,
   };
 }
 
@@ -206,13 +232,27 @@ export function licenceInvoices(
   });
 }
 
+/** What the days before `end` still cost, read as they stand; null when every day is invoiced. */
+export async function readUsedLicence(
+  db: PrismaLike,
+  sub: LicenceSubscription,
+  end: Date,
+): Promise<UsedLicence | null> {
+  return usedLicence(
+    sub,
+    end,
+    await licenceInvoices(db, sub),
+    await licencePlaces(db, sub),
+  );
+}
+
 /** The days before `end` that no invoice covers; null when there are none. */
 export async function openLicenceDays(
   db: PrismaLike,
   sub: LicenceSubscription,
   end: Date,
 ): Promise<{ from: Date; lastDay: Date } | null> {
-  const used = usedLicence(sub, end, await licenceInvoices(db, sub));
+  const used = await readUsedLicence(db, sub, end);
   return used && { from: used.from, lastDay: lastDayBefore(used.to) };
 }
 
@@ -236,7 +276,7 @@ export async function quoteUsedLicence(
 ): Promise<LicenceBill | null> {
   if (!isPlatformGstRegistered()) return null;
   const { sub } = args;
-  const used = usedLicence(sub, args.until, await licenceInvoices(db, sub));
+  const used = await readUsedLicence(db, sub, args.until);
   if (!used) return null;
   const org = await db.organization.findUniqueOrThrow({
     where: { id: args.organizationId },
@@ -252,7 +292,7 @@ export async function quoteUsedLicence(
   return {
     from: used.from.toISOString(),
     lastDay: lastDayBefore(used.to).toISOString(),
-    people: sub.model === "PER_SEAT" ? sub.activeSeatCount : null,
+    people: used.people,
     subtotalPaise: gst.subtotalPaise,
     taxPaise: gst.totalPaise - gst.subtotalPaise,
     totalPaise: gst.totalPaise,
@@ -281,7 +321,7 @@ export interface SettledLicence {
  * Invoices the used days and moves the licence clock past them, in the caller's
  * transaction. The row is claimed by compare-and-set on the terms as read, as
  * the licence job claims a period, so of two changes, or a change and a job, one
- * bills a day; the invoices are read under that claim. Call it before touching
+ * bills a day; the invoices and the places are read under that claim. Call it before touching
  * the contract: the job locks the subscription first too. Refuses an amount
  * other than `expectedTotalPaise`.
  */
@@ -310,7 +350,7 @@ export async function settleUsedLicence(
   if (claimed.count === 0) throw licenceBillChanged();
 
   const invoiced = await licenceInvoices(tx, sub);
-  const used = usedLicence(sub, until, invoiced);
+  const used = usedLicence(sub, until, invoiced, await licencePlaces(tx, sub));
   const owes = used !== null && used.subtotalPaise > 0;
   const registered = isPlatformGstRegistered();
   const expected = args.expectedTotalPaise ?? 0;
@@ -377,7 +417,7 @@ export async function settleUsedLicence(
     throw licenceBillChanged({
       from: used.from.toISOString(),
       lastDay: lastDayBefore(used.to).toISOString(),
-      people: sub.model === "PER_SEAT" ? sub.activeSeatCount : null,
+      people: used.people,
       subtotalPaise: used.subtotalPaise,
       taxPaise: invoice.totalPaise - used.subtotalPaise,
       totalPaise: invoice.totalPaise,

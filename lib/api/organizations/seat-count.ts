@@ -143,54 +143,43 @@ export async function releaseSeatsForClosedAssignments(
 }
 
 /**
- * E2E-audit P1 fix — seat-count release for member-lifecycle cascades.
- *
- * The assignment-cancel paths on the assignment routes already decrement the
- * billed seat, but the MEMBER-level cascades (removal via DELETE/PATCH,
- * DPDP erasure) terminated live ProgramAssignments without
- * releasing their seats — a deprovisioned member stayed fully counted against
- * `activeSeatCount` while any future PER_SEAT enablement would bill them.
- * Call AFTER the assignments have been stamped CANCELLED; pass the same
- * membership ids whose assignments were just terminated. Best-effort per
- * program: non-LICENSED_SEAT programs and unlicensed contracts no-op inside
- * `adjustActiveSeatCount`.
+ * Ends every live place these members hold, when they leave, are removed or are
+ * erased, and takes each one out of the billed count. A place still in its
+ * period ends at `now`; one whose period is over, and which the cycle job would
+ * otherwise carry on, keeps its own end. The rows stay, so a per-person licence
+ * can bill the days they were held. Returns how many places ended.
  */
-export async function releaseSeatsForTerminatedAssignments(
+export async function endMemberPlaces(
   tx: Tx,
   orgMembershipIds: string[],
-  // #1744 row 4 — the instant the caller stamped as `periodEnd`. Selecting
-  // `periodEnd >= new Date()` here matched nothing: the caller's stamp is
-  // always a few milliseconds older than this helper's clock, so every
-  // member-removal and erasure cascade released zero seats.
-  closedAt: Date,
+  now: Date,
 ): Promise<number> {
   if (orgMembershipIds.length === 0) return 0;
-
-  const terminated = await tx.programAssignment.findMany({
-    where: {
-      orgMembershipId: { in: orgMembershipIds },
-      periodEnd: closedAt,
-      status: "CANCELLED",
-    },
+  const held = { orgMembershipId: { in: orgMembershipIds } };
+  const running = await tx.programAssignment.updateManyAndReturn({
+    where: { ...held, status: "ACTIVE", periodEnd: { gte: now } },
+    data: { periodEnd: now, status: "CANCELLED" },
     select: { programId: true },
   });
-
-  const seen = new Set<string>();
-  for (const assignment of terminated) {
-    if (seen.has(assignment.programId)) continue;
-    seen.add(assignment.programId);
-    try {
-      await adjustActiveSeatCount(tx, {
-        programId: assignment.programId,
-        delta: -1,
-      });
-    } catch (err) {
-      // A concurrent double-release losing the underflow guard is a benign
-      // outcome (the count is already correct); anything else propagates.
-      if (!(err instanceof SeatCountUnderflowError)) throw err;
-    }
+  const over = await tx.programAssignment.updateManyAndReturn({
+    where: { ...held, status: "ACTIVE", periodEnd: { lt: now } },
+    data: { status: "CANCELLED" },
+    select: { programId: true },
+  });
+  // A paused place is not in the billed count.
+  const paused = await tx.programAssignment.updateMany({
+    where: { ...held, status: "PAUSED", periodEnd: { gte: now } },
+    data: { periodEnd: now, status: "CANCELLED" },
+  });
+  const ended = [...running, ...over];
+  for (const programId of new Set(ended.map((place) => place.programId))) {
+    await releaseSeatsForClosedAssignments(
+      tx,
+      programId,
+      ended.filter((place) => place.programId === programId).length,
+    );
   }
-  return seen.size;
+  return ended.length + paused.count;
 }
 
 /**

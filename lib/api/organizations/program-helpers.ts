@@ -135,7 +135,8 @@ export class ProgramSeatEndedError extends Error {
 
 /**
  * Brings back these members' cancelled seats from the same start date, and returns who got
- * one. The usage stays on the row, so a cancel never resets the cap.
+ * one. The usage stays on the row, so a cancel never resets the cap, and the new end is
+ * never earlier than the day the seat was held until.
  */
 export async function reviveCancelledSeats(
   tx: Tx,
@@ -152,6 +153,7 @@ export async function reviveCancelledSeats(
       orgMembershipId: { in: params.orgMembershipIds },
       periodStart: params.periodStart,
       status: "CANCELLED",
+      periodEnd: { lte: params.periodEnd },
       rolledToAssignmentId: null,
     },
     data: { status: "ACTIVE", periodEnd: params.periodEnd },

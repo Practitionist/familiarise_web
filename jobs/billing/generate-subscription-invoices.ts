@@ -29,6 +29,7 @@ import { istDayOfMonth } from "@/lib/compliance/ist-period";
 import { createRunReport } from "@/lib/email/send-report";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
+import { licencePlaces } from "@/lib/payments/billing/licence-places";
 import {
   licenceFeePaise,
   licenceTermsAsRead,
@@ -36,7 +37,7 @@ import {
 } from "@/lib/payments/billing/licence-invoice";
 import {
   announceSettledLicence,
-  licenceInvoices,
+  readUsedLicence,
   settleEndedTerm,
   usedLicence,
   type SettledLicence,
@@ -211,15 +212,20 @@ async function generateSubscriptionInvoices(
     if (signal.aborted) break;
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
-    // Nothing to charge: its days stay open, and it takes no claim from the limit.
-    if (licenceFeePaise(sub) <= 0) {
+    const termEnd = openTermEnd(sub, now);
+    // Nothing to charge, for a place that ended either: its days stay open, and
+    // it takes no claim from the limit.
+    if (
+      licenceFeePaise(sub) <= 0 &&
+      !(await readUsedLicence(prisma, sub, termEnd ?? sub.currentCycleEnd))
+        ?.subtotalPaise
+    ) {
       console.warn(
         `[cron] Skipping subscription ${sub.id} with non-positive subtotal`,
       );
       skipped++;
       continue;
     }
-    const termEnd = openTermEnd(sub, now);
     if (termEnd) {
       attempted += 1;
       try {
@@ -253,58 +259,58 @@ async function generateSubscriptionInvoices(
 
     attempted += 1;
     try {
-      const result = await prisma.$transaction(
-        async (tx) => {
-          // Claim: advance nextInvoiceAt atomically. Only one worker
-          // can win this UPDATE because we gate on the pre-update value.
-          const claimed = await tx.billingSubscription.updateMany({
-            where: {
-              id: sub.id,
-              nextInvoiceAt: { lte: asOf },
-              // A seat change, re-price, contract swap or suspension since the read
-              // matches zero rows; the next run bills the terms as they stand then.
-              ...licenceTermsAsRead(sub),
-              contract: billedContractWhere(now),
-            },
-            data: {
-              currentCycleStart: nextStart,
-              currentCycleEnd: nextEnd,
-              nextInvoiceAt: nextEnd,
-              // New cycle, new reminder window — clear the gate so
-              // the upcoming-renewal Novu fires once before nextEnd.
-              renewalReminderSentAt: null,
-            },
-          });
-          if (claimed.count === 0) {
-            return { claimed: false as const };
-          }
+      // Retried on a conflict with a place that ends while its days are read.
+      const result = await withSerializableRetry(() =>
+        prisma.$transaction(
+          async (tx) => {
+            // Claim: advance nextInvoiceAt atomically. Only one worker
+            // can win this UPDATE because we gate on the pre-update value.
+            const claimed = await tx.billingSubscription.updateMany({
+              where: {
+                id: sub.id,
+                nextInvoiceAt: { lte: asOf },
+                // A seat change, re-price, contract swap or suspension since the read
+                // matches zero rows; the next run bills the terms as they stand then.
+                ...licenceTermsAsRead(sub),
+                contract: billedContractWhere(now),
+              },
+              data: {
+                currentCycleStart: nextStart,
+                currentCycleEnd: nextEnd,
+                nextInvoiceAt: nextEnd,
+                // New cycle, new reminder window — clear the gate so
+                // the upcoming-renewal Novu fires once before nextEnd.
+                renewalReminderSentAt: null,
+              },
+            });
+            if (claimed.count === 0) {
+              return { claimed: false as const };
+            }
 
-          // Days raised by hand are not billed again; the period still passes.
-          const used = usedLicence(
-            sub,
-            sub.currentCycleEnd,
-            await licenceInvoices(tx, sub),
-          );
-          if (!used) return { claimed: true as const, covered: true as const };
+            // Days raised by hand are not billed again; the period still passes.
+            const used = await readUsedLicence(tx, sub, sub.currentCycleEnd);
+            if (!used)
+              return { claimed: true as const, covered: true as const };
 
-          const invoice = await mintLicenceInvoice(tx, {
-            org: sub.contract.organization,
-            billingAccountId: sub.billingAccountId,
-            contractId: sub.contract.id,
-            paymentTermsDays: sub.contract.paymentTermsDays,
-            lines: used.lines,
-            cycleStart: sub.currentCycleStart,
-            cycleEnd: sub.currentCycleEnd,
-            supplierStateCode: supplierState,
-            onNumber: (invoiceNumber) => {
-              competingInvoiceNumber = invoiceNumber;
-            },
-          });
-          return { claimed: true as const, ...invoice };
-        },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        },
+            const invoice = await mintLicenceInvoice(tx, {
+              org: sub.contract.organization,
+              billingAccountId: sub.billingAccountId,
+              contractId: sub.contract.id,
+              paymentTermsDays: sub.contract.paymentTermsDays,
+              lines: used.lines,
+              cycleStart: sub.currentCycleStart,
+              cycleEnd: sub.currentCycleEnd,
+              supplierStateCode: supplierState,
+              onNumber: (invoiceNumber) => {
+                competingInvoiceNumber = invoiceNumber;
+              },
+            });
+            return { claimed: true as const, ...invoice };
+          },
+          {
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          },
+        ),
       );
 
       if (result.claimed && "covered" in result) {
@@ -491,8 +497,6 @@ async function sendRenewalReminders(
   let sent = 0;
   for (const sub of due) {
     if (signal.aborted) break;
-    const expectedTotalPaise = licenceFeePaise(sub);
-
     const daysUntilRenewal = Math.max(
       0,
       Math.ceil(
@@ -515,6 +519,9 @@ async function sendRenewalReminders(
     if (claimed.count === 0) continue;
 
     try {
+      const places = await licencePlaces(prisma, sub);
+      const expectedTotalPaise =
+        usedLicence(sub, sub.currentCycleEnd, [], places)?.subtotalPaise ?? 0;
       const orgId = sub.contract.organization.id;
       const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing?tab=licence`;
       const ownerRows = prisma.orgMembership?.findMany
