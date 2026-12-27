@@ -81,7 +81,7 @@ export function whyWeCheck(
 }
 
 /** Which payouts Familiarise checks, for one already approved here. */
-export const WHAT_WE_CHECK = `We check a payout ourselves too when it takes what you’re paid in ${DAYS} days above ${ABOVE}, or when it was prepared within ${CHANGE_DAYS} days of a change of bank account.`;
+export const WHAT_WE_CHECK = `We check a payout ourselves too when it takes you above ${ABOVE}, counting what is approved and not paid yet and what you were paid in the last ${DAYS} days, or when it was prepared within ${CHANGE_DAYS} days of a change of bank account.`;
 
 export const PAYOUT_STATES = [
   { value: "any", label: "Any status" },

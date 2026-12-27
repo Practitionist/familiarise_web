@@ -581,11 +581,17 @@ describe("payouts to organisations", () => {
     });
     expect(
       item.getByText(
-        /With ₹50,000 in their other payouts, it takes them above/,
+        /With ₹50,000 in their other payouts, it takes them above ₹50,000\./,
       ),
     ).toBeInTheDocument();
     expect(
       item.getByText(/approved by Olivia Brown for the organisation/),
+    ).toBeInTheDocument();
+    // Unpaid money counts at any age; only what was paid stops counting.
+    expect(
+      screen.getByText(
+        /above ₹50,000, counting approved payouts not paid yet and those paid in the last 30 days/,
+      ),
     ).toBeInTheDocument();
   });
 

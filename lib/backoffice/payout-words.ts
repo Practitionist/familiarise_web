@@ -16,7 +16,6 @@ import type { Tone } from "@/lib/ui/tone";
 import {
   ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS,
   ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE,
-  ORG_PAYOUT_PLATFORM_APPROVAL_DAYS,
   type OrgPayoutPlatformReview,
 } from "@/lib/payments/payouts/payout-requirements";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
@@ -139,8 +138,8 @@ export function platformReviewLine(
   if (review.why === "account-changed")
     return `It was made within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to their bank account.`;
   return review.recentPaise > 0
-    ? `With ${rupees(review.recentPaise)} in their other payouts, it takes them above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE} in ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days.`
-    : `It is above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE}, the most they can take in ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days without us.`;
+    ? `With ${rupees(review.recentPaise)} in their other payouts, it takes them above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE}.`
+    : `It is above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE} by itself.`;
 }
 
 /** Who or what is holding an expert's pay back. */

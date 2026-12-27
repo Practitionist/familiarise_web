@@ -157,17 +157,17 @@ Example, with a ₹2,500 limit and a ₹5,000 cap: a first payout of ₹1,800 is
 
 The earlier rule approved by amount alone, and nothing asked whether the expert had ever been paid, had just changed bank details, or was being paid far more than usual. The controls let the owner launch in stages without a redeploy: a limit of ₹0 approves everything by hand, friendly experts are chosen by hand approval, and the limit is raised after clean weeks. Organisation payouts get only the stop switch, because each already needs the organisation's approval. One administrator decides, with no second approver at any amount.
 
-| Considered                                                  | Why not                                                                                    |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Settings in Upstash Redis                                   | It fails open when unreadable, which is wrong for money                                    |
-| One environment variable per setting                        | Every change needs a redeploy                                                              |
-| "Changed recently" of 48 hours, or of 14 or 30 days         | 48 hours never fires past the cooling-off; longer windows put honest experts in a queue    |
-| Hold a payout over a daily cap for a person, or not mint it | More work for the same safety, or the payout is hidden from the expert for a week          |
-| One daily cap, or one across both rails                     | Two totals on this rail; org payouts approved twice would use up the experts' budget       |
-| Gates and caps on organisation payouts                      | They already need the organisation's approval, and the platform's above ₹50,000 in 30 days |
-| Tell the expert which gate held them                        | It teaches which thresholds to stay under                                                  |
-| A separate approve-by-hand switch, or an allowlist          | A second knob that can disagree with the limit                                             |
-| Reject a paused expert's pending payouts automatically      | It emails "payout failed" for an operator's precaution                                     |
+| Considered                                                  | Why not                                                                                                    |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Settings in Upstash Redis                                   | It fails open when unreadable, which is wrong for money                                                    |
+| One environment variable per setting                        | Every change needs a redeploy                                                                              |
+| "Changed recently" of 48 hours, or of 14 or 30 days         | 48 hours never fires past the cooling-off; longer windows put honest experts in a queue                    |
+| Hold a payout over a daily cap for a person, or not mint it | More work for the same safety, or the payout is hidden from the expert for a week                          |
+| One daily cap, or one across both rails                     | Two totals on this rail; org payouts approved twice would use up the experts' budget                       |
+| Gates and caps on organisation payouts                      | They already need the organisation's approval, and the platform's above ₹50,000 unpaid, or paid in 30 days |
+| Tell the expert which gate held them                        | It teaches which thresholds to stay under                                                                  |
+| A separate approve-by-hand switch, or an allowlist          | A second knob that can disagree with the limit                                                             |
+| Reject a paused expert's pending payouts automatically      | It emails "payout failed" for an operator's precaution                                                     |
 
 **Example.** The starting values apply and Hannah's first payout of ₹4,000.00 is `PENDING` with `FIRST_PAYOUT` and `ABOVE_AUTO_LIMIT`. An administrator approves it and it is sent. Later the limit is ₹5,000.00, and other experts were sent ₹20,000.00 today and Hannah ₹4,000.00. Her ₹3,000.00 payout passes the gates, but ₹27,000.00 would cross the ₹25,000.00 platform cap, so it waits for the first run after IST midnight unless an administrator bypasses the caps for it.
 
