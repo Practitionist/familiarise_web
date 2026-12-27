@@ -242,9 +242,12 @@ function DeclareDialog({
   const window = incidentWindowBody(from, until);
   const reach = useReach(window);
   const found = window ? reach.data : undefined;
-  const sessions = found
-    ? `${found.sessions.toLocaleString("en-IN")}${found.capped ? " or more" : ""}`
-    : "";
+  // An estimate: the job reads the sessions again when it runs.
+  const about = (n: number) => {
+    if (n === 0) return "None";
+    const shown = n.toLocaleString("en-IN");
+    return found?.capped ? `${shown} or more` : `About ${shown}`;
+  };
   let problem: string | null = null;
   if (window && reach.isError) problem = reach.error.message;
 
@@ -256,21 +259,17 @@ function DeclareDialog({
       onOpenChange={(open) => !open && onClose()}
       title="Was our side broken?"
       description="Everyone in a session during this time gets it back: a refund, or a free new time."
-      confirmLabel={
-        found && found.sessions > 0
-          ? `Undo ${found.capped ? "these" : plural(found.sessions, "session")}`
-          : "Add it"
-      }
+      confirmLabel="Add it"
       canConfirm={found !== undefined}
       requireReason={{ label: "What broke" }}
       requireTyped={TYPED_CONFIRM_WORDS.refund}
       confirmFor={`${from}:${until}`}
-      warning="Every one of these sessions is undone and the refunds start by themselves, within about an hour. It can’t be undone or edited."
+      warning="Every session our job finds in this time is undone, within about an hour. The money for a consultation or a paid trial goes back 48 hours after that, unless they take a free new time first. Other refunds go right away. It can’t be undone or edited."
       onConfirm={async ({ reason, typed }) => {
         await door(
           "/api/admin/incidents",
           { ...window, reason, confirm: typed },
-          "Outage added. The refunds start by themselves",
+          "Outage added. Its sessions are undone within about an hour",
         );
       }}
     >
@@ -310,12 +309,14 @@ function DeclareDialog({
           items={[
             [
               "Sessions in this time",
-              sessions,
-              found.sessions > 0
-                ? kindsText(found.byKind)
-                : "Nothing is refunded",
+              about(found.sessions),
+              found.sessions > 0 && kindsText(found.byKind),
             ],
-            ["People booked on them", found.learners.toLocaleString("en-IN")],
+            [
+              "People booked on them",
+              about(found.learners),
+              "Counted now. The job counts again when it runs.",
+            ],
           ]}
         />
       )}
@@ -341,7 +342,7 @@ function FinishDialog({
       confirmLabel="Finish it"
       requireReason={{}}
       requireTyped={TYPED_CONFIRM_WORDS.refund}
-      warning="Every session in this time is undone, and what people are still owed goes out now, refunds too. It can’t be undone."
+      warning="Every session in this time is undone, and what is due goes out now. A refund still inside its 48 hours goes out when they are over. It can’t be undone."
       onConfirm={async ({ reason, typed }) => {
         await door(
           `/api/admin/incidents/${incident.id}/settle`,

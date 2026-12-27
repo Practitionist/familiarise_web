@@ -137,6 +137,7 @@ describe("the steps", () => {
       method: "POST",
       url: API,
       body: {
+        expected: { windowId: null, phase: "OFF" },
         phase: "DEGRADED",
         reason: "Back in an hour",
         estimatedEnd: "2026-12-20T04:30:00.000Z",
@@ -168,7 +169,15 @@ describe("the steps", () => {
       await waitFor(() => expect(sent()).toHaveLength(1));
       expect(sent()[0]).toMatchObject({
         method,
-        body: { phase: "OFFLINE", reason: "Moving house", confirm: "OFFLINE" },
+        body: {
+          phase: "OFFLINE",
+          reason: "Moving house",
+          confirm: "OFFLINE",
+          expected:
+            status === OPEN
+              ? { windowId: null, phase: "OFF" }
+              : { windowId: "w-1", phase: status.state.phase },
+        },
       });
     },
   );
@@ -208,6 +217,121 @@ describe("the steps", () => {
         }),
       ),
     );
+  });
+});
+
+describe("when the site changes under an open step", () => {
+  /** A step whose request is refused, after which the site reads as `after`. */
+  async function refusedStep(
+    before: unknown,
+    after: unknown,
+    [button, go, method]: [string, string, string],
+  ) {
+    let status = before;
+    open(() => status, {
+      [`${method} ${API}`]: () => {
+        status = after;
+        return reply(409, { error: "Another maintenance change is running" });
+      },
+    });
+    await start(button);
+    type("What people read", "Moving house");
+    if (go === "Take it offline") type(/to confirm/, "OFFLINE");
+    await confirm(go);
+    return screen.findByText(/Another maintenance change is running/);
+  }
+
+  it("never turns closing an open site into closing a paused one", async () => {
+    await refusedStep(OPEN, closed("DEGRADED", { id: "w-2" }), [
+      "Take it offline",
+      "Take it offline",
+      "POST",
+    ]);
+    const shown = await dialog();
+    expect(
+      shown.getByText(/Booking and payments are paused now/),
+    ).toBeInTheDocument();
+    expect(shown.queryByRole("button", { name: "Take it offline" })).toBeNull();
+    await confirm("Start again");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent()).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Open the site" })).toBeEnabled();
+  });
+
+  it("never acts on a window opened after the step was", async () => {
+    await refusedStep(closed("DEGRADED"), closed("DEGRADED", { id: "w-2" }), [
+      "Change the words",
+      "Save it",
+      "PATCH",
+    ]);
+    expect(
+      (await dialog()).queryByRole("button", { name: "Save it" }),
+    ).toBeNull();
+  });
+
+  it("keeps the refusal when the state can't be read afterwards, and offers no step", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const refusal = await refusedStep(OPEN, reply(503, {}), [
+      "Pause booking and payments",
+      "Pause them",
+      "POST",
+    ]);
+    expect(refusal).toHaveAttribute("role", "alert");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Pause|Take it/ })).toBeNull();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("cancelling the bookings people couldn't have", () => {
+  const REMEDIATION = `${API}/booking-remediation`;
+  const list = (token: string, ids: string[]) => ({
+    token,
+    appointmentIds: ids,
+    confirmation: `CANCEL ${ids.length} BOOKINGS`,
+    bookings: ids.map((id) => ({
+      id,
+      type: "CONSULTATION",
+      startsAt: "2026-12-11T08:40:00.000Z",
+      endsAt: "2026-12-11T09:40:00.000Z",
+      sessions: 1,
+      participants: ["Priya"],
+      participantCount: 1,
+    })),
+  });
+
+  it("can't start from a list that is being read again, nor from one read for other times", async () => {
+    const { MaintenanceBookingRemediation } = await vi.importActual<
+      typeof import("@/components/dashboard/MaintenanceBookingRemediation")
+    >("@/components/dashboard/MaintenanceBookingRemediation");
+    const answers: ((list: object) => void)[] = [];
+    serve({
+      [REMEDIATION]: { requests: [] },
+      [`POST ${REMEDIATION}`]: () =>
+        new Promise((resolve) => answers.push(resolve)),
+    });
+    renderConsole(<MaintenanceBookingRemediation windowId="w-1" />);
+    type("From (India time)", "2026-12-11T14:00");
+    type("Until", "2026-12-11T15:00");
+    press("Show the bookings");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    answers[0](list("t-1", ["a"]));
+    const cancel = await screen.findByRole("button", {
+      name: "Cancel 1 booking",
+    });
+    await waitFor(() => expect(cancel).toBeEnabled());
+
+    press("Show the bookings");
+    expect(cancel).toBeDisabled();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    type("Until", "2026-12-11T16:00");
+    answers[1](list("t-2", ["a", "b"]));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Show the bookings" }),
+      ).toBeEnabled(),
+    );
+    expect(screen.queryByRole("button", { name: /^Cancel/ })).toBeNull();
   });
 });
 

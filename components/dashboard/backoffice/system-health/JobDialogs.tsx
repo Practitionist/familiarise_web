@@ -49,13 +49,13 @@ export function RunJobDialog({
   );
 }
 
-/** What a finished check says: how much it looked at, and whether more is left. */
+/** What a finished check says: how much it looked at. A short batch can have run out of time, so it never says that was all. */
 function checkedText(data: Record<string, unknown>): string {
   const batch = reconcileFeedbackSchema.safeParse(data).data?.batch;
   if (!batch) return "Check finished";
   return batch.full
     ? `Checked ${batch.processed}. There may be more, so run it again`
-    : `Checked ${batch.processed}. That was all of them`;
+    : `Checked ${batch.processed}`;
 }
 
 /** Runs one part of a money check, for the operator who wants an answer before its next run. */

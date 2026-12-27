@@ -284,7 +284,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export interface LogChange {
   label: string;
-  /** Null when the log holds no earlier value. */
+  /** Null when the log holds no such value; an empty value it does hold reads "nothing". */
   before: string | null;
   after: string | null;
 }

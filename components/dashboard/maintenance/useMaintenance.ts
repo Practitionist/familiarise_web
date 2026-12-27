@@ -11,6 +11,7 @@ import {
   maintenanceStatusSchema,
   preflightSchema,
   type MaintenanceChange,
+  type MaintenancePhase,
   type MaintenanceState,
   type MaintenanceWindow,
   type Preflight,
@@ -25,6 +26,12 @@ export interface MaintenanceInput {
   reason: string;
   /** An India wall time, as every operator time is typed; "" for none. */
   estimatedEnd: string;
+}
+
+/** The window (null for none) and phase a change was decided on; the server refuses it for any other. */
+export interface SiteSeen {
+  windowId: string | null;
+  phase: MaintenancePhase;
 }
 
 /** The word the operator typed in a dialog, forwarded as given; the hook never adds one. */
@@ -56,6 +63,8 @@ export function useMaintenance() {
   );
   const [preflight, setPreflight] = useState<Preflight | null>(null);
   const [preflightLoading, setPreflightLoading] = useState(false);
+  /** Why the last change was refused, for when the state can't be read afterwards and the dialog goes with it. */
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   const fetchState = useCallback(async () => {
     try {
@@ -88,9 +97,10 @@ export function useMaintenance() {
   /** Sends one change. Setup that only partly worked is said in a toast: the change itself stands. */
   const change = async (
     method: "POST" | "PATCH" | "DELETE",
-    body: Record<string, string | undefined>,
+    body: Record<string, unknown> & { expected: SiteSeen },
     done: string,
   ): Promise<MaintenanceChange> => {
+    setRefusal(null);
     try {
       const res = await fetch(MAINTENANCE_API, {
         method,
@@ -115,12 +125,16 @@ export function useMaintenance() {
           : { title: done },
       );
       return data;
+    } catch (error) {
+      setRefusal(error instanceof Error ? error.message : null);
+      throw error;
     } finally {
       await Promise.allSettled([fetchState(), refreshBanner()]);
     }
   };
 
   const start = async (
+    expected: SiteSeen,
     phase: ActivePhase,
     { reason, estimatedEnd }: MaintenanceInput,
     confirm?: string,
@@ -128,6 +142,7 @@ export function useMaintenance() {
     const data = await change(
       "POST",
       {
+        expected,
         phase,
         reason,
         estimatedEnd: endIso(estimatedEnd),
@@ -141,6 +156,7 @@ export function useMaintenance() {
 
   /** Changes the words or the end of a running window, or moves it to `phase`. */
   const update = async (
+    expected: SiteSeen,
     phase: ActivePhase | undefined,
     { reason, estimatedEnd }: MaintenanceInput,
     confirm?: string,
@@ -148,6 +164,7 @@ export function useMaintenance() {
     await change(
       "PATCH",
       {
+        expected,
         reason,
         estimatedEnd: endIso(estimatedEnd),
         ...(phase ? { phase } : {}),
@@ -157,8 +174,8 @@ export function useMaintenance() {
     );
   };
 
-  const end = async (reason: string) => {
-    await change("DELETE", { reason }, "The site is open");
+  const end = async (expected: SiteSeen, reason: string) => {
+    await change("DELETE", { expected, reason }, "The site is open");
     setBypassSecret(null);
     setBypassCookieToken(null);
   };
@@ -195,6 +212,7 @@ export function useMaintenance() {
     bypassCookieToken,
     preflight,
     preflightLoading,
+    refusal,
     fetchState,
     start,
     update,

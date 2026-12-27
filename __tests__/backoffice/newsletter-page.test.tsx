@@ -23,7 +23,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -235,6 +239,32 @@ describe("campaigns", () => {
       screen.getByText(/it may have arrived, so we don’t send it again/),
     ).toBeTruthy();
   });
+
+  it.each([
+    ["an empty list", [], "Sent newsletters could not be loaded"],
+    ["a list", [finished(0)], /could not be loaded again/],
+  ])(
+    "says so when %s can't be read again, and offers another try",
+    async (_what, before, says) => {
+      mockCampaigns.list = before;
+      renderPage();
+      await screen.findByText(
+        before.length ? "Launch" : "No newsletter sent yet",
+      );
+      const answer = mockFetch.getMockImplementation();
+      mockFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+        url.endsWith("/broadcast")
+          ? new Response("{}", { status: 500 })
+          : answer?.(url, init),
+      );
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      expect(await screen.findByText(says)).toBeTruthy();
+      expect(screen.getByRole("button", { name: /again/i })).toBeEnabled();
+      expect(screen.queryByText("No newsletter sent yet")).toBeNull();
+      expect(screen.queryAllByText("Launch")).toHaveLength(before.length);
+    },
+  );
 
   it("says nothing of unconfirmed messages when there are none", async () => {
     mockCampaigns.list = [finished(0)];
