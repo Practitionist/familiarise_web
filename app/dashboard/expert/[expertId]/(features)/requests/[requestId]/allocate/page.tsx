@@ -3,7 +3,10 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { DashboardViewportFill } from "@/components/dashboard/DashboardViewportFill";
-import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
+import {
+  requirePersonalProfileAccess,
+  viewerOwnsPersonalProfile,
+} from "@/lib/auth/personal-dashboard-access";
 import {
   ALLOCATION_APPROVABLE_FROM,
   RESCHEDULE_OPEN_STATUSES,
@@ -117,14 +120,16 @@ export async function generateMetadata({
 }: Readonly<PageProps>): Promise<Metadata> {
   const { expertId, requestId } = await params;
   const { type } = await searchParams;
+  // Metadata runs beside the page's guard and is not covered by it.
+  if (!(await viewerOwnsPersonalProfile("expert", expertId))) {
+    return { title: "Set times — Familiarise" };
+  }
   const request = await loadRequest(
     requestId,
     type === "mentorship" ? "mentorship" : "consultation",
     expertId,
   );
-  // Metadata runs BEFORE the body's guards and is not covered by them, so the
-  // same ownership check runs here — otherwise the tab title named the
-  // offering and the buyer for any request id a signed-in expert tried.
+  // Otherwise the title names the offering and the buyer of another expert's request.
   if (!request || request.expertProfileId !== expertId) {
     return { title: "Set times — Familiarise" };
   }

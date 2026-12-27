@@ -27,8 +27,14 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { z } from "zod";
 
 const mockPush = vi.hoisted(() => vi.fn());
+const mockLoadPage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/navigation/history", async (original) => ({
+  ...(await original<typeof import("../../lib/navigation/history")>()),
+  loadPage: (target: string) => mockLoadPage(target),
+}));
 const mockRefresh = vi.hoisted(() => vi.fn());
 let mockSearch = vi.hoisted(() => new URLSearchParams());
 vi.mock("next/navigation", () => ({
@@ -57,7 +63,9 @@ vi.mock(
 import { User360Client } from "../../app/dashboard/(backoffice)/[tree]/users/[userId]/User360Client";
 import { BackofficeCapabilityProvider } from "../../components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { resolveBackofficeCapability } from "../../lib/backoffice/capability";
+import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
 import type { User360 } from "../../lib/backoffice/user-360";
+import { viewDashboardShape } from "../../lib/dashboard/dashboard-view";
 import { refuseNextWriteAsStale } from "../fixtures/stale-sign-in";
 
 // jsdom has no media queries or ResizeObserver; the dialogs and radios read them.
@@ -408,7 +416,7 @@ describe("the overflow menu", () => {
       within(dialog).getByRole("button", { name: "Open dashboard" }),
     );
     await waitFor(() =>
-      expect(mockPush).toHaveBeenCalledWith("/dashboard/expert/ep-1/home"),
+      expect(mockLoadPage).toHaveBeenCalledWith("/dashboard/expert/ep-1/home"),
     );
     const sent = requests.find((r) => r.url.endsWith("/view-dashboard"));
     expect(sent?.url).toBe("/api/admin/users/u-1/view-dashboard");
@@ -416,6 +424,51 @@ describe("the overflow menu", () => {
       facet: "expert",
       reason: "Checking a reported booking",
     });
+  });
+
+  it("opens the reason box for an operator sent here, and carries the page they asked for", async () => {
+    const asked = "/dashboard/learner/lp-1/payments";
+    global.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push({ url: String(input), init });
+        return { ok: true, json: async () => ({ href: asked }) };
+      },
+    ) as unknown as typeof fetch;
+    renderPage(
+      expert(),
+      "STAFF",
+      `viewDashboard=learner&returnTo=${encodeURIComponent(asked)}`,
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open Priya Anderson's dashboard?",
+    });
+    fireEvent.change(within(dialog).getByLabelText("Why are you opening it?"), {
+      target: { value: "Checking a reported charge" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open dashboard" }),
+    );
+    await waitFor(() => expect(mockLoadPage).toHaveBeenCalledWith(asked));
+
+    const sent = requests.find((r) => r.url.endsWith("/view-dashboard"));
+    const body: unknown = JSON.parse(String(sent?.init?.body));
+    expect(body).toEqual({
+      facet: "learner",
+      reason: "Checking a reported charge",
+      returnTo: asked,
+    });
+    // The door parses exactly what the box sends.
+    expect(
+      z
+        .strictObject({ ...viewDashboardShape, reason: opsReasonSchema })
+        .parse(body),
+    ).toEqual(body);
+  });
+
+  it("opens no reason box for a side the person does not have", () => {
+    renderPage(person(), "STAFF", "viewDashboard=expert");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("gives staff the dashboards and Trace, and no error lookup", () => {
