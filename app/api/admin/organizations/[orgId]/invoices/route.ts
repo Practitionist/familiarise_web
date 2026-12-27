@@ -13,7 +13,7 @@ import {
   CreateOrgInvoiceSchema,
   notifyCreatedOrgInvoice,
 } from "@/lib/payments/billing/create-org-invoice";
-import { assertPlatformMayInvoice } from "@/lib/payments/billing/platform-invoice-door";
+import { assertMayRaise } from "@/lib/payments/billing/platform-invoice-door";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { getAppUrl } from "@/lib/url";
 
@@ -31,10 +31,9 @@ export const POST = withOpsAction(
         input: body,
       });
       const { invoice } = created;
-      await assertPlatformMayInvoice(tx, {
+      await assertMayRaise(tx, {
         orgId: params.orgId,
         invoiceId: invoice.id,
-        statuses: ["ACTIVE"],
       });
       return {
         target: { kind: "OrganizationInvoice", id: invoice.id },

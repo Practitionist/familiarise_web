@@ -27,7 +27,7 @@ On a per-person licence the days a place was held are billed once, on the invoic
 - **The amount** is `rate × days held ÷ days in the period`, added up over the people who left, rounded once, on a line of its own. Days are India days, and the day a place ends is not charged.
 - **A day is billed once per person and programme**, however many rows cover it. Places on two programmes are two places.
 - **A person still on the licence never pays twice.** Someone who still has a place, or got a new one, is already charged the whole period for it, so only days they held more places than that are added.
-- **Days nobody held are not billed.** A place given today with a start in the past counts from today, and keeps that day through every roll and replacement. A place cancelled on an earlier day can't be brought back on its old start (409 `ASSIGNMENT_NOT_ACTIVE`), because its row would cover the days between; the person is added again from today.
+- **Days nobody held are not billed.** A place given today with a start in the past counts from today, and keeps that day through every roll and replacement, however late the cycle job makes them. A place cancelled on an earlier day can't be brought back on its old start (409 `ASSIGNMENT_NOT_ACTIVE`), because its row would cover the days between; the person is added again from today.
 - **A started place can't lose its days.** Deleting it, moving its first day, or ending it before today answers 409 `PLACE_STARTED`. Cancel it instead.
 - **Dates can't add days nobody had.** Moving a place that hasn't started to a day before today answers 409 `PLACE_START_PAST`, and lengthening one that ended on an earlier day answers 409 `PLACE_OVER`.
 
@@ -37,7 +37,7 @@ A place still counted after its own end is the one the licence job may meet befo
 
 ### A period nobody held a place in
 
-It costs nothing, so the licence job moves the clock past it without an invoice, one period a run, and the day of the month stays. The rows decide, not the count, so someone who joins before a late job has run is not billed for it either. They pay from the period they join in, whole. A term that ends in such a period leaves nothing open, and no renewal reminder is sent while nothing is owed.
+It costs nothing, so the licence job moves the clock past it without an invoice, one period a run, and the day of the month stays. The rows decide, not the count, so someone who joins before a late job has run is not billed for it either. They pay from the period they join in, whole. An invoice raised by hand for only the days someone held leaves the rest of that period owed. A term that ends in such a period leaves nothing open, and no renewal reminder is sent while nothing is owed.
 
 **Example.** Everyone leaves in January and one person joins on 10 April. January's invoice has the days used, February and March have none, and April is billed whole.
 
@@ -61,7 +61,16 @@ Nothing is billed once an organisation is closed. So both closing doors, the own
 
 The runs are listed apart because an invoice that covers days already invoiced is refused.
 
-**A suspended organisation is invoiced as it is, for what its licence owes.** The platform's two invoice doors, raise and issue, take an invoice that names the licence contract, days that were used, and the amount those days cost before GST. The server works the amount out with the calculation every licence bill uses, so an admin can ask for a part of the days, never for another sum. Anything else answers 409 `ORG_NOT_INVOICEABLE` with the days and the amount that are owed (`lib/payments/billing/platform-invoice-door.ts`), and the invoice window starts from those. A draft the licence job made is issued as it stands. The organisation's status, its public pages and its own doors do not change, so its owners are told of the invoice but can't pay it online; the platform notes their bank transfer.
+**A suspended organisation is invoiced as it is, for its licence only** (`lib/payments/billing/platform-invoice-door.ts`). Anything else answers 409 `ORG_NOT_INVOICEABLE`.
+
+| The platform               | What it may do while the organisation is suspended                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Raises an invoice          | One whole run of open days, from its first to its last, at the amount the server works out. The refusal names each run, and the invoice window starts from the first one |
+| Sends a draft made earlier | Any draft that names licence days, once the last of them is over. Its amount is not worked out again: the count and the contract may have changed since it was made      |
+
+A part of a run is refused because the period someone joins in is charged whole, so two parts priced alone need not add up to it. No open day lies before the billing clock: the clock only passes days that are on an invoice, cost nothing, or were written off with a voided one.
+
+The organisation's status, its public pages and its own doors do not change. So its owners are told of the invoice but can't pay it online, and the platform notes their bank transfer.
 
 **An invoice and a closing never cross.** Both take the licence clock, then the organisation's row, and the invoice doors read the status last. So a closing that got there first is seen and the invoice is rolled back, whatever it was for.
 

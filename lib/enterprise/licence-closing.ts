@@ -2,6 +2,8 @@
  * What a licence still has to bill before its organisation closes. Nothing is
  * billed after that, so both closing doors refuse while any of it is open.
  */
+import type { Prisma } from "@prisma/client";
+
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
 import {
@@ -46,12 +48,20 @@ export async function readOpenLicence(
   db: PrismaLike,
   organizationId: string,
   now: Date,
-  /** An invoice being refused, whose days are then still open. */
-  exceptInvoiceId?: string,
 ): Promise<UnbilledRange[]> {
   const use = await readLicenceUse(db, organizationId, now);
-  return use ? readUnbilledRanges(db, use.sub, use.until, exceptInvoiceId) : [];
+  return use ? readUnbilledRanges(db, use.sub, use.until) : [];
 }
+
+/** A draft that bills licence days: it holds a closing up, and is sent while suspended. */
+export const LICENCE_DRAFT = {
+  status: "DRAFT",
+  contractId: { not: null },
+  billingCycleStart: { not: null },
+  billingCycleEnd: { not: null },
+  // Without one, the days it names are no licence's.
+  billingAccount: { subscription: { isNot: null } },
+} as const satisfies Prisma.OrganizationInvoiceWhereInput;
 
 /**
  * Holds the billing clock as the licence job does. The closing doors and the
@@ -71,13 +81,7 @@ export async function readUnbilledLicence(
 ): Promise<UnbilledLicence> {
   await holdLicence(tx, organizationId, now);
   const drafts = await tx.organizationInvoice.count({
-    where: {
-      organizationId,
-      status: "DRAFT",
-      contractId: { not: null },
-      billingCycleStart: { not: null },
-      totalPaise: { gt: 0 },
-    },
+    where: { ...LICENCE_DRAFT, organizationId, totalPaise: { gt: 0 } },
   });
   const use = await readLicenceUse(tx, organizationId, now);
   return {

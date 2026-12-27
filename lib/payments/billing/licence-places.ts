@@ -39,6 +39,24 @@ const contractFacts = {
   },
 } as const;
 
+/** When each of these places was first given, through every roll and replacement before it. */
+async function firstGiven(
+  db: PrismaLike,
+  ids: string[],
+): Promise<Map<string, Date>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.$queryRaw<{ id: string; at: Date }[]>`
+    WITH RECURSIVE chain AS (
+      SELECT "id" AS "of", "id", "createdAt" FROM "ProgramAssignment"
+      WHERE "id" = ANY(${ids}::uuid[])
+      UNION ALL
+      SELECT chain."of", before."id", before."createdAt" FROM chain
+      JOIN "ProgramAssignment" before ON before."rolledToAssignmentId" = chain."id"
+    )
+    SELECT "of" AS "id", min("createdAt") AS "at" FROM chain GROUP BY "of"`;
+  return new Map(rows.map(({ id, at }) => [id, at]));
+}
+
 /** Every place that is counted, or ended after the running period began, as at `until`. None on a flat fee. */
 export async function licencePlaces(
   db: PrismaLike,
@@ -67,9 +85,7 @@ export async function licencePlaces(
       periodEnd: true,
       createdAt: true,
       rolledToAssignment: { select: { periodStart: true } },
-      rolledFromAssignment: {
-        select: { id: true, periodStart: true, createdAt: true },
-      },
+      rolledFromAssignment: { select: { periodStart: true } },
       program: {
         select: {
           archivedAt: true,
@@ -125,53 +141,45 @@ export async function licencePlaces(
     return endedBefore(row) && !carriesOn(row) ? "lapsed" : "counted";
   };
 
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  /**
-   * When the person was first given the place this row carries on, through every
-   * roll and replacement. A link that is not in `rows` ended before the running
-   * period, so what came before it can't change a day of it.
-   */
-  const givenAt = (row: Row): Date => {
-    let at = row.createdAt;
-    let from = row.rolledFromAssignment;
-    while (from) {
-      at = from.createdAt;
-      from = byId.get(from.id)?.rolledFromAssignment ?? null;
-    }
-    return at;
-  };
+  // Made after its own first day: a late roll and a replacement carry a place on
+  // from when it was first given, and a new place with a past start does not.
+  const madeLate = rows.filter(
+    (row) => istDayStart(row.createdAt) > istDayStart(row.periodStart),
+  );
+  const given = await firstGiven(
+    db,
+    madeLate.filter((row) => row.rolledFromAssignment).map((row) => row.id),
+  );
 
   return rows.map((row) => {
     // The place that carries this one on takes over its days from its own start.
     const next = row.rolledToAssignment?.periodStart;
     // A place given a start in the past was held only since it was given.
-    const given = givenAt(row);
+    const since = given.get(row.id) ?? row.createdAt;
     return {
       orgMembershipId: row.orgMembershipId,
       programId: row.programId,
       state: stateOf(row),
-      from: given > row.periodStart ? given : row.periodStart,
+      from: since > row.periodStart ? since : row.periodStart,
       to: next && next < row.periodEnd ? next : row.periodEnd,
     };
   });
 }
 
 /**
- * PURE. Whether anyone held a place on a day of `spans`. A counted place runs on
- * past its stored end, because the cycle job gives it its next period.
+ * PURE. Whether anyone held a place on a day from `first` up to `end`. A counted
+ * place runs on past its stored end: the cycle job gives it its next period.
  */
 export function anyoneHeld(
   places: LicencePlace[],
-  spans: { from: Date; to: Date }[],
+  first: Date,
+  end: Date,
 ): boolean {
   return places.some((place) => {
     const from = istDayStart(place.from);
+    if (from >= istDayStart(end)) return false;
     const to = istDayStart(place.to);
-    return spans.some((span) =>
-      place.state === "counted"
-        ? from < span.to
-        : from < to && from < span.to && to > span.from,
-    );
+    return place.state === "counted" || (from < to && to > istDayStart(first));
   });
 }
 

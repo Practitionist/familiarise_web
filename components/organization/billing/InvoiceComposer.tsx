@@ -375,11 +375,12 @@ export function InvoiceComposer({
                   />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {owedOnly
-                  ? "An invoice for only some of the days has to ask what those days cost."
-                  : "Fill these when this invoice is the licence fee, so it isn’t billed again. Leave them empty for anything else."}
-              </p>
+              {!owedOnly && (
+                <p className="text-xs text-muted-foreground">
+                  Fill these when this invoice is the licence fee, so it isn’t
+                  billed again. Leave them empty for anything else.
+                </p>
+              )}
             </fieldset>
           )}
           <div className="space-y-2">

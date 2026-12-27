@@ -259,7 +259,7 @@ export function OrgOverviewTab({
       {org.billingAccount && (
         <InvoiceComposer
           // What is owed changes with every invoice, and the form starts from it.
-          key={org.openLicence.map((r) => r.from.getTime()).join()}
+          key={JSON.stringify(org.openLicence)}
           orgId={org.id}
           paymentTermsDays={org.paymentTermsDays}
           owedOnly={org.status === "SUSPENDED" ? org.openLicence : undefined}

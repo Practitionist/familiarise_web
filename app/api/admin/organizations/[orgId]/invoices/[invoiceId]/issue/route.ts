@@ -3,7 +3,7 @@
  *
  * The platform issues a DRAFT invoice, naming the purchase order it draws on
  * when the org requires one (a rollup or subscription invoice no PO covered).
- * A suspended organisation is sent only a draft of what its licence owes.
+ * A suspended organisation is sent only a draft of licence days that are over.
  * ADMIN only (`invoices.manage`), step-up, reason, one OpsActionLog row in the tx.
  */
 
@@ -14,7 +14,7 @@ import {
   issueDraftOrgInvoice,
   notifyIssuedOrgInvoice,
 } from "@/lib/payments/billing/create-org-invoice";
-import { assertPlatformMayInvoice } from "@/lib/payments/billing/platform-invoice-door";
+import { assertMayIssue } from "@/lib/payments/billing/platform-invoice-door";
 import { getAppUrl } from "@/lib/url";
 
 export const POST = withOpsAction(
@@ -30,10 +30,9 @@ export const POST = withOpsAction(
         purchaseOrderId: body.purchaseOrderId,
         actorOrgMembershipId: `__admin_stub_${actor.userId}`,
       });
-      await assertPlatformMayInvoice(tx, {
+      await assertMayIssue(tx, {
         orgId: params.orgId,
         invoiceId: issued.invoiceId,
-        statuses: ["ACTIVE", "PENDING_VERIFICATION"],
       });
       return {
         target: { kind: "OrganizationInvoice", id: issued.invoiceId },
