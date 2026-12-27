@@ -23,7 +23,6 @@ import {
   useEventSlotAllocation,
   type UseEventSlotAllocationReturn,
 } from "@/hooks/scheduling/useScheduling";
-import { partiallyScheduled } from "@/lib/scheduling/allocationMessages";
 
 const ATOM = 30 * 60 * 1000;
 const START = Date.UTC(2030, 5, 12, 4, 30);
@@ -48,6 +47,7 @@ function Probe({
       ? {
           sessionDurationInHours: 1,
           sessionsPerWeek: 2,
+          planTotalSessions: 12,
           startDate: new Date(Date.UTC(2030, 5, 9)),
           endDate: new Date(Date.UTC(2030, 5, 23)),
         }
@@ -63,7 +63,7 @@ function Probe({
 /** Saves the two picks by hand and returns what the allocator was asked. */
 async function save(
   result: Record<string, unknown>,
-  props: { allowOverride?: boolean } = {},
+  props: { allowOverride?: boolean; mentorship?: boolean } = {},
   allocateOptions?: { allowPartial?: boolean },
 ): Promise<Record<string, unknown>> {
   mockManualAllocate.mockResolvedValue({
@@ -99,18 +99,20 @@ describe("the toast after a hand-placed save", () => {
     await save(
       {
         partial: true,
-        placedSessions: 3,
-        requiredSessions: 4,
+        placedSessions: 5,
+        requiredSessions: 6,
         unplacedSessions: 1,
       },
-      {},
+      { mentorship: true },
       { allowPartial: true },
     );
     expect(mockToast).toHaveBeenCalledTimes(1);
-    expect(mockToast).toHaveBeenCalledWith(partiallyScheduled(3, 4));
-    expect(partiallyScheduled(3, 4).description).toBe(
-      "3 of 4 sessions now have times. The remaining 1 session stays unscheduled until more availability opens.",
-    );
+    expect(mockToast).toHaveBeenCalledWith({
+      variant: "default",
+      title: "Some sessions scheduled",
+      description:
+        "5 of 12 sessions now have times. The remaining 7 sessions still need times.",
+    });
   });
 });
 

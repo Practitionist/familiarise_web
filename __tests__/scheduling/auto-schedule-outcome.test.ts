@@ -75,7 +75,19 @@ describe("autoScheduleOutcome", () => {
         requiredSessions: 36,
       }).description,
     ).toBe(
-      "26 of 36 sessions now have times. The remaining 10 sessions stay unscheduled until more availability opens.",
+      "26 of 36 sessions now have times. No free time in your published hours fits the other 10 sessions. Open more availability or pick the times yourself.",
+    );
+  });
+
+  it("a mentorship's partial run counts against the plan sold, not this week's batch", () => {
+    const partial = {
+      partial: true,
+      placedSessions: 5,
+      requiredSessions: 6,
+      unplacedSessions: 1,
+    };
+    expect(autoScheduleOutcome("mentorship", partial, 12).description).toBe(
+      "5 of 12 sessions now have times. No free time in your published hours fits the other 1 session you can schedule now. Open more availability or pick the times yourself.",
     );
   });
 });
