@@ -474,7 +474,9 @@ function reasonOf(
       if (isExpert) {
         return by
           ? `Paid. Set times for the first sessions by ${dayTime(by)}.`
-          : "Set times for the sessions.";
+          : f.planWait === "CYCLE_1"
+            ? "Paid. Set times for the first sessions within 48 hours of the payment."
+            : "Set times for the sessions.";
       }
       if (f.planWait === "CYCLE_1" && by && by.getTime() <= now.getTime()) {
         return isLearner

@@ -29,7 +29,7 @@ import {
 } from "./occurrences";
 import { bookingEntitlement } from "./presentation-input";
 import { normalizeStatus } from "./status";
-import { planProgressOf } from "./mentorship-progress";
+import { awaitsFirstTimes, planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
 import { bookingStatus, type BookingStatus } from "./booking-status";
 import {
@@ -444,7 +444,14 @@ function mapGroup(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group,
-    meta: null,
+    meta: awaitsFirstTimes({
+      kind: first.appointmentType,
+      status,
+      paid: facts.paid,
+      liveSessions: live.length,
+    })
+      ? "Paid, needs times"
+      : null,
     organizationId: first.organizationId ?? null,
     pendingPaymentUrl: null,
     collaborators: [],

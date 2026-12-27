@@ -28,6 +28,7 @@ import {
   isOccurrenceHeld,
 } from "@/lib/appointments/occurrences";
 import { isCompletedOccurrence } from "@/lib/booking/entitlement";
+import { awaitsFirstTimes } from "@/lib/appointments/mentorship-progress";
 import { normalizeStatus } from "@/lib/appointments/status";
 import { paymentDisplayStatus } from "@/lib/appointments/seat-payments";
 import {
@@ -335,7 +336,15 @@ function allocationWait(
 ): "CYCLE_1" | "NEXT_CYCLE" | null {
   if (normalizeStatus(input.appointmentType) !== "MENTORSHIP") return null;
   const status = normalizeStatus(input.request?.status);
-  if (status === "PENDING" && paid && live.length === 0) return "CYCLE_1";
+  if (
+    awaitsFirstTimes({
+      kind: "MENTORSHIP",
+      status,
+      paid,
+      liveSessions: live.length,
+    })
+  )
+    return "CYCLE_1";
   const upcoming = live.some((o) => occurrenceEnd(o) >= now.getTime());
   // Only while a plan week is open to place into: never "schedule the next 0".
   if (
