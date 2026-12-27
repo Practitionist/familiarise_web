@@ -351,11 +351,6 @@ export const timesConfirmed = (): AllocationToast => ({
 });
 
 /**
- * the expert asked for a partial placement and got one. Says how
- * many sessions are still unscheduled, because "scheduled" on its own would
- * read as the whole plan.
- */
-/**
  * A save that placed only some sessions. `required` is what the server could
  * place now: a mentorship's held sessions plus its open week, so its own total
  * comes in `planTotal`. Only an auto-schedule proves that no free time is left;
