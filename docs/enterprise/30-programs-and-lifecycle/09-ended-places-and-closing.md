@@ -15,19 +15,24 @@ What is billed when a person's place ends in the middle of a licence period, and
 
 On a per-person licence the days a place was held are billed once, on the invoice for the period it ended in. Nothing is invoiced on the day it ends, so there is no second bill to keep in step: an ended place keeps its row (`ProgramAssignment`), and the invoice reads the days from it (`lib/payments/billing/licence-places.ts`) under the same claim on the licence clock that bills everyone else.
 
-| How a place ends                                                                  | What its row keeps                             | What is billed                                           |
-| --------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- |
-| Cancelled; its member is removed, leaves or is erased; its programme is cancelled | Ends now, or on its own end if that has passed | The days before that day                                 |
-| Its last day passes and it is not renewed                                         | Its own end                                    | The days before that day                                 |
-| Its contract ends                                                                 | Ends now                                       | The last invoice still counts it as a person             |
-| It rolls over, or its programme is replaced                                       | Its days pass to the next row                  | Nothing apart: the next row is counted, or bills its own |
-| Deleted, which is allowed only before it starts                                   | No row                                         | Nothing                                                  |
+| How a place ends                                                                  | What its row keeps                             | What is billed                                                 |
+| --------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------- |
+| Cancelled; its member is removed, leaves or is erased; its programme is cancelled | Ends now, or on its own end if that has passed | The days before that day                                       |
+| Its last day passes and it is not renewed                                         | Its own end                                    | The days before that day                                       |
+| It is past its last day, but the cycle job has not closed it yet                  | Its own end                                    | The days before that day, unless the job is due to carry it on |
+| Its contract ends                                                                 | Ends now                                       | The last invoice still counts it as a person                   |
+| It rolls over, or its programme is replaced                                       | Its days pass to the next row                  | Nothing apart: the next row is counted, or bills its own       |
+| Deleted, which is allowed only before it starts                                   | No row                                         | Nothing                                                        |
 
 - **The amount** is `rate × days held ÷ days in the period`, added up over the people who left, rounded once, on a line of its own. Days are India days, and the day a place ends is not charged.
-- **A person never pays twice for a day.** Someone who still has a place, or got a new one, is already charged the whole period for it, so only days they held more places than that are added.
+- **A day is billed once per person and programme**, however many rows cover it. Places on two programmes are two places.
+- **A person still on the licence never pays twice.** Someone who still has a place, or got a new one, is already charged the whole period for it, so only days they held more places than that are added.
+- **Days nobody held are not billed.** A place given today with a start in the past counts from today. A place cancelled on an earlier day can't be brought back on its old start (409 `ASSIGNMENT_NOT_ACTIVE`), because its row would cover the days between; the person is added again from today.
 - **A started place can't lose its days.** Deleting it, moving its first day, or ending it before today answers 409 `PLACE_STARTED`. Cancel it instead.
 
 **Example.** Two people are on a licence of ₹3,100.00 a month. One leaves on 13 January. The January invoice has ₹3,100.00 for the other and ₹1,200.00 for 12 of 31 days, before GST. February has ₹3,100.00.
+
+A place still counted after its own end is the one the licence job may meet before `advance-program-cycles` does. The bill then asks the question that job asks (`decideCycleTransition()`): a place it would close is taken out of the count and charged for its held days, and one it would roll stays counted.
 
 ### Why the days wait for the period's invoice
 
@@ -42,10 +47,12 @@ On a per-person licence the days a place was held are billed once, on the invoic
 
 Nothing is billed once an organisation is closed. So both closing doors, the owner's `DELETE /api/organizations/[orgId]` and the platform's `DEACTIVATE`, refuse while licence days with a price have no invoice, or a licence invoice is still a draft (`lib/enterprise/licence-closing.ts`). This holds for flat and per-person fees; a per-person licence nobody used owes nothing. No job closes an organisation.
 
-| Who closes it | The answer                                                                              | How to get to zero                                                                                                                                                                                                               |
-| ------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The owner     | 409 `ORG_WIND_DOWN_REQUIRED`, `licenceDays` or `licenceDrafts`                          | End the contract, which [invoices the days used](07-contract-lifecycle.md#days-used-before-a-change), then pay. If it had already ended, ask us                                                                                  |
-| The platform  | 409 `LICENCE_DAYS_NOT_BILLED` with the dates and the amount, or `LICENCE_INVOICE_DRAFT` | [Raise an invoice](07-contract-lifecycle.md#an-invoice-raised-by-hand) for the contract and those days, or issue the draft, then close the same day. A suspended organisation is reactivated first, because it can't be invoiced |
+| Who closes it | The answer                                                                                     | How to get to zero                                                                                                                                                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The owner     | 409 `ORG_WIND_DOWN_REQUIRED`, `licenceDays` or `licenceDrafts`                                 | End the contract, which [invoices the days used](07-contract-lifecycle.md#days-used-before-a-change), then pay. If it had already ended, ask us                                                                                        |
+| The platform  | 409 `LICENCE_DAYS_NOT_BILLED` with each run of days and its amount, or `LICENCE_INVOICE_DRAFT` | [Raise an invoice](07-contract-lifecycle.md#an-invoice-raised-by-hand) for the contract and each run of days, or issue the draft, then close the same day. A suspended organisation is reactivated first, because it can't be invoiced |
+
+The runs are listed apart because an invoice that covers days already invoiced is refused.
 
 Today is never one of those days, as when a contract is ended.
 

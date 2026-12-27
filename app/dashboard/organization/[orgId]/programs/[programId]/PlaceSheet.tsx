@@ -27,6 +27,7 @@ import { refusalText, sendJson } from "@/lib/dashboard/org-commerce/request";
 import {
   fetchCountedSessions,
   hasStarted,
+  isDeletable,
   type Assignment,
   type ProgramDetail,
 } from "../program-api";
@@ -194,7 +195,7 @@ export function PlaceSheet({
         {canTakeOff && (
           <div className="mt-auto border-t border-border px-5 py-3">
             <Button variant="outline" className="min-h-10" onClick={onTakeOff}>
-              {endPlaceLabel(assignment)}
+              {endPlaceLabel(isDeletable(assignment))}
             </Button>
           </div>
         )}

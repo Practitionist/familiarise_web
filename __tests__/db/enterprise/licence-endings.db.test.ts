@@ -32,7 +32,7 @@ import {
   runAsRegisteredPlatform,
   runAsUnregisteredPlatform,
 } from "../../fixtures/gst-registered";
-import { seedUser } from "../seed";
+import { seedUser, waitForLockWaiters } from "../seed";
 import {
   addMember,
   jsonRequest,
@@ -79,6 +79,31 @@ vi.mock("../../../lib/stream/org-access-revocation", () => ({
 vi.mock("../../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
+
+/** The billing account whose places can't be read, to stand in for a failed read. */
+const failReadsOf = vi.hoisted(() => ({ current: null as string | null }));
+vi.mock("../../../lib/payments/billing/licence-places", async (original) => {
+  const real =
+    await original<
+      typeof import("../../../lib/payments/billing/licence-places")
+    >();
+  return {
+    ...real,
+    licencePlaces: vi.fn(
+      async (...args: Parameters<typeof real.licencePlaces>) => {
+        const [, sub] = args;
+        if (
+          failReadsOf.current !== null &&
+          "billingAccountId" in sub &&
+          sub.billingAccountId === failReadsOf.current
+        ) {
+          throw new Error("read failed");
+        }
+        return real.licencePlaces(...args);
+      },
+    ),
+  };
+});
 
 const day = (key: string) => istDayStartOfKey(key)!;
 /** Ten in the morning in India on that day; only Date is faked. */
@@ -181,6 +206,7 @@ async function twoPeople(options?: Parameters<typeof licensedOrg>[1]) {
   const dates = {
     periodStart: day("2027-01-01"),
     periodEnd: day("2027-02-01"),
+    createdAt: day("2027-01-01"),
   };
   const first = await addMember(org.orgId, "MEMBER");
   const second = await addMember(org.orgId, "MEMBER");
@@ -213,6 +239,40 @@ async function notStarted() {
 const place = (assignmentId: string) => ({
   params: Promise.resolve({ orgId: org.orgId, programId, assignmentId }),
 });
+const assignAgain = (
+  orgMembershipId: string,
+  from: string,
+  until = "2027-02-01",
+  onProgram = programId,
+) =>
+  assign(
+    jsonRequest("POST", {
+      orgMembershipId,
+      periodStart: day(from),
+      periodEnd: day(until),
+    }),
+    { params: Promise.resolve({ orgId: org.orgId, programId: onProgram }) },
+  );
+const placeOf = (orgMembershipId: string, from: string) =>
+  prisma.programAssignment.findFirstOrThrow({
+    where: { programId, orgMembershipId, periodStart: day(from) },
+  });
+/** A second program on the same contract. */
+const anotherProgram = async () =>
+  (
+    await prisma.program.create({
+      data: {
+        contractId,
+        type: "LICENSED_SEAT",
+        name: "More places",
+        coveredPlanTypes: ["WEBINAR"],
+        licensedSeatConfig: {
+          create: { cycle: "MONTHLY", ratePerSeatPaise: RATE },
+        },
+      },
+      select: { id: true },
+    })
+  ).id;
 const cancel = (id: string) =>
   changePlace(jsonRequest("PATCH", { cancel: true }), place(id));
 const remove = (id: string) => deletePlace(jsonRequest("DELETE"), place(id));
@@ -529,6 +589,118 @@ describe("a place that ends partway through a period", () => {
     expect((await clock()).contractId).not.toBe(contractId);
   });
 
+  it("bills a day once when a new place on the program overlaps the ended one", async () => {
+    const { first } = await twoPeople();
+    await cancel(first.placeId);
+    at("2027-01-20");
+    expect((await assignAgain(first.membershipId, "2027-01-02")).status).toBe(
+      201,
+    );
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([2 * RATE]);
+  });
+
+  it("bills an overlap once, and no gap, when the overlapping place ends too", async () => {
+    const { first } = await twoPeople();
+    await cancel(first.placeId);
+    at("2027-01-20");
+    await assignAgain(first.membershipId, "2027-01-02");
+    at("2027-01-25");
+    await cancel((await placeOf(first.membershipId, "2027-01-02")).id);
+    at("2027-02-01");
+    await bill();
+    // 1 to 12 January, then 20 to 24: nobody had the days in between.
+    expect(await subtotals()).toEqual([RATE + (12 + 5) * A_DAY]);
+  });
+
+  it("bills places on two programs apart, for the same days", async () => {
+    const { first } = await twoPeople();
+    const other = await anotherProgram();
+    await assignAgain(first.membershipId, "2027-01-13", "2027-02-01", other);
+    const row = await prisma.programAssignment.findFirstOrThrow({
+      where: { programId: other },
+    });
+    at("2027-01-16");
+    await cancel(first.placeId);
+    await changePlace(jsonRequest("PATCH", { cancel: true }), {
+      params: Promise.resolve({
+        orgId: org.orgId,
+        programId: other,
+        assignmentId: row.id,
+      }),
+    });
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([RATE + (15 + 3) * A_DAY]);
+  });
+
+  it("doesn't bill the days between a cancel and a new place", async () => {
+    const { first } = await twoPeople();
+    await cancel(first.placeId);
+    at("2027-01-20");
+    // The old start would turn the gap into days held, so it has to start anew.
+    const old = await assignAgain(first.membershipId, "2027-01-01");
+    expect(old.status).toBe(409);
+    expect(await old.json()).toMatchObject({ code: "ASSIGNMENT_NOT_ACTIVE" });
+    expect((await clock()).activeSeatCount).toBe(1);
+    expect((await assignAgain(first.membershipId, "2027-01-20")).status).toBe(
+      201,
+    );
+    at("2027-01-22");
+    await cancel((await placeOf(first.membershipId, "2027-01-20")).id);
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([RATE + (12 + 2) * A_DAY]);
+  });
+
+  it("brings a place back on its own start the day it was cancelled", async () => {
+    const { first } = await twoPeople();
+    await cancel(first.placeId);
+    expect((await assignAgain(first.membershipId, "2027-01-01")).status).toBe(
+      201,
+    );
+    at("2027-01-16");
+    await cancel(first.placeId);
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([RATE + 15 * A_DAY]);
+  });
+
+  it("bills only the held days of a place past its end that no job has closed", async () => {
+    const { first } = await twoPeople({ autoRenew: false });
+    await setDates(first.placeId, { until: "2027-01-16" });
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([RATE + 15 * A_DAY]);
+    await runAdvanceProgramCycles({});
+    await runAdvanceProgramCycles({});
+    expect((await clock()).activeSeatCount).toBe(0);
+    at("2027-03-01");
+    await bill();
+    // The other place ran out with January, so February has nobody to bill.
+    expect(await subtotals()).toEqual([RATE + 15 * A_DAY]);
+  });
+
+  it("bills nothing for a month in which every place left is past its end", async () => {
+    await twoPeople({ autoRenew: false });
+    at("2027-02-01");
+    await bill();
+    at("2027-03-01");
+    await bill();
+    expect(await subtotals()).toEqual([2 * RATE]);
+  });
+
+  it("still bills the whole period for a place past its end that is due to carry on", async () => {
+    const { first } = await twoPeople();
+    await setDates(first.placeId, { until: "2027-01-16" });
+    at("2027-02-01");
+    await bill();
+    await runAdvanceProgramCycles({});
+    expect(await subtotals()).toEqual([2 * RATE]);
+    expect((await clock()).activeSeatCount).toBe(2);
+  });
+
   it("bills unchanged places as before", async () => {
     await twoPeople();
     at("2027-02-01");
@@ -601,6 +773,81 @@ describe("deleting a place, or moving its dates", () => {
   });
 });
 
+describe("two changes to one place at once", () => {
+  runAsRegisteredPlatform();
+
+  it("refuses dates checked against a start another change has moved", async () => {
+    await twoPeople();
+    const later = await notStarted();
+    // Both read the place before either writes.
+    let release!: () => void;
+    const parked = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const holding = new Promise<void>((resolve) => (reached = resolve));
+    const mover = prisma.$transaction(async (tx) => {
+      await tx.programAssignment.update({
+        where: { id: later.placeId },
+        data: { periodStart: day("2027-01-05") },
+      });
+      reached();
+      await parked;
+    });
+    await holding;
+    const stale = setDates(later.placeId, { until: "2027-02-10" });
+    const stopping = cancel(later.placeId);
+    await waitForLockWaiters(2);
+    release();
+    await mover;
+
+    const answer = await stale;
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({ code: "ASSIGNMENT_CHANGED" });
+    expect((await stopping).status).toBe(409);
+    expect(
+      await prisma.programAssignment.findUniqueOrThrow({
+        where: { id: later.placeId },
+      }),
+    ).toMatchObject({
+      status: "ACTIVE",
+      periodStart: day("2027-01-05"),
+      periodEnd: day("2027-02-20"),
+    });
+  });
+});
+
+describe("the billing run", () => {
+  runAsRegisteredPlatform();
+
+  it("goes on to the next organisation when one's days can't be read", async () => {
+    const { first, second } = await twoPeople();
+    await cancel(first.placeId);
+    await cancel(second.placeId);
+    const broken = org;
+    await twoPeople();
+    at("2027-02-01");
+    failReadsOf.current = broken.billingAccountId;
+    const run = await bill();
+    failReadsOf.current = null;
+    expect(run.failed).toBe(1);
+    expect(await subtotals()).toEqual([2 * RATE]);
+
+    await bill();
+    org = broken;
+    expect(await subtotals()).toEqual([2 * 12 * A_DAY]);
+  });
+
+  it("keeps a renewal reminder for the next run when its total can't be read", async () => {
+    await twoPeople();
+    at("2027-01-28");
+    failReadsOf.current = org.billingAccountId;
+    await bill();
+    expect((await clock()).renewalReminderSentAt).toBeNull();
+    failReadsOf.current = null;
+    await bill();
+    expect((await clock()).renewalReminderSentAt).not.toBeNull();
+  });
+});
+
 describe("closing an organisation", () => {
   runAsRegisteredPlatform();
 
@@ -617,7 +864,7 @@ describe("closing an organisation", () => {
       expect(refused.status).toBe(409);
       const { code, error } = await refused.json();
       expect(code).toBe("LICENCE_DAYS_NOT_BILLED");
-      expect(error).toMatch(/1 Jan.* 2027 and 12 Jan.* 2027/);
+      expect(error).toMatch(/1 Jan 2027 to 12 Jan 2027/);
       expect(error).toContain("raise an invoice");
       expect(await orgStatus()).toBe("ACTIVE");
 
@@ -625,6 +872,7 @@ describe("closing an organisation", () => {
       const draft = await billByHand("2027-01-01", "2027-01-13", false);
       expect(await (await closeByUs()).json()).toMatchObject({
         code: "LICENCE_INVOICE_DRAFT",
+        error: expect.stringMatching(/purchase order.*address/),
       });
       await prisma.organizationInvoice.updateMany({
         where: { id: draft.invoice.id, status: "DRAFT" },
@@ -661,6 +909,21 @@ describe("closing an organisation", () => {
       expect(await orgStatus()).toBe("DEACTIVATED");
     },
   );
+
+  it("names each unbilled range, so an invoice can be raised for each", async () => {
+    await licensedOrg({ model: "FLAT_FEE" });
+    await billByHand("2027-01-05", "2027-01-08");
+    const refused = await (await closeByUs()).json();
+    expect(refused.error).toContain(
+      "1 Jan 2027 to 4 Jan 2027 (₹400 before GST)",
+    );
+    expect(refused.error).toContain(
+      "8 Jan 2027 to 12 Jan 2027 (₹500 before GST)",
+    );
+    await billByHand("2027-01-01", "2027-01-05");
+    await billByHand("2027-01-08", "2027-01-13");
+    expect((await closeByUs()).status).toBe(200);
+  });
 
   it("is not held up by a per-person licence nobody has used", async () => {
     await licensedOrg({ model: "PER_SEAT" });

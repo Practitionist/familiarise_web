@@ -40,6 +40,7 @@ import {
   readUsedLicence,
   settleEndedTerm,
   usedLicence,
+  type LicenceSubscription,
   type SettledLicence,
 } from "@/lib/payments/billing/used-licence";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -154,7 +155,12 @@ async function generateSubscriptionInvoices(
   const notices = createRunReport();
   const now = new Date();
   const asOf = opts.windowStart ?? now;
-  const remindersSent = await sendRenewalReminders(now, opts.limit, signal);
+  const remindersSent = await sendRenewalReminders(
+    now,
+    opts.limit,
+    signal,
+    failures,
+  );
 
   const found = await prisma.billingSubscription.findMany({
     where: dueSubscriptionWhere(asOf, now),
@@ -198,6 +204,7 @@ async function generateSubscriptionInvoices(
   // here so no invoice in the run is issued under an ambiguous state.
   if (!platformSupplierForJob()) {
     reportConfigSkip("generate-subscription-invoices", GST_UNREGISTERED_SKIP);
+    failures.flush();
     return {
       generated: 0,
       skipped: 0,
@@ -213,13 +220,16 @@ async function generateSubscriptionInvoices(
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
     const termEnd = openTermEnd(sub, now);
-    // Nothing to charge, for a place that ended either: its days stay open, and
-    // it takes no claim from the limit.
-    if (
-      licenceFeePaise(sub) <= 0 &&
-      !(await readUsedLicence(prisma, sub, termEnd ?? sub.currentCycleEnd))
-        ?.subtotalPaise
-    ) {
+    let owes: boolean;
+    try {
+      owes = await owesLicence(sub, termEnd ?? sub.currentCycleEnd);
+    } catch (err) {
+      failed++;
+      await reportSubscriptionFailure(failures, sub, err, undefined);
+      continue;
+    }
+    // Nothing to charge: its days stay open, and it takes no claim from the limit.
+    if (!owes) {
       console.warn(
         `[cron] Skipping subscription ${sub.id} with non-positive subtotal`,
       );
@@ -289,7 +299,7 @@ async function generateSubscriptionInvoices(
 
             // Days raised by hand are not billed again; the period still passes.
             const used = await readUsedLicence(tx, sub, sub.currentCycleEnd);
-            if (!used)
+            if (!used?.subtotalPaise)
               return { claimed: true as const, covered: true as const };
 
             const invoice = await mintLicenceInvoice(tx, {
@@ -381,6 +391,20 @@ async function generateSubscriptionInvoices(
     remindersSent,
     remaining: dueSubs.length - visited,
   };
+}
+
+/**
+ * Whether the days up to `end` cost anything. On a per-person licence the count
+ * alone can't say: a place may have ended, or be past its end and still counted.
+ */
+async function owesLicence(
+  sub: LicenceSubscription,
+  end: Date,
+): Promise<boolean> {
+  if (sub.model === "FLAT_FEE") return licenceFeePaise(sub) > 0;
+  const used = await readUsedLicence(prisma, sub, end);
+  // Days all on an invoice still let the period pass while people are counted.
+  return used ? used.subtotalPaise > 0 : licenceFeePaise(sub) > 0;
 }
 
 /** Bills what is left of a term that is over; null when another run or change got there. */
@@ -480,6 +504,7 @@ async function sendRenewalReminders(
   now: Date,
   limit: number | undefined,
   signal: AbortSignal,
+  failures: RunFailureReporter,
 ): Promise<number> {
   const due = await prisma.billingSubscription.findMany({
     where: renewalReminderWhere(now),
@@ -497,6 +522,19 @@ async function sendRenewalReminders(
   let sent = 0;
   for (const sub of due) {
     if (signal.aborted) break;
+    // Before the claim, so a read that fails leaves the reminder to the next run.
+    let expectedTotalPaise: number;
+    try {
+      const end = sub.currentCycleEnd;
+      const places = await licencePlaces(prisma, sub, end);
+      expectedTotalPaise =
+        usedLicence(sub, end, [], places)?.subtotalPaise ?? 0;
+    } catch (err) {
+      failures.add("renewal-reminder", err, { subscriptionId: sub.id });
+      console.error(`[cron] renewal total failed for sub ${sub.id}:`, err);
+      continue;
+    }
+
     const daysUntilRenewal = Math.max(
       0,
       Math.ceil(
@@ -519,9 +557,6 @@ async function sendRenewalReminders(
     if (claimed.count === 0) continue;
 
     try {
-      const places = await licencePlaces(prisma, sub);
-      const expectedTotalPaise =
-        usedLicence(sub, sub.currentCycleEnd, [], places)?.subtotalPaise ?? 0;
       const orgId = sub.contract.organization.id;
       const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing?tab=licence`;
       const ownerRows = prisma.orgMembership?.findMany

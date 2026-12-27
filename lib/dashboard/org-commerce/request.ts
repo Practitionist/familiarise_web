@@ -52,7 +52,7 @@ const PLAIN: Record<string, string> = {
   ASSIGNMENT_OVERLAP:
     "Someone you chose already has a place on this program for some of those days.",
   ASSIGNMENT_NOT_ACTIVE:
-    "That place has already ended, so it can’t be changed.",
+    "That place has already ended. To bring someone back, add them again from today.",
   ASSIGNMENT_NOT_LIVE: "That place has ended, so its dates can’t change.",
   SEAT_PERIOD_REQUIRES_MAINTAINER:
     "Only an owner or maintainer can change these dates.",

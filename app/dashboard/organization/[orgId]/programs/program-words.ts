@@ -4,12 +4,7 @@ import type { FundingSource, OverageBehavior } from "@prisma/client";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
 import { getPermutationGuidance } from "@/lib/enterprise/reachable-paths";
 import type { Tone } from "@/lib/ui/tone";
-import {
-  isDeletable,
-  type Assignment,
-  type ListedProgram,
-  type ProgramDetail,
-} from "./program-api";
+import type { ListedProgram, ProgramDetail } from "./program-api";
 import {
   formOf,
   isUnlimited,
@@ -55,15 +50,15 @@ export const coversWords = (types: PlanType[]) =>
     ? listOf(types.map((t) => PLAN_WORDS[t]))
     : "every kind of session";
 
-export const endPlaceLabel = (a: Assignment) =>
-  isDeletable(a) ? "Delete this place" : "Cancel this place";
+export const endPlaceLabel = (deletes: boolean) =>
+  deletes ? "Delete this place" : "Cancel this place";
 
 /** What ending someone's place does, and what of it is billed. */
 export function endPlaceWords(
-  a: Assignment,
+  deletes: boolean,
   { name, billedPerPerson }: Pick<ProgramDetail, "name" | "billedPerPerson">,
 ): string {
-  if (isDeletable(a)) {
+  if (deletes) {
     return `It hasn’t started yet. They can’t book on ${name} unless you add them again.${billedPerPerson ? " Nothing is billed for it." : ""}`;
   }
   return `They can’t book on ${name} any more. Sessions already booked and what they have used stay as they are.${billedPerPerson ? " The days they’ve had it since your last licence invoice, up to yesterday, go on your next one." : ""}`;

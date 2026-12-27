@@ -837,7 +837,7 @@ async function assertNoLiveOrgObligations(
       (current.billingAccount?.walletBalancePaise ?? 0) === 0 ? 0 : 1,
     unbilledAccruals,
     openOverages,
-    licenceDays: licence.days ? 1 : 0,
+    licenceDays: licence.days.length > 0 ? 1 : 0,
     licenceDrafts: licence.drafts,
   };
   const words: Record<keyof typeof open, string> = {

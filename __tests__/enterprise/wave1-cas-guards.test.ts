@@ -29,6 +29,7 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     programAssignment: {
+      count: vi.fn(async () => 0),
       findFirst: vi.fn(),
       findUniqueOrThrow: vi.fn(),
       updateMany: vi.fn(),

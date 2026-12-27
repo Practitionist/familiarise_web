@@ -16,6 +16,7 @@ import { rupees, shortDay } from "@/lib/dashboard/org-commerce/days";
 import { splitUse } from "@/lib/enterprise/program-usage";
 import {
   orgApi,
+  RefusalError,
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
@@ -89,6 +90,10 @@ export function ProgramPeople({
   const [page, setPage] = useState(1);
   const [opened, setOpened] = useState<Assignment | null>(null);
   const [leaving, setLeaving] = useState<Assignment | null>(null);
+  /** A place the server wouldn't delete, because sessions were booked on it. */
+  const [usedId, setUsedId] = useState<string | null>(null);
+  const deletes =
+    leaving !== null && isDeletable(leaving) && leaving.id !== usedId;
 
   const wanted = search.trim().toLowerCase();
   const rows = (roster ?? []).filter(
@@ -166,7 +171,7 @@ export function ProgramPeople({
               }
               if (on && canTakeOff && a.status === "ACTIVE") {
                 items.push({
-                  label: endPlaceLabel(a),
+                  label: endPlaceLabel(isDeletable(a)),
                   destructive: true,
                   onSelect: () => setLeaving(a),
                 });
@@ -231,17 +236,20 @@ export function ProgramPeople({
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setLeaving(null)}
-          title={`${isDeletable(leaving) ? "Delete" : "Cancel"} ${nameOf(leaving)}’s place?`}
-          description={endPlaceWords(leaving, program)}
-          confirmLabel={endPlaceLabel(leaving)}
+          title={`${deletes ? "Delete" : "Cancel"} ${nameOf(leaving)}’s place?`}
+          description={endPlaceWords(deletes, program)}
+          confirmLabel={endPlaceLabel(deletes)}
           cancelLabel="Keep it"
           tone="destructive"
           onConfirm={async () => {
             try {
-              await (isDeletable(leaving)
+              await (deletes
                 ? sendJson(url(leaving), "DELETE")
                 : sendJson(url(leaving), "PATCH", { cancel: true }));
             } catch (error) {
+              // Its bookings keep it, so the next press cancels it instead.
+              if (error instanceof RefusalError && error.code === "PLACE_USED")
+                setUsedId(leaving.id);
               throw new Error(refusalText(error));
             }
             await onChanged();

@@ -4,15 +4,16 @@
  */
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
-import { readUsedLicence } from "@/lib/payments/billing/used-licence";
+import {
+  readUnbilledRanges,
+  type UnbilledRange,
+} from "@/lib/payments/billing/used-licence";
 import type { Tx } from "@/lib/prisma";
 import { formatInvoiceDate } from "@/lib/time/invoice-date";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export interface UnbilledLicence {
-  /** Days used before today with a price and no invoice; null when there are none. */
-  days: { from: Date; lastDay: Date; subtotalPaise: number } | null;
+  /** Runs of days used before today with a price and no invoice, oldest first. */
+  days: UnbilledRange[];
   /** Licence invoices written but never sent. */
   drafts: number;
   /** Its contract is still in force, so ending it bills the days. */
@@ -44,26 +45,15 @@ export async function readUnbilledLicence(
     include: { contract: { select: { status: true, effectiveTo: true } } },
   });
   if (!sub || sub.contract.status === "DRAFT") {
-    return { days: null, drafts, inForce: false };
+    return { days: [], drafts, inForce: false };
   }
   // A licence ended by hand stopped before its term did.
   const ends = [now, sub.endsAt, sub.contract.effectiveTo].filter(
     (at) => at !== null,
   );
-  const used = await readUsedLicence(
-    tx,
-    sub,
-    new Date(Math.min(...ends.map((at) => at.getTime()))),
-  );
+  const until = new Date(Math.min(...ends.map((at) => at.getTime())));
   return {
-    days:
-      used && used.subtotalPaise > 0
-        ? {
-            from: used.from,
-            lastDay: new Date(used.to.getTime() - DAY_MS),
-            subtotalPaise: used.subtotalPaise,
-          }
-        : null,
+    days: await readUnbilledRanges(tx, sub, until),
     drafts,
     inForce: sub.contract.status === "ACTIVE",
   };
@@ -76,24 +66,34 @@ export async function assertLicenceBilled(
   now: Date,
 ): Promise<void> {
   const { days, drafts, inForce } = await readUnbilledLicence(tx, org.id, now);
-  if (!days && drafts === 0) return;
+  if (days.length === 0 && drafts === 0) return;
   const suspended =
     org.status === "SUSPENDED"
       ? " Reactivate it first, because a suspended organisation can’t be invoiced."
       : "";
-  if (!days) {
+  if (days.length === 0) {
+    const waiting =
+      drafts === 1 ? "a licence invoice is" : `${drafts} licence invoices are`;
     throw new OpsRefusal(
       "LICENCE_INVOICE_DRAFT",
-      `This organisation can’t close yet: ${drafts === 1 ? "a licence invoice is" : `${drafts} licence invoices are`} still a draft, so the days on it aren’t billed. Issue it, then close.${suspended}`,
+      `This organisation can’t close yet: ${waiting} still a draft, so the days on it aren’t billed. Issue it, then close. If it can’t be issued, check for a purchase order that covers it and a complete registered address.${suspended}`,
     );
   }
-  const raise = "raise an invoice that names the contract and those days";
+  const ranges = days
+    .map((range) => {
+      const lastDay = formatInvoiceDate(range.lastDay);
+      return `${formatInvoiceDate(range.from)} to ${lastDay} (${rupees(range.subtotalPaise)} before GST)`;
+    })
+    .join("; ");
+  const raise =
+    days.length === 1
+      ? "raise an invoice that names the contract and those days"
+      : "raise an invoice for each of these, naming the contract and its days";
+  const how = inForce
+    ? `Ask its owner to end the licence contract, which invoices them, or ${raise}.`
+    : `First ${raise}.`;
   throw new OpsRefusal(
     "LICENCE_DAYS_NOT_BILLED",
-    `This organisation can’t close yet: licence days used between ${formatInvoiceDate(days.from)} and ${formatInvoiceDate(days.lastDay)} aren’t billed (${rupees(days.subtotalPaise)} before GST). ${
-      inForce
-        ? `Ask its owner to end the licence contract, which invoices them, or ${raise}.`
-        : `First ${raise}.`
-    }${suspended}`,
+    `This organisation can’t close yet. Licence days aren’t billed: ${ranges}. ${how}${suspended}`,
   );
 }

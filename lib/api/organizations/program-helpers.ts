@@ -30,6 +30,8 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  */
 
 import type { ProgramAssignment, ProgramType } from "@prisma/client";
+import { billsPerPerson } from "@/lib/api/organizations/seat-count";
+import { istDayStart } from "@/lib/compliance/ist-period";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { voidReversedOverageAccruals } from "@/lib/payments/billing/overage-accrual-void";
 import { releaseOverageHeldParentEarnings } from "@/lib/payments/billing/overage-base-carve";
@@ -136,7 +138,8 @@ export class ProgramSeatEndedError extends Error {
 /**
  * Brings back these members' cancelled seats from the same start date, and returns who got
  * one. The usage stays on the row, so a cancel never resets the cap, and the new end is
- * never earlier than the day the seat was held until.
+ * never earlier than the day the seat was held until. On a per-person licence a started
+ * seat cancelled before today stays ended: brought back, the days since would be billed.
  */
 export async function reviveCancelledSeats(
   tx: Tx,
@@ -147,13 +150,16 @@ export async function reviveCancelledSeats(
     periodEnd: Date;
   },
 ): Promise<Set<string>> {
+  const today = istDayStart(new Date());
+  const leavesGap =
+    params.periodStart < today && (await billsPerPerson(tx, params.programId));
   const revived = await tx.programAssignment.updateManyAndReturn({
     where: {
       programId: params.programId,
       orgMembershipId: { in: params.orgMembershipIds },
       periodStart: params.periodStart,
       status: "CANCELLED",
-      periodEnd: { lte: params.periodEnd },
+      periodEnd: { lte: params.periodEnd, ...(leavesGap && { gte: today }) },
       rolledToAssignmentId: null,
     },
     data: { status: "ACTIVE", periodEnd: params.periodEnd },

@@ -32,6 +32,8 @@ const program = {
   billedPerPerson: true,
 } as unknown as ProgramDetail;
 
+/** The server finds an old booking on the place that the page can't see. */
+let used = false;
 const sent: { url: string; method?: string; body?: string }[] = [];
 
 beforeEach(() => {
@@ -42,8 +44,20 @@ beforeEach(() => {
     addEventListener: () => {},
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
+  used = false;
   global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     sent.push({ url, method: init?.method, body: init?.body as string });
+    if (used && init?.method === "DELETE") {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          code: "PLACE_USED",
+          error:
+            "Sessions are booked on this place, so it can’t be deleted. Cancel it instead.",
+        }),
+      };
+    }
     return { ok: true, status: 200, json: async () => ({}) };
   }) as unknown as typeof fetch;
 });
@@ -98,6 +112,21 @@ it("deletes a place that hasn't started, saying nothing is billed", async () => 
         url: "/api/organizations/org-1/programs/p-1/assignments/b",
         method: "DELETE",
       }),
+    ]),
+  );
+});
+
+it("offers to cancel a place the server won't delete", async () => {
+  await choose("Bilal", "Delete this place");
+  used = true;
+  fireEvent.click(screen.getByRole("button", { name: "Delete this place" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Cancel this place" }),
+  );
+  await waitFor(() =>
+    expect(sent.map((s) => [s.method, s.body])).toEqual([
+      ["DELETE", undefined],
+      ["PATCH", JSON.stringify({ cancel: true })],
     ]),
   );
 });

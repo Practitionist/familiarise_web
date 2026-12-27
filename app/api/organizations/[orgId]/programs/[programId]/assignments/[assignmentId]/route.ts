@@ -15,7 +15,10 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { ProgramAssignmentOverlapError } from "@/lib/api/organizations/program-helpers";
-import { adjustActiveSeatCount } from "@/lib/api/organizations/seat-count";
+import {
+  adjustActiveSeatCount,
+  billsPerPerson,
+} from "@/lib/api/organizations/seat-count";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -106,21 +109,23 @@ export async function GET(
   });
 }
 
-/** Whether the programme's places are billed per person, so a place's days are money. */
-async function billsPerPerson(tx: Tx, programId: string): Promise<boolean> {
-  return (
-    (await tx.program.count({
-      where: {
-        id: programId,
-        type: "LICENSED_SEAT",
-        contract: { subscription: { model: "PER_SEAT" } },
-      },
-    })) > 0
-  );
-}
-
 const placeStarted = (message: string) =>
   Object.assign(new Error(message), { httpStatus: 409, code: "PLACE_STARTED" });
+
+/** The refusal for a place that no longer is as it was read: moved by another change, or over. */
+async function placeMoved(tx: Tx, assignmentId: string, over: Error) {
+  const live = await tx.programAssignment.count({
+    where: { id: assignmentId, status: { in: ["ACTIVE", "PAUSED"] } },
+  });
+  return live > 0
+    ? Object.assign(
+        new Error(
+          "Someone just changed this place. Reload the page, check it, then try again.",
+        ),
+        { httpStatus: 409, code: "ASSIGNMENT_CHANGED" },
+      )
+    : over;
+}
 
 async function stageSeatRevokedNotices(
   tx: Tx,
@@ -197,15 +202,24 @@ async function cancelAssignment(
     ),
   );
   const claimed = await tx.programAssignment.updateMany({
-    where: { id: assignmentId, status: "ACTIVE" },
+    where: {
+      id: assignmentId,
+      status: "ACTIVE",
+      periodStart: current.periodStart,
+      periodEnd: current.periodEnd,
+    },
     data: { status: "CANCELLED", periodEnd: cancelEnd },
   });
   if (claimed.count === 0) {
-    throw Object.assign(
-      new Error(
-        "Assignment is not active (already rolled, closed, or cancelled)",
+    throw await placeMoved(
+      tx,
+      assignmentId,
+      Object.assign(
+        new Error(
+          "Assignment is not active (already rolled, closed, or cancelled)",
+        ),
+        { httpStatus: 409, code: "ASSIGNMENT_NOT_ACTIVE" },
       ),
-      { httpStatus: 409, code: "ASSIGNMENT_NOT_ACTIVE" },
     );
   }
   await adjustActiveSeatCount(tx, { programId, delta: -1 });
@@ -332,6 +346,9 @@ async function editAssignmentPeriod(
       where: {
         id: assignmentId,
         status: { in: ["ACTIVE", "PAUSED"] },
+        // The dates checked above; the untouched one is written back.
+        periodStart: current.periodStart,
+        periodEnd: current.periodEnd,
       },
       data: {
         periodStart: nextStart,
@@ -346,11 +363,15 @@ async function editAssignmentPeriod(
       );
     });
   if (claimedPeriod.count === 0) {
-    throw Object.assign(
-      new Error(
-        "Assignment is no longer live (rolled, closed, or cancelled); its period can no longer change",
+    throw await placeMoved(
+      tx,
+      assignmentId,
+      Object.assign(
+        new Error(
+          "Assignment is no longer live (rolled, closed, or cancelled); its period can no longer change",
+        ),
+        { httpStatus: 409, code: "ASSIGNMENT_NOT_LIVE" },
       ),
-      { httpStatus: 409, code: "ASSIGNMENT_NOT_LIVE" },
     );
   }
   const next = await tx.programAssignment.findUniqueOrThrow({

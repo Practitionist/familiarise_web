@@ -40,6 +40,9 @@ vi.mock("@/lib/prisma", () => ({
       findMany: (...a: unknown[]) => findMany(...a),
       updateMany: (...a: unknown[]) => reminderClaim(...a),
     },
+    // Nobody left the licence, and no day of it is on an invoice yet.
+    programAssignment: { findMany: async () => [] },
+    organizationInvoice: { findMany: async () => [] },
     $transaction: (
       fn: (t: { billingSubscription: { updateMany: Mock } }) => unknown,
     ) => fn({ billingSubscription: { updateMany: invoiceClaim } }),

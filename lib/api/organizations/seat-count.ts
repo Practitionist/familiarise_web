@@ -33,6 +33,22 @@ import {
   IllegalTransitionError,
 } from "@/lib/enterprise/transitions";
 
+/** Whether the programme's places are billed per person, so a place's days are money. */
+export async function billsPerPerson(
+  tx: Pick<Tx, "program">,
+  programId: string,
+): Promise<boolean> {
+  return (
+    (await tx.program.count({
+      where: {
+        id: programId,
+        type: "LICENSED_SEAT",
+        contract: { subscription: { model: "PER_SEAT" } },
+      },
+    })) > 0
+  );
+}
+
 export class SeatCountUnderflowError extends Error {
   constructor(public billingSubscriptionId: string) {
     super(
