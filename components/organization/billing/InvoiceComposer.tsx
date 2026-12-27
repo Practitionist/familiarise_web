@@ -155,7 +155,7 @@ export function InvoiceComposer({
   paymentTermsDays,
   licenceContractId,
   owedOnly,
-  onIssued,
+  onChanged,
   open,
   onOpenChange,
 }: Readonly<{
@@ -164,7 +164,8 @@ export function InvoiceComposer({
   licenceContractId?: string;
   /** For a suspended organisation: what its licence owes, the only thing it can be invoiced for. */
   owedOnly?: OwedDays[];
-  onIssued?: () => void;
+  /** What the organisation owes may have changed, so the page should read it again. */
+  onChanged?: () => void;
   /** The org's own terms; the due date starts this many days after today. */
   paymentTermsDays: number;
   open: boolean;
@@ -243,6 +244,8 @@ export function InvoiceComposer({
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(errorMessageFromBody(body, "Failed to create invoice"));
+        // What it owes may have moved on since the page loaded.
+        if (owedOnly && res.status === 409) onChanged?.();
         return;
       }
       void queryClient.invalidateQueries({
@@ -254,7 +257,7 @@ export function InvoiceComposer({
       setReason("");
       setDays(NO_DAYS);
       onOpenChange(false);
-      onIssued?.();
+      onChanged?.();
     } catch {
       // #1527 review — the fetch itself (network failure) had no catch, so it
       // surfaced as an unhandled rejection instead of the modal's error state.

@@ -81,7 +81,7 @@ export async function readUnbilledLicence(
 ): Promise<UnbilledLicence> {
   await holdLicence(tx, organizationId, now);
   const drafts = await tx.organizationInvoice.count({
-    where: { ...LICENCE_DRAFT, organizationId, totalPaise: { gt: 0 } },
+    where: { ...LICENCE_DRAFT, organizationId },
   });
   const use = await readLicenceUse(tx, organizationId, now);
   return {

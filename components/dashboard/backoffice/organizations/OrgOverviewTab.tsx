@@ -263,7 +263,7 @@ export function OrgOverviewTab({
           orgId={org.id}
           paymentTermsDays={org.paymentTermsDays}
           owedOnly={org.status === "SUSPENDED" ? org.openLicence : undefined}
-          onIssued={() => router.refresh()}
+          onChanged={() => router.refresh()}
           licenceContractId={org.billingAccount.subscription?.contractId}
           open={composerOpen}
           onOpenChange={setComposerOpen}

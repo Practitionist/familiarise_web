@@ -610,6 +610,10 @@ describe("a place that ends partway through a period", () => {
     await twoPeople();
     const late = await addMember(org.orgId, "MEMBER");
     await assignAgain(late.membershipId, "2027-01-01");
+    // Prisma fills `createdAt` in from the faked clock, so the day this runs on doesn't matter.
+    expect((await placeOf(late.membershipId, "2027-01-01")).createdAt).toEqual(
+      new Date(),
+    );
     const pairs = [programId];
     for (const key of ["2027-01-15", "2027-01-17"]) {
       at(key);
@@ -1398,6 +1402,22 @@ describe("closing an organisation", () => {
     it("is sent, whatever it asks", async () => {
       await licensedOrg({ model: "FLAT_FEE" });
       await sendAndClose((await draft()).invoice.id);
+    });
+
+    it("holds a closing up at nothing too, because its days count as invoiced", async () => {
+      await licensedOrg({ model: "FLAT_FEE" });
+      const { invoice } = await billByHand(
+        "2027-01-01",
+        "2027-01-13",
+        false,
+        0,
+      );
+      await suspend();
+      expect(await (await closeByUs()).json()).toMatchObject({
+        code: "LICENCE_INVOICE_DRAFT",
+      });
+      expect((await issue(invoice.id)).status).toBe(200);
+      expect((await closeByUs()).status).toBe(200);
     });
 
     it("is sent after its contract was replaced", async () => {

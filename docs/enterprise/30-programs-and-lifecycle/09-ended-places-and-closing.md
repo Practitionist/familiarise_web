@@ -20,7 +20,7 @@ On a per-person licence the days a place was held are billed once, on the invoic
 | Cancelled; its member is removed, leaves or is erased; its programme is cancelled | Ends now, or on its own end if that has passed | The days before that day                                       |
 | Its last day passes and it is not renewed                                         | Its own end                                    | The days before that day                                       |
 | It is past its last day, but the cycle job has not closed it yet                  | Its own end                                    | The days before that day, unless the job is due to carry it on |
-| Its contract ends                                                                 | Ends now                                       | The last invoice still counts it as a person                   |
+| Its contract ends                                                                 | Ends now, or on its own end if that has passed | The last invoice still counts it as a person                   |
 | It rolls over, or its programme is replaced                                       | Its days pass to the next row                  | Nothing apart: the next row is counted, or bills its own       |
 | Deleted, which is allowed only before it starts                                   | No row                                         | Nothing                                                        |
 
