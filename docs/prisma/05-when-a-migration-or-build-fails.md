@@ -100,11 +100,11 @@ A deploy preview only warns, "built ahead of its schema", and its new screens fa
 
 ### 3.2 On your own machine
 
-| Code or message                                        | Meaning                                                   | Fix                                                                    |
-| ------------------------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `P3006`                                                | A folder does not apply to the empty shadow database      | Correct the SQL of your own folder. It must build from nothing         |
-| `P3014`                                                | Your role may not create the shadow database              | Use a role that may create databases                                   |
-| `P3009`, or a folder was modified after it was applied | Your database remembers an earlier version of your folder | Drop the local database and apply again. Never do this to a hosted one |
+| Code or message                                                          | Meaning                                                                                          | Fix                                                                    |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `P3006`                                                                  | A folder does not apply to the empty shadow database                                             | Correct the SQL of your own folder. It must build from nothing         |
+| `P3014`                                                                  | Your role may not create the shadow database                                                     | Use a role that may create databases                                   |
+| `P3009`, "Drift detected", or a folder was modified after it was applied | Your database does not match the folders, often because it remembers an earlier version of yours | Drop the local database and apply again. Never do this to a hosted one |
 
 ## 4. What a success message does not prove
 
@@ -147,10 +147,10 @@ A new project has a new ref, and with it a new direct host, pooler user, API add
 - [ ] **Code:** `PRODUCTION_PROJECT_REF` in `prisma/seedFiles/seed-target.ts`, `.mcp.json.example` and its test, and for dev `FAMILIARISE_DEV_PROJECT_REF` in `.claude/hooks/supabase-sql-gate.ts`.
 - [ ] **The mobile backend's** database URL and keys, and each developer's `.env`.
 - [ ] **Storage:** create the buckets again and move the files.
-- [ ] **The database:** UTC set by its owner before the first run, the Data API off, then a run on the empty project.
+- [ ] **The database:** UTC set by its owner before the first run, the Data API off, then a run on the empty project. Look at its tables first: a project's creation time does not prove that it is empty.
 - [ ] **Read it back:** the ref in the pooler user of every Netlify context, `/api/health` on the site, and one successful run.
 
-`wrongProject()` and `differentDatabases()` in `scripts/ci/database-target.ts` refuse a run or a build whose URLs disagree. For the rest, this list is the check.
+`wrongProject()` and `differentDatabases()` in `scripts/ci/database-target.ts` refuse a run or a build whose URLs disagree.
 
 ## Where in code
 
