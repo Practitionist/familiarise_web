@@ -319,6 +319,7 @@ describe("daily ops digest", () => {
             "COLLAB_REVOKE",
             "RECORDING_STOP",
             "RECORDING_START_CHECK",
+            "CLASS_VOICE_CHECK",
           ],
         },
         attempts: { gte: 6 },

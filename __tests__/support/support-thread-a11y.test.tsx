@@ -50,6 +50,7 @@ function staff(mode: ComposerMode, status = "OPEN"): string {
         onModeChange={vi.fn()}
         replyDraft=""
         onReplyDraftChange={vi.fn()}
+        onReplySent={vi.fn()}
         sending={false}
         onSend={vi.fn()}
         replies={[]}

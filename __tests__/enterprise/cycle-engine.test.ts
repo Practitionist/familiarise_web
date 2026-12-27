@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  chainAnchorDay,
   decideCycleTransition,
   nextPeriodEnd,
   resolveProgramCycle,
@@ -65,6 +66,38 @@ describe("nextPeriodEnd", () => {
     const start = d("2026-01-15T00:00:00.000Z");
     nextPeriodEnd(start, "MONTHLY");
     expect(start).toEqual(d("2026-01-15T00:00:00.000Z"));
+  });
+});
+
+describe("periods on the India calendar", () => {
+  /** 00:00 in India, the instant a date-only term starts or ends at. */
+  const india = (day: string) => new Date(`${day}T00:00:00+05:30`);
+
+  it.each([
+    ["2026-03-01", "MONTHLY", "2026-04-01"],
+    ["2026-05-01", "MONTHLY", "2026-06-01"],
+    ["2026-03-01", "QUARTERLY", "2026-06-01"],
+    ["2027-03-01", "ANNUAL", "2028-03-01"],
+    // A period already stored with a shifted end is counted from that day.
+    ["2026-03-29", "MONTHLY", "2026-04-29"],
+  ] as const)("%s plus one %s period is %s", (from, cycle, to) => {
+    expect(nextPeriodEnd(india(from), cycle)).toEqual(india(to));
+  });
+
+  it("goes from 31 January to the end of February and back to 31 March", () => {
+    const february = nextPeriodEnd(india("2027-01-31"), "MONTHLY", 31);
+    expect(february).toEqual(india("2027-02-28"));
+    expect(nextPeriodEnd(february, "MONTHLY", 31)).toEqual(india("2027-03-31"));
+    // Without the day the periods count from, the short month's day stays.
+    expect(nextPeriodEnd(february, "MONTHLY")).toEqual(india("2027-03-28"));
+  });
+
+  it("keeps the anchor day through two short quarter ends", () => {
+    const anchor = chainAnchorDay(india("2026-11-30"), india("2026-08-31"));
+    expect(anchor).toBe(31);
+    expect(nextPeriodEnd(india("2027-02-28"), "QUARTERLY", anchor)).toEqual(
+      india("2027-05-31"),
+    );
   });
 });
 

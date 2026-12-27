@@ -107,6 +107,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
     },
     kybVerification: { kybVerifiedAt: LATE },
     ssoSettings: null,
+    purchaseOrders: [],
     owner: {
       id: "u-1",
       name: "Rhea Mehta",
@@ -119,6 +120,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
       currency: "INR",
       walletBalancePaise: 12_000_000,
       creditLimitPaise: null,
+      subscription: null,
     },
     counts: { members: 42, contracts: 3, overdueInvoices: 1 },
     walletFrozen: false,

@@ -501,6 +501,24 @@ describe("StaffCaseResolution lifecycle", () => {
     qc.clear();
   });
 
+  it("does not say a payment that failed was paid", () => {
+    const qc = client();
+    qc.setQueryData(supportKeys.resolution("case_1"), resolution);
+    render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution
+          caseId="case_1"
+          payment={{ ...PAYMENT, status: "FAILED" }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("₹1,800.00 payment failed")).toBeVisible();
+    open("Refund");
+    expect(screen.queryByText(/was paid\. A refund/)).toBeNull();
+    expect(screen.getByText(/payment is failed, not paid/)).toBeVisible();
+    qc.clear();
+  });
+
   it("says the rule where the form would be on a decided case", () => {
     const qc = renderWith({ decisions: [decided] });
     expect(screen.queryByLabelText("What did you decide?")).toBeNull();

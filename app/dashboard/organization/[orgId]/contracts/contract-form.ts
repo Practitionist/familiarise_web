@@ -1,6 +1,7 @@
 /** The terms a contract form holds and the fields of the requests they become. */
 import { dayKey, dayStart, todayKey } from "@/lib/dashboard/org-commerce/days";
 import { renewedEnd } from "@/lib/enterprise/contract-term";
+import { licencePeriodCarriesOn } from "@/lib/enterprise/licence-period";
 import type { Contract, Funding } from "./contract-api";
 import { hasPaymentDays } from "./contract-words";
 
@@ -11,10 +12,6 @@ export interface Terms {
   /** Empty for no purchase order. */
   po: string;
   autoRenew: boolean;
-  model: "FLAT_FEE" | "PER_SEAT";
-  cycle: "MONTHLY" | "QUARTERLY" | "ANNUAL";
-  fee: string;
-  rate: string;
 }
 
 export const emptyTerms = (): Terms => ({
@@ -23,14 +20,7 @@ export const emptyTerms = (): Terms => ({
   days: "30",
   po: "",
   autoRenew: false,
-  model: "FLAT_FEE",
-  cycle: "ANNUAL",
-  fee: "",
-  rate: "",
 });
-
-const typed = (paise: number | null | undefined) =>
-  paise === null || paise === undefined ? "" : String(paise / 100);
 
 export const termsOf = (c: Contract): Terms => ({
   from: dayKey(c.effectiveFrom),
@@ -38,36 +28,30 @@ export const termsOf = (c: Contract): Terms => ({
   days: String(c.paymentTermsDays),
   po: c.purchaseOrder?.id ?? "",
   autoRenew: c.autoRenew,
-  model: c.subscription?.model ?? "FLAT_FEE",
-  cycle: c.subscription?.cycle ?? "ANNUAL",
-  fee: typed(c.subscription?.flatFeePaise),
-  rate: typed(c.subscription?.ratePerSeatPaise),
 });
+
+type Replaced = Pick<Contract, "effectiveFrom" | "effectiveTo">;
 
 /**
  * A renewal starts today, or on the day a lapsed contract ended, and ends a
- * term after the old end. `replacedEnd` is the end of the contract this one
- * renewed, when it did.
+ * term after the old end. `replaced` is the contract this one renewed, if any.
  */
-export function renewalTerms(c: Contract, replacedEnd: string | null): Terms {
+export function renewalTerms(c: Contract, replaced: Replaced | null): Terms {
   const now = termsOf(c);
   if (!c.effectiveTo) return { ...now, from: todayKey() };
   const end = new Date(c.effectiveTo);
   const next = renewedEnd(
     { effectiveFrom: new Date(c.effectiveFrom), effectiveTo: end },
-    replacedEnd ? new Date(replacedEnd) : null,
+    replaced && {
+      effectiveFrom: new Date(replaced.effectiveFrom),
+      effectiveTo: replaced.effectiveTo ? new Date(replaced.effectiveTo) : null,
+    },
   );
   return {
     ...now,
     from: end < new Date() ? dayKey(c.effectiveTo) : todayKey(),
     to: dayKey(next.toISOString()),
   };
-}
-
-function paiseOf(rupees: string): number | null {
-  if (!/^\d+(\.\d{1,2})?$/.test(rupees.trim())) return null;
-  const paise = Math.round(Number(rupees) * 100);
-  return Number.isSafeInteger(paise) && paise > 0 ? paise : null;
 }
 
 type Refused = { ok: false; error: string };
@@ -97,10 +81,6 @@ interface TermFields {
   effectiveTo: string | null;
   autoRenew: boolean;
   paymentTermsDays?: number;
-  licenseModel?: "FLAT_FEE" | "PER_SEAT";
-  licenseCycle?: Terms["cycle"];
-  licenseFeePaise?: number;
-  licenseRatePerSeatPaise?: number;
 }
 
 export function readTerms(
@@ -119,17 +99,23 @@ export function readTerms(
     if (n === null) return refused("Days to pay must be between 1 and 120.");
     fields.paymentTermsDays = n;
   }
-  const amount = t.model === "FLAT_FEE" ? t.fee : t.rate;
-  if (funding === "LICENSE" && amount.trim() !== "") {
-    const paise = paiseOf(amount);
-    if (paise === null)
-      return refused("Enter the fee as an amount above zero.");
-    fields.licenseModel = t.model;
-    fields.licenseCycle = t.cycle;
-    if (t.model === "FLAT_FEE") fields.licenseFeePaise = paise;
-    else fields.licenseRatePerSeatPaise = paise;
-  }
   return { ok: true, fields };
+}
+
+/** Whether the licence period running now goes on under the new terms, by the server's own rule. */
+export function periodCarriesOn(
+  c: Contract,
+  reason: "RENEWAL" | "AMENDMENT",
+): boolean {
+  const licence = c.subscription;
+  if (!licence) return true;
+  return licencePeriodCarriesOn({
+    reason,
+    inTerm: !c.effectiveTo || Date.parse(c.effectiveTo) > Date.now(),
+    was: licence,
+    // The organisation keeps its fee.
+    next: licence,
+  });
 }
 
 interface DraftBody {

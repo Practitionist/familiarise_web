@@ -58,6 +58,15 @@ const detail = z.object({
     )
     .optional(),
   invoiceCount: z.number().optional(),
+  /** What changing the fee or ending it today would invoice; sent only to who may do so. */
+  licenceBill: z
+    .object({
+      from: z.string(),
+      lastDay: z.string(),
+      people: z.number().nullable(),
+      totalPaise: z.number(),
+    })
+    .nullish(),
   blockers: z.object({
     livePlaces: z.number(),
     unpaidInvoices: z.number(),
@@ -66,6 +75,7 @@ const detail = z.object({
 
 export type Contract = z.output<typeof contract>;
 export type ContractPage = z.output<typeof detail>;
+export type LicenceBill = NonNullable<ContractPage["licenceBill"]>;
 export type Funding = z.output<typeof funding>;
 
 export const contractsKey = (orgId: string) =>

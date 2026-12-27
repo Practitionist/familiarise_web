@@ -182,7 +182,7 @@ Logos and banners go through the branding asset route, not this one. An organisa
 
 ### Billing changes a tenant cannot make
 
-`billing.manage` may lower a credit limit but never raise or remove it (`CREDIT_LIMIT_PLATFORM_ONLY`), and `billing.fundingSource.switch` moves only between `PERSONAL`, `WALLET` and `LICENSE`, because only the platform switches `INVOICE` on (`INVOICE_FUNDING_PLATFORM_ONLY`). Nothing may be open on the old way ([what blocks a change](03-funding-and-programs.md#what-blocks-a-change)).
+`billing.manage` may lower a credit limit but never raise or remove it (`CREDIT_LIMIT_PLATFORM_ONLY`), and `billing.fundingSource.switch` moves only to `PERSONAL` or `WALLET`, because only the platform switches `INVOICE` or `LICENSE` on (`INVOICE_FUNDING_PLATFORM_ONLY`, `LICENCE_SET_BY_US`). Nothing may be open on the old way ([what blocks a change](03-funding-and-programs.md#what-blocks-a-change)).
 
 ### Who may grant, change or remove a role
 

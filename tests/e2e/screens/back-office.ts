@@ -14,7 +14,7 @@ export function backOfficeScreen(page: Page) {
     /** The console's own navigation, the sign that its shell is on the page. */
     supportInboxLink: page
       // The menu entry, with its count when cases wait.
-      .getByRole("link", { name: /^Support(\s*\d+)?$/ })
+      .getByRole("link", { name: /^Support(\s*\d+\+?(\s*new)?)?$/ })
       .first(),
     usersHeading: page.getByRole("heading", {
       name: "People",
