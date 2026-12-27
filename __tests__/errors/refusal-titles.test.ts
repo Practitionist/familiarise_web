@@ -47,7 +47,7 @@ describe("refusal titles", () => {
 
   it("the payment toast titles are sentence case with no trailing !", () => {
     expect(getErrorToast(ErrorTypes.NOT_PLACEABLE).title).toBe(
-      "No free time in the first week",
+      "Not enough open time for this plan",
     );
     expect(getErrorToast(ErrorTypes.MENTORSHIP_ALREADY_ACTIVE).title).toBe(
       "You already have this plan",

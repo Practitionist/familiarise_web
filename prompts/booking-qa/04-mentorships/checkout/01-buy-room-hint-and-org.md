@@ -151,7 +151,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 
 **Expect:**
 
-- Step 2 UI: a red alert (`role="alert"`): "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours." Paying → toast titled "No Free Time In The First Week".
+- Step 2 UI: a red alert (`role="alert"`): "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours." A plan with sessions over an hour says "has no free 2-hour block in the first week" instead. Paying → toast titled "Not enough open time for this plan".
 - Step 2 API: GET → `firstWeekPlaceable: 0`. `POST /api/checkout` → 409 `NOT_PLACEABLE` with the same message. No `Mentorship`, `Appointment` or `Payment` row (R-08 by `requestNotes` if you typed `qa-SU-28` in the notes).
 - Step 3: no red alert; checkout succeeds.
 

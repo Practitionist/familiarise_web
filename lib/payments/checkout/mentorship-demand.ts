@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
-  NOT_PLACEABLE_MESSAGE,
+  notPlaceableMessage,
   TOO_LITTLE_ROOM_MESSAGE,
 } from "@/schemas/plan-feasibility";
 import {
@@ -267,7 +267,9 @@ export async function assertMentorshipDemandRoom(
   if (firstWeekEmpty || mostSessionsDontFit(room, terms.sessionsPerWeek)) {
     throw Object.assign(
       new Error(
-        firstWeekEmpty ? NOT_PLACEABLE_MESSAGE : TOO_LITTLE_ROOM_MESSAGE,
+        firstWeekEmpty
+          ? notPlaceableMessage(terms.sessionMinutes)
+          : TOO_LITTLE_ROOM_MESSAGE,
       ),
       {
         httpStatus: 409,

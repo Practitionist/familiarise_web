@@ -197,7 +197,7 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     description: null,
   },
   [ErrorTypes.NOT_PLACEABLE]: {
-    title: "No free time in the first week",
+    title: "Not enough open time for this plan",
     description: null,
   },
   [ErrorTypes.PLAN_CLIENTS_FULL]: {

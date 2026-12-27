@@ -51,7 +51,7 @@ import {
   shownPlanClientLimit,
 } from "@/schemas/plan-clients";
 import {
-  NOT_PLACEABLE_MESSAGE,
+  notPlaceableMessage,
   noRoomMessage,
   mentorshipCheckoutBlocked,
   mentorshipCheckoutBlockedLabel,
@@ -353,9 +353,18 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
         { renewal: true },
       ),
     ).toBe(true);
-    expect(NOT_PLACEABLE_MESSAGE).toBe(
+    expect(noRoomMessage(read)).toBe(
       "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours.",
     );
+    // Single hours may be free, so a longer session names the block it needs.
+    const long = { ...read, sessionMinutes: 120 };
+    expect(noRoomMessage(long)).toBe(
+      "This expert has no free 2-hour block in the first week of this plan right now. Pick a later start date, or ask them to open more hours.",
+    );
+    expect(mentorshipCheckoutBlockedLabel(long)).toBe(
+      "No free 2-hour block in the first week",
+    );
+    expect(notPlaceableMessage(90)).toContain("no free 1.5-hour block");
     expect(mentorshipCheckoutBlockedLabel({ ...read, fullyBooked: true })).toBe(
       "Fully booked",
     );

@@ -13,7 +13,7 @@ vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
-import { NOT_PLACEABLE_MESSAGE } from "@/schemas/plan-feasibility";
+import { notPlaceableMessage } from "@/schemas/plan-feasibility";
 import { useMentorshipCheckout } from "@/app/checkout/plans/adapters/use-mentorship-checkout";
 
 const PLAN_ID = "0196f0a0-0000-7000-8000-000000000001";
@@ -107,5 +107,5 @@ it("a buyer who holds the plan reads that, not that the expert has no free time"
   expect(result.current.soldOutLabel).toBe("You already have this plan");
   render(<>{result.current.detailsBanner}</>);
   expect(screen.getByRole("alert").textContent).toBe(alreadyHeld);
-  expect(screen.queryByText(NOT_PLACEABLE_MESSAGE)).toBeNull();
+  expect(screen.queryByText(notPlaceableMessage())).toBeNull();
 });

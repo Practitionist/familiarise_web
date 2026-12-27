@@ -33,7 +33,7 @@ it("a full expert gets its own fully-booked copy, with no raw code", () => {
 });
 
 it.each([
-  ["NOT_PLACEABLE_ERROR", undefined, "No free time in the first week"],
+  ["NOT_PLACEABLE_ERROR", undefined, "Not enough open time for this plan"],
   [
     "BOOKING_RULE_ERROR",
     "NOT_ACCEPTING_BOOKINGS",

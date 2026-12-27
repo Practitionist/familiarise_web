@@ -154,7 +154,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Trigger:** SU-28 (checkout with nothing free in week 1); CO-47 style learner proposal whose auto-confirm was refused (reschedule outcome).
 
-**Expect:** checkout 409, toast "No Free Time In The First Week", sentence "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours."; reschedule 200 outcome `NOT_PLACEABLE` with "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time."
+**Expect:** checkout 409, toast "Not enough open time for this plan", sentence "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours."; reschedule 200 outcome `NOT_PLACEABLE` with "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time."
 
 **Probe further:** the second is a success response reusing an error code's name. Clients that branch on `code` can't tell them apart. **COPY** (P3, code naming). Is the second sentence true (is the original time still restorable by withdrawing)?
 

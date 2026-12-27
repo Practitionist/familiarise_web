@@ -98,7 +98,10 @@ function heldRow(completed: number) {
   };
 }
 
-function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
+function makeTx(
+  liveRows: ReturnType<typeof heldRow>[] = [],
+  sessionDurationInHours = 1,
+) {
   const tx = {
     mentorshipPlan: {
       findUnique: vi.fn().mockResolvedValue({
@@ -107,7 +110,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         durationInMonths: 3,
         durationInWeeks: null,
         sessionsPerWeek: 2,
-        sessionDurationInHours: 1,
+        sessionDurationInHours,
         totalSessions: 24,
         expertProfileId: "cp-1",
         expertProfile: { user: { timezone: "Asia/Kolkata" } },
@@ -284,6 +287,10 @@ describe("double-buy guard", () => {
         httpStatus: 409,
         errorType: "NOT_PLACEABLE_ERROR",
       });
+      // Single hours may still be free, so a two-hour plan names its block.
+      await expect(checkout(makeTx([], 2))).rejects.toThrow(
+        /no free 2-hour block in the first week/,
+      );
     } finally {
       mockRoom.weeks = [2];
     }

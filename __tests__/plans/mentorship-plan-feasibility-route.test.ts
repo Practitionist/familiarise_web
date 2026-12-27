@@ -123,6 +123,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
     firstWeekPlaceable: 3,
     tooLittleRoom: false,
     sessionsPerWeek: 3,
+    sessionMinutes: 60,
     notice:
       "This expert has open time for 10 of the 12 sessions in the first 4 weeks of this plan. Sessions that never get a time are refunded when the plan ends.",
     fullyBooked: false,

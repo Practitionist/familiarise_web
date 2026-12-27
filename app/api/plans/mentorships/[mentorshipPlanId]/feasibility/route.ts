@@ -147,10 +147,11 @@ export async function GET(
       planId: mentorshipPlanId,
       renewsMentorshipId: query.data.renewsMentorshipId,
     });
+    const sessionMinutes = Math.round(plan.sessionDurationInHours * 60);
     const report = await assessExpertFeasibility(prisma, {
       expertProfileId: plan.expertProfileId,
       zone,
-      sessionMinutes: Math.round(plan.sessionDurationInHours * 60),
+      sessionMinutes,
       sessionsPerWeek: plan.sessionsPerWeek,
       perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
       notBeforeMs: Math.max(
@@ -169,6 +170,7 @@ export async function GET(
         firstWeekPlaceable: firstWeekPlaceable(report),
         tooLittleRoom: mostSessionsDontFit(report, plan.sessionsPerWeek),
         sessionsPerWeek: plan.sessionsPerWeek,
+        sessionMinutes,
         notice: buyerFeasibilityNotice(report, plan.sessionsPerWeek),
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
         fullyBooked: await planBuyBlockedFor(
