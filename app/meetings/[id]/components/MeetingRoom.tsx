@@ -36,7 +36,12 @@ import { AttendeeModeration } from "./AttendeeModeration";
 import { CallLayout, type CallLayoutType } from "./CallLayout";
 import CallEnded, { type CallOutcome } from "./CallEnded";
 import { ConnectionStateScreen } from "./ConnectionStateScreen";
-import { ControlBar, type RoomPanel, useRoomRights } from "./ControlBar";
+import {
+  ControlBar,
+  HandButton,
+  type RoomPanel,
+  useRoomRights,
+} from "./ControlBar";
 import CallExitButton from "./EndCallButton";
 import { LockButton, LockRoomDialog } from "./LockRoom";
 import { MorePanel } from "./MorePanel";
@@ -315,6 +320,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
       {rights.speak && <ScreenShareControl />}
       {record()}
       <LockButton stage={stage} />
+      {speaks && hand && <HandButton hand={hand} />}
       {rights.react && (speaks || hand) && <ReactionsControl />}
       {chatAllowed && isGroup && speaks && (
         <BarButton

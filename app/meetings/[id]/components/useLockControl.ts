@@ -62,6 +62,8 @@ export function useLockControl({
   /** Moves with every answer to this host's own press, which the room's event may not announce. */
   const [answers, setAnswers] = useState(0);
   const inFlight = useRef(false);
+  /** Whose voice was settled since the last lock was sent; its answer may be older than that. */
+  const settled = useRef(new Set<string>());
 
   // An open room has nobody to silence, and a lock another host set needs no question.
   useEffect(() => {
@@ -86,6 +88,7 @@ export function useLockControl({
         );
       const maySpeak = action === "grant" && permissions.includes("send-audio");
       if (!isSilent && !maySpeak) return;
+      settled.current.add(targetUserId);
       setStillHeard((prev) => prev.filter(({ id }) => id !== targetUserId));
     });
   }, [call, enabled]);
@@ -101,6 +104,7 @@ export function useLockControl({
     for (const p of call.state.participants) {
       names.set(p.userId, personOf(p).name);
     }
+    settled.current.clear();
     const sentAt = begin();
     try {
       const response = await fetch(lockUrl(call.id), {
@@ -125,14 +129,14 @@ export function useLockControl({
       // Another host may have changed it since without the event arriving, so what is saved has the last word.
       void reload();
       setIsUnconfirmed(false);
+      const unsettled = answer.stillHeard.filter(
+        (id) => !settled.current.has(id),
+      );
       setStillHeard(
-        answer.stillHeard.map((id) => ({
-          id,
-          name: names.get(id) ?? "A learner",
-        })),
+        unsettled.map((id) => ({ id, name: names.get(id) ?? "A learner" })),
       );
       setAnswers((n) => n + 1);
-      if (isRetry && answer.stillHeard.length === 0) {
+      if (isRetry && unsettled.length === 0) {
         toast(LOCK_CONFIRMED);
       }
     } catch (error) {

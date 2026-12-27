@@ -5,7 +5,7 @@ import { type Call, CallingState } from "@stream-io/video-react-sdk";
 
 import {
   roomLockChangedEventSchema,
-  roomLockReadSchema,
+  roomLockSchema,
 } from "@/lib/meetings/stage-qa";
 
 const READ_TIMEOUT_MS = 8_000;
@@ -29,8 +29,8 @@ export function useRoomLock(
   enabled: boolean,
 ) {
   const [locked, setLocked] = useState<boolean | null>(null);
-  /** True for support crew, whom only a host brings on; null until it is read. */
-  const [needsHost, setNeedsHost] = useState<boolean | null>(null);
+  /** Moves with every word of a lock, so a press remembers the locks its presser had seen. */
+  const [lockVersion, setLockVersion] = useState(0);
   const [failedReads, setFailedReads] = useState(0);
   const [isWaiting, setIsWaiting] = useState(true);
   /** Questions asked and events heard, in order; `newest` is the latest one whose word was taken. */
@@ -38,18 +38,22 @@ export function useRoomLock(
   const newest = useRef(0);
   const lastEvent = useRef(0);
   const known = useRef<boolean | null>(null);
-  const locks = useRef(0);
+  const latestVersion = useRef(0);
   const callId = enabled ? call?.id : undefined;
 
-  /** Moves each time the room becomes locked, so whatever was asked before a lock can tell. */
-  const lockVersion = useCallback(() => locks.current, []);
+  /** Whether a press made under this lock version is still good: any word of a lock since then voids it for ever. */
+  const stands = useCallback(
+    (version: number) => version === latestVersion.current,
+    [],
+  );
   /** Starts a question or a change; its answer counts unless something newer has been learned. */
   const begin = useCallback(() => ++order.current, []);
   /** Takes in what was learned at this place in the order; returns what holds now. */
   const settle = useCallback((next: boolean, at: number) => {
+    // A late read may tell of a lock that newer news has ended; nobody can say which presses came after it.
+    if (next) setLockVersion(++latestVersion.current);
     if (at < newest.current) return known.current;
     newest.current = at;
-    if (next && known.current !== true) locks.current++;
     known.current = next;
     setLocked(next);
     setIsWaiting(false);
@@ -78,8 +82,7 @@ export function useRoomLock(
         if (!isFinal(response.status)) setFailedReads((n) => n + 1);
         return null;
       }
-      const answer = roomLockReadSchema.parse(await response.json());
-      setNeedsHost(answer.needsHost);
+      const answer = roomLockSchema.parse(await response.json());
       return settle(answer.locked, askedAt);
     } catch {
       setIsWaiting(false);
@@ -129,8 +132,8 @@ export function useRoomLock(
 
   return {
     locked,
-    needsHost,
     lockVersion,
+    stands,
     /** True until the first read is answered or fails. */
     isWaiting,
     reload,

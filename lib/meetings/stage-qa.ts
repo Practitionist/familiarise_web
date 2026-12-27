@@ -58,11 +58,6 @@ export const roomLockRequestSchema = z.object({ locked: z.boolean() });
 /** Whether a class room is locked, as anyone in it may read. */
 export const roomLockSchema = z.object({ locked: z.boolean() });
 
-/** What `GET …/lock` answers. Support crew hold no seat, so only a host brings them on, also in an open room. */
-export const roomLockReadSchema = roomLockSchema.extend({
-  needsHost: z.boolean().default(false),
-});
-
 /** What a host's lock or unlock answers. */
 export const roomLockAnswerSchema = roomLockSchema.extend({
   /** False when the room already was as asked. */

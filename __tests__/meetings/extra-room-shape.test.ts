@@ -93,7 +93,6 @@ const voice = vi.hoisted(() => ({
   })),
   confirmClassVoice: vi.fn(async () => true),
   heardByRole: async () => new Set<string>(),
-  readRoomLock: async () => false,
 }));
 vi.mock("@/lib/meetings/class-voice", async () => ({
   ...(await vi.importActual<typeof import("@/lib/meetings/class-voice")>(
@@ -108,7 +107,6 @@ vi.mock("@/lib/novu/policy", () => ({
 }));
 
 import { POST as join } from "@/app/api/meetings/[meetingId]/join/route";
-import { GET as readLock } from "@/app/api/meetings/[meetingId]/lock/route";
 import { POST as reopen } from "@/app/api/meetings/[meetingId]/reopen/route";
 import {
   DELETE as lowerHand,
@@ -145,11 +143,7 @@ const extraOf = (parent: typeof classBooking | typeof mentorshipBooking) => ({
   extraOf: parent,
 });
 
-function admitted(
-  role: "host" | "participant",
-  appointment: unknown,
-  extra: { collaboratorOf?: { id: string } } = {},
-) {
+function admitted(role: "host" | "participant", appointment: unknown) {
   guard.mockResolvedValue({
     ok: true,
     userId: role === "host" ? "host-1" : "learner-1",
@@ -159,7 +153,6 @@ function admitted(
       meetingId: "meeting-1",
       streamCallId: "occurrence-1",
       appointment,
-      ...extra,
     },
   });
 }
@@ -236,18 +229,6 @@ describe("the stage of an extra session", () => {
       custom: { type: "familiarise.stage.changed", ...body },
     });
   });
-
-  it.each([
-    ["a learner", {}, false],
-    ["support crew", { collaboratorOf: { id: "class-plan-1" } }, true],
-  ])(
-    "tells whoever reads the lock whether only a host brings them on: %s",
-    async (_who, extra, needsHost) => {
-      admitted("participant", extraOf(classBooking), extra);
-      const response = await readLock(post(), params);
-      expect(await response.json()).toEqual({ locked: false, needsHost });
-    },
-  );
 
   it("is not used for a mentorship's", async () => {
     admitted("host", extraOf(mentorshipBooking));

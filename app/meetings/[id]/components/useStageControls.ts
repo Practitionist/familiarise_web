@@ -36,6 +36,12 @@ interface StageControlsArgs {
   recordingChoice?: RecordingChoice;
 }
 
+/** A device pressed before the recording question, and the lock version it was pressed under. */
+interface HeldPress {
+  device: VoiceDevice;
+  madeUnder: number;
+}
+
 const useDefaultTrue = () => true;
 const useDefaultUndefined = () => undefined;
 
@@ -72,7 +78,7 @@ export function useStageControls({
   const [isGoingLive, setIsGoingLive] = useState(false);
   const [hasRaisedHand, setHasRaisedHand] = useState(false);
   /** What a yes to the recording is asked for: a raised hand, or a device a class learner pressed. */
-  const [consentFor, setConsentFor] = useState<"hand" | VoiceDevice>("hand");
+  const [consentFor, setConsentFor] = useState<"hand" | HeldPress>("hand");
   const [askingConsent, setAskingConsent] = useState(false);
   // True from raising a hand until an answer, a grant or lowering it.
   const awaitingAnswer = useRef(false);
@@ -125,7 +131,7 @@ export function useStageControls({
   const isOneToMany = isOneToManyAppointmentType(appointmentType);
   const isClassRoom = appointmentType === "CLASS";
   const lock = useRoomLock(call, callingState, isClassRoom);
-  const { locked, needsHost, reload: reloadLock } = lock;
+  const { locked, lockVersion, reload: reloadLock } = lock;
   const awaitingGoLive = isAwaitingHostGoLive({
     appointmentType,
     isCallLive,
@@ -148,10 +154,10 @@ export function useStageControls({
     ownCapabilities !== undefined &&
     (!canSendAudio || !canSendVideo);
 
-  const askForConsent = useCallback((reason: "hand" | VoiceDevice) => {
+  const askForConsent = (reason: "hand" | HeldPress) => {
     setConsentFor(reason);
     setAskingConsent(true);
-  }, []);
+  };
   const needsConsent =
     recordingChoice?.notice?.required === true &&
     recordingChoice.notice.decision !== "GRANTED";
@@ -166,7 +172,8 @@ export function useStageControls({
         "The host decides who speaks right now, so we asked them for you.",
       );
     },
-    onConsentNeeded: askForConsent,
+    onConsentNeeded: (device, madeUnder) =>
+      askForConsent({ device, madeUnder }),
   });
   const { isAsking } = voice;
   const lockControl = useLockControl({
@@ -185,18 +192,6 @@ export function useStageControls({
     hasVoice: canSendAudio || canSendVideo,
   });
   const { losing } = lockNews;
-
-  // In an open room a learner needs no hand, so their own page takes it back from every host's list.
-  // Support crew still wait for a host there, and only their page knows who they are, so their hand stays.
-  useEffect(() => {
-    if (!call || !isClassRoom || locked !== false || needsHost !== false) {
-      return;
-    }
-    if (!awaitingAnswer.current) return;
-    forgetHand();
-    // A host who misses this can still answer the request, which does no harm.
-    void fetch(stageUrl(call.id), { method: "DELETE" }).catch(() => undefined);
-  }, [call, isClassRoom, locked, needsHost, forgetHand]);
 
   useEffect(() => {
     if (canSendAudio && canSendVideo) forgetHand();
@@ -340,8 +335,8 @@ export function useStageControls({
 
   /** A class learner presses their microphone or camera. */
   const askToSpeak = async (device: VoiceDevice) => {
-    if (needsConsent) return askForConsent(device);
-    await voice.ask(device);
+    if (needsConsent) return askForConsent({ device, madeUnder: lockVersion });
+    await voice.ask(device, lockVersion);
   };
 
   const allowAndContinue = async () => {
@@ -367,7 +362,7 @@ export function useStageControls({
     }
     setAskingConsent(false);
     if (consentFor === "hand") await raiseHand();
-    else await voice.ask(consentFor);
+    else await voice.ask(consentFor.device, consentFor.madeUnder);
   };
 
   const answer = async (
@@ -420,10 +415,15 @@ export function useStageControls({
 
   const mayAsk = needsStageRequest && !awaitingGoLive;
   // An open class room has a microphone and a camera in place of the hand; until the lock is known, neither.
+  // A hand already up stays, for its owner and for every host, until they speak or lower it, or a host answers.
   const usesHand = !isClassRoom || locked === true || hasRaisedHand;
-  const usesDevices = isClassRoom && !usesHand && !lock.isWaiting;
+  const usesDevices = isClassRoom && locked !== true && !lock.isWaiting;
   // The right may come before the answer; until then their buttons still belong to that request.
-  const isAnswering = voice.asking.size > 0 && locked !== true;
+  const isAnswering = voice.asking.size > 0;
+  // A lock voids the press a question was asked for, so the question goes with it.
+  const isQuestionOpen =
+    askingConsent &&
+    (consentFor === "hand" || consentFor.madeUnder === lockVersion);
 
   return {
     awaitingGoLive,
@@ -453,10 +453,11 @@ export function useStageControls({
     isOnStage,
     hasRaisedHand,
     toggleHand,
-    askingConsent,
+    askingConsent: isQuestionOpen,
     setAskingConsent,
     /** The device a yes would turn on, or null when it raises a hand. */
-    consentDevice: consentFor === "hand" ? null : DEVICE_WORD[consentFor],
+    consentDevice:
+      consentFor === "hand" ? null : DEVICE_WORD[consentFor.device],
     allowAndContinue,
     savingConsent: Boolean(recordingChoice?.saving),
   };

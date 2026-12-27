@@ -34,6 +34,29 @@ export function useRoomRights() {
   };
 }
 
+export interface RaisedHand {
+  raised: boolean;
+  onToggle: () => void;
+}
+
+/** In the bar, or in More on a phone once a microphone and a camera take its place. */
+export function HandButton({
+  hand,
+  className,
+}: Readonly<{ hand: RaisedHand; className?: string }>) {
+  return (
+    <BarButton
+      data-testid="raise-hand-button"
+      aria-pressed={hand.raised}
+      label={hand.raised ? "Lower hand" : "Raise hand"}
+      look={hand.raised ? "on" : "plain"}
+      className={className}
+      icon={<Hand className="h-6 w-6" />}
+      onClick={hand.onToggle}
+    />
+  );
+}
+
 export interface ControlBarProps {
   panel: RoomPanel;
   onToggle: (panel: Exclude<RoomPanel, null>) => void;
@@ -43,7 +66,7 @@ export interface ControlBarProps {
   openQuestions: number;
   handsWaiting: number;
   /** An attendee's hand, where they may ask to speak. */
-  hand?: { raised: boolean; onToggle: () => void };
+  hand?: RaisedHand;
   /** A class learner's own microphone and camera, before they have the right to use them. */
   ownDevices?: OwnDevices;
   /** A class host's lock control. */
@@ -121,14 +144,7 @@ export function ControlBar({
         {record?.(WIDE_ONLY)}
         {lock?.(WIDE_ONLY)}
         {hand && (
-          <BarButton
-            data-testid="raise-hand-button"
-            aria-pressed={hand.raised}
-            label={hand.raised ? "Lower hand" : "Raise hand"}
-            look={hand.raised ? "on" : "plain"}
-            icon={<Hand className="h-6 w-6" />}
-            onClick={hand.onToggle}
-          />
+          <HandButton hand={hand} className={speaks ? WIDE_ONLY : undefined} />
         )}
         {rights.react && (
           <ReactionsControl

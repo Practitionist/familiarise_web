@@ -244,7 +244,10 @@ export function RoomLine({
     if (stage.hasRaisedHand) {
       return {
         tone: "plain",
-        text: "Your hand is up. The host will ask you to turn on your microphone.",
+        text:
+          stage.roomLocked === false
+            ? "Your hand is up. The host can see that you’d like to speak."
+            : "Your hand is up. The host will ask you to turn on your microphone.",
       };
     }
     if (connection.pausedNames.length > 0) {

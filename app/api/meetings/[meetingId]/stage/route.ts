@@ -24,6 +24,7 @@ import {
   dropClassVoice,
   heardByRole,
   maySendGrant,
+  muteConnected,
   retireClassVoice,
 } from "@/lib/meetings/class-voice";
 import { announceStageChange } from "@/lib/meetings/room-events";
@@ -348,6 +349,11 @@ export async function POST(
     // Another grant to this person is still on its way, or their silence was just refused.
     if (claim === "busy" || claim === "locked") return roomChanged();
     const voice = claim;
+    // Someone a lock could not silence, whom a host lets only share their screen, gives up sound and picture with it.
+    const onlyShares =
+      voice !== null &&
+      !voice.wasListed &&
+      permissions.every((right) => right === "screenshare");
     const dropVoice = async () => {
       if (voice) await dropClassVoice(voice);
     };
@@ -374,8 +380,16 @@ export async function POST(
           STREAM_CALL_TYPE,
           resolvedCallId,
         );
-        await call.updateUserPermissions(permissionPayload);
+        await call.updateUserPermissions({
+          ...permissionPayload,
+          ...(onlyShares && {
+            revoke_permissions: ["send-audio", "send-video"],
+          }),
+        });
       });
+      if (onlyShares) {
+        await muteConnected(resolvedCallId, [targetUserId], false);
+      }
       await retired?.confirmed();
     } catch (error) {
       await dropVoice();

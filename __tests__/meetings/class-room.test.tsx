@@ -17,8 +17,8 @@ import {
 
 import {
   roomLockAnswerSchema,
-  roomLockReadSchema,
   roomLockRequestSchema,
+  roomLockSchema,
   SPEAK_REFUSALS,
   speakAnswerSchema,
   STAGE_QA_EVENT_TYPES,
@@ -203,8 +203,7 @@ let room: {
   stage: () => Reply;
   consent: "GRANTED" | null;
   recordable: boolean;
-  /** Support crew: only a host brings them on. */
-  needsHost: boolean;
+  saveConsent: () => Promise<void> | void;
 };
 let sent: string[];
 
@@ -227,7 +226,10 @@ const answer = async (url: string, init?: RequestInit): Promise<Reply> => {
     return ok({ meetingId: "m", recordingEnabled: room.recordable });
   }
   if (url.endsWith("/recording-consent")) {
-    if (method === "POST") room.consent = "GRANTED";
+    if (method === "POST") {
+      await room.saveConsent();
+      room.consent = "GRANTED";
+    }
     return ok({
       required: true,
       regime: "GROUP",
@@ -251,13 +253,13 @@ const lockEvent = (locked: boolean) => {
 const rights = async (capabilities: string[]) =>
   act(async () => stream.change({ capabilities }));
 
-/** A route whose answers come back only when the test sends them, the oldest first. */
+/** A route whose answers come back only when the test sends them, the oldest first unless it says which. */
 const heldBack = () => {
   const replies: ((r: Reply) => void)[] = [];
   return {
     ask: () => new Promise<Reply>((resolve) => replies.push(resolve)),
-    reply: (body: unknown, status = 200) =>
-      act(async () => replies.shift()?.({ status, body })),
+    reply: (body: unknown, index = 0) =>
+      act(async () => replies.splice(index, 1)[0](ok(body))),
   };
 };
 const GRANTED = speakAnswerSchema.parse({
@@ -323,17 +325,11 @@ beforeEach(() => {
         roomLockAnswerSchema.parse({ locked, changed, stillHeard: [] }),
       );
     },
-    readLock: () =>
-      ok(
-        roomLockReadSchema.parse({
-          locked: room.locked,
-          needsHost: room.needsHost,
-        }),
-      ),
+    readLock: () => ok(roomLockSchema.parse({ locked: room.locked })),
     stage: () => ok({ updated: true }),
     consent: null,
     recordable: false,
-    needsHost: false,
+    saveConsent: () => undefined,
   };
   window.matchMedia = (query: string) =>
     ({
@@ -631,7 +627,7 @@ describe("a lock, as a learner sees it", () => {
     expect(screen.getByText(/Your hand is up/)).toBeInTheDocument();
   });
 
-  it("turns nobody on when the room opens again, and takes the raised hand down", async () => {
+  it("turns nobody on when the room opens again, and leaves a raised hand up until they speak", async () => {
     await speaking();
     await silencedByLock();
     await press("Raise hand");
@@ -640,9 +636,25 @@ describe("a lock, as a learner sees it", () => {
     await lockEvent(false);
 
     expect(line()).toContain("The room is open.");
-    expect(button("Unmute")).toBeInTheDocument();
-    expect(button("Lower hand")).toBeNull();
+    expect(button("Lower hand")).toBeInTheDocument();
     expect(stream.call.microphone.enable).not.toHaveBeenCalled();
+    // Every host still has the request, so this page takes nothing back by itself.
+    expect(count("DELETE stage")).toBe(0);
+
+    await press("Unmute");
+    expect(stream.call.microphone.enabled).toBe(true);
+    expect(button("Lower hand")).toBeNull();
+  });
+
+  it("keeps the hand of someone only a host brings on, also when they press a device in the open room", async () => {
+    room.locked = true;
+    await enter();
+    await press("Raise hand");
+    await lockEvent(false);
+    room.speak = () => ok({ outcome: "raise_hand" });
+    await press("Unmute");
+    expect(button("Lower hand")).toBeInTheDocument();
+    expect(button("Unmute")).toBeInTheDocument();
   });
 
   it("tells someone a host let speak in a locked room, and someone taken off it", async () => {
@@ -732,6 +744,56 @@ describe("a lock, as a learner sees it", () => {
       expect(stream.call.microphone.enabled).toBe(true);
     });
 
+    it("stays void when the word of the lock comes after the word of the unlock", async () => {
+      const reads = heldBack();
+      const speak = await pressed();
+      room.readLock = reads.ask;
+      const reconnect = () =>
+        act(async () => stream.emit("connection.changed", { online: true }));
+      await reconnect();
+      await reconnect();
+      await rights(VOICE);
+      await reads.reply({ locked: false }, 1);
+      await reads.reply({ locked: true });
+      await speak.reply(GRANTED);
+
+      expect(sign()).toBe("Room open");
+      expect(stream.call.microphone.enable).not.toHaveBeenCalled();
+      // The next press is an ordinary one.
+      await press("Unmute");
+      expect(stream.call.microphone.enabled).toBe(true);
+    });
+
+    it.each([
+      ["before the server is asked", null, 0],
+      ["after the server asked for it", "GRANTED", 1],
+    ] as const)(
+      "stays void through the recording question: %s",
+      async (_when, consent, asked) => {
+        room.recordable = true;
+        room.consent = consent;
+        room.speak = refuse(409, SPEAK_REFUSALS.RECORDING_CONSENT_NEEDED);
+        let saved!: () => void;
+        room.saveConsent = () => new Promise<void>((r) => (saved = r));
+        await enter();
+        await press("Camera");
+        await press("Allow and turn on camera");
+        room.speak = grant;
+        await lockEvent(true);
+        const question = screen.queryByRole("alertdialog");
+        await lockEvent(false);
+        await act(async () => saved());
+
+        expect(room.consent).toBe("GRANTED");
+        expect(stream.call.camera.enable).not.toHaveBeenCalled();
+        expect(count("POST speak")).toBe(asked);
+        expect(question).toBeNull();
+
+        await press("Camera");
+        expect(stream.call.camera.enabled).toBe(true);
+      },
+    );
+
     it("leaves a host free to let them speak in the locked room", async () => {
       const speak = await pressed();
       await lockEvent(true);
@@ -759,26 +821,6 @@ describe("a lock, as a learner sees it", () => {
     expect(line()).toBe(why);
     expect(sign()).toBe("Room locked");
     expect(toast).not.toHaveBeenCalled();
-  });
-
-  it("tells the hosts when a learner's hand comes down with the lock", async () => {
-    room.locked = true;
-    await enter();
-    await press("Raise hand");
-    await lockEvent(false);
-    expect(button("Unmute")).toBeInTheDocument();
-    expect(count("DELETE stage")).toBe(1);
-  });
-
-  it("keeps the hand of support crew up when the room opens, since a host still decides", async () => {
-    room.locked = true;
-    room.needsHost = true;
-    await enter();
-    await press("Raise hand");
-    await lockEvent(false);
-    expect(sign()).toBe("Room open");
-    expect(button("Lower hand")).toBeInTheDocument();
-    expect(count("DELETE stage")).toBe(0);
   });
 
   it("reads the lock again after a reconnect, and gives a silence during it its reason", async () => {
@@ -972,6 +1014,28 @@ describe("the host's lock", () => {
     },
   );
 
+  it("does not name again someone settled while the lock was on its way", async () => {
+    const lock = heldBack();
+    room.setLock = lock.ask;
+    await asHost();
+    await press("Lock room");
+    await event({
+      type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
+      targetUserId: "dev",
+      action: "revoke",
+      permissions: ALL,
+    });
+    room.locked = true;
+    await lock.reply({
+      locked: true,
+      changed: true,
+      stillHeard: ["dev", "farah"],
+    });
+    expect(screen.getByTestId("still-heard-line")).toHaveTextContent(
+      "but A learner may still be heard.",
+    );
+  });
+
   describe("whose answer is lost", () => {
     const unsure =
       "The room is locked, but we couldn’t confirm that everyone is muted.";
@@ -1085,26 +1149,29 @@ describe("the host's lock", () => {
     expect(screen.queryByTestId("still-heard-line")).toBeNull();
   });
 
-  it("keeps a request that still needs a host when the room opens, until its owner takes it back", async () => {
-    room.locked = true;
-    await asHost();
-    await act(async () =>
-      stream.emit("call.permission_request", {
-        user: { id: "crew", name: "Sunil" },
-        permissions: VOICE,
-      }),
-    );
-    await press("Unlock room");
-    await press(/^People/);
-    expect(button("Let them speak: Sunil")).toBeInTheDocument();
+  it.each(["lower", "grant"])(
+    "keeps a request when the room opens, until its owner settles it: %s",
+    async (action) => {
+      room.locked = true;
+      await asHost();
+      await act(async () =>
+        stream.emit("call.permission_request", {
+          user: { id: "crew", name: "Sunil" },
+          permissions: VOICE,
+        }),
+      );
+      await press("Unlock room");
+      await press(/^People/);
+      expect(button("Let them speak: Sunil")).toBeInTheDocument();
 
-    await event({
-      type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
-      targetUserId: "crew",
-      action: "lower",
-    });
-    expect(button("Let them speak: Sunil")).toBeNull();
-  });
+      await event({
+        type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
+        targetUserId: "crew",
+        action,
+      });
+      expect(button("Let them speak: Sunil")).toBeNull();
+    },
+  );
 
   it("follows another host's lock, closing its own question", async () => {
     stream.change({ participants: [...stream.state.participants, dev] });
