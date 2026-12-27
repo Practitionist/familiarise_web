@@ -9,6 +9,10 @@ import {
   OrgPaymentsTab,
   OrgPayoutsTab,
 } from "@/components/dashboard/backoffice/organizations/OrgMoneyTabs";
+import {
+  hasWallet,
+  OrgWallet,
+} from "@/components/dashboard/backoffice/organizations/OrgWallet";
 import { OrgOverviewTab } from "@/components/dashboard/backoffice/organizations/OrgOverviewTab";
 import {
   OrgBookingsTab,
@@ -43,13 +47,17 @@ function TabBody({
   org,
   invoicesHref,
 }: Readonly<{ tab: OrgDetailTab; org: OrgDetail; invoicesHref: string }>) {
+  const onInvoice = org.billingAccount?.fundingSource === "INVOICE";
   switch (tab) {
     case "overview":
       return (
         <RecordLayout
           side={
-            org.billingAccount?.fundingSource === "INVOICE" && (
-              <OrgCreditLimit org={org} />
+            (onInvoice || hasWallet(org.billingAccount)) && (
+              <>
+                {onInvoice && <OrgCreditLimit org={org} />}
+                <OrgWallet org={org} />
+              </>
             )
           }
         >

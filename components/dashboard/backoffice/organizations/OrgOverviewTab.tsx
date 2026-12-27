@@ -6,13 +6,11 @@ import { useState } from "react";
 import { OrgLifecycleActions } from "@/components/dashboard/backoffice/organizations/OrgLifecycleActions";
 import { OrgSsoProviders } from "@/components/dashboard/backoffice/organizations/OrgSsoProviders";
 import { KeyValueList, Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { InvoiceComposer } from "@/components/organization/billing/InvoiceComposer";
 import { Button } from "@/components/ui/button";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
 import { orgFundingLabel } from "./organization-columns";
 
@@ -43,12 +41,6 @@ function gstinWords(tax: OrgDetail["taxInfo"]) {
   return `${tax.gstin} (${humanizeEnum(tax.gstRegStatus)}, state ${tax.gstStateCode ?? "unknown"})`;
 }
 
-function WalletBalance({ org }: Readonly<{ org: OrgDetail }>) {
-  const account = org.billingAccount;
-  if (!account || account.walletBalancePaise === null) return "No wallet";
-  return formatCurrencyAmount(account.walletBalancePaise, account.currency);
-}
-
 /** How many invoices are overdue, linked to the Invoices tab when any is. */
 function OverdueInvoices({
   count,
@@ -67,7 +59,7 @@ function OverdueInvoices({
 
 /**
  * The organisation at a glance: verification with the lifecycle actions, what
- * it is, billing with the wallet and overdue invoices, and its SSO providers.
+ * it is, billing with its overdue invoices, and its SSO providers.
  */
 export function OrgOverviewTab({
   org,
@@ -150,15 +142,6 @@ export function OrgOverviewTab({
             {
               label: "Terms",
               value: `Within ${org.paymentTermsDays} days${org.requiresPO ? ", purchase order required" : ""}`,
-            },
-            { label: "Wallet balance", value: <WalletBalance org={org} /> },
-            {
-              label: "Wallet spend",
-              value: org.walletFrozen ? (
-                <StatusBadge label="Frozen" tone="critical" />
-              ) : (
-                "Open"
-              ),
             },
             {
               label: "Overdue invoices",

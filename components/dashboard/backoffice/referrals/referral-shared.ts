@@ -7,9 +7,6 @@ import { z } from "zod";
 
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
 
-// Random v4, not newId(): an idempotency key.
-export const newIdempotencyKey = () => crypto.randomUUID();
-
 export const CREDIT_SOURCES = [
   "REFERRAL_BONUS",
   "REFEREE_BONUS",

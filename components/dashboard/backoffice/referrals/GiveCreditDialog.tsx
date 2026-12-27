@@ -7,10 +7,8 @@ import {
   rupees,
 } from "@/components/dashboard/backoffice/money/money-parts";
 import { Choice, TextField } from "@/components/dashboard/form/fields";
-import {
-  OpsDoorError,
-  useDoor,
-} from "@/components/dashboard/backoffice/money/ops-door";
+import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
+import { useOnceKey } from "@/components/dashboard/backoffice/money/once-key";
 import {
   UserSearchCombobox,
   type FoundUser,
@@ -26,7 +24,6 @@ import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 import {
   CREDIT_SOURCE_LABEL,
   CREDITS_QUERY_KEY,
-  newIdempotencyKey,
   parseInrInputToPaise,
 } from "./referral-shared";
 
@@ -41,8 +38,11 @@ export function GiveCreditDialog({
   const [amount, setAmount] = useState("");
   const [source, setSource] = useState<GivenSource>("COMPENSATION");
   const [until, setUntil] = useState("");
-  // Kept while the last try may still have landed, so trying again never gives twice.
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const once = useOnceKey({
+    usedCode: "DUPLICATE_IDEMPOTENCY_KEY",
+    usedCopy:
+      "An earlier try did go through. Close this and look at their credit before you give more.",
+  });
 
   const typedPaise = parseInrInputToPaise(amount);
   const tooMuch = typedPaise !== null && typedPaise > REFERRAL_CREDIT_MAX_PAISE;
@@ -58,9 +58,8 @@ export function GiveCreditDialog({
 
   const give = async (reason: string) => {
     if (!person || amountPaise === null) return;
-    const idempotencyKey = openKey ?? newIdempotencyKey();
-    try {
-      await door(
+    await once((idempotencyKey) =>
+      door(
         "/api/admin/referrals/credits",
         {
           userId: person.id,
@@ -71,21 +70,8 @@ export function GiveCreditDialog({
           idempotencyKey,
         },
         `${rupees(amountPaise)} of credit given`,
-      );
-    } catch (error) {
-      const refused = error instanceof OpsDoorError && error.status < 500;
-      setOpenKey(refused ? null : idempotencyKey);
-      if (error instanceof OpsDoorError) {
-        if (error.code === "DUPLICATE_IDEMPOTENCY_KEY")
-          throw new Error(
-            "An earlier try did go through. Close this and look at their credit before you give more.",
-          );
-        throw error;
-      }
-      throw new Error(
-        "We can’t tell if that went through. Press it again: it won’t give the credit twice.",
-      );
-    }
+      ),
+    );
   };
 
   return (
