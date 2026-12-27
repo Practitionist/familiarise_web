@@ -3,11 +3,14 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { freshCaseUpdatedAt } from "@/components/support/resolution/resolution-data";
 import { useToast } from "@/hooks/use-toast";
 import { isStaleCaseError, throwSupportError } from "@/lib/support/error-copy";
 import { resolveCaseBody } from "@/lib/support/resolve-body";
 import { invalidateSupportCase } from "@/lib/support/support-keys";
+
+import { forgetTurn, keepTurn, unheardTurnId } from "./replyDraftStore";
 import type { CaseWorkspace } from "@/types/support-case";
 
 async function send(url: string, method: "POST" | "PATCH", body: object) {
@@ -25,6 +28,7 @@ async function send(url: string, method: "POST" | "PATCH", body: object) {
 export function useCaseMutations(c: CaseWorkspace | undefined) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { viewerId } = useBackofficeCapability();
   const pendingTurns = useRef(new Map<string, string>());
   const caseId = c?.caseId;
   const caseUrl = caseId ? `/api/support/cases/${caseId}` : "";
@@ -76,8 +80,12 @@ export function useCaseMutations(c: CaseWorkspace | undefined) {
       const turnKey = `${caseId}:${note}:${message}`;
       // Random v4, not newId(): an idempotency key.
       const clientTurnId =
-        pendingTurns.current.get(turnKey) ?? crypto.randomUUID();
+        pendingTurns.current.get(turnKey) ??
+        (note ? undefined : unheardTurnId(viewerId, caseId ?? "", message)) ??
+        crypto.randomUUID();
       pendingTurns.current.set(turnKey, clientTurnId);
+      // Kept until the server answers, so a reload resends the same turn.
+      if (!note) keepTurn(viewerId, caseId ?? "", message, clientTurnId);
       await send(`${caseUrl}/messages`, "POST", {
         body: message,
         isInternal: note,
@@ -87,6 +95,7 @@ export function useCaseMutations(c: CaseWorkspace | undefined) {
           : { expectedLastMessageAt: c.lastMessageAt }),
       });
       pendingTurns.current.delete(turnKey);
+      if (!note) forgetTurn(viewerId, caseId ?? "", clientTurnId);
     },
     ...settle("Sent", {
       title: "New message arrived before your send",

@@ -3,7 +3,7 @@
  */
 
 /**
- * Invoices & tax: the page tabs and who sees each, the two invoice tables with
+ * Invoices and tax: the page tabs and who sees each, the two invoice tables with
  * their month, status and search in the URL, the GST register download on its
  * own tab and gone from Compliance, and the TDS tab leading with the quarters
  * waiting to be filed.
@@ -292,7 +292,7 @@ describe("page tabs", () => {
     renderPage();
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Invoices & tax",
+      "Invoices and tax",
     );
     expect(tabNames()).toEqual(["B2C", "B2B", "GST register", "TDS"]);
     expect(
@@ -709,7 +709,7 @@ describe("TDS tab", () => {
     await screen.findByRole("table");
     expect(
       screen.getAllByRole("heading").map((heading) => heading.textContent),
-    ).toEqual(["Invoices & tax", "Not yet filed"]);
+    ).toEqual(["Invoices and tax", "Not yet filed"]);
     expect(pageText()).not.toMatch(
       /Section 194|194J|TDS Management|Total TDS Deducted|Unfiled Records|consultant/i,
     );

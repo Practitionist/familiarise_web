@@ -189,13 +189,13 @@ describe("tabs", () => {
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Subscribers" }));
     await waitFor(() =>
-      expect(window.location.search).toBe("?tab=subscribers"),
+      expect(window.location.search).toBe("?show=subscribers"),
     );
     expect(await screen.findByLabelText("Search subscribers")).toBeTruthy();
   });
 
   it("opens straight on Subscribers from its URL", async () => {
-    renderPage("?tab=subscribers");
+    renderPage("?show=subscribers");
     expect(await screen.findAllByText("ravi@example.test")).not.toHaveLength(0);
     expect(screen.queryByLabelText("Subject")).toBeNull();
   });
@@ -249,7 +249,7 @@ describe("campaigns", () => {
 
 describe("subscribers", () => {
   it("says the totals in one line in place of the stat cards", async () => {
-    renderPage("?tab=subscribers");
+    renderPage("?show=subscribers");
     expect(
       await screen.findByText("1,240 confirmed, 86 pending, 31 unsubscribed"),
     ).toBeTruthy();
@@ -267,7 +267,7 @@ describe("subscribers", () => {
   });
 
   it("keeps the status filter and the page in the URL and sends them to the list", async () => {
-    renderPage("?tab=subscribers&status=PENDING&page=2");
+    renderPage("?show=subscribers&status=PENDING&page=2");
     await waitFor(() =>
       expect(mockFetch.mock.calls.map(([url]) => String(url))).toContain(
         "/api/admin/newsletter?status=PENDING&page=2&perPage=50",

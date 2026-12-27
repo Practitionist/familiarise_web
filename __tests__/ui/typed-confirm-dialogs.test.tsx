@@ -84,9 +84,12 @@ describe("ReasonDialog", () => {
   it("clears the word when closed, so the next door's dialog starts empty, and hands back the word as typed", () => {
     const onConfirm = vi.fn();
     const { rerender } = render(dialog(true, onConfirm));
-    fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
-      target: { value: "The host left" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("Reason (kept in the activity log)"),
+      {
+        target: { value: "The host left" },
+      },
+    );
     typeWord("CANCEL");
     fireEvent.click(screen.getByRole("button", { name: "Cancel series" }));
     expect(onConfirm).toHaveBeenCalledWith("The host left", "CANCEL");

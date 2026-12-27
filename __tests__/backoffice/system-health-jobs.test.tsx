@@ -669,9 +669,12 @@ describe("money checks", () => {
         name: "Run check now",
       }),
     );
-    fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
-      target: { value: "refunds look stuck" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("Reason (kept in the activity log)"),
+      {
+        target: { value: "refunds look stuck" },
+      },
+    );
     expect(screen.getByText(/refund more than one person/)).toBeTruthy();
     const run = within(screen.getByRole("dialog")).getByRole("button", {
       name: "Run",

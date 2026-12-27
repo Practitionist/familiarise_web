@@ -3,35 +3,27 @@ import {
   Activity,
   BadgeCheck,
   Banknote,
-  BarChart3,
   Building2,
   CalendarCheck,
   CreditCard,
   FileText,
-  FileWarning,
-  Film,
+  Flag,
   Percent,
   Home,
   Inbox,
-  ListChecks,
   Megaphone,
   Receipt,
   RotateCcw,
   Scale,
   ScrollText,
-  Shield,
+  ShieldCheck,
+  SlidersHorizontal,
   Star,
   UserPlus,
   Users,
-  Video,
-  Wrench,
 } from "lucide-react";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
-import {
-  can,
-  type BackofficeCapability,
-  type BackofficeTree,
-} from "@/lib/backoffice/capability";
+import { can, type BackofficeCapability } from "@/lib/backoffice/capability";
 import type { NavGroup, NavItem } from "@/lib/dashboard/nav/types";
 import { moneyTab, type MoneyTabKey } from "@/lib/backoffice/money-tabs";
 import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
@@ -46,8 +38,8 @@ import { opensSystemHealth } from "@/lib/backoffice/system-health-tabs";
  * `can(cap, surface)`, or for a page of tabs through that page's own gate, so
  * an admin opening the staff tree sees exactly the staff console.
  *
- * Five labelled groups follow Home: the queues that wait on a person, the
- * customers' records, money, growth and the platform itself. The operator's
+ * Five labelled groups follow Home: what waits for an answer, looking someone
+ * up, money, reaching people and running the site. The operator's
  * own settings page is reached from the avatar menu, not from here.
  *
  * The sidebar is COSMETIC. Page guards and route handlers re-check the same
@@ -74,9 +66,9 @@ type NavItemGate =
 
 type NavItemSpec = NavItem &
   NavItemGate & {
-    /** Restrict this item to one tree when both can't host it. */
-    only?: BackofficeTree;
     badgeKey?: BackofficeBadgeKey;
+    /** The name in a tree that shows only part of the page. */
+    staffName?: string;
   };
 
 type NavGroupSpec = {
@@ -114,22 +106,15 @@ function groupSpecs(): NavGroupSpec[] {
   return [
     {
       items: [
-        // Admin's landing; staff land on the Support inbox. Reaching the tree
-        // is the grant, so `users.read` stands in.
-        {
-          name: "Home",
-          icon: Home,
-          path: "home",
-          surface: "users.read",
-          only: "admin",
-        },
+        // Reaching the tree is the grant, so `users.read` stands in.
+        { name: "Home", icon: Home, path: "home", surface: "users.read" },
       ],
     },
     {
-      label: "Queues",
+      label: "Waiting for an answer",
       items: [
         {
-          name: "Support inbox",
+          name: "Support",
           icon: Inbox,
           path: "support",
           surface: "tickets.manage",
@@ -137,14 +122,14 @@ function groupSpecs(): NavGroupSpec[] {
         },
         {
           // Reports and reported products, one tab each; the badge counts both.
-          name: "Moderation",
-          icon: Shield,
+          name: "Reported content",
+          icon: Flag,
           path: "moderation",
           surface: "moderation.manage",
           badgeKey: "moderation",
         },
         {
-          // One queue for experts and organizations.
+          // One queue for experts and organisations.
           name: "Verification",
           icon: BadgeCheck,
           path: "verification",
@@ -153,7 +138,7 @@ function groupSpecs(): NavGroupSpec[] {
         },
         {
           // Articles experts submit; the badge counts those waiting for a decision.
-          name: "Blog submissions",
+          name: "Blog articles",
           icon: FileText,
           path: "blog-submissions",
           surface: "blog.review",
@@ -161,8 +146,8 @@ function groupSpecs(): NavGroupSpec[] {
         },
         {
           // The badge counts open erasure requests and breaches with a step left.
-          name: "Compliance",
-          icon: FileWarning,
+          name: "Data and privacy",
+          icon: ShieldCheck,
           path: "compliance",
           surface: "compliance.manage",
           badgeKey: "compliance",
@@ -170,27 +155,22 @@ function groupSpecs(): NavGroupSpec[] {
       ],
     },
     {
-      label: "Customers",
+      label: "Look someone up",
       items: [
-        { name: "Users", icon: Users, path: "users", surface: "users.read" },
+        { name: "People", icon: Users, path: "users", surface: "users.read" },
         {
           // Every organisation, the ones waiting on an operator, and the lead pipeline, one tab each.
-          name: "Organizations",
+          name: "Organisations",
           icon: Building2,
           path: "organizations",
           surface: "organizations.manage",
         },
         {
+          // Bookings, with recordings as the last tab.
           name: "Appointments",
           icon: CalendarCheck,
           path: "appointments",
           surface: "appointments.manage",
-        },
-        {
-          name: "Recordings",
-          icon: Film,
-          path: "recordings",
-          surface: "recordings.read",
         },
       ],
     },
@@ -204,14 +184,14 @@ function groupSpecs(): NavGroupSpec[] {
         moneyItem("payouts"),
         // Learner and organisation invoices, the GST register and TDS, one tab each.
         {
-          name: "Invoices & tax",
+          name: "Invoices and tax",
           icon: Receipt,
           path: "invoices",
           surface: "invoices.read",
         },
         // The fee schedule, trial pricing, discount codes and the referral programme, one tab each.
         {
-          name: "Pricing & referrals",
+          name: "Prices and referrals",
           icon: Percent,
           path: "referral-credits",
           shownTo: opensPricingReferrals,
@@ -219,19 +199,14 @@ function groupSpecs(): NavGroupSpec[] {
       ],
     },
     {
-      label: "Growth",
+      label: "Reaching people",
       items: [
         {
+          // Announcements and the newsletter, one tab each.
           name: "Announcements",
           icon: Megaphone,
           path: "announcements",
           surface: "announcements.manage",
-        },
-        {
-          name: "Newsletter",
-          icon: ListChecks,
-          path: "newsletter",
-          surface: "newsletter.manage",
         },
         {
           name: "Feedback",
@@ -242,37 +217,27 @@ function groupSpecs(): NavGroupSpec[] {
       ],
     },
     {
-      label: "Platform",
+      label: "Running the site",
       items: [
         {
           // Job problems, the stuck-work backlog, declared incidents and every job;
           // a viewer who may only read incidents is shown that tab alone.
           name: "System health",
+          staffName: "Outages",
           icon: Activity,
           path: "system-jobs",
           shownTo: opensSystemHealth,
         },
         {
-          name: "Maintenance",
-          icon: Wrench,
+          // Maintenance and call quality, one tab each.
+          name: "Site settings",
+          icon: SlidersHorizontal,
           path: "maintenance",
           surface: "maintenance.manage",
         },
-        {
-          name: "Video quality",
-          icon: Video,
-          path: "video-config",
-          surface: "videoConfig.manage",
-        },
-        // Everybody who can reach the console, where Users is everybody on the
+        // Everybody who can reach the console, where People is everybody on the
         // platform. Staff read the roster; its actions are admin-only.
         { name: "Team", icon: UserPlus, path: "team", surface: "team.read" },
-        {
-          name: "Metrics",
-          icon: BarChart3,
-          path: "metrics",
-          surface: "analytics.read",
-        },
         // Every console action, not only money. Admins read every row, staff their own.
         moneyItem("audit"),
       ],
@@ -280,7 +245,7 @@ function groupSpecs(): NavGroupSpec[] {
   ];
 }
 
-/** A sidebar item's name by its path, whoever is looking: what a breadcrumb back to that page says. */
+/** A sidebar item's name by its path, as an admin reads it: what a breadcrumb back to that page says. */
 export function backofficeNavItemName(path: string): string | undefined {
   return groupSpecs()
     .flatMap((group) => group.items)
@@ -296,11 +261,12 @@ export function buildBackofficeNav(
   return groupSpecs()
     .map((g) => ({
       label: g.label,
-      items: g.items
-        .filter((it) => (!it.only || it.only === cap.tree) && admits(it))
-        .map(({ name, icon, path, badgeKey }): NavItem =>
-          badgeKey ? { name, icon, path, badgeKey } : { name, icon, path },
-        ),
+      items: g.items.filter(admits).map((spec): NavItem => {
+        const { icon, path, badgeKey } = spec;
+        const name =
+          cap.tree === "staff" ? (spec.staffName ?? spec.name) : spec.name;
+        return badgeKey ? { name, icon, path, badgeKey } : { name, icon, path };
+      }),
     }))
     .filter((g) => g.items.length > 0);
 }

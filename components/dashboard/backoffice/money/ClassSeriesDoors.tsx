@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import type { ClassSeriesView } from "@/lib/backoffice/class-series-types";
 import { enumLabel, fundingRailLabel } from "@/lib/labels/money-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -65,14 +65,11 @@ export function ClassSeriesDoors({
   const v = view.data;
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-3xl space-y-6">
       {v && (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Series</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
+          <Panel title="The series" padded>
+            <div className="space-y-3 text-sm">
               <p>
                 {v.series.delivered} of {v.series.N} sessions delivered,{" "}
                 {v.series.remaining} still ahead, {v.series.misses} missed (
@@ -90,7 +87,7 @@ export function ClassSeriesDoors({
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  size="sm"
+                  className="min-h-10"
                   variant="outline"
                   onClick={() =>
                     setDoor({
@@ -112,13 +109,13 @@ export function ClassSeriesDoors({
                   {v.reliability.active ? "Clear flag" : "Apply flag"}
                 </Button>
                 <Button
-                  size="sm"
+                  className="min-h-10"
                   variant="outline"
                   onClick={() =>
                     setDoor({
                       url: `${base}/note`,
                       title: "Add a note",
-                      description: "The note is kept in the audit log.",
+                      description: "The note is kept in the activity log.",
                       confirm: "Save note",
                       success: () => "Note saved",
                     })
@@ -128,7 +125,7 @@ export function ClassSeriesDoors({
                 </Button>
                 {canMoveMoney && v.cancellable && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="destructive"
                     onClick={() => setCancelOpen(true)}
                   >
@@ -136,8 +133,8 @@ export function ClassSeriesDoors({
                   </Button>
                 )}
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </Panel>
 
           <Section title="Upcoming sessions">
             {v.upcoming.map((o) => (
@@ -146,7 +143,7 @@ export function ClassSeriesDoors({
                 label={`#${o.ordinal} · ${formatOperatorInstant(o.startsAt)}`}
               >
                 <Button
-                  size="sm"
+                  className="min-h-10"
                   variant="outline"
                   onClick={() =>
                     setDoor({
@@ -182,7 +179,7 @@ export function ClassSeriesDoors({
               >
                 {!o.makeUp && !o.seatsSettledAt && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="outline"
                     onClick={() =>
                       setDoor({
@@ -202,7 +199,7 @@ export function ClassSeriesDoors({
                 )}
                 {canMoveMoney && !o.seatsSettledAt && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="outline"
                     onClick={() => setDoor(refundMissedSessionDoor(o.id))}
                   >
@@ -221,7 +218,7 @@ export function ClassSeriesDoors({
                   .map((o) => (
                     <Button
                       key={o.id}
-                      size="sm"
+                      className="min-h-10"
                       variant="outline"
                       onClick={() =>
                         setDoor({
@@ -240,7 +237,7 @@ export function ClassSeriesDoors({
                   ))}
                 {canMoveMoney && s.paymentId && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="outline"
                     onClick={() =>
                       setRefund({
@@ -291,18 +288,13 @@ function Section({
   children,
 }: Readonly<{ title: string; children: ReactNode[] }>) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {children.length > 0 ? (
-          <ul className="divide-y divide-border">{children}</ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">None.</p>
-        )}
-      </CardContent>
-    </Card>
+    <Panel title={title}>
+      {children.length > 0 ? (
+        <PanelRows>{children}</PanelRows>
+      ) : (
+        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">None.</p>
+      )}
+    </Panel>
   );
 }
 
@@ -311,8 +303,8 @@ function Row({
   children,
 }: Readonly<{ label: string; children?: ReactNode }>) {
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-      <span className="min-w-0 flex-1">{label}</span>
+    <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm sm:px-5">
+      <span className="min-w-0 flex-1 basis-60">{label}</span>
       <span className="flex flex-wrap gap-2">{children}</span>
     </li>
   );

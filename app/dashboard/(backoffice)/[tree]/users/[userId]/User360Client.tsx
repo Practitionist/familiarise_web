@@ -2,71 +2,36 @@
 
 import { usePathname } from "next/navigation";
 
-import { BookingsTab } from "@/components/dashboard/backoffice/users/BookingsTab";
-import { CasesTab } from "@/components/dashboard/backoffice/users/CasesTab";
+import { AboutPanel } from "@/components/dashboard/backoffice/users/AboutPanel";
 import { ExpertTab } from "@/components/dashboard/backoffice/users/ExpertTab";
-import { OverviewTab } from "@/components/dashboard/backoffice/users/OverviewTab";
-import { PaymentsTab } from "@/components/dashboard/backoffice/users/PaymentsTab";
+import {
+  BookingsPanel,
+  CasesPanel,
+  PaymentsPanel,
+  ReportsPanel,
+} from "@/components/dashboard/backoffice/users/PersonRecords";
+import { SignInsTab } from "@/components/dashboard/backoffice/users/SignInsTab";
 import { User360Header } from "@/components/dashboard/backoffice/users/User360Header";
-import { UserReportsTab } from "@/components/dashboard/backoffice/users/UserReportsTab";
-import { DashboardContent } from "@/components/dashboard/PageScaffold";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RecordLayout } from "@/components/dashboard/backoffice/record-parts";
+import { LinkTabs } from "@/components/dashboard/LinkTabs";
 import { useListParams } from "@/hooks/useListParams";
 import { personasOf } from "@/lib/auth/personas";
 import { formatPerson } from "@/lib/backoffice/person";
 import type { User360 } from "@/lib/backoffice/user-360";
-import {
-  USER_360_TABS,
-  type User360Tab,
-} from "@/lib/backoffice/user-360-schemas";
-import { replaceUrl } from "@/lib/navigation/history";
 
 const TAB_KEYS = ["tab"] as const;
 
-const TAB_LABEL: Record<User360Tab, string> = {
-  overview: "Overview",
-  bookings: "Bookings",
-  payments: "Payments",
-  cases: "Cases",
-  reports: "Reports",
-  expert: "Expert",
+type Tab = "expert" | "all" | "signins";
+const TAB_LABEL: Record<Tab, string> = {
+  expert: "As an expert",
+  all: "Everything",
+  signins: "Sign-ins",
 };
 
-function TabBody({ tab, data }: Readonly<{ tab: User360Tab; data: User360 }>) {
-  const { profile } = data;
-  const person = { name: profile.name, email: profile.email };
-  switch (tab) {
-    case "overview":
-      return <OverviewTab data={data} person={person} />;
-    case "bookings":
-      return <BookingsTab userId={profile.id} person={person} />;
-    case "payments":
-      return <PaymentsTab userId={profile.id} person={person} />;
-    case "cases":
-      return <CasesTab userId={profile.id} person={person} />;
-    case "reports":
-      return (
-        <UserReportsTab
-          userId={profile.id}
-          person={person}
-          name={formatPerson(profile).primary}
-          banned={profile.banned === true}
-        />
-      );
-    case "expert":
-      return profile.expertProfile ? (
-        <ExpertTab
-          userId={profile.id}
-          verification={profile.expertProfile.verificationStatus}
-        />
-      ) : null;
-  }
-}
-
 /**
- * One person across every queue. The header and the Overview arrive with the
- * page; each other tab is in the URL (`?tab=`) and reads its rows when opened.
- * The Expert tab shows only for an account that holds an expert profile.
+ * One person across every queue. The header and the About facts arrive with the
+ * page; each list reads its own rows. An expert opens on "As an expert"; the
+ * tab is in the URL (`?tab=`).
  */
 export function User360Client({ data }: Readonly<{ data: User360 }>) {
   const pathname = usePathname();
@@ -75,29 +40,45 @@ export function User360Client({ data }: Readonly<{ data: User360 }>) {
   const isExpert = personasOf({
     expertProfileId: profile.expertProfile?.id,
   }).includes("EXPERT");
-  const tabs = USER_360_TABS.filter((key) => key !== "expert" || isExpert);
-  // A tab the person does not have opens the Overview.
-  const tab = tabs.find((key) => key === filters.tab) ?? "overview";
-  const onTabChange = (value: string) =>
-    replaceUrl(value === "overview" ? pathname : `${pathname}?tab=${value}`);
+  const tabs: Tab[] = isExpert
+    ? ["expert", "all", "signins"]
+    : ["all", "signins"];
+  // A tab the person does not have opens their first one.
+  const tab = tabs.find((key) => key === filters.tab) ?? tabs[0];
+  const href = (key: Tab) =>
+    key === tabs[0] ? pathname : `${pathname}?tab=${key}`;
+
+  const person = { name: profile.name, email: profile.email };
+  const name = formatPerson(profile).primary;
+  const lists = { userId: profile.id, person };
 
   return (
     <>
       <User360Header data={data} />
-      <DashboardContent>
-        <Tabs value={tab} onValueChange={onTabChange}>
-          <TabsList>
-            {tabs.map((key) => (
-              <TabsTrigger key={key} value={key}>
-                {TAB_LABEL[key]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <TabsContent value={tab} className="space-y-4">
-            <TabBody tab={tab} data={data} />
-          </TabsContent>
-        </Tabs>
-      </DashboardContent>
+      <LinkTabs
+        current={href(tab)}
+        tabs={tabs.map((key) => ({ label: TAB_LABEL[key], href: href(key) }))}
+      />
+      {tab === "expert" && profile.expertProfile && (
+        <ExpertTab
+          userId={profile.id}
+          name={name}
+          verification={profile.expertProfile.verificationStatus}
+        />
+      )}
+      {tab === "all" && (
+        <RecordLayout side={<AboutPanel data={data} person={person} />}>
+          <CasesPanel {...lists} />
+          <BookingsPanel {...lists} />
+          <PaymentsPanel {...lists} />
+          <ReportsPanel
+            {...lists}
+            name={name}
+            banned={profile.banned === true}
+          />
+        </RecordLayout>
+      )}
+      {tab === "signins" && <SignInsTab userId={profile.id} name={name} />}
     </>
   );
 }
