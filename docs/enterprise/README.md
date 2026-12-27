@@ -40,16 +40,17 @@ Platform sign-in (passwords, two-factor, sessions, staff accounts) is in [`docs/
 
 ## Programmes, dashboard and lifecycle
 
-| Page                                                                                          | It covers                                               |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| [01 Concurrency and idempotency](30-programs-and-lifecycle/01-concurrency-and-idempotency.md) | Atomic write patterns and idempotency keys              |
-| [02 Programmes](30-programs-and-lifecycle/02-programs.md)                                     | Programmes, seats and booking utilisation               |
-| [03 Expert lifecycle](30-programs-and-lifecycle/03-expert-lifecycle.md)                       | How an expert joins a host, and `PayoutRecipient`       |
-| [04 Dashboard pages](30-programs-and-lifecycle/04-dashboard-pages.md)                         | The organisation dashboard pages                        |
-| [05 Public pages and discovery](30-programs-and-lifecycle/05-public-pages-and-discovery.md)   | The organisation directory, catalogue and search        |
-| [06 Feature flags and rollout](30-programs-and-lifecycle/06-feature-flags-and-rollout.md)     | Deployment flags, including `ENABLE_HOST_ORGS`          |
-| [07 Contract lifecycle](30-programs-and-lifecycle/07-contract-lifecycle.md)                   | Contract states, renewal, supersession and ending early |
-| [08 Cycle engine and rollover](30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)     | How seats roll over or close at the end of a cycle      |
+| Page                                                                                          | It covers                                                                 |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [01 Concurrency and idempotency](30-programs-and-lifecycle/01-concurrency-and-idempotency.md) | Atomic write patterns and idempotency keys                                |
+| [02 Programmes](30-programs-and-lifecycle/02-programs.md)                                     | Programmes, seats and booking utilisation                                 |
+| [03 Expert lifecycle](30-programs-and-lifecycle/03-expert-lifecycle.md)                       | How an expert joins a host, and `PayoutRecipient`                         |
+| [04 Dashboard pages](30-programs-and-lifecycle/04-dashboard-pages.md)                         | The organisation dashboard pages                                          |
+| [05 Public pages and discovery](30-programs-and-lifecycle/05-public-pages-and-discovery.md)   | The organisation directory, catalogue and search                          |
+| [06 Feature flags and rollout](30-programs-and-lifecycle/06-feature-flags-and-rollout.md)     | Deployment flags, including `ENABLE_HOST_ORGS`                            |
+| [07 Contract lifecycle](30-programs-and-lifecycle/07-contract-lifecycle.md)                   | Contract states, renewal, supersession and ending early                   |
+| [08 Cycle engine and rollover](30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)     | How seats roll over or close at the end of a cycle                        |
+| [09 Ended places and closing](30-programs-and-lifecycle/09-ended-places-and-closing.md)       | What a licence bills when a place ends, and before an organisation closes |
 
 ## Compliance, data and integrations
 

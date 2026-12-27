@@ -40,7 +40,7 @@ The admin door is `POST /api/admin/organizations/[orgId]/verify`. It needs `ADMI
 
 The move itself is a conditional update in `transitionOrganization` (`lib/enterprise/transitions.ts`), so the database refuses a stale one with `409 ILLEGAL_TRANSITION`. It admits every status allowed for the target, not only the one the request read, so two overlapping actions can both succeed: a `DEACTIVATE` that commits after a `VERIFY` still matches, and the organisation ends deactivated, as a serial order would leave it. `VERIFY` also releases the earnings parked while the sponsor was unverified (`releaseSponsorTrustPark`).
 
-**The admin door checks no money.** Unlike an owner's delete, `DEACTIVATE` does not look for open contracts, invoices or wallet balances, so wind those down first.
+**The admin door checks one kind of money: the licence.** `DEACTIVATE` answers 409 while licence days are unbilled or a licence invoice is still a draft ([how to bill them and close](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes)). Unlike an owner's delete, it does not look for open contracts, wallet balances or issued invoices that aren't paid, so wind those down first.
 
 ### Why a rejection is a sub-state, not a status
 
@@ -68,6 +68,7 @@ A `REJECTED` value would force every status switch to handle it, and would lose 
 | Sponsor a booking                   | yes, with the limits below          | yes      | refused `ORG_NOT_OPERATIONAL` | refused       |
 | Host attribution and product sales  | no                                  | yes      | no                            | no            |
 | Cycle roll and subscription billing | no                                  | yes      | no                            | no            |
+| Invoice raised by the platform      | to send a draft                     | yes      | for what the licence owes     | no            |
 | Dunning of unpaid invoices          | yes                                 | yes      | yes                           | no            |
 
 The cap on invitations is [below](#joining). A pending sponsor can book before it is verified. Invoice funding then also needs a verified domain and has a ceiling of ₹50,000.00 (5,000,000 paise) of exposure, and a wallet sponsor cannot top up until it is verified. A suspended organisation keeps its reads so that an owner can find and fix the cause.

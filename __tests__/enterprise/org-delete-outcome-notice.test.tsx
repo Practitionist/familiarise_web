@@ -93,7 +93,7 @@ it("lists what is still open, with a link to each, and stays on the page", async
     body: {
       error: "Wind-down required before deletion: …",
       code: "ORG_WIND_DOWN_REQUIRED",
-      counts: { contracts: 2, walletBalance: 1 },
+      counts: { contracts: 2, walletBalance: 1, licenceDays: 1 },
     },
   });
   await screen.findByRole("dialog");
@@ -102,6 +102,7 @@ it("lists what is still open, with a link to each, and stays on the page", async
   const open = screen.getByRole("dialog");
   expect(open.textContent).toContain("2 contracts are open");
   expect(open.textContent).not.toContain("Wind-down");
+  expect(open.textContent).toContain("Some licence days aren’t billed yet");
   expect(screen.getByRole("link", { name: "Wallet" })).toHaveAttribute(
     "href",
     "/dashboard/organization/org_1/billing?tab=wallet",

@@ -1,6 +1,7 @@
 import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { toPlain } from "@/lib/data/serialize";
+import { readOpenLicence } from "@/lib/enterprise/licence-closing";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import prisma from "@/lib/prisma";
@@ -128,6 +129,11 @@ export async function readOrgDetail(orgId: string) {
     },
     walletFrozen,
     ssoProviders,
+    // All a suspended organisation can be invoiced for.
+    openLicence:
+      org.status === "SUSPENDED"
+        ? await readOpenLicence(prisma, orgId, new Date())
+        : [],
   });
 }
 

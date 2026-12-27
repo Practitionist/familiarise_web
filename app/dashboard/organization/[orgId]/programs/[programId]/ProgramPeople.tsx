@@ -16,11 +16,17 @@ import { rupees, shortDay } from "@/lib/dashboard/org-commerce/days";
 import { splitUse } from "@/lib/enterprise/program-usage";
 import {
   orgApi,
+  RefusalError,
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
-import { isOnIt, type Assignment, type ProgramDetail } from "../program-api";
-import { usedOutOf } from "../program-words";
+import {
+  isDeletable,
+  isOnIt,
+  type Assignment,
+  type ProgramDetail,
+} from "../program-api";
+import { endPlaceLabel, endPlaceWords, usedOutOf } from "../program-words";
 import { PlaceSheet } from "./PlaceSheet";
 
 const PAGE = 20;
@@ -84,6 +90,10 @@ export function ProgramPeople({
   const [page, setPage] = useState(1);
   const [opened, setOpened] = useState<Assignment | null>(null);
   const [leaving, setLeaving] = useState<Assignment | null>(null);
+  /** A place the server wouldn't delete, so it is cancelled instead. */
+  const [keptId, setKeptId] = useState<string | null>(null);
+  const deletes =
+    leaving !== null && isDeletable(leaving) && leaving.id !== keptId;
 
   const wanted = search.trim().toLowerCase();
   const rows = (roster ?? []).filter(
@@ -161,7 +171,7 @@ export function ProgramPeople({
               }
               if (on && canTakeOff && a.status === "ACTIVE") {
                 items.push({
-                  label: "Take off this program",
+                  label: endPlaceLabel(isDeletable(a)),
                   destructive: true,
                   onSelect: () => setLeaving(a),
                 });
@@ -226,14 +236,23 @@ export function ProgramPeople({
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setLeaving(null)}
-          title={`Take ${nameOf(leaving)} off this program?`}
-          description={`They can’t book on ${program.name} any more. Sessions already booked and what they have used stay as they are.`}
-          confirmLabel="Take off"
+          title={`${deletes ? "Delete" : "Cancel"} ${nameOf(leaving)}’s place?`}
+          description={endPlaceWords(deletes, program)}
+          confirmLabel={endPlaceLabel(deletes)}
+          cancelLabel="Keep it"
           tone="destructive"
           onConfirm={async () => {
             try {
-              await sendJson(url(leaving), "PATCH", { cancel: true });
+              await (deletes
+                ? sendJson(url(leaving), "DELETE")
+                : sendJson(url(leaving), "PATCH", { cancel: true }));
             } catch (error) {
+              // It has bookings, or began meanwhile, so the next press cancels it.
+              if (
+                error instanceof RefusalError &&
+                (error.code === "PLACE_USED" || error.code === "PLACE_STARTED")
+              )
+                setKeptId(leaving.id);
               throw new Error(refusalText(error));
             }
             await onChanged();

@@ -42,7 +42,7 @@ vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: vi.fn(async () => undefined),
+  endMemberPlaces: vi.fn(async () => 0),
 }));
 vi.mock("../../lib/observability/report", () => ({
   reportSentryError: vi.fn(),
