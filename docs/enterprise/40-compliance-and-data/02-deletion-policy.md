@@ -4,7 +4,7 @@ type: reference
 band: 40-compliance-and-data
 audience: engineers adding a route that removes something, and operators handling erasure
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Deletion policy
@@ -43,7 +43,7 @@ A wallet top-up that was never paid is not one: `cleanup-abandoned-org-top-ups` 
 | `invitations/[invitationId]`                | `CANCELED`                                                                  | The invitation is no longer pending                                              |
 | `contracts/[contractId]`                    | Removed                                                                     | It is not `DRAFT`, or a programme hangs from it                                  |
 | `programs/[programId]`                      | Removed                                                                     | Any assignment or any usage row exists (409). Pause or cancel it instead         |
-| `programs/[programId]/assignments/[id]`     | Removed, and a billed seat is freed                                         | Usage is recorded against it (409)                                               |
+| `programs/[programId]/assignments/[id]`     | Removed, and a billed seat is freed                                         | Usage is recorded against it, or it has started on a per-person licence (409)    |
 | `billing-account/purchase-orders/[poId]`    | Removed                                                                     | A contract or invoice references it (409). Cancel it instead                     |
 | `catalog`                                   | The offering is archived, never removed, and `?restore=true` brings it back | Restoring an offering whose expert is no longer active here                      |
 | `webhooks/[endpointId]`                     | Removed (`webhooks.delete`, `OWNER`)                                        |                                                                                  |
@@ -56,16 +56,16 @@ The organisation delete needs `org.delete` (`OWNER` only) and runs Serializable,
 flowchart TD
   accTitle: Deleting an organisation
   accDescr: An organisation with open money or commitments is refused. One with financial history or a digital product is deactivated and keeps its row. Only an untouched shell is removed.
-  A["DELETE the organisation"] --> B{"Open contract, invoice,<br/>purchase order, earning, payout,<br/>wallet balance, accrual or overage?"}
+  A["DELETE the organisation"] --> B{"Open contract, invoice,<br/>purchase order, earning, payout,<br/>wallet balance, accrual, overage<br/>or unbilled licence day?"}
   B -->|yes| R["409: wind down first"]
   B -->|no| C{"Any financial history,<br/>billing account or<br/>digital product?"}
   C -->|yes| S["200: DEACTIVATED,<br/>contact emails cleared"]
   C -->|no| H["204: row removed with its<br/>setup rows"]
 ```
 
-"Open" means a `DRAFT` or `ACTIVE` contract, an `ISSUED` or `OVERDUE` invoice, a purchase order with money left, an unsettled earning, a payout not yet finished, a non-zero wallet, an unbilled invoice accrual, or a `PENDING` or `ACCRUED` overage. "History" includes any payment tagged to the organisation.
+"Open" means a `DRAFT` or `ACTIVE` contract, an `ISSUED` or `OVERDUE` invoice, a purchase order with money left, an unsettled earning, a payout not yet finished, a non-zero wallet, an unbilled invoice accrual, a `PENDING` or `ACCRUED` overage, or [licence days not billed](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes). "History" includes any payment tagged to the organisation.
 
-The soft delete writes `ORG_SOFT_DELETED`, keeps name, slug, GSTIN and PAN because issued invoices name them, and tells the members who manage the catalogue. A sponsor gets a billing account when it is created, so a sponsoring organisation is never removed. Staff can also deactivate from `POST /api/admin/organizations/[orgId]/verify` with `DEACTIVATE`, which is final.
+The soft delete writes `ORG_SOFT_DELETED`, keeps name, slug, GSTIN and PAN because issued invoices name them, and tells the members who manage the catalogue. A sponsor gets a billing account when it is created, so a sponsoring organisation is never removed. Staff can also deactivate from `POST /api/admin/organizations/[orgId]/verify` with `DEACTIVATE`, which is final and refuses only while a licence is unbilled.
 
 **Removing a member.** Open obligations refuse the removal unless an `OWNER` forces it, and nobody can force past sessions the member still hosts here, or remove the last active owner.
 

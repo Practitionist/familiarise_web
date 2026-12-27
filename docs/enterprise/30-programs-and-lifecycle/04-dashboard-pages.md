@@ -3,7 +3,7 @@ title: Dashboard pages
 band: 30-programs-and-lifecycle
 audience: sde1
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Dashboard pages
@@ -369,14 +369,14 @@ A person's programs and a booking's program name are sent only to `programs.read
 
 One screen is one address. A list row opens the record, and every decision is its own page or one dialog. Buttons follow the permission matrix, and none that writes is offered while the organisation is not `ACTIVE`, because the routes refuse it.
 
-| Page            | What it offers                                                                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| One program     | Use, rules, people and what changed. Add people and take off (`programs.assign`); change, rename, pause, end (`programs.manage`); a person's dates (`programs.seat.period`) |
-| New and change  | One form with "How it will read" or "What changes" beside it. Overlapping coverage is created only through "Create it anyway", which sends `forceOverlap`                   |
-| Add people      | Server search and pages over members who learn, up to 100 per request                                                                                                       |
-| One contract    | Terms, renew by itself, its programs, its invoices (`billing.read`) and the contracts before it. Changes are `contracts.manage` only                                        |
-| A draft         | Editable terms, start, delete                                                                                                                                               |
-| Renew or change | A supersede that starts today, with what happens to each side, and a purchase order that may differ from the old one                                                        |
+| Page            | What it offers                                                                                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One program     | Use, rules, people and what changed. Add people, cancel a place that has started or delete one that hasn't (`programs.assign`); change, rename, pause, end (`programs.manage`); a person's dates (`programs.seat.period`) |
+| New and change  | One form with "How it will read" or "What changes" beside it. Overlapping coverage is created only through "Create it anyway", which sends `forceOverlap`                                                                 |
+| Add people      | Server search and pages over members who learn, up to 100 per request                                                                                                                                                     |
+| One contract    | Terms, renew by itself, its programs, its invoices (`billing.read`) and the contracts before it. Changes are `contracts.manage` only                                                                                      |
+| A draft         | Editable terms, start, delete                                                                                                                                                                                             |
+| Renew or change | A supersede that starts today, with what happens to each side, and a purchase order that may differ from the old one                                                                                                      |
 
 "Delete" replaces "End" while nobody was ever on a program, and a contract that cannot be ended or started lists what blocks it and offers only Close. A refusal is shown in plain words by its `code` (`lib/dashboard/org-commerce/request.ts`).
 
@@ -386,7 +386,7 @@ One screen is one address. A list row opens the record, and every decision is it
 
 Changing how the organisation pays starts at Settings › Billing contact, which lists [what blocks it](../00-foundations/03-funding-and-programs.md#what-blocks-a-change). "Ask us for monthly invoices" opens a support case, and so does "Ask us" wherever a [licence](07-contract-lifecycle.md#only-familiarise-sets-up-a-licence) would be chosen or priced.
 
-Closing answers 409 `ORG_WIND_DOWN_REQUIRED` with a count for each open thing (`lib/enterprise/closing-blockers.ts`).
+Closing answers 409 `ORG_WIND_DOWN_REQUIRED` with a count for each open thing (`lib/enterprise/closing-blockers.ts`), [licence days not billed](09-ended-places-and-closing.md#before-the-organisation-closes) included.
 
 A settings section sends only the fields that changed, with the version it was read at.
 

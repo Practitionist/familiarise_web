@@ -29,6 +29,7 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     programAssignment: {
+      count: vi.fn(async () => 0),
       findFirst: vi.fn(),
       findUniqueOrThrow: vi.fn(),
       updateMany: vi.fn(),
@@ -52,7 +53,10 @@ vi.mock("../../lib/prisma", () => ({
     rateCard: {
       findFirst: vi.fn(),
     },
-    program: { updateMany: vi.fn() },
+    program: {
+      count: vi.fn(async () => 0),
+      updateMany: vi.fn(),
+    },
     // E2E-audit P0 — supersession carries the licence onto the successor
     // contract (BillingSubscription is contractId @unique, so the row used to
     // strand on the retired term: successor unlicensed, seat count frozen).

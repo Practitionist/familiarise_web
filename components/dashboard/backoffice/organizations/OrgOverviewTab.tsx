@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { OrgLicenceDialog } from "@/components/dashboard/backoffice/organizations/OrgLicenceDialog";
@@ -95,6 +96,7 @@ export function OrgOverviewTab({
   /** The page's own Invoices tab. */
   invoicesHref: string;
 }>) {
+  const router = useRouter();
   const [composerOpen, setComposerOpen] = useState(false);
   const [licenceOpen, setLicenceOpen] = useState(false);
   const tax = org.taxInfo;
@@ -240,8 +242,12 @@ export function OrgOverviewTab({
 
       {org.billingAccount && (
         <InvoiceComposer
+          // What is owed changes with every invoice, and the form starts from it.
+          key={JSON.stringify(org.openLicence)}
           orgId={org.id}
           paymentTermsDays={org.paymentTermsDays}
+          owedOnly={org.status === "SUSPENDED" ? org.openLicence : undefined}
+          onChanged={() => router.refresh()}
           licenceContractId={org.billingAccount.subscription?.contractId}
           open={composerOpen}
           onOpenChange={setComposerOpen}

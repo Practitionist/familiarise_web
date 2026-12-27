@@ -168,6 +168,11 @@ const mockDb = vi.hoisted(() => ({
       ) ?? null,
   },
   payment: { count: async () => 0 },
+  billingSubscription: {
+    updateMany: async () => ({ count: 0 }),
+    findFirst: async () => null,
+  },
+  organizationInvoice: { count: async () => 0 },
   overageEvent: { count: async () => 0 },
   meeting: { findMany: async () => [] },
   $executeRaw: vi.fn(async (..._args: unknown[]) => 0),

@@ -343,12 +343,17 @@ async function closeOldProgramSeatsAndBalanceSubscription(args: {
   const { tx, old, initialActiveCount, migratedAssignmentCount, now } = args;
   let closedSeatCount = initialActiveCount;
   if (typeof tx.programAssignment?.updateMany === "function") {
+    // A place already past its end keeps it, so no day is added to its bill.
+    const over = await tx.programAssignment.updateMany({
+      where: { programId: old.id, status: "ACTIVE", periodEnd: { lt: now } },
+      data: { status: "CANCELLED" },
+    });
     const closedActive = await tx.programAssignment.updateMany({
       where: { programId: old.id, status: "ACTIVE" },
       data: { status: "CANCELLED", periodEnd: now },
     });
     if (typeof closedActive?.count === "number") {
-      closedSeatCount = closedActive.count;
+      closedSeatCount = closedActive.count + over.count;
     }
     await tx.programAssignment.updateMany({
       where: { programId: old.id, status: "PAUSED" },

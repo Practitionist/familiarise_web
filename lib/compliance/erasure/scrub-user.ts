@@ -95,7 +95,7 @@ import {
   type EndedSessions,
 } from "@/lib/auth/session-access-log";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
-import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
+import { endMemberPlaces } from "@/lib/api/organizations/seat-count";
 import { endCollaborationsForUser } from "@/lib/collaborators/ending";
 import { sendOwedCohostEmails } from "@/lib/collaborators/notifications";
 import type { PlanRef } from "@/lib/collaborators/team";
@@ -1518,21 +1518,9 @@ async function scrubAsRead(
         where: { id: { in: memberships.map((m) => m.id) } },
         data: { status: "ERASED" },
       });
-      // ERASED is terminal — without this, an erased member's live
-      // allocations keep counting against program caps and entitlements,
-      // same as the member-removal cascade (members route). Status-guarded
-      // so ROLLED/CLOSED history is never re-stamped.
-      await tx.programAssignment.updateMany({
-        where: {
-          orgMembershipId: { in: memberships.map((m) => m.id) },
-          periodEnd: { gte: now },
-          status: { in: ["ACTIVE", "PAUSED"] },
-        },
-        data: { periodEnd: now, status: "CANCELLED" },
-      });
-      // E2E-audit P1 fix — erasure must also release billed seats, same as
-      // member removal (the reconcile invariant reads activeSeatCount).
-      await releaseSeatsForTerminatedAssignments(
+      // ERASED is terminal: a place left live would keep counting against the
+      // programme's caps and on the licence bill.
+      await endMemberPlaces(
         tx,
         memberships.map((m) => m.id),
         now,

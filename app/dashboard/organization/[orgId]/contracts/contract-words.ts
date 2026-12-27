@@ -76,7 +76,7 @@ export function licenceBillText(
     bill.people === 0
       ? `Nobody has a place on the licence now, so ${days}`
       : `There’s nothing to pay for ${days}, so it`;
-  return doing === "changing"
+  return doing === "changing" || bill.people === 0
     ? `${why} isn’t invoiced.`
     : `${why} isn’t invoiced today. We may still send an invoice for those days.`;
 }

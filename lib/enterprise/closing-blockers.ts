@@ -10,6 +10,8 @@ export const CLOSING_BLOCKER_KEYS = [
   "walletBalance",
   "unbilledAccruals",
   "openOverages",
+  "licenceDays",
+  "licenceDrafts",
 ] as const;
 export type ClosingBlockerKey = (typeof CLOSING_BLOCKER_KEYS)[number];
 
@@ -81,6 +83,23 @@ const WORDS: Record<
     detail: "They have to be paid or put on an invoice first.",
     path: "programs",
     link: "Programs",
+  },
+  licenceDays: {
+    title: () => "Some licence days aren’t billed yet",
+    detail:
+      "End your licence contract and they go on its last invoice. If it has already ended, ask us to bill them.",
+    path: "contracts",
+    link: "Contracts",
+  },
+  licenceDrafts: {
+    title: (n) =>
+      n === 1
+        ? "A licence invoice hasn’t been sent yet"
+        : `${n} licence invoices haven’t been sent yet`,
+    detail:
+      "Check your billing address and purchase order, then ask us to send it.",
+    path: "billing?tab=invoices",
+    link: "Invoices",
   },
 };
 

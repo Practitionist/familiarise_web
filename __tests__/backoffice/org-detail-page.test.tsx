@@ -125,6 +125,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
     counts: { members: 42, contracts: 3, overdueInvoices: 1 },
     walletFrozen: false,
     ssoProviders: [],
+    openLicence: [],
     ...over,
   };
 }

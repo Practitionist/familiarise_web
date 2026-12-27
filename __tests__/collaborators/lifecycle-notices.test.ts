@@ -76,7 +76,7 @@ vi.mock("@/lib/auth/session-access-log", () => ({
   stampSessionEnds: vi.fn(),
 }));
 vi.mock("@/lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: vi.fn(),
+  endMemberPlaces: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: vi.fn(),
