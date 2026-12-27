@@ -17,7 +17,6 @@ import {
   stageOrgBillingEmail,
 } from "@/lib/email/senders/money";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { renewedStart } from "@/lib/enterprise/contract-term";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
@@ -300,8 +299,6 @@ export async function settleUsedLicence(
     ends: boolean;
     /** The figure the person agreed; null for a job, which has nobody to ask. */
     expectedTotalPaise: number | undefined | null;
-    /** The day periods from `nextStart` run to, when it is not that day's own. */
-    anchorDay?: number;
   },
 ): Promise<SettledLicence> {
   const { organizationId, sub, until } = args;
@@ -346,8 +343,7 @@ export async function settleUsedLicence(
   const nextEnd = nextPeriodEnd(
     nextStart,
     sub.cycle,
-    // A start moved past days already invoiced is still the old run of periods.
-    nextStart > args.nextStart ? istDayOfMonth(sub.startsAt) : args.anchorDay,
+    istDayOfMonth(sub.startsAt),
   );
   await tx.billingSubscription.updateMany({
     where: asRead,
@@ -433,14 +429,12 @@ export async function settleEndedTerm(
   });
   if (!org || !BILLABLE_ORG_STATUSES.includes(org.status)) return null;
   const { end, ...rest } = args;
-  const { sub } = rest;
   return settleUsedLicence(tx, {
     ...rest,
     actorOrgMembershipId: null,
     until: end,
     nextStart: end,
     expectedTotalPaise: null,
-    anchorDay: istDayOfMonth(renewedStart(sub.startsAt, end)),
   });
 }
 

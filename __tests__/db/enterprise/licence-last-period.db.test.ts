@@ -596,6 +596,30 @@ describe("a monthly licence of the 31st whose term ends in February", () => {
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
   };
 
+  it("keeps the day it began on when renewed by hand past days already invoiced", async () => {
+    await licence(
+      {
+        ...MONTHLY,
+        startsAt: day("2027-01-31"),
+        currentCycleStart: day("2027-01-31"),
+        currentCycleEnd: day("2027-02-28"),
+        nextInvoiceAt: day("2027-02-28"),
+      },
+      { effectiveTo: "2027-02-28" },
+    );
+    await billByHand("2027-02-28", "2027-04-30", 1);
+    at("2027-03-01");
+    const res = await supersede(
+      jsonRequest("POST", { reason: "RENEWAL", licenceBillPaise: 36_580_000 }),
+      params(),
+    );
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
+    expect(await clock()).toMatchObject({
+      currentCycleStart: day("2027-04-30"),
+      currentCycleEnd: day("2027-05-31"),
+    });
+  });
+
   it.each([
     ["the renewal job", () => runAutoRenewContracts({}), true],
     ["the owner, after it ended", byHand, false],

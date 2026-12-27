@@ -365,12 +365,7 @@ export async function replaceContractInTx(
         ? renewedStart(oldSubscription.startsAt, effectiveFrom)
         : effectiveFrom;
     const end =
-      start &&
-      nextPeriodEnd(
-        start,
-        nextFee.cycle,
-        start > effectiveFrom ? undefined : istDayOfMonth(startsAt),
-      );
+      start && nextPeriodEnd(start, nextFee.cycle, istDayOfMonth(startsAt));
     await tx.billingSubscription.update({
       where: { id: oldSubscription.id },
       data: {
