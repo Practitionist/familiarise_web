@@ -68,6 +68,7 @@ import { PayoutsPage } from "../../components/dashboard/backoffice/payouts/Payou
 import {
   ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS,
   ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE,
+  ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS,
 } from "../../lib/payments/payouts/payout-requirements";
 import { formatCurrencyAmountDroppingZeroFraction } from "../../utils/formatting";
 
@@ -590,9 +591,10 @@ describe("Organisations tab", () => {
       "INR",
     );
     const days = ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000;
+    const window = ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS / 86_400_000;
     expect(
       await screen.findByText(
-        `An organisation payout above ${above}, or created within ${days} days of a change to its payout account, needs your approval after the organisation approves it.`,
+        `An organisation payout that takes the organisation above ${above} approved, sent or paid in ${window} days, or was created within ${days} days of a change to its payout account, needs your approval after the organisation approves it.`,
       ),
     ).toBeTruthy();
     const table = within(await screen.findByRole("table"));

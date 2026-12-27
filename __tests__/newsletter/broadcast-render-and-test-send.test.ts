@@ -91,7 +91,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/admin/newsletter/broadcast/route";
-import { NO_REASON_GIVEN } from "@/lib/backoffice/ops-action-log";
+import { NO_REASON_GIVEN } from "@/lib/backoffice/ops-reason";
 import { broadcastSendBody } from "@/lib/backoffice/people-door-bodies";
 
 function post(body: unknown) {

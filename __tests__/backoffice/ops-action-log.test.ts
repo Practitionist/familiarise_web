@@ -38,10 +38,8 @@ vi.mock("../../lib/api/after-safe", () => ({
 
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import {
-  NO_REASON_GIVEN,
-  withOpsAction,
-} from "../../lib/backoffice/ops-action-log";
+import { withOpsAction } from "../../lib/backoffice/ops-action-log";
+import { NO_REASON_GIVEN } from "../../lib/backoffice/ops-reason";
 
 const door = withOpsAction(
   "appointments.manage",
