@@ -225,6 +225,10 @@ function HoldDialog({
   const door = useDoor([QUERY_KEY]);
   const amount = rupees(row.amountPaise);
   const { name } = row.organization;
+  const releaseNote =
+    row.status === "APPROVED"
+      ? "It is approved, so the next payout run can send it."
+      : "It can be sent once it is approved.";
   return (
     <ConfirmDialog
       open
@@ -237,9 +241,7 @@ function HoldDialog({
       description={
         hold
           ? "No payout run sends it until someone here lets it go. Nothing is rejected."
-          : row.status === "APPROVED"
-            ? "It is approved, so the next payout run can send it."
-            : "It can be sent once it is approved."
+          : releaseNote
       }
       confirmLabel={hold ? "Hold it" : "Let it go"}
       requireReason={{ label: "Why" }}
@@ -319,6 +321,15 @@ function StuckOrgPayouts() {
   );
 }
 
+/** Whose move the payout is waiting on, else where its money is. */
+function rowBadge(row: OrgPayoutListItem) {
+  if (needsUs(row))
+    return { label: "Waiting for you", tone: "warning" as const };
+  if (row.status === "PENDING")
+    return { label: "Waiting for them", tone: "caution" as const };
+  return payoutPlace(row);
+}
+
 function OrgPayoutRow({
   row,
   onAct,
@@ -351,13 +362,7 @@ function OrgPayoutRow({
           {row.platformHeldAt && (
             <StatusBadge label="Held by us" tone="critical" />
           )}
-          <StatusBadge
-            {...(needsUs(row)
-              ? { label: "Waiting for you", tone: "warning" as const }
-              : row.status === "PENDING"
-                ? { label: "Waiting for them", tone: "caution" as const }
-                : payoutPlace(row))}
-          />
+          <StatusBadge {...rowBadge(row)} />
         </Figures>
       }
       actions={

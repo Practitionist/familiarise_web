@@ -163,7 +163,7 @@ function MoneyToday() {
     // Each link carries the day the figures were counted on and the status each counts.
     const lists = todayListQuery(todayIstKey(new Date(today.data.since)));
     const counted = (n: number, noun: string) =>
-      `${n} ${n === 1 ? noun : `${noun}s`}`;
+      `${n} ${noun}${n === 1 ? "" : "s"}`;
     const figures = [
       {
         label: "Paid to us",

@@ -127,6 +127,7 @@ function recordLines(
     attendance.pendingSessions > 0
       ? `, ${attendance.pendingSessions} still being read`
       : "";
+  const caseNoun = supportHistory.ticketCount === 1 ? "case" : "cases";
   return [
     [
       "Booking",
@@ -144,7 +145,7 @@ function recordLines(
       "Asked us for help",
       supportHistory.ticketCount === 0
         ? "Never"
-        : `${supportHistory.ticketCount} ${supportHistory.ticketCount === 1 ? "case" : "cases"}, ${supportHistory.openCount} open`,
+        : `${supportHistory.ticketCount} ${caseNoun}, ${supportHistory.openCount} open`,
     ],
   ];
 }

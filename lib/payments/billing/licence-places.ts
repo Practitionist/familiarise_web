@@ -160,7 +160,7 @@ export async function licencePlaces(
       orgMembershipId: row.orgMembershipId,
       programId: row.programId,
       state: stateOf(row),
-      from: since > row.periodStart ? since : row.periodStart,
+      from: new Date(Math.max(since.getTime(), row.periodStart.getTime())),
       to: next && next < row.periodEnd ? next : row.periodEnd,
     };
   });

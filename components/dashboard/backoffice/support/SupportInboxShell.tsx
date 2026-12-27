@@ -42,8 +42,12 @@ import { CaseList } from "./CaseList";
 import { CasePane } from "./CasePane";
 import { RecordComplaintDialog } from "./RecordComplaintDialog";
 import { StaffSupportComposeDialog } from "./StaffSupportComposeDialog";
-import { CASE_PARAM, useInboxList } from "./useInboxList";
-import { SPLIT_QUERY, useSplitView } from "./useInboxList";
+import {
+  CASE_PARAM,
+  SPLIT_QUERY,
+  useInboxList,
+  useSplitView,
+} from "./useInboxList";
 
 const ANY = "any";
 const DEFAULT_VIEW: InboxView = "needs-reply";

@@ -204,7 +204,7 @@ export async function replaceContractInTx(
       where: { id: purchaseOrderId },
       select: { organizationId: true },
     });
-    if (!po || po.organizationId !== orgId) {
+    if (po?.organizationId !== orgId) {
       throw new OpsRefusal(
         "PO_FOREIGN",
         "PurchaseOrder does not belong to this organization",

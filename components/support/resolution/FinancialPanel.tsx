@@ -200,6 +200,7 @@ function VoidDialog({
 }>) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
+  const toPayer = payerName ? ` to ${payerName}` : "";
   return (
     <AlertDialog
       open={rec !== null}
@@ -215,7 +216,7 @@ function VoidDialog({
           <AlertDialogTitle>Void this approved refund?</AlertDialogTitle>
           <AlertDialogDescription>
             {rec &&
-              `${inr(rec.amountPaise)}${payerName ? ` to ${payerName}` : ""} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
+              `${inr(rec.amountPaise)}${toPayer} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label htmlFor={reasonId} className="text-sm font-medium">

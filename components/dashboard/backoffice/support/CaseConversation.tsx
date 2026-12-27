@@ -184,6 +184,10 @@ export function CaseConversation({
   const promises = data.botPromises ?? [];
   const name = data.person?.name ?? "the customer";
   const firstName = data.person?.name?.split(" ")[0] ?? "the customer";
+  const recipient = name === "the customer" ? "The customer" : firstName;
+  const placeholder = isNote
+    ? "Only the team sees this."
+    : `${recipient} will see this reply.`;
 
   return (
     <div className={cn("flex min-h-0 flex-col", fill && "h-full")}>
@@ -280,11 +284,7 @@ export function CaseConversation({
           disabled={replyLocked}
           rows={fill ? 3 : 4}
           value={draft}
-          placeholder={
-            isNote
-              ? "Only the team sees this."
-              : `${name === "the customer" ? "The customer" : firstName} will see this reply.`
-          }
+          placeholder={placeholder}
           onChange={(e) => {
             if (isNote) changeNote(e.target.value);
             else onReplyDraftChange(e.target.value);
@@ -357,12 +357,12 @@ export function useCaseData(caseKey: string) {
  */
 export function useReplyDraft(caseKey: string) {
   const { viewerId } = useBackofficeCapability();
-  const [draft, setState] = useState(() => readDraft(viewerId, caseKey));
+  const [stored, setStored] = useState(() => readDraft(viewerId, caseKey));
   const setDraft = useCallback(
     (next: string | ((current: string) => string)) => {
       // A plain value is stored even if the composer has gone, so a sent reply is cleared.
       if (typeof next === "string") writeDraft(viewerId, caseKey, next);
-      setState((current) => {
+      setStored((current) => {
         const value = typeof next === "string" ? next : next(current);
         writeDraft(viewerId, caseKey, value);
         return value;
@@ -373,11 +373,11 @@ export function useReplyDraft(caseKey: string) {
   const sent = useCallback(
     (message: string) => {
       clearSentDraft(viewerId, caseKey, message);
-      setState((current) => (current.trim() === message ? "" : current));
+      setStored((current) => (current.trim() === message ? "" : current));
     },
     [viewerId, caseKey],
   );
-  return [draft, setDraft, sent] as const;
+  return [stored, setDraft, sent] as const;
 }
 
 /** The composer's state on one case: the mode, the kept reply and the saved replies. */
