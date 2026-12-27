@@ -10,6 +10,7 @@ import {
   dialog,
   press,
   refresh,
+  refusal,
   renderConsole,
   sent,
   serve,
@@ -18,6 +19,7 @@ import {
 } from "./console-page";
 import { bodyOf } from "./route-body";
 
+import { OPEN_TRY_NOTE } from "@/components/dashboard/backoffice/money/once-key";
 import { OrgWallet } from "@/components/dashboard/backoffice/organizations/OrgWallet";
 import { POST as correctWallet } from "@/app/api/admin/billing-accounts/[billingAccountId]/wallet-adjustment/route";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
@@ -99,22 +101,68 @@ describe("a correction", () => {
     expect(sent()[0].body.amountPaise).toBe(-1_200_000);
   });
 
-  it("carries the same key when an answer was lost, so it is done once", async () => {
+  const taking = async () => {
+    fireEvent.click((await dialog()).getByLabelText(/Take money out/));
+    type("How much (₹)", "9000");
+    type("Why", "given twice by mistake");
+  };
+  const bodies = () => sent().map((r) => r.body);
+
+  it("whose answer was lost stays the one to finish, through a later refusal, a lower balance and a new dialog", async () => {
+    let tries = 0;
+    serve({
+      [`POST ${DOOR}`]: () => {
+        tries += 1;
+        if (tries === 1) throw new TypeError("network");
+        // Said before the door looks for the key, so the first try is still open.
+        if (tries === 2) return refusal("RATE_LIMITED", "Wait a moment.", 429);
+        return { balanceAfterPaise: 300_000 };
+      },
+    });
+    const page = renderConsole(<OrgWallet org={org()} />);
+    press("Correct it");
+    await taking();
+    await confirm("Take ₹9,000");
+    expect(await screen.findByText(OPEN_TRY_NOTE)).toBeInTheDocument();
+    page.unmount();
+
+    // It did land: less is left than it takes, and it can still be finished.
+    renderConsole(<OrgWallet org={org({}, { walletBalancePaise: 300_000 })} />);
+    press("Correct it");
+    const shown = await dialog();
+    expect(shown.getByText(OPEN_TRY_NOTE)).toBeInTheDocument();
+    expect(shown.queryByLabelText("How much (₹)")).toBeNull();
+    await confirm("Take ₹9,000");
+    expect(await screen.findByText("Wait a moment.")).toBeInTheDocument();
+    await confirm("Take ₹9,000");
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(bodies()).toEqual([bodies()[0], bodies()[0], bodies()[0]]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    press("Correct it");
+    expect((await dialog()).getByLabelText("How much (₹)")).toHaveValue("");
+  });
+
+  it.each([
+    ["the first try is refused", 0],
+    ["the door says it never landed", 1],
+  ])("starts afresh when %s", async (_why, lost) => {
     let tries = 0;
     await open(() => {
-      if (tries++ === 0) throw new TypeError("network");
-      return { balanceAfterPaise: 1_250_000 };
+      tries += 1;
+      if (tries <= lost) throw new TypeError("network");
+      return refusal("WALLET_INSUFFICIENT_FUNDS", "It holds less than that.");
     });
-    type("How much (₹)", "500");
-    type("Why", "a top-up was missed");
-    await confirm("Add ₹500");
+    await taking();
+    for (let i = 0; i <= lost; i += 1) await confirm("Take ₹9,000");
     expect(
-      await screen.findByText(/can’t tell if that went through/),
+      await screen.findByText("It holds less than that."),
     ).toBeInTheDocument();
-    await confirm("Add ₹500");
-    await waitFor(() => expect(sent()).toHaveLength(2));
-    const [first, second] = sent().map((r) => r.body.idempotencyKey);
-    expect(second).toBe(first);
+    type("Why", "given twice by mistake");
+    await confirm("Take ₹9,000");
+    await waitFor(() => expect(sent()).toHaveLength(lost + 2));
+    const keys = bodies().map((body) => body.idempotencyKey);
+    expect(new Set(keys).size).toBe(2);
+    expect(keys.at(-1)).not.toBe(keys[0]);
   });
 
   it("on a frozen wallet says it doesn't fix the mismatch", async () => {

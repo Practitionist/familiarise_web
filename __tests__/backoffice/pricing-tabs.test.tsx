@@ -21,6 +21,7 @@ import {
 } from "./console-page";
 import { bodyOf } from "./route-body";
 
+import { OPEN_TRY_NOTE } from "@/components/dashboard/backoffice/money/once-key";
 import { DiscountCodesTab } from "@/components/dashboard/backoffice/pricing/DiscountCodesTab";
 import { FeeScheduleTab } from "@/components/dashboard/backoffice/pricing/FeeScheduleTab";
 import { TrialPricingTab } from "@/components/dashboard/backoffice/pricing/TrialPricingTab";
@@ -41,6 +42,7 @@ import { POST as givePlace } from "@/app/api/admin/referrals/founding-waivers/ro
 import { POST as waivers } from "@/app/api/admin/referrals/waivers/route";
 import type { DiscountCodeRow } from "@/lib/backoffice/discount-codes";
 import { istDayEnd } from "@/lib/backoffice/list-date-range";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
 const REASON = "agreed with the team";
 const why = (label: string | RegExp = "Reason") => type(label, REASON);
@@ -485,20 +487,31 @@ describe("credit", () => {
   it("is never given twice when an answer was lost: the next try carries the same key", async () => {
     let tries = 0;
     await give(() => {
-      if (tries++ === 0) throw new TypeError("network");
-      return refusal("DUPLICATE_IDEMPOTENCY_KEY", "seen before");
+      tries += 1;
+      if (tries === 1) throw new TypeError("network");
+      // Said before the door looks for the key, so the first try is still open.
+      if (tries === 2) return refusal("REAUTH_REQUIRED", "Sign in again.", 403);
+      return {};
     });
     await confirm("Give ₹500");
-    expect(
-      await screen.findByText(/can’t tell if that went through/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(OPEN_TRY_NOTE)).toBeInTheDocument();
     await confirm("Give ₹500");
-    expect(
-      await screen.findByText(/An earlier try did go through/),
-    ).toBeInTheDocument();
-    const [first, second] = sent().map((r) => r.body.idempotencyKey);
-    expect(first).toBeTruthy();
-    expect(second).toBe(first);
+    expect(await screen.findByText("Sign in again.")).toBeInTheDocument();
+    // Closed and opened again, it is still that one that has to be finished, for that person.
+    press("Cancel", await dialog());
+    press("Give credit");
+    const shown = await dialog();
+    expect(shown.getByText(OPEN_TRY_NOTE)).toBeInTheDocument();
+    expect(shown.getByText(REASON)).toBeInTheDocument();
+    expect(shown.queryByLabelText("How much (₹)")).toBeNull();
+    await confirm("Give ₹500");
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    const [first, ...later] = sent().map((r) => r.body);
+    expect(first.idempotencyKey).toBeTruthy();
+    expect(later).toEqual([first, first]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    press("Give credit");
+    expect((await dialog()).getByLabelText("How much (₹)")).toHaveValue("");
   });
 
   it("is searched after a pause in typing, and cleared at once", async () => {
@@ -657,6 +670,31 @@ describe("founding experts", () => {
       expertProfileId: EXPERT_PROFILE,
       reason: REASON,
     });
+  });
+
+  it("the end date shown follows the programme when it changes under the dialog", async () => {
+    let validityDays = 90;
+    open(
+      {},
+      {
+        [FOUNDING]: () => places({ validityDays }),
+        [`POST ${FOUNDING}`]: () => {
+          validityDays = 30;
+          return refusal("CAP_REACHED", "Not this time.");
+        },
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Give a place" }),
+    );
+    const shown = await dialog();
+    const until = (days: number) =>
+      formatOperatorInstant(new Date(Date.now() + days * 86_400_000), "date");
+    expect(shown.getByText(until(90))).toBeInTheDocument();
+    await pickPerson();
+    why();
+    await confirm("Give 3 free sessions");
+    expect(await shown.findByText(until(30))).toBeInTheDocument();
   });
 
   it.each([

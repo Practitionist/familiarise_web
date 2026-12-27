@@ -8,7 +8,11 @@ import {
 } from "@/components/dashboard/backoffice/money/money-parts";
 import { Choice, TextField } from "@/components/dashboard/form/fields";
 import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
-import { useOnceKey } from "@/components/dashboard/backoffice/money/once-key";
+import {
+  OPEN_TRY_NOTE,
+  useOnce,
+  type OpenTries,
+} from "@/components/dashboard/backoffice/money/once-key";
 import {
   UserSearchCombobox,
   type FoundUser,
@@ -29,6 +33,38 @@ import {
 
 type GivenSource = "COMPENSATION" | "MANUAL";
 
+interface Gift {
+  person: FoundUser;
+  amountPaise: number;
+  source: GivenSource;
+  expiresAt: string | null;
+  reason: string;
+}
+const openGifts: OpenTries<Gift> = new Map();
+/** What the door answers only after it has looked for the key. */
+const SETTLES = ["DUPLICATE_IDEMPOTENCY_KEY", "INVALID_EXPIRY"];
+
+/** What one credit gives, to whom and until when. */
+function GiftFacts({ gift }: Readonly<{ gift: Omit<Gift, "source"> }>) {
+  const { person, amountPaise, expiresAt, reason } = gift;
+  return (
+    <Facts
+      items={[
+        ["To", formatPerson(person).primary, person.email],
+        ["Amount", rupees(amountPaise)],
+        ["Who pays for it", "Familiarise"],
+        [
+          "Until",
+          expiresAt
+            ? `The end of ${formatOperatorInstant(new Date(Date.parse(expiresAt) - 1), "date")}`
+            : "No end date",
+        ],
+        reason !== "" && ["Reason", reason],
+      ]}
+    />
+  );
+}
+
 /** Admin only: gives one person credit they can spend at once. */
 export function GiveCreditDialog({
   onClose,
@@ -38,11 +74,8 @@ export function GiveCreditDialog({
   const [amount, setAmount] = useState("");
   const [source, setSource] = useState<GivenSource>("COMPENSATION");
   const [until, setUntil] = useState("");
-  const once = useOnceKey({
-    usedCode: "DUPLICATE_IDEMPOTENCY_KEY",
-    usedCopy:
-      "An earlier try did go through. Close this and look at their credit before you give more.",
-  });
+  // One open credit at a time, whoever it is for: it is finished before the next is written.
+  const { open, send } = useOnce(openGifts, "credit", SETTLES);
 
   const typedPaise = parseInrInputToPaise(amount);
   const tooMuch = typedPaise !== null && typedPaise > REFERRAL_CREDIT_MAX_PAISE;
@@ -56,20 +89,26 @@ export function GiveCreditDialog({
   const end = until === "" ? null : istDayEnd(until);
   const untilOk = until === "" || (end !== null && end > new Date());
 
-  const give = async (reason: string) => {
-    if (!person || amountPaise === null) return;
-    await once((idempotencyKey) =>
-      door(
-        "/api/admin/referrals/credits",
-        {
-          userId: person.id,
+  const written =
+    person && amountPaise !== null && untilOk
+      ? {
+          person,
           amountPaise,
           source,
           expiresAt: end?.toISOString() ?? null,
-          reason,
-          idempotencyKey,
-        },
-        `${rupees(amountPaise)} of credit given`,
+          reason: "",
+        }
+      : null;
+  const gift = open ?? written;
+  const shown = open?.amountPaise ?? amountPaise;
+
+  const give = async (reason: string) => {
+    if (!gift) return;
+    await send({ ...gift, reason }, ({ person: to, ...values }, key) =>
+      door(
+        "/api/admin/referrals/credits",
+        { ...values, userId: to.id, idempotencyKey: key },
+        `${rupees(values.amountPaise)} of credit given`,
       ),
     );
   };
@@ -81,71 +120,68 @@ export function GiveCreditDialog({
       onOpenChange={(open) => !open && onClose()}
       title="Give credit"
       description="Money with us that they can spend on sessions. It never goes to their bank. You may be asked to sign in again."
-      confirmLabel={
-        amountPaise === null ? "Give it" : `Give ${rupees(amountPaise)}`
+      confirmLabel={shown === null ? "Give it" : `Give ${rupees(shown)}`}
+      canConfirm={gift !== null}
+      requireReason={
+        open
+          ? undefined
+          : {
+              placeholder: "For example: the case number, and what went wrong",
+            }
       }
-      canConfirm={person !== null && amountPaise !== null && untilOk}
-      requireReason={{
-        placeholder: "For example: the case number, and what went wrong",
-      }}
-      requireTyped={typedWordFor(TYPED_CONFIRM_WORDS.pay, amountPaise ?? 0)}
-      confirmFor={`${person?.id}:${amountPaise}`}
+      requireTyped={typedWordFor(TYPED_CONFIRM_WORDS.pay, shown ?? 0)}
+      confirmFor={`${(open?.person ?? person)?.id}:${shown}`}
       warning="They can spend it at once. What they have spent can’t be taken back."
       onConfirm={({ reason }) => give(reason ?? "")}
     >
-      <div className="space-y-1.5">
-        <Label htmlFor="give-credit-person">Who gets it</Label>
-        <UserSearchCombobox
-          id="give-credit-person"
-          value={person}
-          onChange={setPerson}
-        />
-      </div>
-      <Choice<GivenSource>
-        hideLegend
-        legend="Why they get it"
-        value={source}
-        onChange={setSource}
-        options={[
-          { value: "COMPENSATION", title: CREDIT_SOURCE_LABEL.COMPENSATION },
-          { value: "MANUAL", title: "Any other reason" },
-        ]}
-      />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          id="give-credit-amount"
-          label="How much (₹)"
-          inputMode="decimal"
-          value={amount}
-          onChange={setAmount}
-          hint={most}
-          problem={amountProblem}
-        />
-        <TextField
-          id="give-credit-until"
-          label="Until which day"
-          type="date"
-          value={until}
-          onChange={setUntil}
-          hint="Leave it empty for no end date."
-          problem={untilOk ? null : "Pick today or a later day."}
-        />
-      </div>
-      {person && amountPaise !== null && untilOk && (
-        <Facts
-          items={[
-            ["To", formatPerson(person).primary, person.email],
-            ["Amount", rupees(amountPaise)],
-            ["Who pays for it", "Familiarise"],
-            [
-              "Until",
-              end
-                ? `The end of ${formatOperatorInstant(new Date(end.getTime() - 1), "date")}`
-                : "No end date",
-            ],
-          ]}
-        />
+      {open ? (
+        <p className="text-sm">{OPEN_TRY_NOTE}</p>
+      ) : (
+        <>
+          <div className="space-y-1.5">
+            <Label htmlFor="give-credit-person">Who gets it</Label>
+            <UserSearchCombobox
+              id="give-credit-person"
+              value={person}
+              onChange={setPerson}
+            />
+          </div>
+          <Choice<GivenSource>
+            hideLegend
+            legend="Why they get it"
+            value={source}
+            onChange={setSource}
+            options={[
+              {
+                value: "COMPENSATION",
+                title: CREDIT_SOURCE_LABEL.COMPENSATION,
+              },
+              { value: "MANUAL", title: "Any other reason" },
+            ]}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              id="give-credit-amount"
+              label="How much (₹)"
+              inputMode="decimal"
+              value={amount}
+              onChange={setAmount}
+              hint={most}
+              problem={amountProblem}
+            />
+            <TextField
+              id="give-credit-until"
+              label="Until which day"
+              type="date"
+              value={until}
+              onChange={setUntil}
+              hint="Leave it empty for no end date."
+              problem={untilOk ? null : "Pick today or a later day."}
+            />
+          </div>
+        </>
       )}
+      {gift && <GiftFacts gift={gift} />}
     </ConfirmDialog>
   );
 }

@@ -9,7 +9,11 @@ import {
   Facts,
   rupees,
 } from "@/components/dashboard/backoffice/money/money-parts";
-import { useOnceKey } from "@/components/dashboard/backoffice/money/once-key";
+import {
+  OPEN_TRY_NOTE,
+  useOnce,
+  type OpenTries,
+} from "@/components/dashboard/backoffice/money/once-key";
 import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Choice, TextField } from "@/components/dashboard/form/fields";
@@ -22,6 +26,15 @@ import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 
 type Account = NonNullable<OrgDetail["billingAccount"]>;
 type Direction = "add" | "take";
+
+interface Correction {
+  /** Signed: below zero takes money out. */
+  amountPaise: number;
+  reason: string;
+}
+const openCorrections: OpenTries<Correction> = new Map();
+/** What the door answers only after it has looked for the key. */
+const SETTLES = ["IDEMPOTENCY_KEY_REUSED", "WALLET_INSUFFICIENT_FUNDS"];
 
 const correctedAnswer = z.object({ balanceAfterPaise: z.number() });
 
@@ -38,27 +51,26 @@ function CorrectWalletDialog({
 }: Readonly<{ org: OrgDetail; account: Account; onClose: () => void }>) {
   const router = useRouter();
   const door = useDoor([]);
-  const once = useOnceKey({
-    usedCode: "IDEMPOTENCY_KEY_REUSED",
-    usedCopy:
-      "An earlier try did go through. Close this and look at the balance before you correct it again.",
-  });
+  const { open, send } = useOnce(openCorrections, account.id, SETTLES);
   const [direction, setDirection] = useState<Direction>("add");
   const [amount, setAmount] = useState("");
 
   const now = account.walletBalancePaise ?? 0;
   const typed = rupeesToPaise(amount);
   const readable = typed !== null && typed > 0;
-  const magnitude = readable ? typed : 0;
-  const signed = direction === "add" ? magnitude : -magnitude;
+  const entered = readable ? typed : 0;
+  // An open try is finished as it was sent, whatever the balance is by now.
+  const signed =
+    open?.amountPaise ?? (direction === "add" ? entered : -entered);
+  const magnitude = Math.abs(signed);
   const after = now + signed;
   let problem: string | null = null;
   if (amount !== "" && !readable)
     problem = "Enter rupees above zero, like 500 or 500.50.";
   else if (after < 0)
     problem = `There is ${rupees(now)} in it, and it can’t go below zero.`;
-  const ready = readable && problem === null;
-  const verb = direction === "add" ? "Add" : "Take";
+  const ready = open !== null || (readable && problem === null);
+  const [verb, youDo] = signed < 0 ? ["Take", "You take"] : ["Add", "You add"];
 
   return (
     <ConfirmDialog
@@ -69,19 +81,23 @@ function CorrectWalletDialog({
       description="Use it to give them value or take back what they shouldn’t have. No money goes to or from a bank. You may be asked to sign in again."
       confirmLabel={ready ? `${verb} ${rupees(magnitude)}` : "Correct it"}
       canConfirm={ready}
-      requireReason={{
-        label: "Why",
-        placeholder: "For example: a top-up that was counted twice",
-      }}
+      requireReason={
+        open
+          ? undefined
+          : {
+              label: "Why",
+              placeholder: "For example: a top-up that was counted twice",
+            }
+      }
       requireTyped={
         ready ? typedWordFor(TYPED_CONFIRM_WORDS.approve, magnitude) : undefined
       }
       confirmFor={String(signed)}
-      onConfirm={async ({ reason }) => {
-        await once((idempotencyKey) =>
+      onConfirm={({ reason = "" }) =>
+        send({ amountPaise: signed, reason }, (values, idempotencyKey) =>
           door(
             `/api/admin/billing-accounts/${account.id}/wallet-adjustment`,
-            { amountPaise: signed, idempotencyKey, reason },
+            { ...values, idempotencyKey },
             (data) => {
               const answer = correctedAnswer.safeParse(data);
               return answer.success
@@ -89,43 +105,48 @@ function CorrectWalletDialog({
                 : "Wallet corrected";
             },
           ),
-        ).finally(() => router.refresh());
-      }}
+        ).finally(() => router.refresh())
+      }
     >
-      <Choice<Direction>
-        hideLegend
-        legend="Add or take"
-        value={direction}
-        onChange={setDirection}
-        options={[
-          {
-            value: "add",
-            title: "Add money",
-            detail: "Familiarise pays for it.",
-          },
-          {
-            value: "take",
-            title: "Take money out",
-            detail: "It becomes ours.",
-          },
-        ]}
-      />
-      <TextField
-        id="wallet-amount"
-        label="How much (₹)"
-        inputMode="decimal"
-        value={amount}
-        onChange={setAmount}
-        problem={problem}
-      />
+      {open ? (
+        <p className="text-sm">{OPEN_TRY_NOTE}</p>
+      ) : (
+        <>
+          <Choice<Direction>
+            hideLegend
+            legend="Add or take"
+            value={direction}
+            onChange={setDirection}
+            options={[
+              {
+                value: "add",
+                title: "Add money",
+                detail: "Familiarise pays for it.",
+              },
+              {
+                value: "take",
+                title: "Take money out",
+                detail: "It becomes ours.",
+              },
+            ]}
+          />
+          <TextField
+            id="wallet-amount"
+            label="How much (₹)"
+            inputMode="decimal"
+            value={amount}
+            onChange={setAmount}
+            problem={problem}
+          />
+        </>
+      )}
       <Facts
         items={[
           ["In the wallet now", rupees(now)],
-          ready && [
-            direction === "add" ? "You add" : "You take",
-            rupees(magnitude),
-          ],
-          ready && ["In it afterwards", rupees(after)],
+          ready && [youDo, rupees(magnitude)],
+          open
+            ? ["Why", open.reason]
+            : ready && ["In it afterwards", rupees(after)],
         ]}
       />
       {org.walletFrozen && (

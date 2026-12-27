@@ -44,7 +44,8 @@ function GivePlaceDialog({
 }>) {
   const door = useDoor([WAIVERS_QUERY_KEY]);
   const [expert, setExpert] = useState<FoundUser | null>(null);
-  const [until] = useState(() => new Date(Date.now() + days * DAY_MS));
+  const [openedAt] = useState(() => Date.now());
+  const until = new Date(openedAt + days * DAY_MS);
   return (
     <ConfirmDialog
       open
