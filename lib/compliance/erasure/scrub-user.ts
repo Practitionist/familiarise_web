@@ -1333,6 +1333,14 @@ function lockErasableMemberships(
     FOR UPDATE`;
 }
 
+/** The person was made an admin after the scrub read them as anything else. */
+class PromotedMeanwhileError extends Error {}
+
+interface ScrubOptions {
+  selfService?: boolean;
+  requestId?: string;
+}
+
 /** The scrub is dozens of statements, each a round trip to another region, so the 5 s default could cut it off. */
 const SCRUB_TRANSACTION = { timeout: 20_000 };
 
@@ -1346,10 +1354,21 @@ const SCRUB_TRANSACTION = { timeout: 20_000 };
 export async function scrubUser(
   prisma: Db,
   userId: string,
-  {
-    selfService = false,
-    requestId,
-  }: { selfService?: boolean; requestId?: string } = {},
+  options: ScrubOptions = {},
+): Promise<ScrubResult> {
+  try {
+    return await scrubAsRead(prisma, userId, options);
+  } catch (error) {
+    if (!(error instanceof PromotedMeanwhileError)) throw error;
+    // Nothing was written; the next run reads the new role and takes the admins' lock first.
+    return scrubUser(prisma, userId, options);
+  }
+}
+
+async function scrubAsRead(
+  prisma: Db,
+  userId: string,
+  { selfService = false, requestId }: ScrubOptions,
 ): Promise<ScrubResult> {
   const existing = await prisma.user.findUnique({
     where: { id: userId },
@@ -1461,10 +1480,8 @@ export async function scrubUser(
         pseudonymousId,
       },
     });
-    // Made an admin since the read above.
-    if (role === "ADMIN" && !wasAdmin) {
-      await assertAnotherAdminStays(tx, userId);
-    }
+    // Their row is held now, too late to take the admins' rows in order.
+    if (role === "ADMIN" && !wasAdmin) throw new PromotedMeanwhileError();
     // With `erasedAt`, so a chat reconcile that read the person before this commit runs their chats again.
     await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
     memberships = await lockErasableMemberships(tx, userId);

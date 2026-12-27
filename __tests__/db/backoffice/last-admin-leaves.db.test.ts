@@ -181,27 +181,51 @@ describe("two admins leaving at the same moment", () => {
       expect(await requestState(request)).toEqual({ status: "PENDING" });
   });
 
-  it("holds back someone who becomes the only admin while they are deleting", async () => {
+  /** A staff member who is made an admin, and `suspended` banned, while they delete their account. */
+  async function promotedWhileLeaving(suspended: string[] = []) {
     const { userId } = await seedUser("STAFF");
     as(userId, "STAFF");
-    let leaving: ReturnType<typeof leave> | undefined;
-    await prisma.$transaction(
+    const leaving = await prisma.$transaction(
       async (tx) => {
-        await tx.user.update({
-          where: { id: admin },
+        await tx.user.updateMany({
+          where: { id: { in: suspended } },
           data: { banned: true },
         });
         await tx.user.update({
           where: { id: userId },
           data: { role: "ADMIN" },
         });
-        leaving = leave(userId);
+        const answer = leave(userId);
         await waitForLockWaiters(1);
+        return { answer };
       },
       { timeout: 20_000 },
     );
-    expect(await leaving).toMatchObject({ status: 409, code: "LAST_ADMIN" });
+    return { userId, answer: leaving.answer };
+  }
+
+  it("holds back someone who becomes the only admin while they are deleting", async () => {
+    const { userId, answer } = await promotedWhileLeaving([admin]);
+    expect(await answer).toMatchObject({ status: 409, code: "LAST_ADMIN" });
     expect(await isErased(userId)).toBe(false);
+  });
+
+  it("never waits for the admins' rows while it holds the one of someone just promoted", async () => {
+    const { userId, answer } = await prisma.$transaction(
+      async (ordered) => {
+        // An admin action takes the admins' rows in order: the first now, the promoted one after it.
+        const lock = (id: string) =>
+          ordered.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+        await lock(admin);
+        const promoted = await promotedWhileLeaving();
+        await waitForLockWaiters(1);
+        await lock(promoted.userId);
+        return { ...promoted, answer: { done: promoted.answer } };
+      },
+      { timeout: 20_000 },
+    );
+    expect((await answer.done).status).toBeLessThan(300);
+    expect(await isErased(userId)).toBe(true);
   });
 });
 
