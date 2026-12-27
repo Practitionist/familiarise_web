@@ -411,6 +411,8 @@ export async function quoteWholeEventRefunds(
   seats: number;
   parkedSeats: number;
   currency: string;
+  /** Each refunded seat's payment and its cash; null for a seat whose credit comes back whole. */
+  owedSeats: { paymentId: string; amountPaise: number | null }[];
 }> {
   const { plans, currency } = await planEventSeats(
     prisma,
@@ -444,14 +446,24 @@ export async function quoteWholeEventRefunds(
       },
     },
   );
-  let seats = 0;
+  const owedSeats: { paymentId: string; amountPaise: number | null }[] = [];
   let parkedSeats = 0;
   for (const plan of plans.values()) {
     if (plan.kind === "settled") continue;
     if (plan.kind === "parked" || plan.kind === "escalate") parkedSeats += 1;
-    else seats += 1;
+    else
+      owedSeats.push({
+        paymentId: plan.marker.paymentId,
+        amountPaise: plan.marker.amountPaise ?? null,
+      });
   }
-  return { owedPaise: plannedCashPaise(plans), seats, parkedSeats, currency };
+  return {
+    owedPaise: plannedCashPaise(plans),
+    seats: owedSeats.length,
+    parkedSeats,
+    currency,
+    owedSeats,
+  };
 }
 
 /**

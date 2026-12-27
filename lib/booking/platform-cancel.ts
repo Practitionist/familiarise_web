@@ -10,10 +10,12 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
+import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
-  REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
-} from "@/lib/payments/refundable-balance";
+  classSeriesLedgers,
+  quoteWholeEventRefunds,
+} from "@/lib/payments/operations/event-refunds";
 import {
   chargeOn,
   readBookingCommittedRefunds,
@@ -53,15 +55,18 @@ export function platformCancelDoorRefusal(
   );
 }
 
-/**
- * What a platform cancel would refund, per payment: a 1:1 booking refunds the
- * quote the operator confirmed; a webinar or class refunds every live seat, so
- * each payment is priced at its whole refundable balance.
- */
-export async function platformCancelCharges(
+/** What the operator confirmed on a 1:1 booking's cancel. */
+interface ConfirmedQuote {
+  expectedRefundPaise: number;
+  /** Whether the dialog said the credit comes back whole; the cancel route refuses a wrong answer. */
+  expectedCreditRestoresInFull?: boolean;
+}
+
+/** What the cancel gives back, per payment: money, or the referral credit a seat or call paid in credit gets back. */
+async function cancelReturns(
   appointmentId: string,
-  expectedRefundPaise: number,
-): Promise<RefundCharge[]> {
+  confirmed: ConfirmedQuote,
+): Promise<{ paymentId: string; newPaise: number }[]> {
   const appointment = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     select: {
@@ -73,37 +78,59 @@ export async function platformCancelCharges(
   });
   if (!appointment)
     throw new OpsRefusal("NOT_FOUND", "Appointment not found.", 404);
-  // The cancel pays what was still due back on the booking, so only what it leaves unpaid is added.
-  // Read after the balances: a refund that settles between the two then counts twice, never not at all.
-  const charge = async (due: { paymentId: string; newPaise: number }[]) => {
-    const committed = await prisma.$transaction((tx) =>
-      readBookingCommittedRefunds(tx, appointmentId),
+  const { webinarId, classId } = appointment;
+  const eventId = classId ?? webinarId;
+  if (eventId) {
+    // The dialog's own quote: each live seat's undelivered share, never what it paid.
+    const { owedSeats } = await quoteWholeEventRefunds(
+      classId ? "class" : "webinar",
+      eventId,
+      classId ? await classSeriesLedgers(classId) : null,
     );
-    return due.map(({ paymentId, newPaise }) => {
-      const on = committed.get(paymentId);
-      return on
-        ? chargeOn(paymentId, on, newPaise, "all")
-        : { paymentId, newPaise, priorPaise: 0 };
-    });
-  };
-  if (appointment.webinarId || appointment.classId) {
-    const payments = await prisma.payment.findMany({
-      where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
-      select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
-    });
-    return charge(
-      payments.map((payment) => ({
-        paymentId: payment.id,
-        newPaise: refundableBalancePaise(Number(payment.amountPaise), payment),
+    return Promise.all(
+      owedSeats.map(async ({ paymentId, amountPaise }) => ({
+        paymentId,
+        newPaise:
+          amountPaise ?? (await creditStillUsedPaise(prisma, paymentId)),
       })),
     );
   }
-  const ctx = await resolveBookingRefundContext({
+  const { paidPayment } = await resolveBookingRefundContext({
     appointmentId,
     consultationId: appointment.consultationId,
     mentorshipId: appointment.mentorshipId,
   });
-  return ctx.paidPayment
-    ? charge([{ paymentId: ctx.paidPayment.id, newPaise: expectedRefundPaise }])
-    : [];
+  if (!paidPayment) return [];
+  const inCredit =
+    paidPayment.amountPaise === 0 &&
+    isFreeCreditIntent(paidPayment.paymentIntent) &&
+    confirmed.expectedCreditRestoresInFull !== false;
+  return [
+    {
+      paymentId: paidPayment.id,
+      newPaise: inCredit
+        ? await creditStillUsedPaise(prisma, paidPayment.id)
+        : confirmed.expectedRefundPaise,
+    },
+  ];
+}
+
+/** What a platform cancel gives back, per payment, beside what is already committed on each. */
+export async function platformCancelCharges(
+  appointmentId: string,
+  confirmed: ConfirmedQuote,
+): Promise<RefundCharge[]> {
+  const returns = await cancelReturns(appointmentId, confirmed);
+  if (returns.length === 0) return [];
+  // The cancel pays what was still due back on the booking, so only what it leaves unpaid is added.
+  // Read after the returns: a refund that settles between the two then counts twice, never not at all.
+  const committed = await prisma.$transaction((tx) =>
+    readBookingCommittedRefunds(tx, appointmentId),
+  );
+  return returns.map(({ paymentId, newPaise }) => {
+    const on = committed.get(paymentId);
+    return on
+      ? chargeOn(paymentId, on, newPaise, "all")
+      : { paymentId, newPaise, priorPaise: 0 };
+  });
 }

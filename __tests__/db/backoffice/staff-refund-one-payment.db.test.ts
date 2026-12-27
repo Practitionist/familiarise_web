@@ -341,15 +341,22 @@ describe("what one door committed counts at the next, once", () => {
   it("a platform cancel of a class pays the missed sessions itself, so together they are what was paid", async () => {
     const cls = await classAt(50_000);
     expect(await cancelSession(cls, 2)).toEqual(PASSED);
-    expect(await platformCancelCharges(cls.appointmentId, 0)).toEqual([
-      { paymentId: cls.paymentId, newPaise: 400_000, priorPaise: 0 },
-    ]);
+    // Two of the eight were held, so six come back, the cancelled one among them.
+    expect(
+      await platformCancelCharges(cls.appointmentId, {
+        expectedRefundPaise: 0,
+      }),
+    ).toEqual([{ paymentId: cls.paymentId, newPaise: 300_000, priorPaise: 0 }]);
   });
 
   it("a platform cancel counts what an earlier decision still owes beyond the cancel's own refund", async () => {
     const plan = await planAt(300_000);
     expect(await expertAbsent(plan.occurrenceIds[0])).toEqual(PASSED);
-    expect(await platformCancelCharges(plan.appointmentId, 100_000)).toEqual([
+    expect(
+      await platformCancelCharges(plan.appointmentId, {
+        expectedRefundPaise: 100_000,
+      }),
+    ).toEqual([
       { paymentId: plan.paymentId, newPaise: 100_000, priorPaise: 200_000 },
     ]);
   });
