@@ -236,6 +236,66 @@ describe("unpaid approval pay window", () => {
     expect(told).toEqual([closesAt, closesAt]);
   }, 30_000);
 
+  it.each([
+    ["was sold to someone else", true],
+    ["is still free", false],
+  ])(
+    "a lapsed pay link whose hour %s: an order only when it is free",
+    async (_name, sold) => {
+      const host = await seedHost();
+      const learner = await seedLearner();
+      const startsAt = inMinutes(3 * 24 * 60);
+      const window = {
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 60 * MIN),
+      };
+      const request = await seedOneToOne(
+        "consultation",
+        host,
+        learner,
+        window,
+        {
+          status: "APPROVED_PENDING_PAYMENT",
+          bookingSource: "REQUEST_SUBMITTED",
+          isTentative: true,
+          payment: {
+            status: "PENDING",
+            expiresAt: new Date(Date.now() - MIN),
+          },
+        },
+      );
+      if (sold) {
+        await seedOneToOne("consultation", host, await seedLearner(), window, {
+          status: "APPROVED",
+          isTentative: false,
+          payment: { status: "SUCCEEDED" },
+        });
+      }
+
+      const outcome = await mintApprovalPaymentAfterCommit({
+        kind: "consultation",
+        id: request.consultationId!,
+      });
+
+      const row = await prisma.payment.findUniqueOrThrow({
+        where: { id: request.payment!.id },
+        select: { paymentIntent: true, expiresAt: true },
+      });
+      if (sold) {
+        expect(outcome).toMatchObject({
+          status: "mint_failed",
+          error: { code: "SCHEDULE_CONFLICT" },
+        });
+        expect(row.paymentIntent).toBe(request.payment!.paymentIntent);
+      } else {
+        expect(outcome.status).toBe("minted");
+        expect(row.paymentIntent).not.toBe(request.payment!.paymentIntent);
+        expect(row.expiresAt!.getTime()).toBeGreaterThan(Date.now());
+      }
+    },
+    30_000,
+  );
+
   it("a capture after the first session started closes the request, releases its hold and refunds in full", async () => {
     const host = await seedHost();
     const learner = await seedLearner();

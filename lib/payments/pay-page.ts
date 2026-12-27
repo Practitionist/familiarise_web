@@ -17,7 +17,10 @@ import {
 } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import { mintApprovalPaymentAfterCommit } from "@/lib/booking/approve-request";
+import {
+  approvalMintConflict,
+  mintApprovalPaymentAfterCommit,
+} from "@/lib/booking/approve-request";
 import {
   PRE_MINT_INTENT_PREFIX,
   isPreMintIntent,
@@ -65,14 +68,24 @@ export type PayPageState =
       /** Pre-fills the state picker; mirrors the checkout tax context. */
       taxContext: { billingStateCode: string | null };
     }
-  | { kind: "unpayable"; doneHref: string; message: string };
+  | {
+      kind: "unpayable";
+      doneHref: string;
+      message: string;
+      /** The expert's page, when another time is what the payer needs. */
+      pickHref?: string;
+    };
 
 /** Why an order cannot be paid, as the payer reads it; never the expert's standing. */
 export const UNPAYABLE_MESSAGE =
   "This booking can no longer be paid for here. It may have been cancelled, or its payment window may have closed. You can request it again from the expert's page.";
 
+/** Another booking took the hour after this request's pay window closed. */
+export const TIME_TAKEN_MESSAGE =
+  "Your payment window closed, and the time you asked for has since been booked. No new payment was started. You can pick another time.";
+
 const EXPERT_FACTS = {
-  select: { expertProfile: { select: publicProfileFacts } },
+  select: { expertProfile: { select: { id: true, ...publicProfileFacts } } },
 } as const;
 
 const PAY_PAGE_SELECT = {
@@ -219,12 +232,15 @@ function isLive(row: PayPageRow, now: Date): boolean {
   );
 }
 
+/** What a re-mint came to: a live order, none, or none because the hour is taken. */
+type Remint = "live" | "refused" | "time_taken";
+
 /**
  * Re-mint a dead order through the request's own path. The stale link is
  * cleared by a CAS on the payable state first, because both mint paths treat
  * a stored link as "already live" and would hand the dead order back.
  */
-async function remint(row: PayPageRow): Promise<boolean> {
+async function remint(row: PayPageRow): Promise<Remint> {
   const { consultation, trial } = row.appointment ?? {};
   const payable = {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
@@ -238,7 +254,14 @@ async function remint(row: PayPageRow): Promise<boolean> {
       kind: "consultation",
       id: consultation.id,
     });
-    return out.status === "minted" || out.status === "already_live";
+    if (out.status === "mint_failed") {
+      return approvalMintConflict(out.error)?.code === "SCHEDULE_CONFLICT"
+        ? "time_taken"
+        : "refused";
+    }
+    return out.status === "minted" || out.status === "already_live"
+      ? "live"
+      : "refused";
   }
   if (trial) {
     const cleared = await prisma.trial.updateMany({
@@ -249,14 +272,14 @@ async function remint(row: PayPageRow): Promise<boolean> {
       },
       data: { pendingPaymentUrl: null },
     });
-    if (cleared.count !== 1) return false;
+    if (cleared.count !== 1) return "refused";
     const link = await remintTrialPayLink({
       ...trial,
       pendingPaymentUrl: null,
     });
-    return link !== null;
+    return link === null ? "refused" : "live";
   }
-  return false;
+  return "refused";
 }
 
 /** The payer's newest live order on the same appointment, after a re-mint. */
@@ -337,7 +360,17 @@ async function deadOrderState(
 ): Promise<PayPageState> {
   const newer = await findLiveOrder(row, now);
   if (newer) return { kind: "redirect", href: `/checkout/pay/${newer.id}` };
-  if (!(await remint(row))) {
+  const outcome = await remint(row);
+  const expert = expertOf(row);
+  if (outcome === "time_taken" && expert && isPublicExpertProfile(expert)) {
+    return {
+      kind: "unpayable",
+      doneHref: detailHref(row),
+      message: TIME_TAKEN_MESSAGE,
+      pickHref: `/explore/experts/${expert.id}`,
+    };
+  }
+  if (outcome !== "live") {
     // The refusal may be the expert's standing changing since the read above.
     return unpayable((await readPayPageRow(row.id)) ?? row);
   }

@@ -51,9 +51,20 @@ export default async function PayExistingOrderPage({
         title="Payment unavailable"
         message={state.message}
         actions={
-          <Button asChild className="min-h-11">
-            <Link href={state.doneHref}>Go to your booking</Link>
-          </Button>
+          <>
+            {state.pickHref && (
+              <Button asChild className="min-h-11">
+                <Link href={state.pickHref}>Pick another time</Link>
+              </Button>
+            )}
+            <Button
+              asChild
+              variant={state.pickHref ? "outline" : "default"}
+              className="min-h-11"
+            >
+              <Link href={state.doneHref}>Go to your booking</Link>
+            </Button>
+          </>
         }
       />
     );
