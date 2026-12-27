@@ -29,12 +29,14 @@ import {
   orgInvoiceGst,
 } from "@/lib/payments/billing/invoice-parties";
 import {
+  anyoneHeld,
   endedPlaceDays,
   licencePlaces,
   type LicencePlace,
 } from "@/lib/payments/billing/licence-places";
 import {
   licenceFeePaise,
+  hasLicencePrice,
   licenceTermsAsRead,
   mintLicenceInvoice,
   wholePeriodLine,
@@ -151,9 +153,13 @@ function periodLines(
   daysInPeriod: number,
   spans: Span[],
   places: LicencePlace[],
-): { lines: LicenceLine[]; left: string[] } {
+): { lines: LicenceLine[]; counted: boolean; left: string[] } {
   const lines: LicenceLine[] = [];
-  const fee = licenceFeePaise(sub);
+  // Someone who joins after a period nobody held a place in is not billed for it.
+  const fee =
+    sub.model === "FLAT_FEE" || anyoneHeld(places, spans)
+      ? licenceFeePaise(sub)
+      : 0;
   const days = daysIn(spans);
   const dates = spans
     .map(({ from, to }) => {
@@ -185,7 +191,7 @@ function periodLines(
       ),
     });
   }
-  return { lines, left: ended.people };
+  return { lines, counted: fee > 0 && days > 0, left: ended.people };
 }
 
 /** PURE. Spans that touch, joined into one. */
@@ -222,12 +228,14 @@ export function usedLicence(
   const lines: LicenceLine[] = [];
   const billed: Span[] = [];
   const left = new Set<string>();
+  let people = 0;
   let start = sub.currentCycleStart;
   let end = sub.currentCycleEnd;
   while (indiaDays(start, to) > 0) {
     const spans = uninvoicedSpans(start, end < to ? end : to, invoiced);
     const period = periodLines(sub, indiaDays(start, end), spans, places);
     lines.push(...period.lines);
+    if (period.counted) people = sub.activeSeatCount;
     for (const person of period.left) left.add(person);
     billed.push(...spans);
     start = end;
@@ -246,7 +254,7 @@ export function usedLicence(
       0,
     ),
     spans: joined(billed),
-    people: sub.model === "PER_SEAT" ? sub.activeSeatCount + left.size : null,
+    people: sub.model === "PER_SEAT" ? people + left.size : null,
   };
 }
 
@@ -426,6 +434,8 @@ export async function settleUsedLicence(
     await licencePlaces(tx, sub, until),
   );
   const owes = used !== null && used.subtotalPaise > 0;
+  // Days nobody held a place on a per-person licence cost nothing, and pass.
+  const passes = !owes && hasLicencePrice(sub) && sub.model === "PER_SEAT";
   const registered = isPlatformGstRegistered();
   const expected = args.expectedTotalPaise ?? 0;
   const nextStart = args.ends
@@ -439,7 +449,7 @@ export async function settleUsedLicence(
     emails: [],
   };
 
-  if (used && args.ends && !(owes && registered)) {
+  if (used && args.ends && !passes && !(owes && registered)) {
     // Days no fee can be put on stay open on the ended contract.
     if (expected !== 0) throw licenceBillChanged(null);
     return settled;

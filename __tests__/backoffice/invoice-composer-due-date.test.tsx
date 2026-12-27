@@ -61,13 +61,14 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function compose(licenceContractId?: string) {
+function compose(licenceContractId?: string, suspended = false) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <InvoiceComposer
         orgId="org_1"
         paymentTermsDays={30}
         licenceContractId={licenceContractId}
+        suspended={suspended}
         open
         onOpenChange={() => {}}
       />
@@ -166,6 +167,15 @@ it("names the licence contract and its days, the last one included", async () =>
     billingCycleStart: new Date("2027-11-30T18:30:00.000Z"),
     billingCycleEnd: new Date("2027-12-31T18:30:00.000Z"),
   });
+});
+
+it("asks for the licence days of a suspended organisation before it sends anything", async () => {
+  compose("contract-1", true);
+  fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+  await screen.findByText(
+    "This organisation is suspended, so give the first and last licence day.",
+  );
+  expect(global.fetch).not.toHaveBeenCalled();
 });
 
 it("asks to sign in again, then issues", async () => {

@@ -90,7 +90,7 @@ export const POST = withOpsAction(
 
       // Nothing is billed once it is closed, so the licence is billed first.
       if (body.action === "DEACTIVATE") {
-        await assertLicenceBilled(tx, current, new Date());
+        await assertLicenceBilled(tx, orgId, new Date());
       }
 
       const actionKey =

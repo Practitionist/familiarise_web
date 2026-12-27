@@ -68,6 +68,7 @@ A `REJECTED` value would force every status switch to handle it, and would lose 
 | Sponsor a booking                   | yes, with the limits below          | yes      | refused `ORG_NOT_OPERATIONAL` | refused       |
 | Host attribution and product sales  | no                                  | yes      | no                            | no            |
 | Cycle roll and subscription billing | no                                  | yes      | no                            | no            |
+| Invoice raised by the platform      | to send a draft                     | yes      | for licence days used only    | no            |
 | Dunning of unpaid invoices          | yes                                 | yes      | yes                           | no            |
 
 The cap on invitations is [below](#joining). A pending sponsor can book before it is verified. Invoice funding then also needs a verified domain and has a ceiling of ₹50,000.00 (5,000,000 paise) of exposure, and a wallet sponsor cannot top up until it is verified. A suspended organisation keeps its reads so that an owner can find and fix the cause.

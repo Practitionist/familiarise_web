@@ -3,17 +3,18 @@
  *
  * The platform issues a DRAFT invoice, naming the purchase order it draws on
  * when the org requires one (a rollup or subscription invoice no PO covered).
+ * A suspended organisation is sent only a draft of licence days it has used.
  * ADMIN only (`invoices.manage`), step-up, reason, one OpsActionLog row in the tx.
  */
 
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
-import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   issueDraftOrgInvoice,
   notifyIssuedOrgInvoice,
 } from "@/lib/payments/billing/create-org-invoice";
+import { assertPlatformMayInvoice } from "@/lib/payments/billing/platform-invoice-door";
 import { getAppUrl } from "@/lib/url";
 
 export const POST = withOpsAction(
@@ -23,26 +24,20 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
-      const org = await tx.organization.findUnique({
-        where: { id: params.orgId },
-        select: { status: true, canSponsor: true },
+      const draft = await tx.organizationInvoice.findFirst({
+        where: { id: params.invoiceId, organizationId: params.orgId },
+        select: {
+          contractId: true,
+          billingCycleStart: true,
+          billingCycleEnd: true,
+        },
       });
-      if (!org) {
-        throw new OpsRefusal(
-          "ORGANIZATION_NOT_FOUND",
-          "No organization with that id.",
-          404,
-        );
-      }
-      if (
-        !org.canSponsor ||
-        (org.status !== "ACTIVE" && org.status !== "PENDING_VERIFICATION")
-      ) {
-        throw new OpsRefusal(
-          "ORG_NOT_INVOICEABLE",
-          "Only an active or verifying sponsoring organization can be invoiced.",
-        );
-      }
+      await assertPlatformMayInvoice(
+        tx,
+        params.orgId,
+        ["ACTIVE", "PENDING_VERIFICATION"],
+        draft ?? {},
+      );
       const issued = await issueDraftOrgInvoice(tx, {
         orgId: params.orgId,
         invoiceId: params.invoiceId,

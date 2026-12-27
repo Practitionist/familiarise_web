@@ -258,6 +258,7 @@ export function OrgOverviewTab({
         <InvoiceComposer
           orgId={org.id}
           paymentTermsDays={org.paymentTermsDays}
+          suspended={org.status === "SUSPENDED"}
           licenceContractId={org.billingAccount.subscription?.contractId}
           open={composerOpen}
           onOpenChange={setComposerOpen}

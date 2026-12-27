@@ -29,9 +29,8 @@ import { istDayOfMonth } from "@/lib/compliance/ist-period";
 import { createRunReport } from "@/lib/email/send-report";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
-import { licencePlaces } from "@/lib/payments/billing/licence-places";
 import {
-  licenceFeePaise,
+  hasLicencePrice,
   licenceTermsAsRead,
   mintLicenceInvoice,
 } from "@/lib/payments/billing/licence-invoice";
@@ -39,8 +38,6 @@ import {
   announceSettledLicence,
   readUsedLicence,
   settleEndedTerm,
-  usedLicence,
-  type LicenceSubscription,
   type SettledLicence,
 } from "@/lib/payments/billing/used-licence";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -220,19 +217,9 @@ async function generateSubscriptionInvoices(
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
     const termEnd = openTermEnd(sub, now);
-    let owes: boolean;
-    try {
-      owes = await owesLicence(sub, termEnd ?? sub.currentCycleEnd);
-    } catch (err) {
-      failed++;
-      await reportSubscriptionFailure(failures, sub, err, undefined);
-      continue;
-    }
-    // Nothing to charge: its days stay open, and it takes no claim from the limit.
-    if (!owes) {
-      console.warn(
-        `[cron] Skipping subscription ${sub.id} with non-positive subtotal`,
-      );
+    // No fee was set: its days stay open, and it takes no claim from the limit.
+    if (!hasLicencePrice(sub)) {
+      console.warn(`[cron] Skipping subscription ${sub.id} with no fee set`);
       skipped++;
       continue;
     }
@@ -241,7 +228,11 @@ async function generateSubscriptionInvoices(
       try {
         const settled = await billEndedTerm(sub, termEnd);
         if (settled?.invoice) generated++;
-        else skipped++;
+        else {
+          skipped++;
+          // Days that cost nothing pass, and leave the limit to those that do.
+          if (settled?.moved) attempted -= 1;
+        }
         await announceSettledLicence(
           sub.contract.organization.id,
           settled,
@@ -297,7 +288,8 @@ async function generateSubscriptionInvoices(
               return { claimed: false as const };
             }
 
-            // Days raised by hand are not billed again; the period still passes.
+            // Days raised by hand are not billed again, and days nobody held a
+            // place cost nothing; the period still passes.
             const used = await readUsedLicence(tx, sub, sub.currentCycleEnd);
             if (!used?.subtotalPaise)
               return { claimed: true as const, covered: true as const };
@@ -325,6 +317,7 @@ async function generateSubscriptionInvoices(
 
       if (result.claimed && "covered" in result) {
         skipped++;
+        attempted -= 1;
       } else if (result.claimed && result.heldFor) {
         generated++;
         (result.heldFor === "po" ? heldForPo : heldForAddress).push({
@@ -391,20 +384,6 @@ async function generateSubscriptionInvoices(
     remindersSent,
     remaining: dueSubs.length - visited,
   };
-}
-
-/**
- * Whether the days up to `end` cost anything. On a per-person licence the count
- * alone can't say: a place may have ended, or be past its end and still counted.
- */
-async function owesLicence(
-  sub: LicenceSubscription,
-  end: Date,
-): Promise<boolean> {
-  if (sub.model === "FLAT_FEE") return licenceFeePaise(sub) > 0;
-  const used = await readUsedLicence(prisma, sub, end);
-  // Days all on an invoice still let the period pass while people are counted.
-  return used ? used.subtotalPaise > 0 : licenceFeePaise(sub) > 0;
 }
 
 /** Bills what is left of a term that is over; null when another run or change got there. */
@@ -516,24 +495,28 @@ async function sendRenewalReminders(
       },
     },
     orderBy: { nextInvoiceAt: "asc" },
-    take: limit,
   });
 
   let sent = 0;
+  let claims = 0;
   for (const sub of due) {
     if (signal.aborted) break;
+    // One with nothing owed is passed over, so it can't use up the limit.
+    if (limit !== undefined && claims >= limit) break;
     // Before the claim, so a read that fails leaves the reminder to the next run.
     let expectedTotalPaise: number;
     try {
       const end = sub.currentCycleEnd;
-      const places = await licencePlaces(prisma, sub, end);
       expectedTotalPaise =
-        usedLicence(sub, end, [], places)?.subtotalPaise ?? 0;
+        (await readUsedLicence(prisma, sub, end))?.subtotalPaise ?? 0;
     } catch (err) {
       failures.add("renewal-reminder", err, { subscriptionId: sub.id });
       console.error(`[cron] renewal total failed for sub ${sub.id}:`, err);
       continue;
     }
+
+    // Nothing is owed unless someone joins before then, so it stays unclaimed.
+    if (expectedTotalPaise <= 0) continue;
 
     const daysUntilRenewal = Math.max(
       0,
@@ -554,6 +537,7 @@ async function sendRenewalReminders(
       },
       data: { renewalReminderSentAt: now },
     });
+    claims += 1;
     if (claimed.count === 0) continue;
 
     try {

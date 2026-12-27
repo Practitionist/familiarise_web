@@ -88,12 +88,15 @@ export function InvoiceComposer({
   orgId,
   paymentTermsDays,
   licenceContractId,
+  suspended = false,
   open,
   onOpenChange,
 }: Readonly<{
   orgId: string;
   /** The contract a licence is on; its days can then be named on the invoice. */
   licenceContractId?: string;
+  /** Suspended, it is invoiced only for licence days it has used. */
+  suspended?: boolean;
   /** The org's own terms; the due date starts this many days after today. */
   paymentTermsDays: number;
   open: boolean;
@@ -143,6 +146,14 @@ export function InvoiceComposer({
     const licenceDays = licenceDaysBody(licenceContractId, days);
     if (!licenceDays) {
       setError("Give both licence days, the last on or after the first.");
+      return;
+    }
+    if (suspended && !("contractId" in licenceDays)) {
+      setError(
+        licenceContractId
+          ? "This organisation is suspended, so give the first and last licence day."
+          : "This organisation is suspended and has no licence, so it can’t be invoiced.",
+      );
       return;
     }
     setPending(true);
@@ -287,8 +298,9 @@ export function InvoiceComposer({
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                Fill these when this invoice is the licence fee, so it isn’t
-                billed again. Leave them empty for anything else.
+                {suspended
+                  ? "This organisation is suspended, so it can only be invoiced for licence days it has used, up to today."
+                  : "Fill these when this invoice is the licence fee, so it isn’t billed again. Leave them empty for anything else."}
               </p>
             </fieldset>
           )}

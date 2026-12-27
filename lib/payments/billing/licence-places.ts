@@ -10,6 +10,7 @@ import {
   decideCycleTransition,
   nextPeriodEnd,
 } from "@/lib/enterprise/cycle-engine";
+import { isBillable } from "@/lib/enterprise/org-status";
 import type { LicenceTerms } from "@/lib/payments/billing/licence-invoice";
 import type { PrismaLike } from "@/lib/prisma";
 
@@ -30,7 +31,12 @@ export interface LicencePlace {
 }
 
 const contractFacts = {
-  select: { status: true, autoRenew: true, effectiveTo: true },
+  select: {
+    status: true,
+    autoRenew: true,
+    effectiveTo: true,
+    organization: { select: { status: true } },
+  },
 } as const;
 
 /** Every place that is counted, or ended after the running period began, as at `until`. None on a flat fee. */
@@ -91,7 +97,9 @@ export async function licencePlaces(
     const cycle = row.program.licensedSeatConfig?.cycle;
     // With no cycle length the job leaves the place as it is.
     if (!governing || !cycle) return true;
-    if (row.program.archivedAt) return false;
+    if (row.program.archivedAt || !isBillable(governing.organization.status)) {
+      return false;
+    }
     return (
       decideCycleTransition({
         successorPeriodStart: row.periodEnd,
@@ -126,6 +134,25 @@ export async function licencePlaces(
       from: given > row.periodStart ? given : row.periodStart,
       to: next && next < row.periodEnd ? next : row.periodEnd,
     };
+  });
+}
+
+/**
+ * PURE. Whether anyone held a place on a day of `spans`. A counted place runs on
+ * past its stored end, because the cycle job gives it its next period.
+ */
+export function anyoneHeld(
+  places: LicencePlace[],
+  spans: { from: Date; to: Date }[],
+): boolean {
+  return places.some((place) => {
+    const from = istDayStart(place.from);
+    const to = istDayStart(place.to);
+    return spans.some((span) =>
+      place.state === "counted"
+        ? from < span.to
+        : from < to && from < span.to && to > span.from,
+    );
   });
 }
 

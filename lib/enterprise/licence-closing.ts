@@ -62,21 +62,21 @@ export async function readUnbilledLicence(
 /** The back office's closing door: refuses with what is unbilled and how to bill it. */
 export async function assertLicenceBilled(
   tx: Tx,
-  org: { id: string; status: string },
+  organizationId: string,
   now: Date,
 ): Promise<void> {
-  const { days, drafts, inForce } = await readUnbilledLicence(tx, org.id, now);
+  const { days, drafts, inForce } = await readUnbilledLicence(
+    tx,
+    organizationId,
+    now,
+  );
   if (days.length === 0 && drafts === 0) return;
-  const suspended =
-    org.status === "SUSPENDED"
-      ? " Reactivate it first, because a suspended organisation can’t be invoiced."
-      : "";
   if (days.length === 0) {
     const waiting =
       drafts === 1 ? "a licence invoice is" : `${drafts} licence invoices are`;
     throw new OpsRefusal(
       "LICENCE_INVOICE_DRAFT",
-      `This organisation can’t close yet: ${waiting} still a draft, so the days on it aren’t billed. Issue it, then close. If it can’t be issued, check for a purchase order that covers it and a complete registered address.${suspended}`,
+      `This organisation can’t close yet: ${waiting} still a draft, so the days on it aren’t billed. Issue it, then close. If it can’t be issued, check for a purchase order that covers it and a complete registered address.`,
     );
   }
   const ranges = days
@@ -94,6 +94,6 @@ export async function assertLicenceBilled(
     : `First ${raise}.`;
   throw new OpsRefusal(
     "LICENCE_DAYS_NOT_BILLED",
-    `This organisation can’t close yet. Licence days aren’t billed: ${ranges}. ${how}${suspended}`,
+    `This organisation can’t close yet. Licence days aren’t billed: ${ranges}. ${how}`,
   );
 }

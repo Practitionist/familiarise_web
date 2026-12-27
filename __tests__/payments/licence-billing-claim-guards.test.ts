@@ -40,8 +40,25 @@ vi.mock("@/lib/prisma", () => ({
       findMany: (...a: unknown[]) => findMany(...a),
       updateMany: (...a: unknown[]) => reminderClaim(...a),
     },
-    // Nobody left the licence, and no day of it is on an invoice yet.
-    programAssignment: { findMany: async () => [] },
+    // Someone is on the licence, and no day of it is on an invoice yet.
+    programAssignment: {
+      findMany: async () => [
+        {
+          orgMembershipId: "m-1",
+          programId: "p-1",
+          status: "ACTIVE",
+          periodStart: new Date("2027-01-01T00:00:00Z"),
+          periodEnd: new Date("2027-02-01T00:00:00Z"),
+          createdAt: new Date("2027-01-01T00:00:00Z"),
+          rolledToAssignment: null,
+          rolledFromAssignment: null,
+          program: {
+            archivedAt: null,
+            licensedSeatConfig: { cycle: "MONTHLY" },
+          },
+        },
+      ],
+    },
     organizationInvoice: { findMany: async () => [] },
     $transaction: (
       fn: (t: { billingSubscription: { updateMany: Mock } }) => unknown,

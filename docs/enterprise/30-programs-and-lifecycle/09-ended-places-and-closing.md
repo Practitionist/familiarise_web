@@ -34,6 +34,12 @@ On a per-person licence the days a place was held are billed once, on the invoic
 
 A place still counted after its own end is the one the licence job may meet before `advance-program-cycles` does. The bill then asks the question that job asks (`decideCycleTransition()`): a place it would close is taken out of the count and charged for its held days, and one it would roll stays counted.
 
+### A period nobody held a place in
+
+It costs nothing, so the licence job moves the clock past it without an invoice, one period a run, and the day of the month stays. The rows decide, not the count, so someone who joins before a late job has run is not billed for it either. They pay from the period they join in, whole. A term that ends in such a period leaves nothing open, and no renewal reminder is sent while nothing is owed.
+
+**Example.** Everyone leaves in January and one person joins on 10 April. January's invoice has the days used, February and March have none, and April is billed whole.
+
 ### Why the days wait for the period's invoice
 
 **Enforced by** the compare-and-set on the billing clock, which one invoice per period can win.
@@ -47,12 +53,16 @@ A place still counted after its own end is the one the licence job may meet befo
 
 Nothing is billed once an organisation is closed. So both closing doors, the owner's `DELETE /api/organizations/[orgId]` and the platform's `DEACTIVATE`, refuse while licence days with a price have no invoice, or a licence invoice is still a draft (`lib/enterprise/licence-closing.ts`). This holds for flat and per-person fees; a per-person licence nobody used owes nothing. No job closes an organisation.
 
-| Who closes it | The answer                                                                                     | How to get to zero                                                                                                                                                                                                                     |
-| ------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The owner     | 409 `ORG_WIND_DOWN_REQUIRED`, `licenceDays` or `licenceDrafts`                                 | End the contract, which [invoices the days used](07-contract-lifecycle.md#days-used-before-a-change), then pay. If it had already ended, ask us                                                                                        |
-| The platform  | 409 `LICENCE_DAYS_NOT_BILLED` with each run of days and its amount, or `LICENCE_INVOICE_DRAFT` | [Raise an invoice](07-contract-lifecycle.md#an-invoice-raised-by-hand) for the contract and each run of days, or issue the draft, then close the same day. A suspended organisation is reactivated first, because it can't be invoiced |
+| Who closes it | The answer                                                                                     | How to get to zero                                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The owner     | 409 `ORG_WIND_DOWN_REQUIRED`, `licenceDays` or `licenceDrafts`                                 | End the contract, which [invoices the days used](07-contract-lifecycle.md#days-used-before-a-change), then pay. If it had already ended, ask us           |
+| The platform  | 409 `LICENCE_DAYS_NOT_BILLED` with each run of days and its amount, or `LICENCE_INVOICE_DRAFT` | [Raise an invoice](07-contract-lifecycle.md#an-invoice-raised-by-hand) for the contract and each run of days, or issue the draft, then close the same day |
 
 The runs are listed apart because an invoice that covers days already invoiced is refused.
+
+**A suspended organisation is invoiced as it is.** The platform's two invoice doors, raise and issue, take one for days on its licence contract, up to today, and refuse anything else with 409 `ORG_NOT_INVOICEABLE` (`lib/payments/billing/platform-invoice-door.ts`). Its status, its public pages and its own doors do not change, so its owners are told of the invoice but can't pay it online; the platform notes their bank transfer.
+
+An invoice that is issued and unpaid blocks an owner's closing (`invoices`), and not the platform's. After that nobody is chased for it, because dunning leaves out closed organisations.
 
 Today is never one of those days, as when a contract is ended.
 

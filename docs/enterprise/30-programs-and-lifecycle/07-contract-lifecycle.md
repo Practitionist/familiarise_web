@@ -186,13 +186,13 @@ Each invoices inside its own transaction, so a run that fails leaves neither an 
 - A term that ran out keeps "The last licence period isn't invoiced yet" blocking a new way of paying, and the licence job bills it once it can.
 - A renewal carries the billing clock on instead of restarting it, and the running period is billed later under the successor, at the same fee.
 
-A per-person fee charges a whole period for each person on the licence when the invoice is raised, and the days used for each [place that ended](09-ended-places-and-closing.md#a-place-that-ends-partway). With neither there is no invoice, the days stay open, and the licence job passes the row over without using up its limit.
+A per-person fee charges a whole period for each person on the licence when the invoice is raised, and the days used for each [place that ended](09-ended-places-and-closing.md#a-place-that-ends-partway). A period with neither [passes without an invoice](09-ended-places-and-closing.md#a-period-nobody-held-a-place-in).
 
 **Example.** A yearly fee of ₹12,00,000.00 on a term from 1 January 2027 to 1 January 2028. On 1 January 2028 the licence job invoices ₹12,00,000.00 plus 18% GST for 1 January to 31 December, and moves the clock to 1 January 2028. The expiry job then ends the contract and finds nothing to bill.
 
 ### An invoice raised by hand
 
-A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing.
+A platform admin's invoice (`POST /api/admin/organizations/[orgId]/invoices`, `invoices.manage`) counts as licence days only when it names the contract and the days (`contractId`, `billingCycleStart`, `billingCycleEnd`, the end day not included). The invoice window on the organisation page asks for them on a licence organisation. Those days are then left out of every later licence invoice, and an invoice for days already invoiced answers 409 `LICENCE_DAYS_ALREADY_INVOICED`. An invoice with no days is for something else and changes nothing. A suspended organisation can be invoiced [only this way](09-ended-places-and-closing.md#before-the-organisation-closes).
 
 A draft of licence days can be cancelled only while the licence clock has not passed its first day; after that, or once a new licence has taken the row, the answer is 409 and the draft stays. Voiding an issued licence invoice, automatic or by hand, writes off the days the clock has passed; days it has not passed are billed again. To correct one, void it and raise a new invoice naming the same days.
 
@@ -215,11 +215,11 @@ Before this billing is first released, [check for hand invoices without days](..
 
 **The figure is agreed first.** `GET .../contracts/[contractId]` returns `licenceBill` to whoever may change the contract, the page shows it, and the request sends its total back as `licenceBillPaise`. Any other amount, or none when something is owed, answers 409 `LICENCE_BILL_CHANGED` with the right `licenceBill`.
 
-| Case                                                    | What happens                                                                                                |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| No purchase order covers it, or the address is missing  | The invoice waits as a `DRAFT` for the platform to issue                                                    |
-| GST registration is missing                             | A new fee is refused (403 `GST_REGISTRATION_REQUIRED`). Ending is allowed and leaves the days open          |
-| A per-person licence nobody used in the period is ended | No invoice. The days stay open, and "The last licence period isn't invoiced yet" blocks a new way of paying |
+| Case                                                    | What happens                                                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| No purchase order covers it, or the address is missing  | The invoice waits as a `DRAFT` for the platform to issue                                           |
+| GST registration is missing                             | A new fee is refused (403 `GST_REGISTRATION_REQUIRED`). Ending is allowed and leaves the days open |
+| A per-person licence nobody used in the period is ended | No invoice, and the days pass, so nothing stays open                                               |
 
 Ending by hand needs every seat to be over first, so a per-person licence's last invoice is usually made of ended places only.
 
