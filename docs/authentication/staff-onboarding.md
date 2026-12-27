@@ -56,7 +56,7 @@ An admin moves a colleague between staff and admin from their row on the Team pa
 
 - **It ends the old access at once.** The session holds no role of its own: every request reads it from the user row. All the person's sessions end in the same transaction too, so a page left open does not keep showing the old menu.
 - **Nobody changes their own role** (409 `SELF_ROLE_CHANGE_FORBIDDEN`), and only staff and admin accounts can be changed (400 `NOT_AN_OPERATOR`).
-- **An admin always remains.** A role change and a suspension first lock every admin who can sign in and check that the one acting still is one (`lockActingAdmin`, else 403 `NO_LONGER_ADMIN`). Two admins acting on each other at the same moment take turns, so the second is refused.
+- **An admin always remains.** A role change, a suspension, and a ban or suspension decided on a report first lock every admin who can sign in and check that the one acting still is one (`lockActingAdmin`, else 403 `NO_LONGER_ADMIN`). None works on oneself. Two admins acting on each other at the same moment take turns, so the second is refused.
 
 **Example.** At 10:00 IST on Monday 11 January 2027 `qa-admin-1` adds a new staff member, who gets a link that works until 10:30. They set a password and sign in at 10:05, then enrol and agree by 10:12. Their session now ends at 22:05, twelve hours after that sign-in.
 

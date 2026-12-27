@@ -37,6 +37,8 @@ vi.mock("../../lib/maintenance-cron", () => ({
 
 const mockTransaction = vi.hoisted(() => vi.fn());
 const mockDb = vi.hoisted(() => ({
+  // The lock on every admin who can sign in: the one acting is among them.
+  $queryRaw: vi.fn(async () => [{ id: "op-1" }]),
   opsActionLog: {
     create: vi.fn(async function () {
       return { id: "ops-row" };
