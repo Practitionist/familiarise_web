@@ -139,7 +139,13 @@ function renderPage(search = "", capability?: BackofficeCapability) {
   );
 }
 
-const tabs = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
+const sections = () =>
+  within(screen.getByRole("navigation", { name: "Sections" }));
+const tabs = () =>
+  sections()
+    .getAllByRole("link")
+    .map((tab) => tab.textContent);
+const tab = (name: string) => sections().getByRole("link", { name });
 const table = async () => within(await screen.findByRole("table"));
 const headers = async () =>
   (await table()).getAllByRole("columnheader").map((th) => th.textContent);
@@ -174,20 +180,14 @@ describe("the tabs", () => {
   it("an admin sees All, Needs action and Leads, and opens on All", async () => {
     renderPage();
     expect(tabs()).toEqual(["All", "Needs action", "Leads"]);
-    expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(tab("All")).toHaveAttribute("aria-current", "page");
     await table();
     expect(listRequests[0].searchParams.get("view")).toBeNull();
   });
 
   it("opens the tab the URL names", () => {
     renderPage("tab=leads");
-    expect(screen.getByRole("tab", { name: "Leads" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(tab("Leads")).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("The lead pipeline")).toBeInTheDocument();
   });
 
@@ -199,25 +199,16 @@ describe("the tabs", () => {
     await table();
   });
 
-  it("puts the chosen tab in the URL, and no query for All", () => {
-    const replaceState = vi.spyOn(window.history, "replaceState");
-    const first = renderPage();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Needs action" }));
-    expect(replaceState).toHaveBeenLastCalledWith(
-      null,
-      "",
-      "/dashboard/admin/organizations?tab=needs-action",
-    );
-    first.unmount();
-
+  it("gives each tab its own address, with no query for All", () => {
     renderPage("tab=needs-action");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "All" }));
-    expect(replaceState).toHaveBeenLastCalledWith(
-      null,
-      "",
+    expect(tab("All")).toHaveAttribute(
+      "href",
       "/dashboard/admin/organizations",
     );
-    replaceState.mockRestore();
+    expect(tab("Needs action")).toHaveAttribute(
+      "href",
+      "/dashboard/admin/organizations?tab=needs-action",
+    );
   });
 });
 

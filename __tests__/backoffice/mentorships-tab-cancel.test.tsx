@@ -99,7 +99,7 @@ async function cancelWithReason(confirm: string) {
     (await screen.findAllByRole("button", { name: "Cancel mentorship" }))[0],
   );
   fireEvent.change(
-    await screen.findByLabelText("Reason (kept in the audit log)"),
+    await screen.findByLabelText("Reason (kept in the activity log)"),
     { target: { value: "Learner asked for it" } },
   );
   // The platform cancel asks for CANCEL; the no-booking cancel asks for no word.

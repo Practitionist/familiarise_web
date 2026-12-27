@@ -213,7 +213,7 @@ it("settles only after REFUND is typed, says what cannot be undone, and sends th
   fireEvent.click(table.getByRole("button", { name: "Settle now" }));
   const dialog = within(await screen.findByRole("dialog"));
   expect(dialog.getByRole("note").textContent).toMatch(/cannot be undone/);
-  fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(dialog.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: "The outage window is confirmed" },
   });
   const settle = dialog.getByRole("button", { name: "Settle" });
@@ -248,7 +248,7 @@ it("declares only after REFUND is typed: the settle job refunds the window unask
   expect(dialog.getByRole("note").textContent).toMatch(
     /voided .* refunds included.* cannot be undone/,
   );
-  fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(dialog.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: "Calls failed for everyone" },
   });
   const confirm = dialog.getByRole("button", { name: "Declare" });

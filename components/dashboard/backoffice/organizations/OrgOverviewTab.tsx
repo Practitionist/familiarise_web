@@ -139,7 +139,7 @@ export function OrgOverviewTab({
               ),
             },
             { label: "Last rejected", value: <LastRejected org={org} /> },
-            { label: "KYB", value: <KybState org={org} /> },
+            { label: "Business check", value: <KybState org={org} /> },
             { label: "Legal name", value: tax?.legalName ?? "Not given" },
             { label: "GSTIN", value: gstinWords(tax) },
             {
@@ -154,12 +154,12 @@ export function OrgOverviewTab({
         <KeyValueList
           items={[
             {
-              label: "Sponsor",
+              label: "Pays for members",
               value: yesNo(org.canSponsor),
               hint: "Pays for its members' sessions",
             },
             {
-              label: "Host",
+              label: "Has its own experts",
               value: yesNo(org.canHost),
               hint: "Has experts who earn through it",
             },
@@ -202,7 +202,7 @@ export function OrgOverviewTab({
             { label: "Billing email", value: org.billingEmail ?? "Not set" },
             {
               label: "Terms",
-              value: `Net ${org.paymentTermsDays}${org.requiresPO ? ", purchase order required" : ""}`,
+              value: `Within ${org.paymentTermsDays} days${org.requiresPO ? ", purchase order required" : ""}`,
             },
             { label: "Wallet balance", value: <WalletBalance org={org} /> },
             {

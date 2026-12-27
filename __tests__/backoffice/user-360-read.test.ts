@@ -19,6 +19,7 @@ const mockDb = vi.hoisted(() => ({
   expertEarnings: { groupBy: vi.fn() },
   expertPayout: { findMany: vi.fn() },
   expertProfileVerification: { findMany: vi.fn() },
+  payoutAccount: { count: vi.fn() },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -257,6 +258,7 @@ describe("the Expert tab", () => {
     ]);
     mockDb.expertProfileVerification.findMany.mockResolvedValue([]);
     mockDb.expertTaxInfo.findUnique.mockResolvedValue(null);
+    mockDb.payoutAccount.count.mockResolvedValue(0);
     mockStrikes.mockResolvedValue({ windowDays: 90, count: 1, recent: [] });
     mockCollaborations.mockResolvedValue([]);
   };
@@ -344,6 +346,18 @@ describe("the Expert tab", () => {
     expect(mockReport).toHaveBeenCalledTimes(1);
     expect(mockReport.mock.calls[0][1]).toMatchObject({
       extra: { failed: ["earnings", "strikes"] },
+    });
+  });
+
+  it("reads a failed payout account check as unknown, never as not frozen", async () => {
+    arrange();
+    mockDb.payoutAccount.count.mockRejectedValue(new Error("accounts down"));
+    const body = user360ExpertSchema.parse(
+      await readUser360Section("u-1", "expert"),
+    );
+    expect(body.payoutsFrozen).toBeNull();
+    expect(mockReport.mock.calls[0][1]).toMatchObject({
+      extra: { failed: ["payout account"] },
     });
   });
 

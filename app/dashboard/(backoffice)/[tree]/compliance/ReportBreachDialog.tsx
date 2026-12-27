@@ -94,7 +94,11 @@ export function ReportBreachDialog({
 
   return (
     <ConfirmDialog
-      trigger={<Button variant="outline">Report a breach</Button>}
+      trigger={
+        <Button variant="outline" className="min-h-10">
+          Report a breach
+        </Button>
+      }
       title="Report a personal-data breach"
       description={`The detailed report to the Data Protection Board is due ${BREACH_REPORTING_DEADLINE_HOURS} hours after the team became aware, so enter that time, not the time now.`}
       confirmLabel="Record breach"
