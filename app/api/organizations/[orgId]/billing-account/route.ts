@@ -13,8 +13,9 @@
  * every open item named while money is owed either way
  * (`lib/enterprise/funding-switch.ts`). Two at once: one wins, the other is told.
  *
- * Only the platform extends credit: a tenant may lower its credit limit but
- * not raise or remove it, nor switch to INVOICE funding. Ops do both through
+ * Only the platform extends credit or sets up a licence: a tenant may lower its
+ * credit limit but not raise or remove it, nor switch to INVOICE or LICENSE
+ * funding. Ops do those through
  * PATCH /api/admin/organizations/[orgId]/billing-account.
  */
 
@@ -32,6 +33,7 @@ import {
   lockBillingAccount,
   switchedFunding,
 } from "@/lib/enterprise/funding-switch";
+import { licenceSetByUs } from "@/lib/enterprise/licence-period";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
@@ -195,6 +197,10 @@ export async function PATCH(
           ),
           { httpStatus: 403, code: "INVOICE_FUNDING_PLATFORM_ONLY" },
         );
+      }
+
+      if (body.fundingSource === "LICENSE" && ba.fundingSource !== "LICENSE") {
+        throw licenceSetByUs();
       }
 
       // The balance alert applies only to WALLET funding: the incoming

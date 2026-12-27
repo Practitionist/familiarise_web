@@ -10,6 +10,7 @@ import "../booking/harness-cancel-route";
 
 import { DELETE as closeOrg } from "../../../app/api/organizations/[orgId]/route";
 import { GET as options } from "../../../app/api/organizations/[orgId]/billing-account/funding-source/route";
+import { PATCH as platformAccount } from "../../../app/api/admin/organizations/[orgId]/billing-account/route";
 import { PATCH } from "../../../app/api/organizations/[orgId]/billing-account/route";
 import { POST as topUp } from "../../../app/api/organizations/[orgId]/billing-account/wallet/top-ups/route";
 import { POST as createContract } from "../../../app/api/organizations/[orgId]/contracts/route";
@@ -33,6 +34,8 @@ import {
   seedWalletMember,
 } from "../booking/harness-overage";
 import { waitForLockWaiters } from "../seed";
+import { signInAs } from "../harness-operator";
+import { signedIn } from "../harness-signed-in";
 import {
   addMember,
   daysFromNow,
@@ -82,6 +85,14 @@ vi.mock("../../../lib/auth-server", async () =>
     )
   ).authServerMock(),
 );
+// The platform door reads the request's headers to confirm the operator.
+vi.mock("next/headers", async () =>
+  (
+    await vi.importActual<typeof import("../harness-signed-in")>(
+      "../harness-signed-in",
+    )
+  ).nextHeadersMock(),
+);
 vi.mock("../../../lib/payments/index", async () =>
   (
     await vi.importActual<typeof import("../booking/harness-edges")>(
@@ -130,6 +141,21 @@ const change = (org: Account, to: FundingSource, from?: FundingSource) =>
     }),
     at(org),
   );
+
+/** A licence is the platform's to set up: its door, then the same person signed in again. */
+async function toLicence(org: Account) {
+  const asker = signedIn.current;
+  await signInAs("ADMIN");
+  const res = await platformAccount(
+    jsonRequest("PATCH", {
+      licence: { model: "FLAT_FEE", cycle: "ANNUAL", feePaise: 1_000_000 },
+      reason: "Licence agreed",
+    }),
+    at(org),
+  );
+  signedIn.current = asker;
+  return res;
+}
 
 const account = async (org: Account) =>
   toPlain(
@@ -248,7 +274,7 @@ async function expectRefused(org: Account, to: FundingSource, codes: string[]) {
     to === "LICENSE" ? undefined : codes,
   );
 
-  const res = await change(org, to);
+  const res = await (to === "LICENSE" ? toLicence(org) : change(org, to));
   const body = await res.json();
   expect(res.status, JSON.stringify(body)).toBe(409);
   expect(body.code).toBe(codes[0]);
@@ -262,7 +288,7 @@ async function expectChanged(
   from: FundingSource,
   to: FundingSource,
 ) {
-  const res = await change(org, to, from);
+  const res = await (to === "LICENSE" ? toLicence(org) : change(org, to, from));
   expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
   expect((await account(org)).fundingSource).toBe(to);
   expect(await switches(org)).toEqual([
@@ -513,19 +539,22 @@ describe("a licence", () => {
     },
   );
 
-  it("is not taken up again over an earlier one's ended terms", async () => {
+  it("is not taken up again over an earlier one's days not yet invoiced", async () => {
     const org = await sponsor("PERSONAL");
     await contract(org, "TERMINATED", {
       from: daysFromNow(-60),
       endsAt: daysFromNow(-1),
     });
-    await expectRefused(org, "LICENSE", ["LICENCE_BEFORE"]);
+    const res = await toLicence(org);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("LICENCE_DAYS_NOT_INVOICED");
+    expect((await account(org)).fundingSource).toBe("PERSONAL");
   });
 
   it("a contract being created meanwhile is refused, not saved without a fee", async () => {
     const org = await sponsor("WALLET");
     mockPause.before = async () => {
-      expect((await change(org, "LICENSE")).status).toBe(200);
+      expect((await toLicence(org)).status).toBe(200);
     };
     const res = await createContract(
       jsonRequest("POST", {
@@ -538,9 +567,13 @@ describe("a licence", () => {
     );
     expect(await res.json()).toMatchObject({ code: "FUNDING_SOURCE_CHANGED" });
     expect(res.status).toBe(409);
+    // Only the licence's own contract, which carries its fee.
     expect(
-      await prisma.contract.count({ where: { organizationId: org.orgId } }),
-    ).toBe(0);
+      await prisma.contract.findMany({
+        where: { organizationId: org.orgId },
+        select: { subscription: { select: { model: true } } },
+      }),
+    ).toEqual([{ subscription: { model: "FLAT_FEE" } }]);
   });
 });
 
@@ -563,7 +596,7 @@ describe("at the same moment", () => {
 
   it("a change that finds another way of paying than the page showed is refused", async () => {
     const org = await sponsor("PERSONAL");
-    const res = await change(org, "LICENSE", "WALLET");
+    const res = await change(org, "WALLET", "INVOICE");
     expect((await res.json()).code).toBe("BILLING_ACCOUNT_CONFLICT");
     expect((await account(org)).fundingSource).toBe("PERSONAL");
   });

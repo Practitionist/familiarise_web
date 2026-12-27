@@ -45,7 +45,23 @@ export async function readOrgDetail(orgId: string) {
           id: true,
           fundingSource: true,
           walletBalancePaise: true,
+          subscription: {
+            select: {
+              contractId: true,
+              model: true,
+              cycle: true,
+              flatFeePaise: true,
+              ratePerSeatPaise: true,
+              contract: { select: { status: true, effectiveTo: true } },
+            },
+          },
         },
+      },
+      // What the licence form can put on a contract.
+      purchaseOrders: {
+        where: { status: "ACTIVE" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, poNumber: true },
       },
       ssoSettings: { select: { enforceSSO: true } },
       // The longest-standing active owner, as the list names it.
