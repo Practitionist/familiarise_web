@@ -97,6 +97,35 @@ describe("resolveFocusTarget", () => {
     });
   });
 
+  // A mentorship's allocate page: this week is full, so the window is the next one.
+  const nextWeek = {
+    eventType: "subscription" as const,
+    allowedStart: new Date("2026-08-09T00:00:00Z"),
+    allowedEnd: new Date("2026-08-16T00:00:00Z"),
+  };
+
+  it("opens a mentorship on the open plan week, not on this week's booked session", () => {
+    const thisWeek = session("booked", "2026-08-04T05:00:00Z");
+    expect(resolveFocusTarget({ ...nextWeek, slots: [thisWeek] }, NOW)).toEqual(
+      { at: nextWeek.allowedStart, precision: "period" },
+    );
+    // A session already placed inside the open week is still the better target.
+    const inWindow = session("placed", "2026-08-12T05:00:00Z");
+    expect(
+      resolveFocusTarget({ ...nextWeek, slots: [thisWeek, inWindow] }, NOW),
+    ).toEqual({ at: new Date(inWindow.startsAt), precision: "session" });
+  });
+
+  it("keeps Manage Timings on the class's next session", () => {
+    const next = session("next", "2026-08-04T05:00:00Z");
+    expect(
+      resolveFocusTarget(
+        { ...nextWeek, eventType: "class", slots: [next] },
+        NOW,
+      ),
+    ).toEqual({ at: new Date(next.startsAt), precision: "session" });
+  });
+
   it("ignores a released session whose old time has already passed", () => {
     // Opening on it would put the consultant on a week of disabled cells —
     // the dead end the period anchor exists to avoid.

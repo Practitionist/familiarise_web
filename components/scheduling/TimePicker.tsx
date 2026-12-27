@@ -209,13 +209,6 @@ export function TimePicker({
 
   // Pinned to this mount so the grid does not drift under an open tab.
   const [openedAt] = React.useState(() => new Date());
-  const focus = React.useMemo<TimePickerFocus>(
-    () =>
-      focusAt
-        ? { at: focusAt, precision: "session" }
-        : resolveFocusTarget(subject, openedAt),
-    [focusAt, subject, openedAt],
-  );
 
   // A subscription whose sessions span two plan weeks starts with the next
   // week's sessions picked: a release moves one week at a time.
@@ -396,6 +389,20 @@ export function TimePicker({
     }
     return rescheduleWindow(input, releasingIds);
   }, [subject, releasingIds]);
+  // On a reschedule the target is the sessions chosen to move, inside the window they may move to.
+  const focus = React.useMemo<TimePickerFocus>(() => {
+    if (focusAt) return { at: focusAt, precision: "session" };
+    if (!movingSessions?.length) return resolveFocusTarget(subject, openedAt);
+    return resolveFocusTarget(
+      {
+        eventType: subject.eventType,
+        slots: movingSessions.flatMap((session) => session.slots),
+        allowedStart: allowed.start,
+        allowedEnd: allowed.end,
+      },
+      openedAt,
+    );
+  }, [focusAt, subject, openedAt, movingSessions, allowed]);
   const showConsultantLegend =
     policy.kind === "RESCHEDULE_CONSULTANT" ||
     policy.kind === "MANAGE_TIMINGS" ||
@@ -461,8 +468,8 @@ export function TimePicker({
       schedulingTimezone={subject.schedulingTimezone}
       allowedStart={allowed.start}
       allowedEnd={allowed.end}
-      // A starting position only; re-aiming while someone reads is worse.
-      focus={focus}
+      // With no session chosen the grid stays on the week it shows.
+      focus={selectionIncomplete ? undefined : focus}
       viewerZone={listZone}
       showZoneSwitch={false}
       zoneSwitch={display}

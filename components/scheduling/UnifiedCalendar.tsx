@@ -527,7 +527,7 @@ export interface UnifiedCalendarProps {
   totalSessions?: number;
   /** The event's scheduling zone: the limit day/week buckets. */
   schedulingTimezone?: string;
-  /** Where to be looking on open; applied once. */
+  /** Where to be looking on open. In select mode the week follows it when the sessions being moved change. */
   focus?: TimePickerFocus;
   /** A host's surface: the full legend, and every state painted apart. Defaults to the allocate mode. */
   showConsultantLegend?: boolean;
@@ -698,6 +698,14 @@ export function UnifiedCalendar({
     return new Date(year, month - 1, day, 12);
   });
   const [view, setView] = useState<"week" | "month">("week");
+  // Never while allocating: a refetch must not move the week under someone reading it.
+  const focusMs = mode === "select" ? focus?.at.getTime() : undefined;
+  const followedFocusRef = useRef(focusMs);
+  useEffect(() => {
+    if (focusMs === undefined || followedFocusRef.current === focusMs) return;
+    followedFocusRef.current = focusMs;
+    setCurrentDate(calendarDayOf(new Date(focusMs), gridZone));
+  }, [focusMs, gridZone]);
   // The one wall clock for the grid: past, the now-line, Today.
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {

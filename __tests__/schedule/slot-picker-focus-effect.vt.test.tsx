@@ -243,6 +243,31 @@ describe("UnifiedCalendar focus effect", () => {
     expect(weekGrid(host).scrollTop).toBe(900);
   });
 
+  it("shows the week of the session chosen to move, and only while picking new times", () => {
+    const shows = (day: number) =>
+      host.querySelector(
+        `[data-slot-start="${new Date(2030, 7, day, 10, 30).toISOString()}"]`,
+      ) !== null;
+    const moved = { at: new Date(2030, 7, 8, 10, 30), precision: "session" };
+    render({ mode: "select" });
+    expect([shows(1), shows(8)]).toEqual([true, false]);
+    render({ mode: "select", focus: moved });
+    expect([shows(1), shows(8)]).toEqual([false, true]);
+    // Nothing chosen: the week stays.
+    render({ mode: "select", focus: undefined });
+    expect(shows(8)).toBe(true);
+  });
+
+  it("does not follow a new focus on the allocate grid", () => {
+    render();
+    render({ focus: { at: new Date(2030, 7, 8, 10, 30), precision: "session" } });
+    expect(
+      host.querySelector(
+        `[data-slot-start="${new Date(2030, 7, 1, 10, 30).toISOString()}"]`,
+      ),
+    ).not.toBeNull();
+  });
+
   it("does nothing at all without a focus target", () => {
     render({ focus: undefined });
 

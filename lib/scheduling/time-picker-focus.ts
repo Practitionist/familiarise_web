@@ -72,6 +72,17 @@ function periodAnchor(now: Date, start?: Date, end?: Date): Date {
   return anchor;
 }
 
+/** Inside the scheduling window; its end is exclusive. */
+function isInWindow(
+  at: Date,
+  { allowedStart, allowedEnd }: { allowedStart?: Date; allowedEnd?: Date },
+): boolean {
+  return (
+    (!allowedStart || at.getTime() >= allowedStart.getTime()) &&
+    (!allowedEnd || at.getTime() < allowedEnd.getTime())
+  );
+}
+
 /**
  * The session the picker should open on.
  *
@@ -85,9 +96,13 @@ function periodAnchor(now: Date, start?: Date, end?: Date): Date {
  * still has months left has sessions LEFT to place, and they can only go in
  * the future — opening on a dead week would be both the wrong answer and,
  * in allocate mode, a needlessly wide request.
+ *
+ * A mentorship places one plan week at a time, so while that week is open its
+ * booked sessions in other weeks are never the target.
  */
 export function resolveFocusTarget(
-  subject: Pick<TimePickerSubject, "slots" | "allowedStart" | "allowedEnd">,
+  subject: Pick<TimePickerSubject, "slots" | "allowedStart" | "allowedEnd"> &
+    Partial<Pick<TimePickerSubject, "eventType">>,
   now: Date = new Date(),
 ): TimePickerFocus {
   const slots = liveSlotsInOrder(subject);
@@ -100,12 +115,17 @@ export function resolveFocusTarget(
   );
   if (awaitingATime) return { at: awaitingATime.at, precision: "session" };
 
-  const upcoming = slots.find((slot) => slot.at.getTime() >= now.getTime());
-  if (upcoming) return { at: upcoming.at, precision: "session" };
-
   const windowStillOpen = Boolean(
     subject.allowedEnd && subject.allowedEnd.getTime() > now.getTime(),
   );
+  const staysInWindow = windowStillOpen && subject.eventType === "subscription";
+  const upcoming = slots.find(
+    ({ at }) =>
+      at.getTime() >= now.getTime() &&
+      (!staysInWindow || isInWindow(at, subject)),
+  );
+  if (upcoming) return { at: upcoming.at, precision: "session" };
+
   const mostRecentPast = slots[slots.length - 1];
   if (mostRecentPast && !windowStillOpen) {
     return { at: mostRecentPast.at, precision: "session" };
