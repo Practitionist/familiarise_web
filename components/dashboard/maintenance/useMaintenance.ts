@@ -3,10 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useToast } from "@/hooks/use-toast";
-import {
-  fromOperatorWallTime,
-  toOperatorWallTime,
-} from "@/lib/time/operator-zone";
+import { fromOperatorWallTime } from "@/lib/time/operator-zone";
 import { useMaintenanceState } from "@/providers/MaintenanceProvider";
 
 import {
@@ -21,26 +18,30 @@ import {
 
 const MAINTENANCE_API = "/api/admin/maintenance";
 
-type ActivePhase = "DEGRADED" | "OFFLINE";
+export type ActivePhase = "DEGRADED" | "OFFLINE";
 
-/** One change sent to the maintenance route, and how its outcomes are worded. */
-interface ChangeRequest {
-  method: "POST" | "PATCH" | "DELETE";
-  body: Record<string, string | undefined>;
-  /** The toast's title when the route refuses. */
-  refused: string;
-  /** The toast's title when the change went through with setup errors. */
-  warned?: string;
+/** What an operator typed for a change: the text people read, and when they expect it over. */
+export interface MaintenanceInput {
+  reason: string;
+  /** An India wall time, as every operator time is typed; "" for none. */
+  estimatedEnd: string;
 }
 
 /** The word the operator typed in a dialog, forwarded as given; the hook never adds one. */
 const typedConfirm = (confirm: string | undefined) =>
   confirm ? { confirm } : {};
 
+/** The end time as the route takes it; throws when one is typed but is not a time. */
+function endIso(estimatedEnd: string): string | undefined {
+  const iso = fromOperatorWallTime(estimatedEnd)?.toISOString();
+  if (estimatedEnd && !iso) throw new Error("Enter the end time in full.");
+  return iso;
+}
+
 /**
- * The maintenance page's state and its three changes (start, update, end).
- * Every change re-reads the status and the site banner afterwards, whether it
- * went through or not.
+ * The maintenance state and its three changes (start, update, end). A refused
+ * change throws, so its dialog stays open and shows it; the status and the
+ * site banner are read again after every change, whether it went through or not.
  */
 export function useMaintenance() {
   const { refresh: refreshBanner } = useMaintenanceState();
@@ -49,16 +50,10 @@ export function useMaintenance() {
   const [state, setState] = useState<MaintenanceState | null>(null);
   const [history, setHistory] = useState<MaintenanceWindow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
   const [bypassSecret, setBypassSecret] = useState<string | null>(null);
   const [bypassCookieToken, setBypassCookieToken] = useState<string | null>(
     null,
   );
-  const [reason, setReason] = useState("");
-  // An India wall time, as every operator time is typed.
-  const [estimatedEnd, setEstimatedEnd] = useState("");
-  // Whether the fields of a running window were edited since it was read.
-  const [hasEdits, setHasEdits] = useState(false);
   const [preflight, setPreflight] = useState<Preflight | null>(null);
   const [preflightLoading, setPreflightLoading] = useState(false);
 
@@ -71,10 +66,7 @@ export function useMaintenance() {
       setState(data.state);
       setHistory(data.history);
 
-      // A running window fills the form with what it holds.
       if (data.state.phase !== "OFF") {
-        setReason(data.state.reason || "");
-        setEstimatedEnd(toOperatorWallTime(data.state.estimatedEnd));
         if (data.state.bypassSecret) setBypassSecret(data.state.bypassSecret);
         const cookieToken =
           data.state.bypassCookieToken ?? data.bypassCookieToken ?? null;
@@ -84,129 +76,91 @@ export function useMaintenance() {
       setState(null);
       setHistory([]);
       console.error("Failed to fetch maintenance state:", error);
-      toast({
-        title: "Something went wrong",
-        description:
-          "Unable to load the current status. Please refresh the page or try again later.",
-        variant: "destructive",
-      });
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
     void fetchState();
   }, [fetchState]);
 
-  /** Sends one change; null when it was refused or failed, which is already toasted. */
+  /** Sends one change. Setup that only partly worked is said in a toast: the change itself stands. */
   const change = async (
-    request: ChangeRequest,
-  ): Promise<MaintenanceChange | null> => {
-    setActionLoading(true);
+    method: "POST" | "PATCH" | "DELETE",
+    body: Record<string, string | undefined>,
+    done: string,
+  ): Promise<MaintenanceChange> => {
     try {
       const res = await fetch(MAINTENANCE_API, {
-        method: request.method,
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request.body),
+        body: JSON.stringify(body),
       });
       const parsed = maintenanceChangeSchema.safeParse(
         await res.json().catch(() => null),
       );
       const data = parsed.success ? parsed.data : {};
       if (!res.ok) {
-        toast({
-          title: request.refused,
-          description: data.error || "Request failed. Please try again.",
-          variant: "destructive",
-        });
-        return null;
+        throw new Error(data.error || "That didn’t go through. Try again.");
       }
       const firstSetupError = data.setupErrors?.[0];
-      if (request.warned && firstSetupError) {
-        toast({
-          title: request.warned,
-          description: firstSetupError,
-          variant: "destructive",
-        });
-      }
+      toast(
+        firstSetupError
+          ? {
+              title: `${done}, but one part didn’t work`,
+              description: firstSetupError,
+              variant: "destructive",
+            }
+          : { title: done },
+      );
       return data;
-    } catch {
-      toast({
-        title: "Maintenance request failed",
-        description: "Refresh the current status, then retry the action.",
-        variant: "destructive",
-      });
-      return null;
     } finally {
       await Promise.allSettled([fetchState(), refreshBanner()]);
-      setActionLoading(false);
     }
   };
 
-  /** The estimated end as the route takes it; false when one is typed but is not a time. */
-  const readEstimatedEnd = (): string | undefined | false => {
-    const iso = fromOperatorWallTime(estimatedEnd)?.toISOString();
-    if (estimatedEnd && !iso) {
-      toast({
-        title: "Invalid estimated end",
-        description: "Please provide a valid date and time.",
-        variant: "destructive",
-      });
-      return false;
-    }
-    return iso;
-  };
-
-  const start = async (phase: ActivePhase, confirm?: string) => {
-    const estimatedEndIso = readEstimatedEnd();
-    if (estimatedEndIso === false) return;
-    const data = await change({
-      method: "POST",
-      body: {
+  const start = async (
+    phase: ActivePhase,
+    { reason, estimatedEnd }: MaintenanceInput,
+    confirm?: string,
+  ) => {
+    const data = await change(
+      "POST",
+      {
         phase,
         reason,
-        estimatedEnd: estimatedEndIso,
+        estimatedEnd: endIso(estimatedEnd),
         ...typedConfirm(confirm),
       },
-      refused: "Failed to start maintenance",
-      warned: "Maintenance started with warnings",
-    });
-    if (!data) return;
+      phase === "OFFLINE" ? "The site is offline" : "The notice is up",
+    );
     setBypassSecret(data.bypassSecret ?? null);
     setBypassCookieToken(data.bypassCookieToken ?? null);
-    setHasEdits(false);
   };
 
-  const update = async (phase?: ActivePhase, confirm?: string) => {
-    const estimatedEndIso = readEstimatedEnd();
-    if (estimatedEndIso === false) return;
-    const data = await change({
-      method: "PATCH",
-      body: {
+  /** Changes the words or the end of a running window, or moves it to `phase`. */
+  const update = async (
+    phase: ActivePhase | undefined,
+    { reason, estimatedEnd }: MaintenanceInput,
+    confirm?: string,
+  ) => {
+    await change(
+      "PATCH",
+      {
         reason,
-        estimatedEnd: estimatedEndIso,
+        estimatedEnd: endIso(estimatedEnd),
         ...(phase ? { phase } : {}),
         ...typedConfirm(confirm),
       },
-      refused: "Failed to update maintenance",
-      warned: "Maintenance updated with warnings",
-    });
-    if (data) setHasEdits(false);
+      phase === "OFFLINE" ? "The site is offline" : "Saved",
+    );
   };
 
-  const end = async () => {
-    const data = await change({
-      method: "DELETE",
-      body: { reason },
-      refused: "Failed to end maintenance",
-    });
-    if (!data) return;
+  const end = async (reason: string) => {
+    await change("DELETE", { reason }, "The site is open");
     setBypassSecret(null);
     setBypassCookieToken(null);
-    setReason("");
-    setEstimatedEnd("");
-    setHasEdits(false);
   };
 
   const runPreflight = async () => {
@@ -218,44 +172,29 @@ export function useMaintenance() {
       if (!res.ok || !parsed.success) {
         const refusal = maintenanceChangeSchema.safeParse(body);
         toast({
-          title: "Pre-flight check failed",
+          title: "The check didn’t work",
           description:
-            (refusal.success && refusal.data.error) ||
-            "Unable to run pre-flight checks.",
+            (refusal.success && refusal.data.error) || "Try again in a moment.",
           variant: "destructive",
         });
         return;
       }
       setPreflight(parsed.data);
     } catch {
-      toast({ title: "Pre-flight check failed", variant: "destructive" });
+      toast({ title: "The check didn’t work", variant: "destructive" });
     } finally {
       setPreflightLoading(false);
     }
   };
 
-  const active = state !== null && state.phase !== "OFF";
   return {
     state,
     history,
     loading,
-    actionLoading,
     bypassSecret,
     bypassCookieToken,
-    reason,
-    estimatedEnd,
-    hasEdits,
     preflight,
     preflightLoading,
-    /** Typing in a running window's fields marks them edited. */
-    setReason: (value: string) => {
-      setReason(value);
-      if (active) setHasEdits(true);
-    },
-    setEstimatedEnd: (value: string) => {
-      setEstimatedEnd(value);
-      if (active) setHasEdits(true);
-    },
     fetchState,
     start,
     update,

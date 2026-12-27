@@ -41,7 +41,7 @@ async function fetchInboxAudience(): Promise<InboxAudience> {
     await response.json().catch(() => null),
   );
   if (!response.ok || !parsed.success) {
-    throw new Error("Could not count the inbox audience.");
+    throw new Error("We could not count who would get it.");
   }
   return parsed.data.data;
 }
@@ -61,17 +61,16 @@ function InboxAudienceNotice({
   onConfirm: (confirmed: boolean) => void;
 }>) {
   if (counting || (!audience && !error)) {
-    return <p className="text-muted-foreground">Counting eligible users…</p>;
+    return <p className="text-muted-foreground">Counting who can get it…</p>;
   }
   if (error || !audience) {
-    return <p className="text-destructive">{error}</p>;
+    return <p className="text-rose-700">{error}</p>;
   }
   if (audience.eligible === null) {
     return (
-      <p className="text-destructive">
-        More than {audience.cap.toLocaleString("en-IN")} users are eligible,
-        which is over the inbox limit. Create the announcement without posting
-        to inboxes.
+      <p className="text-rose-700">
+        More than {audience.cap.toLocaleString("en-IN")} people would get it,
+        which is more than we can send at once. Make it without the inbox.
       </p>
     );
   }
@@ -84,9 +83,9 @@ function InboxAudienceNotice({
         className="mt-0.5"
       />
       <Label htmlFor="confirmInboxRuns" className="leading-5">
-        Post to {audience.eligible.toLocaleString("en-IN")} eligible{" "}
-        {audience.eligible === 1 ? "user" : "users"}. Each recipient counts once
-        against the monthly notification quota.
+        Send it to {audience.eligible.toLocaleString("en-IN")}{" "}
+        {audience.eligible === 1 ? "person" : "people"} now. Each one counts
+        towards what our notification plan allows this month.
       </Label>
     </div>
   );
@@ -184,10 +183,10 @@ export function AnnouncementForm({
     <form onSubmit={submit}>
       <DialogHeader>
         <DialogTitle>
-          {isNew ? "New announcement" : "Edit announcement"}
+          {isNew ? "Write an announcement" : "Change the announcement"}
         </DialogTitle>
         <DialogDescription>
-          A banner across the top of the site for every visitor.
+          A line across the top of the site that every visitor sees.
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4 py-4">
@@ -201,7 +200,7 @@ export function AnnouncementForm({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${id}-content`}>Banner text</Label>
+          <Label htmlFor={`${id}-content`}>What it says</Label>
           <Textarea
             id={`${id}-content`}
             value={draft.content}
@@ -209,9 +208,9 @@ export function AnnouncementForm({
             required
           />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor={`${id}-link-url`}>Link URL (optional)</Label>
+            <Label htmlFor={`${id}-link-url`}>Link (optional)</Label>
             <Input
               id={`${id}-link-url`}
               type="url"
@@ -220,7 +219,7 @@ export function AnnouncementForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor={`${id}-link-text`}>Link text</Label>
+            <Label htmlFor={`${id}-link-text`}>Words on the link</Label>
             <Input
               id={`${id}-link-text`}
               value={draft.linkText}
@@ -229,7 +228,7 @@ export function AnnouncementForm({
             />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor={`${id}-background`}>Background colour</Label>
             <Input
@@ -250,25 +249,25 @@ export function AnnouncementForm({
           </div>
         </div>
         <section aria-label="Banner preview" className="space-y-2">
-          <p className="text-sm font-medium">Preview</p>
+          <p className="text-sm font-medium">How it looks</p>
           <AnnouncementBanner announcement={draft} className="rounded-md" />
         </section>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <WallTimeField
             id={`${id}-start`}
-            label="Starts (India time, optional)"
+            label="From (India time, optional)"
             value={draft.startWall}
             onChange={(startWall) => setWindow({ startWall })}
           />
           <WallTimeField
             id={`${id}-end`}
-            label="Ends (India time, optional)"
+            label="Until (optional)"
             value={draft.endWall}
             onChange={(endWall) => setWindow({ endWall })}
           />
         </div>
         {problem && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-rose-700">
             {problem}
           </p>
         )}
@@ -278,7 +277,7 @@ export function AnnouncementForm({
             checked={draft.isActive}
             onCheckedChange={(isActive) => setWindow({ isActive })}
           />
-          <Label htmlFor={`${id}-active`}>Active</Label>
+          <Label htmlFor={`${id}-active`}>Show it on the site</Label>
         </div>
         {isNew && (
           <div className="flex items-start gap-2">
@@ -295,15 +294,15 @@ export function AnnouncementForm({
             />
             <div className="space-y-1">
               <Label htmlFor={`${id}-inbox`}>
-                Also post to users&apos; notification inbox
+                Also put it in everyone’s notifications
               </Label>
               <p
                 id={`${id}-inbox-help`}
                 className="text-xs text-muted-foreground"
               >
                 {liveNow
-                  ? "Rings the bell right away for every user who allows in-app notifications. An inbox post cannot be recalled, and later edits change only the banner."
-                  : "Only an announcement that is live as soon as it is created can be posted to inboxes."}
+                  ? "Everyone who allows notifications gets it right away. It can’t be taken back, and later changes only touch the banner."
+                  : "Only for one that shows on the site as soon as you make it."}
               </p>
             </div>
           </div>
@@ -323,7 +322,7 @@ export function AnnouncementForm({
           </div>
         )}
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-rose-700">
             {error}
           </p>
         )}
@@ -337,7 +336,7 @@ export function AnnouncementForm({
           disabled={pending || problem !== null || !inboxReady}
         >
           {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {isNew ? "Create" : "Save"}
+          {isNew ? "Make it" : "Save it"}
         </Button>
       </DialogFooter>
     </form>

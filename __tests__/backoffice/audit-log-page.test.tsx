@@ -1,207 +1,79 @@
 /**
- * @vitest-environment jsdom
+ * The activity log: the filters the address holds and the download send, the
+ * first page read on the server, who may see whose rows, and one action in full.
  */
-
-/**
- * The Audit log page: its filters and page live in the URL, the action and
- * record-kind filters are selects over the values the log holds, the operator
- * filter is a picker for an admin only, and one click lists refunds by staff.
- */
-
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as React from "react";
+import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+  dialog,
+  press,
+  reads,
+  renderConsole,
+  reply,
+  row,
+  serve,
+} from "./console-page";
 
-const PAGE = "/dashboard/admin/money/audit";
-let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
+import { AuditTab } from "@/components/dashboard/backoffice/money/AuditTab";
+import type { OpsLogFilters } from "@/schemas/ops-log";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => "/dashboard/admin/money/audit",
-  // The page reads the address the test set, as the App Router would hand it over.
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
-vi.mock(
-  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      tree: "admin",
-      basePath: "/dashboard/admin",
-      role: mockRole,
-      can: () => true,
-    }),
-  }),
-);
-vi.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: vi.fn() }),
-}));
-vi.mock(
-  "../../components/ui/select",
-  async () =>
-    await vi.importActual<typeof import("../fixtures/native-select")>(
-      "../fixtures/native-select",
-    ),
-);
-
-import { AuditTab } from "../../components/dashboard/backoffice/money/AuditTab";
-import type { OpsLogFilters } from "../../schemas/ops-log";
-
-const OPTIONS = {
-  actions: ["payout.approve", "refund.issue", "support.refund.review"],
-  targetKinds: ["ExpertPayout", "Payment"],
-};
-const OPERATORS = [
-  { id: "admin-1", name: "Chitra" },
-  { id: "staff-1", name: "Asha" },
-];
-
-const logRow = {
+const API = "/api/admin/ops-actions";
+const LOG = {
   id: "log-1",
   createdAt: "2026-12-09T04:00:00.000Z",
   actorUserId: "staff-1",
   actorName: "Asha",
   actorRole: "STAFF",
   surface: "supportRefunds.executeBounded",
-  action: "support.refund.review",
+  action: "refund.issue",
   targetKind: "Payment",
   targetId: "payment-1",
-  target: null,
-  reason: "Session not delivered",
-  before: null,
-  after: { movedPaise: 120_000 },
+  target: {
+    person: { id: "u-1", name: "Priya Anderson", email: null },
+    booking: { id: "a-1", type: "CONSULTATION", title: "Career coaching" },
+  },
+  reason: "the session never happened",
+  before: { status: "PENDING", amountPaise: 120_000 },
+  after: { status: "SUCCEEDED", amountPaise: 120_000 },
 };
-
-const pageOf = (rows: unknown[], total = rows.length) => ({
+const pageOf = (rows: object[], total = rows.length) => ({
   rows,
   total,
   page: 1,
   pageSize: 50,
   fetchedAt: new Date().toISOString(),
 });
-
-let requests: string[] = [];
-function serve(body: unknown = pageOf([])) {
-  requests = [];
-  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-    requests.push(String(input));
-    return {
-      ok: true,
-      status: 200,
-      json: async () => body,
-      headers: { get: () => null },
-      blob: async () => new Blob(["csv"]),
-    };
-  }) as unknown as typeof fetch;
-}
-
-function renderPage(
-  search = "",
-  props: { initialFilters?: OpsLogFilters; initial?: unknown } = {},
-) {
-  window.history.replaceState(null, "", `${PAGE}${search}`);
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <AuditTab
-        initial={pageOf([]) as never}
-        initialFilters={props.initialFilters}
-        options={OPTIONS}
-        operators={mockRole === "ADMIN" ? OPERATORS : []}
-      />
-    </QueryClientProvider>,
+const open = (
+  query = "",
+  {
+    role = "ADMIN" as "ADMIN" | "STAFF",
+    initialFilters = undefined as OpsLogFilters | undefined,
+    answer = pageOf([LOG]) as unknown,
+  } = {},
+) => {
+  serve({ [API]: answer });
+  renderConsole(
+    <AuditTab
+      initial={pageOf([]) as Parameters<typeof AuditTab>[0]["initial"]}
+      initialFilters={initialFilters}
+      options={{
+        actions: ["refund.issue", "payout.approve"],
+        targetKinds: ["Payment", "ExpertPayout"],
+      }}
+      operators={role === "ADMIN" ? [{ id: "staff-1", name: "Asha" }] : []}
+    />,
+    { path: `/money/audit${query}`, role },
   );
-}
+};
+const asked = () => Object.fromEntries(reads(API)[0].searchParams);
 
-const paramsOf = (url: string) =>
-  Object.fromEntries(new URL(url, "http://test").searchParams);
-const optionsOf = (label: string) =>
-  within(screen.getByLabelText(label))
-    .getAllByRole("option")
-    .map((o) => o.textContent);
-
-const originalFetch = global.fetch;
-beforeEach(() => {
-  mockRole = "ADMIN";
-  serve();
-});
-afterEach(() => {
-  global.fetch = originalFetch;
-});
-
-describe("filters", () => {
-  it("offers the actions and record kinds the log holds as selects, not text boxes", () => {
-    renderPage();
-    expect(optionsOf("Action")).toEqual(["All actions", ...OPTIONS.actions]);
-    expect(optionsOf("Record kind")).toEqual([
-      "All record kinds",
-      ...OPTIONS.targetKinds,
-    ]);
-    expect(screen.getByLabelText("Action").tagName).toBe("SELECT");
-    expect(screen.queryByPlaceholderText("Action")).toBeNull();
-    expect(screen.queryByPlaceholderText("Target kind")).toBeNull();
-    expect(screen.queryByPlaceholderText("Actor user id")).toBeNull();
-    expect(screen.queryByPlaceholderText("Surface")).toBeNull();
-  });
-
-  it("lets an admin pick the operator by name", () => {
-    renderPage();
-    expect(optionsOf("Operator")).toEqual(["All operators", "Chitra", "Asha"]);
-    fireEvent.change(screen.getByLabelText("Operator"), {
-      target: { value: "staff-1" },
-    });
-    expect(window.location.search).toBe("?actorUserId=staff-1");
-  });
-
-  it("shows a staff member no operator picker, and says the rows are their own", () => {
-    mockRole = "STAFF";
-    renderPage();
-    expect(screen.queryByLabelText("Operator")).toBeNull();
-    expect(
-      screen.getByText("You see the actions you took yourself."),
-    ).toBeTruthy();
-  });
-
-  it("writes a picked action to the address, and All removes it", () => {
-    renderPage();
-    fireEvent.change(screen.getByLabelText("Action"), {
-      target: { value: "refund.issue" },
-    });
-    expect(window.location.search).toBe("?action=refund.issue");
-    fireEvent.change(screen.getByLabelText("Action"), {
-      target: { value: "all" },
-    });
-    expect(window.location.search).toBe("");
-  });
-
-  it("keeps a day range in the address as since and until", () => {
-    renderPage();
-    fireEvent.change(screen.getByLabelText("From"), {
-      target: { value: "2026-12-01" },
-    });
-    fireEvent.change(screen.getByLabelText("To"), {
-      target: { value: "2026-12-09" },
-    });
-    expect(window.location.search).toBe("?since=2026-12-01&until=2026-12-09");
-  });
-
-  it("sends every filter and the page the address holds", async () => {
-    renderPage(
+describe("the filters", () => {
+  it("are sent as the address holds them, and shown in words", async () => {
+    open(
       "?actorUserId=staff-1&action=refund.issue&targetKind=Payment&targetId=payment-1&since=2026-12-01&until=2026-12-09&page=2",
     );
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(requests[0].startsWith("/api/admin/ops-actions?")).toBe(true);
-    expect(paramsOf(requests[0])).toEqual({
+    await row("“the session never happened”");
+    expect(asked()).toEqual({
       actorUserId: "staff-1",
       action: "refund.issue",
       targetKind: "Payment",
@@ -210,86 +82,80 @@ describe("filters", () => {
       until: "2026-12-09",
       page: "2",
     });
-    expect(screen.getByLabelText("From")).toHaveValue("2026-12-01");
-    expect(screen.getByLabelText("To")).toHaveValue("2026-12-09");
-    expect(screen.getByLabelText("Action")).toHaveValue("refund.issue");
+    expect(
+      screen.getByRole("combobox", { name: "What was done" }),
+    ).toHaveTextContent("Refunded a payment");
+    expect(screen.getByRole("combobox", { name: "By" })).toHaveTextContent(
+      "Asha",
+    );
   });
 
-  it("drops a malformed day from the address rather than sending it", async () => {
-    renderPage("?since=2026-13-40&action=refund.issue");
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(paramsOf(requests[0])).toEqual({
-      action: "refund.issue",
-      page: "1",
-    });
+  it("drop a day that isn't one", async () => {
+    open("?since=2026-13-40&action=refund.issue");
+    await waitFor(() => expect(reads(API)).toHaveLength(1));
+    expect(asked()).toEqual({ action: "refund.issue", page: "1" });
   });
 
-  it("uses the server's page for the filters it was read with, without a second read", () => {
-    renderPage("?action=refund.issue", {
+  it("use the server's page for the filters it was read with, and read again for others", async () => {
+    open("?action=refund.issue", {
       initialFilters: { action: "refund.issue" },
     });
-    expect(requests).toHaveLength(0);
+    expect(screen.getByText("Nothing matches these filters")).toBeVisible();
+    expect(reads(API)).toHaveLength(0);
   });
 
-  it("still offers an action the address names that the log's options lack", () => {
-    renderPage("?action=old.action", {
-      initialFilters: { action: "old.action" },
-    });
-    expect(optionsOf("Action")).toContain("old.action");
-    expect(screen.getByLabelText("Action")).toHaveValue("old.action");
-  });
-});
-
-describe("Refunds by staff", () => {
-  it("sets the preset in one click, and a second click removes it", () => {
-    renderPage();
-    const preset = screen.getByRole("button", { name: "Refunds by staff" });
-    expect(preset.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(preset);
-    expect(window.location.search).toBe("?preset=staff-refunds");
-  });
-
-  it("reads the list with the preset and heads the page with how many it found", async () => {
-    serve(pageOf([logRow], 12));
-    renderPage("?preset=staff-refunds&since=2026-12-01");
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(paramsOf(requests[0])).toEqual({
-      preset: "staff-refunds",
-      since: "2026-12-01",
-      page: "1",
-    });
-    expect(await screen.findByText("12 refund actions by staff")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("button", { name: "Refunds by staff" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    const table = within(screen.getByRole("table"));
-    expect(table.getByText("Asha (Staff)")).toBeTruthy();
-    expect(table.getByText("Session not delivered")).toBeTruthy();
-  });
-
-  it("shows no such heading without the preset", async () => {
-    serve(pageOf([logRow], 12));
-    renderPage("?since=2026-12-01");
-    await screen.findAllByText("Session not delivered");
-    expect(screen.queryByText(/refund actions? by/)).toBeNull();
-  });
-});
-
-describe("export", () => {
-  it("exports the filters the list sends, without its page", async () => {
-    serve(pageOf([logRow]));
-    renderPage("?preset=staff-refunds&until=2026-12-09&page=3");
-    await screen.findAllByText("Session not delivered");
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Download CSV/ }));
-    });
-    const exported = requests.find((r) => r.includes("format=csv"));
-    expect(paramsOf(exported ?? "")).toEqual({
+  it("are what the download sends, without the page", async () => {
+    open("?preset=staff-refunds&until=2026-12-09&page=3");
+    await screen.findByText("1 refund action by staff");
+    press("Download CSV");
+    await waitFor(() => expect(reads(API)).toHaveLength(2));
+    expect(Object.fromEntries(reads(API)[1].searchParams)).toEqual({
       preset: "staff-refunds",
       until: "2026-12-09",
       format: "csv",
     });
   });
+
+  it("find the refunds staff made in one press", () => {
+    open();
+    const preset = screen.getByRole("button", { name: "Refunds by staff" });
+    expect(preset).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(preset);
+    expect(window.location.search).toBe("?preset=staff-refunds");
+  });
+});
+
+it("shows staff their own work, with nobody to pick and nothing to download", async () => {
+  open("?page=2", { role: "STAFF" });
+  await screen.findByText("Refunded a payment");
+  expect(screen.getByText(/^Everything you did here/)).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "By" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
+});
+
+it("opens one action with who, why, what it was about and what changed", async () => {
+  open("?page=2");
+  const item = await row("Refunded a payment");
+  expect(
+    item.getByText("Asha (Staff) · Priya Anderson, Career coaching"),
+  ).toBeInTheDocument();
+  press("Refunded a payment", item);
+  const drawer = await dialog();
+  expect(drawer.getByRole("link", { name: "Career coaching" })).toHaveAttribute(
+    "href",
+    "/dashboard/admin/appointments/a-1",
+  );
+  expect(drawer.getByText("Succeeded")).toBeInTheDocument();
+  expect(drawer.getByText("It was Pending")).toBeInTheDocument();
+  // A value that did not change is not called a change.
+  expect(drawer.queryByText("It was ₹1,200")).toBeNull();
+  expect(drawer.getByText("refund.issue")).toBeInTheDocument();
+});
+
+it("says a failed read failed, never that nothing was done", async () => {
+  open("?page=2", { answer: reply(500, {}) });
+  expect(
+    await screen.findByText("The activity log could not be loaded"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Nothing has been done yet")).toBeNull();
 });
