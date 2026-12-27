@@ -460,17 +460,22 @@ describe("credit", () => {
     why();
   }
 
-  it("is given to the person picked, and from ₹10,000 asks for PAY on screen", async () => {
-    await give({}, "12000");
+  it("is given to the person picked, up to ₹10,000, which asks for PAY on screen", async () => {
+    await give({}, "10000.01");
     const shown = await dialog();
     expect(shown.getByRole("note")).toHaveTextContent(/can’t be taken back/);
-    expect(shown.getByRole("button", { name: "Give ₹12,000" })).toBeDisabled();
+    expect(
+      shown.getByText("₹10,000 is the most in one credit."),
+    ).toBeInTheDocument();
+    expect(shown.getByRole("button", { name: "Give it" })).toBeDisabled();
+    type("How much (₹)", "10000");
+    expect(shown.getByRole("button", { name: "Give ₹10,000" })).toBeDisabled();
     type(/to confirm/, "PAY");
-    await confirm("Give ₹12,000");
+    await confirm("Give ₹10,000");
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(bodyOf(giveCredit).parse(sent()[0].body)).toMatchObject({
       userId: found.users[0].id,
-      amountPaise: 1_200_000,
+      amountPaise: 1_000_000,
       source: "COMPENSATION",
       expiresAt: null,
     });
