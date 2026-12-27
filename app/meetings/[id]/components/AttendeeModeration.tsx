@@ -42,8 +42,8 @@ const useNoUser = () => undefined;
 const stageUrl = (callId: string) =>
   `/api/meetings/${encodeURIComponent(callId)}/stage`;
 
-/** The people a host brought on stage, read again whenever the server says it changed. */
-function useStageHolders(call: Call | undefined) {
+/** The people a host brought on stage, read again whenever the server says it changed or this host's lock is answered. */
+function useStageHolders(call: Call | undefined, lockAnswers: number) {
   const [holders, setHolders] = useState<ReadonlySet<string>>(new Set());
   const latestRead = useRef(0);
   const callId = call?.id;
@@ -63,16 +63,17 @@ function useStageHolders(call: Call | undefined) {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, lockAnswers]);
 
   useEffect(
     () =>
       call?.on("custom", (event) => {
+        const type = event.custom?.type;
         // A lowered hand changes nobody's place, so the list stands.
-        if (
-          event.custom?.type === STAGE_QA_EVENT_TYPES.STAGE_CHANGED &&
-          event.custom.action !== "lower"
-        ) {
+        const isStageChange =
+          type === STAGE_QA_EVENT_TYPES.STAGE_CHANGED &&
+          event.custom.action !== "lower";
+        if (isStageChange || type === STAGE_QA_EVENT_TYPES.ROOM_LOCK_CHANGED) {
           void refresh();
         }
       }),
@@ -158,6 +159,8 @@ interface AttendeeModerationProps {
   canRemove: boolean;
   /** True for a host or co-host of a webinar or class; everyone else only reads the list. */
   canModerate?: boolean;
+  /** Moves with each answer to this host's own press of a class room's lock. */
+  lockAnswers?: number;
 }
 
 /** A list this long gets a search box. */
@@ -181,6 +184,7 @@ export function AttendeeModeration({
   eventTitle,
   canRemove,
   canModerate = true,
+  lockAnswers = 0,
 }: Readonly<AttendeeModerationProps>) {
   const call = useCall();
   const { toast } = useToast();
@@ -195,7 +199,10 @@ export function AttendeeModeration({
   const [search, setSearch] = useState("");
   const searchId = useId();
 
-  const { holders, refresh } = useStageHolders(canModerate ? call : undefined);
+  const { holders, refresh } = useStageHolders(
+    canModerate ? call : undefined,
+    lockAnswers,
+  );
 
   const remove = async (choice: RemovalChoice) => {
     if (!call || !target || choice.mode !== "CONDUCT") return;

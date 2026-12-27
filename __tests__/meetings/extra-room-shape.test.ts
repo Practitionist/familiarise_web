@@ -36,7 +36,10 @@ vi.mock("@/lib/prisma", () => {
         updateMany: async () => ({ count: 1 }),
       },
       expertProfile: { findUnique: async () => ({ id: "cohost-profile" }) },
-      collaborator: { findFirst: db.collaboratorFind },
+      collaborator: {
+        findFirst: db.collaboratorFind,
+        findMany: async () => [],
+      },
     },
   };
 });
@@ -211,6 +214,20 @@ describe("the stage of an extra session", () => {
       byHost: true,
     });
     expect(voice.confirmClassVoice).toHaveBeenCalledOnce();
+  });
+
+  it("tells the room which rights a host took, so a refused screen is not read as a silence", async () => {
+    admitted("host", extraOf(classBooking));
+    db.seatFind.mockResolvedValue({ id: "seat-1" });
+    const permissions = ["screenshare"];
+    const body = { targetUserId: "learner-1", action: "revoke", permissions };
+
+    expect((await stage(post(body), params)).status).toBe(200);
+
+    expect(call.sendCallEvent).toHaveBeenCalledWith({
+      user_id: "host-1",
+      custom: { type: "familiarise.stage.changed", ...body },
+    });
   });
 
   it("is not used for a mentorship's", async () => {

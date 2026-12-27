@@ -103,6 +103,8 @@ export interface VoiceClaim {
   meetingId: string;
   streamCallId: string;
   userId: string;
+  /** Whether they were among the voices already; if not, any sound of theirs is one a lock could not take. */
+  wasListed: boolean;
   generation: Date;
   /** Before the order was written, so a grant's age is never judged too young. */
   claimedAt: number;
@@ -137,10 +139,16 @@ export async function claimClassVoice(room: {
   const generation = voiceCheckDue();
   const lockedBySeats = isLockedBySeats(seats);
   const [answer] = await prisma.$queryRaw<
-    { streamCallId: string; allowed: boolean; ordered: boolean }[]
+    {
+      streamCallId: string;
+      wasListed: boolean;
+      allowed: boolean;
+      ordered: boolean;
+    }[]
   >`
     WITH room AS (
       SELECT "streamCallId",
+        COALESCE(${userId}::uuid = ANY("speakingUserIds"), false) AS "wasListed",
         (${byHost} OR NOT COALESCE("isRoomLocked", ${lockedBySeats})) AS allowed
       FROM "Meeting" WHERE "id" = ${meetingId}::uuid
       FOR UPDATE
@@ -166,7 +174,7 @@ export async function claimClassVoice(room: {
       WHERE "id" = ${meetingId}::uuid AND EXISTS (SELECT 1 FROM ordered)
       RETURNING 1
     )
-    SELECT "streamCallId", allowed, EXISTS (SELECT 1 FROM ordered) AS ordered
+    SELECT "streamCallId", "wasListed", allowed, EXISTS (SELECT 1 FROM ordered) AS ordered
     FROM room`;
   if (!answer) throw new Error("the meeting is gone");
   if (!answer.allowed) return "locked";
@@ -177,6 +185,7 @@ export async function claimClassVoice(room: {
     generation,
     claimedAt,
     streamCallId: answer.streamCallId,
+    wasListed: answer.wasListed,
   };
 }
 
@@ -300,6 +309,29 @@ async function isStranger(
   }
 }
 
+/** Stops what those of them who are in the call are sending now; the rights themselves are taken before. */
+export async function muteConnected(
+  streamCallId: string,
+  userIds: readonly string[],
+  withScreen: boolean,
+  run?: SweepRun,
+): Promise<void> {
+  const connected = await connectedAmong(streamCallId, userIds, run);
+  if (connected.size === 0) return;
+  await askStream(
+    () =>
+      roomCall(streamCallId).muteUsers({
+        user_ids: [...connected],
+        audio: true,
+        video: true,
+        screenshare: withScreen,
+        screenshare_audio: withScreen,
+        muted_by_id: SYSTEM_VIDEO_USER_ID,
+      }),
+    run,
+  );
+}
+
 /**
  * Takes these people's microphone, camera and screen at Stream: the right first, so nobody can unmute,
  * then what they were sending. Answers those Stream has not confirmed. A call Stream no longer has holds nobody.
@@ -330,21 +362,7 @@ async function takeVoices(
   const revoked = userIds.filter((id) => !unconfirmed.has(id));
   if (revoked.length === 0) return unconfirmed;
   try {
-    const connected = await connectedAmong(streamCallId, revoked, run);
-    if (connected.size > 0) {
-      await askStream(
-        () =>
-          roomCall(streamCallId).muteUsers({
-            user_ids: [...connected],
-            audio: true,
-            video: true,
-            screenshare: true,
-            screenshare_audio: true,
-            muted_by_id: SYSTEM_VIDEO_USER_ID,
-          }),
-        run,
-      );
-    }
+    await muteConnected(streamCallId, revoked, true, run);
   } catch (error) {
     if (!isGone(error)) failed(revoked, error);
   }

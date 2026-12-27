@@ -548,6 +548,29 @@ describe("a locked class room", () => {
     await room.sweep();
     expect(room.heard(learner)).toBe(false);
   });
+
+  it("takes the sound and picture of someone it could not silence once a host lets them only share their screen", async () => {
+    const { room, buyers } = await classRoom({ learners: 2 });
+    const [sharer, speaker] = buyers;
+    expect(await room.outcome(sharer)).toBe("granted");
+    room.call().permissionsDown = true;
+    expect((await room.lock()).stillHeard).toEqual([sharer]);
+    room.call().permissionsDown = false;
+    await room.age();
+
+    expect(await room.stage(sharer, "grant", ["screenshare"])).toBe(200);
+    expect((await room.lock()).stillHeard).toEqual([]);
+    expect(room.heard(sharer)).toBe(false);
+    expect(room.call().publishes(sharer, "send-video")).toBe(false);
+    expect(room.call().publishes(sharer, "screenshare")).toBe(true);
+    expect(room.call().muted).toEqual([sharer]);
+
+    // Whoever a host let speak keeps their voice when they may share as well.
+    expect(await room.stage(speaker, "grant")).toBe(200);
+    expect(await room.stage(speaker, "grant", ["screenshare"])).toBe(200);
+    expect(room.heard(speaker)).toBe(true);
+    expect(room.call().muted).toEqual([sharer]);
+  });
 });
 
 describe("a lock and a voice at the same moment", () => {
