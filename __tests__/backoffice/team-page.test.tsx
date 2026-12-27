@@ -159,7 +159,7 @@ describe("the steps", () => {
 
   it.each([
     ["STAFF", "Make them an admin", "ADMIN", /refunds of any size/],
-    ["ADMIN", "Make them staff", "STAFF", /stop at once/],
+    ["ADMIN", "Make them staff", "STAFF", /closed to them from now on/],
   ])(
     "from %s, %s says what changes, asks why and shows a refusal",
     async (role, step, to, says) => {
