@@ -23,6 +23,10 @@ import {
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
+import {
+  RecordingsPage,
+  type OrphanFiles,
+} from "@/components/dashboard/backoffice/recordings/RecordingsPage";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { TYPE_OPTIONS } from "@/components/dashboard/shared/staff-appointment-status";
@@ -39,6 +43,7 @@ import type {
 import { AwaitingPaymentPanel } from "./AwaitingPaymentPanel";
 
 const TAB_LABEL: Record<AppointmentTab, string> = {
+  recordings: "Recordings",
   upcoming: "Upcoming",
   "needs-decision": "Needs decision",
   today: "Today",
@@ -76,8 +81,11 @@ const SHORTCUTS: readonly Shortcut[] = [
 
 type AppointmentsList = ReturnType<typeof useAppointmentsList>;
 
-/** The tabs this viewer may open; the decision queue needs its own permission. */
-function visibleTabs(canDecide: boolean): AppointmentTab[] {
+/** The tabs this viewer may open; the decision queue and recordings need their own permission. */
+function visibleTabs(
+  canDecide: boolean,
+  hasRecordings: boolean,
+): AppointmentTab[] {
   const tabs: AppointmentTab[] = [
     "upcoming",
     "needs-decision",
@@ -86,8 +94,13 @@ function visibleTabs(canDecide: boolean): AppointmentTab[] {
     "cancelled",
     "all",
     "awaiting-payment",
+    "recordings",
   ];
-  return canDecide ? tabs : tabs.filter((tab) => tab !== "needs-decision");
+  return tabs.filter(
+    (tab) =>
+      (canDecide || tab !== "needs-decision") &&
+      (hasRecordings || tab !== "recordings"),
+  );
 }
 
 /** A tab's count: the bookings read answers its own five, the decision queue its own. */
@@ -97,7 +110,7 @@ function tabCount(
   needsDecision: number | undefined,
 ): number | undefined {
   if (tab === "needs-decision") return needsDecision;
-  if (tab === "awaiting-payment") return undefined;
+  if (tab === "awaiting-payment" || tab === "recordings") return undefined;
   return counts?.[tab];
 }
 
@@ -221,7 +234,12 @@ function BookingsTable({
  * sessions waiting on a decision and the approved bookings not yet paid. Tab,
  * filters, search, order and page live in the URL.
  */
-export function OperatorAppointmentsClient() {
+export function OperatorAppointmentsClient({
+  recordings,
+}: Readonly<{
+  /** The recordings tab's facts; absent for a viewer who may not read them. */
+  recordings?: { orphanFiles: OrphanFiles; canDeleteOrphans: boolean };
+}>) {
   const router = useRouter();
   const { can } = useBackofficeCapability();
   const appointments = useAppointmentsList();
@@ -230,7 +248,7 @@ export function OperatorAppointmentsClient() {
   const needsDecision = useNeedsDecisionCount(canDecide);
   // Counts come only from this filter's own answer, never the last filter's.
   const counts = query.isPlaceholderData ? undefined : query.data?.counts;
-  const tabs = visibleTabs(canDecide);
+  const tabs = visibleTabs(canDecide, Boolean(recordings));
   const shown = tabs.includes(tab) ? tab : "upcoming";
   // A tab the viewer may not open falls back to Upcoming, which the list read already answers.
   const listedTab = shown === tab ? bookingTab : "upcoming";
@@ -262,6 +280,9 @@ export function OperatorAppointmentsClient() {
             <AwaitingPaymentPanel
               onOpenBooking={(id) => router.push(bookingHref(id))}
             />
+          )}
+          {shown === "recordings" && recordings && (
+            <RecordingsPage {...recordings} />
           )}
           {listedTab && (
             <BookingsTable appointments={appointments} bookingTab={listedTab} />

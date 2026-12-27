@@ -16,7 +16,7 @@ function landingOf(pathname: string | null): { href: string; label: string } {
   }
   return {
     href: backofficeLandingHref({ tree }),
-    label: tree === "admin" ? "Back to Home" : "Back to the Support inbox",
+    label: "Back to Home",
   };
 }
 

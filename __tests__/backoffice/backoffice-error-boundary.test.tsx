@@ -33,7 +33,7 @@ afterEach(() => vi.restoreAllMocks());
 
 it.each([
   ["admin", "/dashboard/admin/home", "Back to Home"],
-  ["staff", "/dashboard/staff/support", "Back to the Support inbox"],
+  ["staff", "/dashboard/staff/home", "Back to Home"],
 ])("links the %s tree back to its own landing", (tree, href, label) => {
   mockParams.tree = tree;
   render(<BackofficeDashboardError error={boom()} reset={vi.fn()} />);
