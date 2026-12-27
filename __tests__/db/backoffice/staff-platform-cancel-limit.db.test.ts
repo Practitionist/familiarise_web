@@ -28,6 +28,7 @@ import {
   refundOnRowsEachTest,
 } from "../booking/harness-refunds";
 import { spendReferralCredit } from "../booking/harness-seat-leave";
+import { payInCredit, seedLivePlan } from "../booking/harness-plan-sessions";
 import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
 import { sessionUser } from "../booking/harness-session";
 
@@ -102,8 +103,8 @@ async function as(role: "STAFF" | "ADMIN") {
 }
 beforeEach(() => as("STAFF"));
 
-/** Confirms the figures the cancel dialog shows this operator now. */
-async function cancel(appointmentId: string) {
+/** Confirms the figures the cancel dialog shows this operator now, or only the `money` when it leaves the credit out. */
+async function cancel(appointmentId: string, money?: number) {
   const res = await cancelDoor(
     new NextRequest("https://db-tier.invalid/api", {
       method: "POST",
@@ -112,7 +113,9 @@ async function cancel(appointmentId: string) {
         confirm: "CANCEL",
         cancellationReason: "OTHER",
         expectedRefundPaise: 0,
-        ...(await shownCancelBody(appointmentId)),
+        ...(money === undefined
+          ? await shownCancelBody(appointmentId)
+          : { expectedRefundPaise: money }),
       }),
     }),
     { params: Promise.resolve({ appointmentId }) },
@@ -157,7 +160,7 @@ async function classAt(share: number, seats: number) {
 }
 
 /** Turns a paid booking into one paid wholly in `paise` of referral credit. */
-async function payInCredit(paymentId: string, paise: number) {
+async function paidInCredit(paymentId: string, paise: number) {
   const { userId } = await prisma.$transaction(async (tx) => {
     await tx.paymentLeg.deleteMany({ where: { paymentId } });
     return tx.payment.update({
@@ -256,8 +259,8 @@ describe("a class part-way through", () => {
 describe("a booking paid in referral credit", () => {
   it("counts the credit a cancelled call gives back, and is refused above ₹5,000 with nothing changed", async () => {
     const [within, above] = [await callAhead(LIMIT), await callAhead(LIMIT)];
-    await payInCredit(within.paymentId, LIMIT);
-    await payInCredit(above.paymentId, LIMIT + 1);
+    await paidInCredit(within.paymentId, LIMIT);
+    await paidInCredit(above.paymentId, LIMIT + 1);
 
     expect(await cancel(within.appointmentId)).toEqual(CANCELLED);
     expect(await counted()).toBe(LIMIT);
@@ -271,6 +274,25 @@ describe("a booking paid in referral credit", () => {
     expect(await counted()).toBe(LIMIT);
   });
 
+  it("counts credit by what the cancel gives back, though the request doesn't say", async () => {
+    // One session was held, so the ₹6,000 of credit doesn't come back by itself.
+    const started = await seedLivePlan([futureAt(-3, 9), futureAt(6, 9)]);
+    await payInCredit(started);
+    await prisma.appointmentOccurrence.update({
+      where: { id: started.occurrenceIds[0] },
+      data: { completionStatus: "COMPLETED" },
+    });
+    expect(await cancel(started.appointmentId, 0)).toEqual(CANCELLED);
+    expect(await counted()).toBe(0);
+
+    const whole = await seedLivePlan([futureAt(6, 9), futureAt(8, 9)]);
+    await payInCredit(whole);
+    expect(await cancel(whole.appointmentId, 0)).toEqual({
+      status: 403,
+      code: "ADMIN_REQUIRED",
+    });
+  });
+
   it("counts a webinar's credit seat beside the ones paid by card", async () => {
     const webinar = await seedWebinar();
     const seat = () =>
@@ -280,7 +302,7 @@ describe("a booking paid in referral credit", () => {
         pricePaise: 300_000,
       });
     await seat();
-    await payInCredit((await seat()).payment.id, 300_000);
+    await paidInCredit((await seat()).payment.id, 300_000);
 
     expect(await cancel(webinar.appointmentId)).toEqual(CANCELLED);
     expect(await counted()).toBe(600_000);

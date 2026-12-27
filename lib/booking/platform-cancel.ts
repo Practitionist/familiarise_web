@@ -9,8 +9,12 @@ import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
+import {
+  resolveBookingRefundContext,
+  type BookingRefundContext,
+} from "@/lib/booking/cancellation-scope";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
   classSeriesLedgers,
@@ -55,11 +59,29 @@ export function platformCancelDoorRefusal(
   );
 }
 
-/** What the operator confirmed on a 1:1 booking's cancel. */
+/** What the operator confirmed on a 1:1 booking's cancel; the cancel route refuses a figure that is wrong. */
 interface ConfirmedQuote {
   expectedRefundPaise: number;
-  /** Whether the dialog said the credit comes back whole; the cancel route refuses a wrong answer. */
-  expectedCreditRestoresInFull?: boolean;
+}
+
+/** Whether a cancel gives a 1:1's credit back whole, by the quote the cancel route makes for an operator. */
+function creditComesBackWhole(
+  ctx: BookingRefundContext,
+  paid: NonNullable<BookingRefundContext["paidPayment"]>,
+  isMentorship: boolean,
+): boolean {
+  if (paid.amountPaise !== 0 || !isFreeCreditIntent(paid.paymentIntent))
+    return false;
+  return quoteBookingRefund({
+    ...ctx,
+    nowMs: ctx.quotedAtMs,
+    unsettledVoid: ctx.unsettledVoidIds.length > 0,
+    isMentorship,
+    isExpertInitiated: true,
+    isFreeCreditFunded: true,
+    grossPaise: paid.amountPaise,
+    refundablePaise: paid.refundablePaise,
+  }).creditRestoresInFull;
 }
 
 /** What the cancel gives back, per payment: money, or the referral credit a seat or call paid in credit gets back. */
@@ -95,16 +117,18 @@ async function cancelReturns(
       })),
     );
   }
-  const { paidPayment } = await resolveBookingRefundContext({
+  const ctx = await resolveBookingRefundContext({
     appointmentId,
     consultationId: appointment.consultationId,
     mentorshipId: appointment.mentorshipId,
   });
+  const { paidPayment } = ctx;
   if (!paidPayment) return [];
-  const inCredit =
-    paidPayment.amountPaise === 0 &&
-    isFreeCreditIntent(paidPayment.paymentIntent) &&
-    confirmed.expectedCreditRestoresInFull !== false;
+  const inCredit = creditComesBackWhole(
+    ctx,
+    paidPayment,
+    appointment.mentorshipId !== null,
+  );
   return [
     {
       paymentId: paidPayment.id,
