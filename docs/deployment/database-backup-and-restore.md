@@ -102,6 +102,8 @@ The table lists must match, and so must the counts, `Payment`, `ExpertEarnings`,
 
 ## 4. Restore for real
 
+Run these steps once on a scratch Supabase project before you run them on one that holds data.
+
 1. Keep the writers stopped.
 2. Restore into the same Supabase project. First remove the application's tables, views, functions, sequences and enum types from `public` (not the schema itself), then run `pg_restore --no-owner -d "$DIRECT_URL" backup.dump`. The Supabase roles exist there, so leave out `--no-privileges` and keep the grants.
 3. Set the database time zone to UTC and recycle the pooler's connections ([go-live checklist, new database](../finance/70-operations/07-go-live-checklist.md#part-7-a-new-database-or-supabase-project)).
@@ -130,7 +132,7 @@ A restore discards every write made after the dump. Once real money has moved th
 ## Where in code
 
 - `prisma/migrations/0_baseline_02_extensions/migration.sql`: `btree_gist` in `extensions`.
-- `prisma/sql/database-settings.sql`: the UTC setting.
+- `scripts/db/session-time-zone.ts`: reads the UTC setting back.
 - `scripts/ci/check-db-sidecars.ts` (`npm run db:check`): the object and time-zone check.
 - `scripts/ci/migrate-gate.ts`: refuses a build whose migrations are pending.
 
