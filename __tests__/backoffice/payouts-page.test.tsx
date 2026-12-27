@@ -305,6 +305,14 @@ async function openPayout(
   await screen.findByRole("heading", { level: 1, name: /Rohan Kapoor/ });
 }
 
+const FROZEN_ACCOUNT = {
+  bankName: "HDFC Bank",
+  last4: "4417",
+  upiId: null,
+  changedAt: null,
+  frozenAt: "2026-12-02T04:30:00.000Z",
+};
+
 describe("one payout", () => {
   it("says why it waits, what is in it by booking, and that tax comes later", async () => {
     await openPayout({ recoveredPaise: 100_000 });
@@ -453,11 +461,18 @@ describe("one payout", () => {
       ).toBeInTheDocument();
     });
 
-    it("never says it goes while payouts are stopped", async () => {
-      await openPayout({ ...held, payoutsStopped: true });
+    it.each([
+      [{ payoutsStopped: true }, "payouts start again"],
+      [{ account: FROZEN_ACCOUNT }, "their bank account is unfrozen"],
+      [
+        { payoutsStopped: true, account: FROZEN_ACCOUNT },
+        "payouts start again and their bank account is unfrozen",
+      ],
+    ])("names what still holds it: %o", async (over, first) => {
+      await openPayout({ ...held, ...over });
       press("Let it go over the limit");
       expect(
-        (await dialog()).getByText(/after payouts start again/),
+        (await dialog()).getByText(`With an hourly payout run after ${first}`),
       ).toBeInTheDocument();
     });
 

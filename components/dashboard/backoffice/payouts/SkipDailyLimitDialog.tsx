@@ -12,13 +12,16 @@ import { dailyCapWait } from "@/lib/backoffice/payout-words";
 import { PAYOUTS_QUERY_KEY } from "./PayoutsList";
 import { payoutQueryKey } from "./payout-facts";
 
-/** When a payout let over the limit is sent: never before the other brakes on it are lifted. */
+/** When a payout let over the limit is sent: never before everything else that holds it is lifted. */
 function whenItGoes(payout: PayoutDetail, livePayoutsEnabled: boolean) {
   if (!livePayoutsEnabled)
     return "When live payouts are switched on. They aren’t yet";
-  if (payout.payoutsStopped || payout.expert.pausedAt)
-    return "With an hourly payout run after payouts start again";
-  return "With an hourly payout run";
+  const first = [
+    (payout.payoutsStopped || payout.expert.pausedAt) && "payouts start again",
+    payout.account?.frozenAt && "their bank account is unfrozen",
+  ].filter(Boolean);
+  const after = first.length > 0 ? ` after ${first.join(" and ")}` : "";
+  return `With an hourly payout run${after}`;
 }
 
 /** Admin only: lets one approved payout go although it passes the day's limits, which stay for every other. */
