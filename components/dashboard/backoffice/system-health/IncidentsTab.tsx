@@ -186,15 +186,11 @@ const reachSchema = z.object({
 /** "4 calls, 2 webinars", for the sessions in the window. */
 const kindsText = (byKind: Record<string, number>) =>
   Object.entries(byKind)
-    .map(([kind, n]) =>
-      isKeyOf(SESSION_TYPE_LABEL, kind)
-        ? plural(
-            n,
-            SESSION_TYPE_LABEL[kind].toLowerCase(),
-            kind === "CLASS" ? "classes" : undefined,
-          )
-        : `${n} other`,
-    )
+    .map(([kind, n]) => {
+      if (!isKeyOf(SESSION_TYPE_LABEL, kind)) return `${n} other`;
+      const many = kind === "CLASS" ? "classes" : undefined;
+      return plural(n, SESSION_TYPE_LABEL[kind].toLowerCase(), many);
+    })
     .join(", ");
 
 /** What an outage in this window would touch, counted before anything is declared. */

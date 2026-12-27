@@ -141,6 +141,9 @@ function WhatHappened({ payout }: Readonly<{ payout: PayoutDetail }>) {
     </>
   );
   if (payout.status === "PENDING") {
+    const everyOneWaits =
+      payout.autoApproveLimitPaise === 0 ? ", so every payout waits" : "";
+    const autoLimit = `Today that limit is ${rupees(payout.autoApproveLimitPaise)}${everyOneWaits}.`;
     return (
       <Panel title="Why it needs a person">
         <PanelRows>
@@ -151,7 +154,7 @@ function WhatHappened({ payout }: Readonly<{ payout: PayoutDetail }>) {
               title={HOLD_GATE_WORDS[gate].short}
               detail={
                 gate === "ABOVE_AUTO_LIMIT"
-                  ? `Today that limit is ${rupees(payout.autoApproveLimitPaise)}${payout.autoApproveLimitPaise === 0 ? ", so every payout waits" : ""}.`
+                  ? autoLimit
                   : HOLD_GATE_WORDS[gate].check
               }
             />
@@ -329,6 +332,7 @@ function WhatsInIt({
 
 function GoesTo({ payout }: Readonly<{ payout: PayoutDetail }>) {
   const { account, names } = payout;
+  const endsIn = account?.last4 ? `, ends in ${account.last4}` : "";
   return (
     <Panel title="Goes to">
       {account ? (
@@ -338,7 +342,7 @@ function GoesTo({ payout }: Readonly<{ payout: PayoutDetail }>) {
               ? ["UPI address", account.upiId]
               : [
                   "Bank account",
-                  `${account.bankName ?? "Bank not recorded"}${account.last4 ? `, ends in ${account.last4}` : ""}`,
+                  `${account.bankName ?? "Bank not recorded"}${endsIn}`,
                 ],
             names && ["Name at the bank", names.atBank ?? "Not shared"],
             names && ["Name on their PAN", names.onPan ?? "Not given"],

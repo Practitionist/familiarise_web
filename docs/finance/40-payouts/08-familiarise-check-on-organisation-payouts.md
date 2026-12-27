@@ -15,7 +15,7 @@ An organisation approves its own payouts ([organisation payouts](05-org-payouts-
 A payout also needs an administrator (`orgPayoutPlatformReview`) when either is true:
 
 - its cash amount plus the organisation's other recent payouts is above ₹50,000 (5,000,000 paise), or
-- it was created within 7 days of the payout account changing.
+- the payout account changed in the 7 days before it was created, or at any time since.
 
 | Another payout of the same organisation                              | Counts                                           |
 | -------------------------------------------------------------------- | ------------------------------------------------ |

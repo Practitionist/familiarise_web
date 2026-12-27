@@ -101,6 +101,10 @@ function Strikes({
   );
 }
 
+const strikesBody = (strikes: NonNullable<User360Expert["strikes"]>) => (
+  <Strikes strikes={strikes} />
+);
+
 /**
  * An expert's money and standing: what needs an operator, earnings, the last
  * five payouts, applications and collaborations, with reliability and PAN
@@ -137,9 +141,7 @@ export function ExpertTab({
       side={
         <>
           <Panel title="How reliable">
-            {partOrFailure(data.strikes, retry, (strikes) => (
-              <Strikes strikes={strikes} />
-            ))}
+            {partOrFailure(data.strikes, retry, strikesBody)}
           </Panel>
           {data.panFailed && (
             <Panel title="Tax">{partOrFailure(null, retry, () => null)}</Panel>
