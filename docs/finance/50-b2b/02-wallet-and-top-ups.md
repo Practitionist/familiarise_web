@@ -114,13 +114,13 @@ flowchart TD
   C -->|yes| D["confirmTopUp at the<br/>gateway amount"]
   C -->|no| F{"Refunded in full?"}
   F -->|yes| G["Set captureRefundedAt"]
-  F -->|no| H["Alert; listed on the Backlog tab"]
+  F -->|no| H["Alert; listed on the Stuck tab"]
 ```
 
 - `sweep-orphaned-topup-captures` (every 15 minutes) takes `PENDING` and `FAILED` rows that carry `capturedAt` and `gatewayPaymentId`, least recently read first, so mismatches never crowd out a newer capture. A run answers 207 when a row stays uncredited, mismatched, or its read cursor cannot be stamped.
 - `abandoned-org-top-ups` (hourly slices from 03:10 to 19:10 UTC) takes `PENDING` rows with a minted order, no payment and no capture, older than 48 hours, which is longer than Razorpay's 24-hour retry window. A captured order goes to `confirmTopUp`, a payable one is kept, and one proven empty is marked `FAILED` by a conditional write, so a webhook that confirms in between wins. A row with no order id is never touched.
 
-Every captured top-up that is not credited and has no `captureRefundedAt` is listed on the Backlog tab of System health, under "Top-ups captured but never credited", at any age. See [the runbook](../70-operations/05-money-runbooks.md#2-a-wallet-top-up-was-paid-but-not-credited).
+Every captured top-up that is not credited and has no `captureRefundedAt` is listed on the Stuck tab of System health, under "Wallet money that didn’t arrive", at any age. See [the runbook](../70-operations/05-money-runbooks.md#2-a-wallet-top-up-was-paid-but-not-credited).
 
 A mismatched webhook or `verify` call stops before `confirmTopUp`, so the row is stamped only when the abandoned job reads the order after 48 hours. Its `confirmTopUp` call stamps the capture, then refuses the amount, and the sweep picks the row up. A mismatched capture on an already `FAILED` row is never stamped, so it reaches neither the sweep nor the Backlog tab; the audit row is its only trace.
 
@@ -180,11 +180,13 @@ The wallet can only give back what its cache holds. Anything already spent is bo
 
 All three need `payments.manage`, a step-up sign-in and a reason ([admin money doors](../70-operations/02-admin-money-doors.md)).
 
-| Door under `/api/admin/billing-accounts/[billingAccountId]/` | Effect                                                                                                                                                             | Refusals                                                                      |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `wallet-adjustment`                                          | A signed correction: credit `Dr PLATFORM_PROMO / Cr WALLET`, debit `Dr WALLET / Cr PLATFORM_FEE`, keyed `walletadj:<account>:<key>`, a replay answering `replayed` | Money-ops throttle; 409 `WALLET_INSUFFICIENT_FUNDS`, `IDEMPOTENCY_KEY_REUSED` |
-| `unfreeze`                                                   | Lifts a freeze                                                                                                                                                     | 409 `NOT_FROZEN` or `WALLET_STILL_DRIFTED`                                    |
-| `refund-remaining`                                           | Returns top-up money to the card                                                                                                                                   | Typed `REFUND` confirmation, money-ops throttle; 409 `WALLET_DRIFTED`         |
+| Door under `/api/admin/billing-accounts/[billingAccountId]/` | Effect                                                                                                                                                                                                                         | Refusals                                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `wallet-adjustment`                                          | A signed correction: credit `Dr PLATFORM_PROMO / Cr WALLET`, debit `Dr WALLET / Cr PLATFORM_FEE`, keyed `walletadj:<account>:<key>`, at most once a key: the account row is locked first, so a second press answers `replayed` | Money-ops throttle; 409 `WALLET_INSUFFICIENT_FUNDS`, `IDEMPOTENCY_KEY_REUSED` |
+| `unfreeze`                                                   | Lifts a freeze                                                                                                                                                                                                                 | 409 `NOT_FROZEN` or `WALLET_STILL_DRIFTED`                                    |
+| `refund-remaining`                                           | Returns top-up money to the card                                                                                                                                                                                               | Typed `REFUND` confirmation, money-ops throttle; 409 `WALLET_DRIFTED`         |
+
+An admin corrects a wallet from the organisation's page: the **Wallet** panel on its Overview shows the balance, and **Correct it** adds money or takes some out, with the balance it leaves and a reason, and the word APPROVE from ₹10,000 on screen (`OrgWallet`, `components/dashboard/backoffice/organizations/OrgWallet.tsx`). The balance never goes below zero.
 
 `adjustWallet` moves the cache and the journal together, so it cannot repair a drift. Use it to give or take real value, never to correct the cache.
 

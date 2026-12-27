@@ -186,13 +186,13 @@ function RefundCause({ preview }: Readonly<{ preview: RefundPreview }>) {
 }
 
 function VoidDialog({
-  personName,
+  payerName,
   rec,
   busy,
   onClose,
   run,
 }: Readonly<{
-  personName?: string | null;
+  payerName?: string | null;
   rec: Recommendation | null;
   busy: boolean;
   onClose: () => void;
@@ -215,7 +215,7 @@ function VoidDialog({
           <AlertDialogTitle>Void this approved refund?</AlertDialogTitle>
           <AlertDialogDescription>
             {rec &&
-              `${inr(rec.amountPaise)}${personName ? ` to ${personName}` : ""} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
+              `${inr(rec.amountPaise)}${payerName ? ` to ${payerName}` : ""} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label htmlFor={reasonId} className="text-sm font-medium">
@@ -256,14 +256,14 @@ function VoidDialog({
 }
 
 function ReviewDialog({
-  personName,
+  payerName,
   preview,
   limitPaise,
   busy,
   onClose,
   run,
 }: Readonly<{
-  personName?: string | null;
+  payerName?: string | null;
   preview: RefundPreview | null;
   limitPaise: number | null;
   busy: boolean;
@@ -300,7 +300,7 @@ function ReviewDialog({
       <AlertDialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {personName ? `Review refund to ${personName}` : "Review refund"}
+            {payerName ? `Review refund to ${payerName}` : "Review refund"}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview &&
@@ -633,7 +633,7 @@ function RecommendForm({
 /** The case's refund recommendations with their review, retry and void, and the form that recommends one. */
 export function RefundPanel({
   caseId,
-  personName,
+  payerName,
   paymentId,
   paymentRail,
   data,
@@ -641,8 +641,8 @@ export function RefundPanel({
   run,
 }: Readonly<{
   caseId: string;
-  /** Who the money goes back to, named in the review step. */
-  personName?: string | null;
+  /** Who paid `paymentId`, so who its refund goes back to. */
+  payerName?: string | null;
   paymentId?: string;
   paymentRail?: FundingRail;
   data: CaseResolution;
@@ -655,6 +655,9 @@ export function RefundPanel({
   const [previewLoading, setPreviewLoading] = useState(false);
   const canMoney = data.canExecuteMoney;
   const now = Date.now();
+  // A recommendation can be for another payment on the case, whose payer isn't known here.
+  const payerOf = (rec?: Recommendation | null) =>
+    rec?.paymentId === paymentId ? payerName : null;
   const loadPreview = async (recommendationId: string) => {
     setPreviewLoading(true);
     try {
@@ -769,7 +772,9 @@ export function RefundPanel({
         )}
       </div>
       <ReviewDialog
-        personName={personName}
+        payerName={payerOf(
+          data.recommendations.find((r) => r.id === preview?.recommendationId),
+        )}
         preview={preview}
         limitPaise={data.refundLimitPaise}
         busy={busy}
@@ -777,7 +782,7 @@ export function RefundPanel({
         run={run}
       />
       <VoidDialog
-        personName={personName}
+        payerName={payerOf(voiding)}
         rec={voiding}
         busy={busy}
         onClose={() => setVoiding(null)}

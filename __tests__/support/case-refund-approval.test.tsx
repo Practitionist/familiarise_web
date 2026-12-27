@@ -163,6 +163,7 @@ const paymentOf = (id: string) => ({
   status: "SUCCEEDED",
   createdAt: LONG_AGO,
   rail: "GATEWAY" as const,
+  payerName: "Meera Iyer",
 });
 
 function sentBody() {
@@ -221,7 +222,9 @@ it("tells staff their per-payment limit and blocks a review past it", async () =
   ).toBeInTheDocument();
   expect(screen.getByText(/An admin sends more/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
-  await screen.findByRole("alertdialog", { name: "Review refund" });
+  await screen.findByRole("alertdialog", {
+    name: "Review refund to Meera Iyer",
+  });
   expect(screen.getByText(/past your ₹5,000(\.00)? limit/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Refund review reason"), {
     target: { value: "Session not delivered" },
@@ -237,7 +240,7 @@ it("tells a staff reviewer how much they can still refund today, from the previe
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   expect(dialog).toHaveTextContent(
     /You can refund up to ₹3,200(\.00)? more\. Your limit counts the last 24 hours\./,
@@ -250,7 +253,7 @@ it("blocks a staff review larger than what is left of the rolling limit, and nam
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   const limit = formatCurrencyAmount(STAFF_REFUND_ROLLING_PAISE, "INR");
   expect(within(dialog).getByRole("alert")).toHaveTextContent(
@@ -302,7 +305,7 @@ it("shows an admin reviewer no room-left line, since no limit binds them", async
   const client = renderPanel(base, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   expect(dialog).not.toHaveTextContent(/You can refund up to/);
   client.clear();

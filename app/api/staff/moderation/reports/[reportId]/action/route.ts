@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { lockActingAdmin } from "@/lib/auth/operator-role";
 import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -119,6 +120,11 @@ async function validateActionTargetBinding(
   }
 }
 
+const ACCOUNT_DESTRUCTIVE = new Set<ModerationActionType>([
+  "USER_BANNED",
+  "USER_SUSPENDED",
+]);
+
 // Account-state side-effects commit atomically with the action row — the report
 // can never read ACTION_TAKEN while the target kept access.
 function applyModerationTransaction(
@@ -132,6 +138,16 @@ function applyModerationTransaction(
   return withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        // The Team page's rule: never oneself, and an admin always remains. First, so a retry reads who is an admin afresh.
+        if (ACCOUNT_DESTRUCTIVE.has(actionType)) {
+          if (input.report.targetUserId === staffUserId) {
+            throw new OpsRefusal(
+              "SELF_BAN_FORBIDDEN",
+              "You can’t ban or suspend your own account. Another admin has to decide this report.",
+            );
+          }
+          await lockActingAdmin(tx, staffUserId);
+        }
         // The audit row's before-state is what this transaction resolves from.
         const before = await tx.moderationReport.findUnique({
           where: { id: reportId },
@@ -207,11 +223,6 @@ function mayModerateUsers(actorRole: string): boolean {
   const role = UserRoleEnum.safeParse(actorRole);
   return role.success && hasBackofficePermission(role.data, "users.moderate");
 }
-
-const ACCOUNT_DESTRUCTIVE = new Set<ModerationActionType>([
-  "USER_BANNED",
-  "USER_SUSPENDED",
-]);
 
 /** POST /api/staff/moderation/reports/[reportId]/action — resolve the report. */
 export const POST = withOpsAction(

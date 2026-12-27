@@ -10,6 +10,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -36,6 +37,7 @@ vi.mock("@/app/checkout/components/OrgPayerSelector", () => ({
   ),
 }));
 
+import { useBillingState } from "@/app/checkout/components/BillingStateSelect";
 import {
   PlanCheckoutShell,
   type CheckoutPlanAdapter,
@@ -211,4 +213,17 @@ it("keeps why a payment was refused beside the button until the next press", asy
   vi.mocked(globalThis.fetch).mockImplementation(() => new Promise(() => {}));
   fireEvent.click(pay);
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+it("knows the remembered state in the same render as the total, so the first press counts", () => {
+  const seen: Array<string | null> = [];
+  const { rerender } = renderHook(
+    ({ billingStateCode }: { billingStateCode: string | null }) => {
+      seen.push(useBillingState({ billingStateCode }, null).selectProps.value);
+    },
+    { initialProps: { billingStateCode: null as string | null } },
+  );
+  seen.length = 0;
+  rerender({ billingStateCode: "06" });
+  expect(seen[0]).toBe("06");
 });

@@ -298,7 +298,7 @@ describe("deciding on a payout", () => {
     payout();
     expect(
       await screen.findByText(
-        /takes what you’re paid in 30 days above ₹50,000/,
+        /above ₹50,000, counting what is approved and not paid yet and what you were paid in the last 30 days/,
       ),
     ).toBeInTheDocument();
   });

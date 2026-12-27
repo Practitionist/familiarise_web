@@ -8,7 +8,6 @@ import { OrgLicenceDialog } from "@/components/dashboard/backoffice/organization
 import { OrgLifecycleActions } from "@/components/dashboard/backoffice/organizations/OrgLifecycleActions";
 import { OrgSsoProviders } from "@/components/dashboard/backoffice/organizations/OrgSsoProviders";
 import { KeyValueList, Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { InvoiceComposer } from "@/components/organization/billing/InvoiceComposer";
 import { Button } from "@/components/ui/button";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
@@ -43,12 +42,6 @@ function KybState({ org }: Readonly<{ org: OrgDetail }>) {
 function gstinWords(tax: OrgDetail["taxInfo"]) {
   if (!tax?.gstin) return "Not given";
   return `${tax.gstin} (${humanizeEnum(tax.gstRegStatus)}, state ${tax.gstStateCode ?? "unknown"})`;
-}
-
-function WalletBalance({ org }: Readonly<{ org: OrgDetail }>) {
-  const account = org.billingAccount;
-  if (!account || account.walletBalancePaise === null) return "No wallet";
-  return formatCurrencyAmount(account.walletBalancePaise, account.currency);
 }
 
 const PER: Record<string, string> = {
@@ -93,7 +86,7 @@ function OverdueInvoices({
 
 /**
  * The organisation at a glance: verification with the lifecycle actions, what
- * it is, billing with the wallet and overdue invoices, and its SSO providers.
+ * it is, billing with its overdue invoices, and its SSO providers.
  */
 export function OrgOverviewTab({
   org,
@@ -205,15 +198,6 @@ export function OrgOverviewTab({
             {
               label: "Terms",
               value: `Within ${org.paymentTermsDays} days${org.requiresPO ? ", purchase order required" : ""}`,
-            },
-            { label: "Wallet balance", value: <WalletBalance org={org} /> },
-            {
-              label: "Wallet spend",
-              value: org.walletFrozen ? (
-                <StatusBadge label="Frozen" tone="critical" />
-              ) : (
-                "Open"
-              ),
             },
             {
               label: "Overdue invoices",

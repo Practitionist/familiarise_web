@@ -105,3 +105,43 @@ it("leaves an organisation's case on a shared class without a payment unless its
     (await readCaseWorkspace({ kind: "case", id }, GRANTS))?.payment,
   ).toBeNull();
 });
+
+it("names who paid, not the person who asked: the buyer, or the organisation on its own funds", async () => {
+  const [host, buyer] = [await seedHost(), await seedLearner()];
+  const startsAt = futureAt(6, 9);
+  const booking = await seedOneToOne(
+    "mentorship",
+    host,
+    buyer,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    { status: "APPROVED", isTentative: false, payment: paid },
+  );
+  const paymentId = booking.payment!.id;
+  const org = await prisma.organization.create({
+    data: { name: "Paying org", slug: `db-tier-${paymentId}` },
+  });
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: { organizationId: org.id },
+  });
+  const operator = await seedUser();
+  const { id } = await seedCase(operator.userId, {
+    organizationId: org.id,
+    ownershipScope: "ORG_BILLING",
+    subjects: [{ subjectType: "PAYMENT", subjectId: paymentId }],
+  });
+  const payerName = async () =>
+    (await readCaseWorkspace({ kind: "case", id }, GRANTS))?.payment?.payerName;
+
+  const { name } = await prisma.user.findUniqueOrThrow({
+    where: { id: buyer.userId },
+    select: { name: true },
+  });
+  expect(await payerName()).toBe(name);
+
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: { paymentIntent: `org_wallet_${paymentId}` },
+  });
+  expect(await payerName()).toBe("Paying org");
+});

@@ -19,6 +19,7 @@ import {
   withOpsAction,
   type OpsDoorResult,
 } from "@/lib/backoffice/ops-action-log";
+import { LastAdminError } from "@/lib/auth/operator-role";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
@@ -208,6 +209,15 @@ async function erasureStopped(
   if (err instanceof ErasureBlockedByBookingsError) {
     await returnUnscrubbedRequest(prisma, { id, userId });
     return bookingBlockRefusal(err.block);
+  }
+  // Not refused for good: the request waits for another admin.
+  if (err instanceof LastAdminError) {
+    await returnUnscrubbedRequest(prisma, { id, userId });
+    return new OpsRefusal(
+      "LAST_ADMIN",
+      "This is the only admin who can sign in, so the account can’t be erased yet. Make someone else an admin on the Team page first. The request stays open.",
+      409,
+    );
   }
   // Rejected or completed meanwhile: the scrub rolled back whole.
   if (err instanceof ErasureRequestClosedError) return settledElsewhere(id);

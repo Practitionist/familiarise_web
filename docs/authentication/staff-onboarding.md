@@ -50,6 +50,15 @@ sequenceDiagram
 5. **Seal.** The verification that turns 2FA on ends every other session (`isTwoFactorEnrolment`), so a session opened with the password alone never inherits the second factor. The operator gets an "authenticator added" email.
 6. **Consent.** Nobody consents on an operator's behalf, and the sign-up consent rows and welcome email are skipped for this account. The back-office layout shows `OperatorConsentGate`, which cannot be dismissed, until the operator has a core-processing consent record. The choices are to agree or to sign out.
 
+### Changing someone's role
+
+An admin moves a colleague between staff and admin from their row on the Team page. `PATCH /api/admin/team/members/{userId}` with `action: "change-role"` and `role` needs `users.moderate` (`ADMIN` only), a fresh sign-in and a reason, and writes a `team.member.change-role` row (`changeOperatorRole` in `lib/auth/operator-role.ts`).
+
+- **It ends the old access for every new request.** The session holds no role of its own: every request reads it from the user row, and all the person's sessions end in the same transaction. A request already running may still finish under the old role. A page left open shows the old menu until it checks its session again, when it gets the focus back or is reloaded.
+- **Nobody changes their own role** (409 `SELF_ROLE_CHANGE_FORBIDDEN`), and only staff and admin accounts can be changed (400 `NOT_AN_OPERATOR`).
+- **An admin always remains.** A role change, a suspension, and a ban or suspension decided on a report first lock every admin who can sign in and check that the one acting still is one (`lockActingAdmin`, else 403 `NO_LONGER_ADMIN`). None works on oneself. Two admins acting on each other at the same moment take turns, so the second is refused.
+- **The only admin can't leave.** While nobody else can sign in as an admin, that admin can't delete their account or be erased: both doors answer 409 `LAST_ADMIN` and say to make someone else an admin first. The erasure checks it in its own transaction, before it writes the account, under the same lock (`assertAnotherAdminStays`), so of two admins leaving at the same moment one stays. A data request goes back to `PENDING` and is processed once there is another admin.
+
 **Example.** At 10:00 IST on Monday 11 January 2027 `qa-admin-1` adds a new staff member, who gets a link that works until 10:30. They set a password and sign in at 10:05, then enrol and agree by 10:12. Their session now ends at 22:05, twelve hours after that sign-in.
 
 ### Backup codes

@@ -217,13 +217,13 @@ All three need a session and are limited to 60 requests per 15 minutes per user,
 
 Every app delete of a session goes through `lib/auth/session-revoke.ts`. The one other delete is the cleanup of expired rows.
 
-| Function                    | Used by                                                                                                                                                                            |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `revokeAllUserSessions`     | Ban or suspension, erasure and self-deletion, TOTP enrolment, operator 2FA reset and recovery, staff "end all", removal or suspension of a member on the organisation's own domain |
-| `revokeUserSessionsExcept`  | Sign out other devices                                                                                                                                                             |
-| `revokeSessionById`         | Device list, staff revoke of one, the lifetime rules, the erased-account refusal                                                                                                   |
-| `revokeEmailDomainSessions` | SSO enforcement sweeps (`lib/sso/session-sweeps.ts`)                                                                                                                               |
-| `revokeSessionByToken`      | A new sign-in over a live cookie                                                                                                                                                   |
+| Function                    | Used by                                                                                                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `revokeAllUserSessions`     | Ban or suspension, an operator's role change, erasure and self-deletion, TOTP enrolment, operator 2FA reset and recovery, staff "end all", removal or suspension of a member on the organisation's own domain |
+| `revokeUserSessionsExcept`  | Sign out other devices                                                                                                                                                                                        |
+| `revokeSessionById`         | Device list, staff revoke of one, the lifetime rules, the erased-account refusal                                                                                                                              |
+| `revokeEmailDomainSessions` | SSO enforcement sweeps (`lib/sso/session-sweeps.ts`)                                                                                                                                                          |
+| `revokeSessionByToken`      | A new sign-in over a live cookie                                                                                                                                                                              |
 
 Other membership changes end no session. A role change or removal shows on the next request, because memberships are re-read every time. Ending a session would interrupt a person mid-call to reach the same result.
 

@@ -27,7 +27,11 @@ import {
   payoutDetailSchema,
   type PayoutDetail,
 } from "@/lib/backoffice/payout-detail-schema";
-import { HOLD_GATE_WORDS, payoutPlace } from "@/lib/backoffice/payout-words";
+import {
+  dailyCapWait,
+  HOLD_GATE_WORDS,
+  payoutPlace,
+} from "@/lib/backoffice/payout-words";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
@@ -40,9 +44,10 @@ import {
 import { PAYOUTS_QUERY_KEY, PayBy } from "./PayoutsList";
 import { payoutQueryKey } from "./payout-facts";
 import { SettlePayoutDialog } from "./SettlePayoutDialog";
+import { SkipDailyLimitDialog } from "./SkipDailyLimitDialog";
 
 type Earning = PayoutDetail["earnings"][number];
-type Asking = PayoutDecision | "settle" | "pause" | "resume";
+type Asking = PayoutDecision | "settle" | "skip-limit" | "pause" | "resume";
 
 async function fetchPayout(payoutId: string): Promise<PayoutDetail> {
   const res = await fetch(`/api/admin/payouts/${encodeURIComponent(payoutId)}`);
@@ -123,6 +128,16 @@ function WhatHappened({ payout }: Readonly<{ payout: PayoutDetail }>) {
           }
         />
       )}
+      {payout.dailyCaps.map((over) => {
+        const { name, limit, sent, until } = dailyCapWait(payout, over);
+        return (
+          <PanelRow
+            key={over.cap}
+            title={`It would pass ${name.charAt(0).toLowerCase()}${name.slice(1)}`}
+            detail={`The limit is ${limit}. ${sent}${until}`}
+          />
+        );
+      })}
     </>
   );
   if (payout.status === "PENDING") {
@@ -163,6 +178,12 @@ function WhatHappened({ payout }: Readonly<{ payout: PayoutDetail }>) {
           <PanelRow
             title={`Approved by ${payout.approvedBy ?? "the system, inside the limits"}`}
             detail={<OperatorTime value={payout.approvedAt} />}
+          />
+        )}
+        {payout.dailyCapBypassedAt && (
+          <PanelRow
+            title={`${payout.dailyCapBypassedBy ?? "An admin"} let it go over the day’s limit`}
+            detail={<OperatorTime value={payout.dailyCapBypassedAt} />}
           />
         )}
         {payout.sendStartedAt && (
@@ -450,6 +471,12 @@ export function PayoutPage({
         Sort it out
       </Button>
     );
+  else if (canManage && payout.dailyCaps.length > 0)
+    actions = (
+      <Button className="min-h-10" onClick={() => setAsking("skip-limit")}>
+        Let it go over the limit
+      </Button>
+    );
 
   return (
     <>
@@ -492,6 +519,12 @@ export function PayoutPage({
               them it’s waiting for approval.
             </AdminOnly>
           )}
+          {!canManage && payout.dailyCaps.length > 0 && (
+            <AdminOnly>
+              Only an admin can let a payout go over the day’s limit. If {name}{" "}
+              asks, tell them it’s approved and not sent yet.
+            </AdminOnly>
+          )}
         </WhatsInIt>
       </RecordLayout>
       {(asking === "approve" || asking === "reject") && (
@@ -512,6 +545,13 @@ export function PayoutPage({
             startedAt: payout.sendStartedAt ?? payout.approvedAt,
           }}
           invalidate={invalidate}
+          onClose={close}
+        />
+      )}
+      {asking === "skip-limit" && (
+        <SkipDailyLimitDialog
+          payout={payout}
+          livePayoutsEnabled={livePayoutsEnabled}
           onClose={close}
         />
       )}

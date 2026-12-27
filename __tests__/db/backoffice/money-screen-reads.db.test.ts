@@ -12,7 +12,9 @@ import type { z } from "zod";
 const mockViewer = vi.hoisted(() => ({ id: "", role: "ADMIN" }));
 vi.mock("@/lib/auth-helpers", async (original) => ({
   ...(await original<typeof import("@/lib/auth-helpers")>()),
-  requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
+  requireBackofficeSurface: async () => ({
+    session: { user: mockViewer, session: { createdAt: new Date() } },
+  }),
 }));
 
 import { GET as disputesGet } from "@/app/api/admin/disputes/route";
@@ -21,6 +23,7 @@ import { GET as reachGet } from "@/app/api/admin/incidents/affected/route";
 import { GET as orgPayoutsGet } from "@/app/api/admin/org-payouts/route";
 import { GET as nameChecksGet } from "@/app/api/admin/payout-accounts/name-checks/route";
 import { GET as frozenGet } from "@/app/api/admin/payout-accounts/unfreeze/route";
+import { POST as bypass } from "@/app/api/admin/payout-controls/payouts/[payoutId]/bypass-daily-caps/route";
 import { GET as controlsGet } from "@/app/api/admin/payout-controls/route";
 import { GET as payoutGet } from "@/app/api/admin/payouts/[id]/route";
 import { GET as payoutsGet } from "@/app/api/admin/payouts/route";
@@ -54,6 +57,7 @@ import { incidentOver } from "../booking/harness-incident";
 import { seedReadyEarning } from "../booking/harness-payout-failures";
 import { seedCompletedPayout } from "../booking/harness-payouts";
 import { seedSponsorOrg } from "../enterprise/harness-sponsor";
+import { post } from "../harness-operator";
 import { seedCase, seedUser } from "../seed";
 
 afterAll(() => prisma.$disconnect());
@@ -200,6 +204,48 @@ describe("payouts to experts", () => {
       tdsPaise: 9_400,
       sentPaise: 930_600,
     });
+  });
+
+  it("say which of the day's limits an approved one waits for, until an admin lets it over", async () => {
+    const host = await seedHost();
+    const { id: adminId } = mockViewer;
+    mockViewer.id = (await seedUser("ADMIN")).userId;
+    await prisma.platformPayoutConfig.deleteMany();
+    const day = { tdsDeductedAt: new Date() };
+    await payout(host, {
+      ...day,
+      status: "COMPLETED",
+      amountPaise: BigInt(700_000),
+    });
+    const { id } = await payout(host, {
+      status: "APPROVED",
+      amountPaise: BigInt(400_000),
+    });
+    const pending = await payout(host, { amountPaise: BigInt(400_000) });
+
+    // With no row stored the starting limits apply: ₹10,000 to one expert in a day.
+    const expertCap = {
+      cap: "EXPERT_DAILY_CAP",
+      limitPaise: 1_000_000,
+      sentTodayPaise: 700_000,
+    };
+    const waiting = await read(payoutPage(id), payoutDetailSchema);
+    expect(waiting.dailyCaps).toContainEqual(expertCap);
+    expect(
+      (await read(payoutPage(pending.id), payoutDetailSchema)).dailyCaps,
+    ).toEqual([]);
+
+    const res = await bypass(post({}), {
+      params: Promise.resolve({ payoutId: id }),
+    });
+    expect(res.status).toBe(200);
+    const over = await read(payoutPage(id), payoutDetailSchema);
+    expect(over).toMatchObject({
+      dailyCaps: [],
+      dailyCapBypassedAt: expect.any(String),
+      dailyCapBypassedBy: "Database tier admin",
+    });
+    mockViewer.id = adminId;
   });
 
   it("answer 404 for a number that names no payout", async () => {

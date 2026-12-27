@@ -22,29 +22,16 @@ import { useBackofficeCapability } from "@/components/dashboard/backoffice/Backo
 import { throwSupportError } from "@/lib/support/error-copy";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { supportKeys } from "@/lib/support/support-keys";
-import { clearSentDraft, readDraft, writeDraft } from "./replyDraftStore";
+import {
+  clearSentDraft,
+  readDraft,
+  readNote,
+  writeDraft,
+  writeNote,
+} from "./replyDraftStore";
 import type { useCaseMutations } from "./useCaseMutations";
 
 export type ComposerMode = "reply" | "note";
-
-const noteKey = (caseKey: string) => `support-note-draft:${caseKey}`;
-
-function readNote(caseKey: string): string {
-  try {
-    return window.localStorage.getItem(noteKey(caseKey)) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeNote(caseKey: string, value: string) {
-  try {
-    if (value) window.localStorage.setItem(noteKey(caseKey), value);
-    else window.localStorage.removeItem(noteKey(caseKey));
-  } catch {
-    // Private mode or a full quota: the draft just isn't kept.
-  }
-}
 
 const CLOSED_HINT_ID = "support-closed-hint";
 
@@ -145,17 +132,18 @@ export function CaseConversation({
     data.nextBeforeSeq,
     data.hasMore,
   );
+  const { viewerId } = useBackofficeCapability();
   const [note, setNote] = useState("");
   const [noteSaved, setNoteSaved] = useState(false);
 
   useEffect(() => {
-    setNote(readNote(data.key));
+    setNote(readNote(viewerId, data.key));
     setNoteSaved(false);
-  }, [data.key]);
+  }, [viewerId, data.key]);
 
   const changeNote = (value: string) => {
     setNote(value);
-    writeNote(data.key, value);
+    writeNote(viewerId, data.key, value);
     setNoteSaved(true);
   };
 

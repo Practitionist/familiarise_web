@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CancelImpactNotice } from "@/components/dashboard/backoffice/door-impact";
 import {
+  Facts,
   plural,
   RowButton,
 } from "@/components/dashboard/backoffice/money/money-parts";
@@ -113,9 +114,11 @@ function MemberActionDialog({
 }: Readonly<{ row: MemberRow; action: RowAction; onClose: () => void }>) {
   const door = useDoor([QUERY_KEY]);
   const [days, setDays] = useState("30");
-  const { path, method, body, label, description, done, destructive } =
+  const { path, method, body, label, description, done, destructive, toRole } =
     ROW_ACTIONS[action];
   const suspending = action === "suspend";
+  const name = row.name ?? row.email;
+  const roleTitle = `Make ${name} ${toRole === "ADMIN" ? "an admin" : "staff"}?`;
   const daysOk = /^\d+$/.test(days) && +days >= 1 && +days <= MOST_DAYS;
   return (
     <ConfirmDialog
@@ -123,7 +126,7 @@ function MemberActionDialog({
       wide={suspending}
       tone={destructive ? "destructive" : "default"}
       onOpenChange={(open) => !open && onClose()}
-      title={`${label}: ${row.name ?? row.email}`}
+      title={toRole ? roleTitle : `${label}: ${name}`}
       description={description}
       confirmLabel={label}
       canConfirm={!suspending || daysOk}
@@ -144,6 +147,15 @@ function MemberActionDialog({
         );
       }}
     >
+      {toRole && (
+        <Facts
+          items={[
+            ["Role now", userRoleLabel(row.role)],
+            ["Role after", userRoleLabel(toRole)],
+            ["Where they are signed in", "Signed out everywhere"],
+          ]}
+        />
+      )}
       {suspending && (
         <>
           <CancelImpactNotice userId={row.id} />
