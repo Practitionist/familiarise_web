@@ -37,8 +37,9 @@ export function AskToSpeakDialog({ stage }: Readonly<{ stage: StageState }>) {
           </AlertDialogTitle>
           <AlertDialogDescription className={ASK_TEXT}>
             This session may be recorded and shared with everyone enrolled.
-            While you are on stage your voice and video can be part of it. You
-            can change your answer at any time.
+            While {stage.isClassRoom ? "you can speak," : "you are on stage"}{" "}
+            your voice and video can be part of it. You can change your answer
+            at any time.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className={ASK_FOOTER}>
@@ -47,10 +48,12 @@ export function AskToSpeakDialog({ stage }: Readonly<{ stage: StageState }>) {
             className={roomButton("main")}
             onClick={(event) => {
               event.preventDefault();
-              void stage.allowAndRaise();
+              void stage.allowAndContinue();
             }}
           >
-            Allow and raise hand
+            {stage.consentDevice
+              ? `Allow and turn on ${stage.consentDevice}`
+              : "Allow and raise hand"}
           </AlertDialogAction>
           <AlertDialogCancel
             disabled={stage.savingConsent}
@@ -66,6 +69,12 @@ export function AskToSpeakDialog({ stage }: Readonly<{ stage: StageState }>) {
 
 const nameOf = (user: { name?: string; id: string }) => user.name || user.id;
 
+/** What a host's yes gives. */
+export const letThem = (
+  stage: Pick<StageState, "wantsToShare">,
+  request: StageState["requests"][number],
+) => (stage.wantsToShare(request) ? "Let them share" : "Let them speak");
+
 /** A host's list of the people who would like to speak. */
 export function StageRequestList({ stage }: Readonly<{ stage: StageState }>) {
   if (stage.requests.length === 0) return null;
@@ -77,15 +86,23 @@ export function StageRequestList({ stage }: Readonly<{ stage: StageState }>) {
       <ul className="mt-1">
         {stage.requests.map((request) => (
           <li key={request.user.id} className="border-b border-white/15 py-3">
-            <p className="font-semibold">{nameOf(request.user)}</p>
+            <p className="font-semibold">
+              {nameOf(request.user)}
+              {stage.wantsToShare(request) && (
+                <span className="font-normal text-zinc-300">
+                  {" "}
+                  (to share their screen)
+                </span>
+              )}
+            </p>
             <p className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                aria-label={`Let them speak: ${nameOf(request.user)}`}
+                aria-label={`${letThem(stage, request)}: ${nameOf(request.user)}`}
                 onClick={() => void stage.approve(request)}
                 className={roomButton("main", "min-h-10 px-4 py-1.5")}
               >
-                Let them speak
+                {letThem(stage, request)}
               </button>
               <button
                 type="button"

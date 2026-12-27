@@ -48,6 +48,8 @@ export const stageChangedEventSchema = z.object({
   type: z.literal(STAGE_QA_EVENT_TYPES.STAGE_CHANGED),
   targetUserId: z.string().min(1),
   action: z.enum(["grant", "revoke", "lower"]).optional(),
+  /** The rights a host gave or took; absent when the person asked for themselves. */
+  permissions: z.array(z.string()).optional(),
 });
 
 /** What a host sends to lock or unlock a class room. */

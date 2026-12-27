@@ -373,6 +373,7 @@ it("an extra session's room holds the class's roles, and its stage follows the s
       type: "familiarise.stage.changed",
       targetUserId: buyer,
       action: "grant",
+      permissions: ["send-audio", "send-video"],
     },
   ]);
 });
