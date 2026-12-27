@@ -96,7 +96,13 @@ export function MaintenanceBookingRemediation({
 }>) {
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [found, setFound] = useState<{
+    asked: string;
+    preview: Preview;
+  } | null>(null);
+  const asked = `${startsAt}|${endsAt}`;
+  // A list answers only for the times it was asked with.
+  const preview = found?.asked === asked ? found.preview : null;
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -123,11 +129,12 @@ export function MaintenanceBookingRemediation({
     setBusy(true);
     setMessage("");
     try {
-      setPreview(
-        previewSchema.parse(
+      setFound({
+        asked,
+        preview: previewSchema.parse(
           await postRemediation(previewBody(windowId, startsAt, endsAt)),
         ),
-      );
+      });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : FAILED);
     } finally {
@@ -137,7 +144,7 @@ export function MaintenanceBookingRemediation({
   const cancelThem = async (reason: string, confirmation?: string) => {
     if (!preview) return;
     await postRemediation({ token: preview.token, confirmation, reason });
-    setPreview(null);
+    setFound(null);
     setMessage("Noted. They are cancelled once the site is open again.");
     await loadRequests();
   };
@@ -156,20 +163,14 @@ export function MaintenanceBookingRemediation({
             label="From (India time)"
             type="datetime-local"
             value={startsAt}
-            onChange={(value) => {
-              setStartsAt(value);
-              setPreview(null);
-            }}
+            onChange={setStartsAt}
           />
           <TextField
             id="remediation-until"
             label="Until"
             type="datetime-local"
             value={endsAt}
-            onChange={(value) => {
-              setEndsAt(value);
-              setPreview(null);
-            }}
+            onChange={setEndsAt}
           />
         </div>
         <Button
@@ -220,6 +221,7 @@ export function MaintenanceBookingRemediation({
               <Button
                 variant="destructive"
                 className="min-h-10"
+                disabled={busy}
                 onClick={() => setAsking(true)}
               >
                 Cancel {plural(preview.appointmentIds.length, "booking")}
@@ -295,6 +297,7 @@ export function MaintenanceBookingRemediation({
           description="It starts once the site is open again, and everyone gets a notice."
           requireReason={{}}
           requireTyped={preview.confirmation}
+          confirmFor={preview.token}
           confirmLabel="Cancel and refund"
           warning="The whole booking goes, and everyone on it gets a full refund. Opening the site doesn’t undo it."
           onConfirm={({ reason, typed }) => cancelThem(reason ?? "", typed)}

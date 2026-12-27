@@ -12,7 +12,10 @@ import {
   ChangeSiteDialog,
   type SiteChange,
 } from "./maintenance/ChangeSiteDialog";
-import type { MaintenancePhase } from "./maintenance/maintenance-schemas";
+import {
+  activeWindow,
+  type MaintenancePhase,
+} from "./maintenance/maintenance-schemas";
 import { MaintenanceBypassSecret } from "./maintenance/MaintenanceBypassSecret";
 import { MaintenanceHistory } from "./maintenance/MaintenanceHistory";
 import { MaintenancePreflight } from "./maintenance/MaintenancePreflight";
@@ -20,6 +23,7 @@ import { MaintenanceStateLine } from "./maintenance/MaintenanceStateLine";
 import {
   useMaintenance,
   type MaintenanceInput,
+  type SiteSeen,
 } from "./maintenance/useMaintenance";
 
 type SiteAction = [change: SiteChange, label: string, danger?: "danger"];
@@ -50,7 +54,11 @@ const ACTIONS: Record<MaintenancePhase, SiteAction[]> = {
  */
 export default function MaintenanceControls() {
   const site = useMaintenance();
-  const [change, setChange] = useState<SiteChange | null>(null);
+  /** The open step, bound to the window and phase it was opened on. */
+  const [step, setStep] = useState<{ what: SiteChange; seen: SiteSeen } | null>(
+    null,
+  );
+  const [sending, setSending] = useState(false);
   const { state, history } = site;
 
   if (site.loading) {
@@ -65,8 +73,20 @@ export default function MaintenanceControls() {
       <Panel>
         <ErrorState
           title="We couldn’t read if the site is open"
-          description="Load it again before you change anything."
-          onRetry={() => void site.fetchState()}
+          description={
+            <>
+              {site.refusal && (
+                <span role="alert" className="block">
+                  Your last change was refused: {site.refusal}
+                </span>
+              )}
+              Load it again before you change anything.
+            </>
+          }
+          onRetry={() => {
+            setStep(null);
+            void site.fetchState();
+          }}
         />
       </Panel>
     );
@@ -74,28 +94,41 @@ export default function MaintenanceControls() {
 
   const past = history.filter((window) => window.phase === "OFF");
   const lastEnded = state.phase === "OFF" && history[0]?.phase === "OFF";
+  const now: SiteSeen = {
+    windowId: activeWindow(history)?.id ?? null,
+    phase: state.phase,
+  };
+  const moved =
+    step !== null &&
+    !sending &&
+    (step.seen.windowId !== now.windowId || step.seen.phase !== now.phase);
+  const openStep = (what: SiteChange) => {
+    setSending(false);
+    setStep({ what, seen: now });
+  };
   const apply = async (
     next: SiteChange,
+    seen: SiteSeen,
     input: MaintenanceInput,
     typed?: string,
   ): Promise<void> => {
     switch (next) {
       case "pause":
-        return site.start("DEGRADED", input);
+        return site.start(seen, "DEGRADED", input);
       case "offline":
-        return state.phase === "OFF"
-          ? site.start("OFFLINE", input, typed)
-          : site.update("OFFLINE", input, typed);
-      // A retry can land after the site moved on, so it is typed like any step into closing it.
+        return seen.phase === "OFF"
+          ? site.start(seen, "OFFLINE", input, typed)
+          : site.update(seen, "OFFLINE", input, typed);
+      // Typed like any step into closing the site.
       case "offline-again":
-        return site.update("OFFLINE", input, typed);
+        return site.update(seen, "OFFLINE", input, typed);
       case "back-to-pause":
-        return site.update("DEGRADED", input);
+        return site.update(seen, "DEGRADED", input);
       case "words":
-        return site.update(undefined, input);
+        return site.update(seen, undefined, input);
       case "open":
       case "open-again":
-        return site.end(input.reason);
+        return site.end(seen, input.reason);
     }
   };
 
@@ -111,7 +144,7 @@ export default function MaintenanceControls() {
                 key={next}
                 variant={danger ? "destructive" : "outline"}
                 className="min-h-10"
-                onClick={() => setChange(next)}
+                onClick={() => openStep(next)}
               >
                 {label}
               </Button>
@@ -120,7 +153,7 @@ export default function MaintenanceControls() {
               <Button
                 variant="ghost"
                 className="min-h-10"
-                onClick={() => setChange("open-again")}
+                onClick={() => openStep("open-again")}
               >
                 Something still looks closed
               </Button>
@@ -148,12 +181,22 @@ export default function MaintenanceControls() {
         />
       )}
       {past.length > 0 && <MaintenanceHistory history={past} />}
-      {change && (
+      {step && (
         <ChangeSiteDialog
-          change={change}
+          change={step.what}
           state={state}
-          onConfirm={(input, typed) => apply(change, input, typed)}
-          onClose={() => setChange(null)}
+          moved={moved}
+          onConfirm={async (input, typed) => {
+            // What this change itself does to the site is not somebody else's change.
+            setSending(true);
+            try {
+              await apply(step.what, step.seen, input, typed);
+              setStep(null);
+            } finally {
+              setSending(false);
+            }
+          }}
+          onClose={() => setStep(null)}
         />
       )}
     </div>

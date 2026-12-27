@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toOperatorWallTime } from "@/lib/time/operator-zone";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 
-import type { MaintenanceState } from "./maintenance-schemas";
+import type { MaintenancePhase, MaintenanceState } from "./maintenance-schemas";
 import type { MaintenanceInput } from "./useMaintenance";
 
 /** What the operator is about to do to the site. */
@@ -23,6 +23,12 @@ export type SiteChange =
   | "open-again";
 
 const MIN_REASON = 5;
+
+const NOW: Record<MaintenancePhase, string> = {
+  OFF: "The site is open now.",
+  DEGRADED: "Booking and payments are paused now.",
+  OFFLINE: "The site is offline now.",
+};
 
 /** What stops while the site is paused; `lib/maintenance-edge.ts` holds the list. */
 export const PAUSED_EFFECT =
@@ -81,11 +87,14 @@ const COPY: Record<
 export function ChangeSiteDialog({
   change,
   state,
+  moved,
   onConfirm,
   onClose,
 }: Readonly<{
   change: SiteChange;
   state: MaintenanceState;
+  /** The site is no longer as it was when this opened: say so, and send nothing. */
+  moved: boolean;
   /** Throws a refusal, which the dialog shows. */
   onConfirm: (input: MaintenanceInput, typed?: string) => Promise<void>;
   onClose: () => void;
@@ -98,6 +107,19 @@ export function ChangeSiteDialog({
   const closing = change === "offline" || change === "offline-again";
   // Opening the site shows nobody anything, so its words are for the log alone.
   const opening = change === "open" || change === "open-again";
+  if (moved) {
+    return (
+      <ConfirmDialog
+        open
+        wide
+        onOpenChange={(open) => !open && onClose()}
+        title="The site changed while you had this open"
+        description={`${NOW[state.phase]} This step no longer fits, so it won’t be sent again.`}
+        confirmLabel="Start again"
+        onConfirm={() => undefined}
+      />
+    );
+  }
   return (
     <ConfirmDialog
       open
